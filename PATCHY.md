@@ -7,16 +7,47 @@ connected to your company's Patchy: it can use the company's tools (patches), bu
 the `patchy` CLI, and open what it used or built beside the conversation. The company's tools are
 listed in the sidebar and open beside the conversation, or full-window when none is open.
 
-## Run it
+## Try it
 
-Needs a Patchy connection file (see below) and this repo's dependencies (`pnpm install`).
+You need:
+
+- this repo, with `pnpm install` (it runs on Node 26; Rust is optional, for process telemetry);
+- a patchy-cloud checkout whose local instance runs the Brightline scenario:
+  `pnpm dev up brightline` there (that checkout runs on Node 24);
+- Claude Code or Codex installed and signed in: the app runs your own agent on your subscription.
+
+Then, from this repo:
 
 ```sh
-pnpm patchy:desktop     # Electron app        (scripts/patchy-dev.sh desktop)
-pnpm patchy:web         # browser client      (scripts/patchy-dev.sh web), open the printed pairing URL
+scripts/patchy-dev-connection.sh ~/code/patchy-cloud   # connects you as Jordan Lee; or add: priya, allison…
+pnpm patchy:desktop                                     # the Electron app (pnpm patchy:web: browser client)
 ```
 
-`scripts/patchy-dev.sh` sets:
+Five things to try:
+
+1. On the welcome page, Sign in, then Start.
+2. Ask "How are sales doing?". The agent reads Brightline's patches as Jordan and opens one beside
+   the chat.
+3. Open a tool from the sidebar, or press Ctrl/Cmd+K and type its name; Ctrl/Cmd+Enter opens it
+   full-window.
+4. Click New patch (beside New chat), name it and describe the tool you want. When the preview
+   looks right, say "publish it": it appears under Tools. Publishing only reaches your local
+   instance.
+5. Turn on Settings › General › Patchy › Developer mode to see everything the base app has.
+
+To see the first open again, start with a new home: `PATCHY_DESKTOP_HOME=<empty folder> pnpm patchy:desktop`.
+
+### What the scripts do
+
+`scripts/patchy-dev-connection.sh <patchy-cloud checkout> [person] [output file]` reads the running
+environment's address and folder from the checkout (`pnpm dev --dry-run --json`), mints an agent
+connection for the person (`pnpm dev mcp-token`), signs the environment's CLI in as them in its own
+state folder (`cli-state-<person>/` beside the file), and writes the connection file, by default
+`~/.local/share/patchy-desktop-dev/connection.json`. It refuses any address that is not on a
+`.localhost` host. If the checkout's `pnpm dev` commands fail, check that the Node its `mise.toml`
+pins comes first on `PATH`.
+
+`scripts/patchy-dev.sh desktop|web` (`pnpm patchy:desktop`, `pnpm patchy:web`) sets:
 
 - the app's home to `~/.local/share/patchy-desktop-dev/home` (`PATCHY_DESKTOP_HOME` overrides),
 - `PATCHY_DESKTOP_CONNECTION` to `~/.local/share/patchy-desktop-dev/connection.json`,
@@ -26,13 +57,13 @@ pnpm patchy:web         # browser client      (scripts/patchy-dev.sh web), open 
   fresh home is a real first open,
 - no database seeding and no project bootstrapped from the working folder.
 
+Each variable can be set before the command to override it. Extra arguments go to
+`scripts/dev-runner.ts` (for example `--port`). Without a connection file the app starts "not
+connected" and behaves like the plain shell with a "Sign in to Patchy" row.
 `PATCHY_DESKTOP_ELECTRON_FLAGS` adds Chromium switches to the dev Electron (for example the
 no-background-throttling switches used to film it on a hidden workspace). A dev run restarts
 Electron when the desktop bundle rebuilds, and the bundle's watcher also fires on git writes in the
 repo, so don't commit while an agent turn you care about is running.
-
-Extra arguments go to `scripts/dev-runner.ts` (for example `--port`). Without a connection file
-the app starts "not connected" and behaves like the plain shell with a "Sign in to Patchy" row.
 
 ### The connection file
 
@@ -48,13 +79,13 @@ the app starts "not connected" and behaves like the plain shell with a "Sign in 
 ```
 
 `devSignInUrl` is optional; without it, sign-in opens `homeUrl` (a normal Clerk sign-in in
-production). In a real product, signing in to Patchy would write this file; here it is provisioned
-by hand.
+production). In a real product, signing in to Patchy would write this file.
 
 ### Screenshot helpers
 
 - `node scripts/patchy-shot.mjs <url> <out.png> [--steps steps.mjs]`: headless Chromium against the
-  browser client (persistent profile under `~/.local/share/patchy-desktop-dev/browser-profile`).
+  browser client (persistent profile under `~/.local/share/patchy-desktop-dev/browser-profile`;
+  `CHROMIUM_PATH` names the browser, default `/usr/bin/chromium`).
 - `node scripts/patchy-cdp-shot.mjs <out.png> [--steps steps.mjs]`: attaches to a running Electron
   started with `PATCHY_DESKTOP_DESKTOP_REMOTE_DEBUGGING_PORT=9339`.
 
@@ -69,10 +100,10 @@ delivers every repaint, webview content included.
 **Its own identity.** Home `~/.patchy-desktop` by default (the run script uses its own), Electron
 userData `patchy-desktop-dev` / `patchy-desktop`, recovery folder
 `patchy-desktop-backend-recovery`, compile cache `~/.cache/patchy-desktop`, Linux app id
-`com.patchyhq.PatchyDesktop[.Development]`, URL schemes `patchy-desktop[-dev]`. It never reads the
-installed Patchy's profiles or database (legacy-profile imports and dev seeding point nowhere).
+`com.patchyhq.PatchyDesktop[.Development]`, URL schemes `patchy-desktop[-dev]`. It never reads
+another install's profiles or database (legacy-profile imports and dev seeding point nowhere).
 Named "Patchy" in the window, title, welcome page and Settings › About;
-Patchy's mark replaces Patchy's logos and wordmark; a light paper/ink/yellow palette in the default
+Patchy's mark replaces the base app's logos and wordmark; a light paper/ink/yellow palette in the default
 light theme; Remote access, the phone and project-import sections are hidden; product analytics are off
 unless `PATCHY_DESKTOP_TELEMETRY_ENABLED=true`.
 
@@ -80,7 +111,8 @@ unless `PATCHY_DESKTOP_TELEMETRY_ENABLED=true`.
 reads the connection file. When connected:
 
 - every provider and terminal gets `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on
-  `PATH`, and no `PATCHY_API_TOKEN`;
+  `PATH`, and no `PATCHY_API_TOKEN`. The base app replaces `PATH` after startup (the desktop's
+  shell snapshot, login-shell re-reads); each time, the Patchy environment is applied again;
 - every Claude and Codex session gets Patchy MCP as an MCP server named `patchy`. Ours replaces a
   same-named server from the person's own Claude or Codex config (observed: both sessions answered
   as the local instance, not the production server the user config points at);
@@ -99,7 +131,10 @@ Agent browser tools were already on by default in the base app, so `preview_open
 
 **The shell.** A Developer mode switch (Settings › General › Patchy, off by default). Off:
 
-- New chat starts a no-project conversation straight away; no project picker, no branch toolbar;
+- New chat, and the home screen, start a no-project conversation straight away; no project picker,
+  no branch toolbar;
+- the sidebar lists conversations plainly: no Working shelf, and settled conversations follow the
+  rest with no collapsible "Settled" header;
 - hidden: thread details card and its toggles, terminal toggle and drawers, sidebar Pull requests
   and Issues, the project scope picker, project/machine/branch/PR details on sidebar rows (rows are
   one line), the project crumb, and the Diffs, Projects, Source control and Worktrees settings;
@@ -120,7 +155,8 @@ collapsed **Pages** for tier 1. Clicking one:
 
 One cookie jar: every Patchy page, opened by the person or the agent, uses the default browser
 profile. When the agent calls `preview_open` on a Patchy address, the page appears beside the
-conversation as an automatic panel change, so focus stays in the composer.
+conversation as an automatic panel change, so focus stays in the composer. Opening one from the
+sidebar or the palette keeps the composer focused too.
 
 **Patches live in the projects folder.** One setting, `PATCHY_DESKTOP_PROJECTS`, default
 `~/Patchy`. While connected, the base app's named projects (`projects.createNew`) are patches: an empty
@@ -148,14 +184,16 @@ a patch that is already open beside the conversation, by you or the agent, shows
 included; with developer mode on, only Patchy addresses do.
 
 **Branches.** Worktree branches and folders are `patchy/<hex>` and `patchy-<hex>`
-(`WORKTREE_BRANCH_PREFIX`); the PR checkout branches `patchy-desktop/pr-…` are left to the rename script.
+(`WORKTREE_BRANCH_PREFIX`); pull request checkouts are `patchy-desktop/pr-…`.
 
 **First open.** The welcome page says Patchy, keeps the base app's agent rows, drops the phone and
 project-import sections, and has a Patchy row ("<person> at <company>", Sign in). In Electron, Sign
 in opens the sign-in address in an embedded Patchy view on the shared profile, shows "Signed in"
 once it lands outside the sign-in page, and folds the view a moment later. The machine-name line
 ("Setting up <host>") shows only in developer mode. The auto-started new chat waits until first-run
-setup is done, so the welcome page opens on a fresh home.
+setup is done, so the welcome page opens on a fresh home. Outside developer mode the patch folders
+listed from the projects folder don't count as signs the home was used before; only conversations
+do.
 
 ## Base files edited (the hooks)
 
@@ -246,12 +284,23 @@ Projects, palette and refresh (stage 4)
 - `apps/desktop/src/app/DesktopUserData.ts` `PATCHY_DESKTOP_USER_DATA`
 - `apps/desktop/scripts/dev-electron.mjs` `PATCHY_DESKTOP_ELECTRON_FLAGS`
 
-`LICENSE` is untouched.
+The combined build (stage 5)
+
+- `apps/server/src/os-jank.ts`, `apps/server/src/resourceTelemetry/DesktopTelemetryReceiver.ts`
+  apply the Patchy environment again after `PATH` is replaced
+- `apps/web/src/components/onboarding/FirstRunGate.tsx` patch folders don't make a home look used
+- `apps/web/src/routes/_chat.index.tsx` outside developer mode, home is a no-project chat
+- `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/sidebar/SidebarListMarkers.tsx`
+  plain conversation list outside developer mode
+- `README.md` points here
+
+The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
 
-- The connection file is provisioned by hand; nothing in the app signs in to Patchy and writes it.
-  "Sign in to Patchy" (not connected) only opens the welcome page.
+- The connection file comes from `scripts/patchy-dev-connection.sh` and a patchy-cloud dev
+  environment; nothing in the app signs in to Patchy and writes it. "Sign in to Patchy" (not
+  connected) only opens the welcome page.
 - Browser client: full-window is a fallback, and the welcome page's Sign in opens a system browser
   tab, which does not sign in the server-hosted browser. There, the first Patchy page beside a chat
   shows Patchy's own sign-in, inside the panel, once.
@@ -263,14 +312,15 @@ Projects, palette and refresh (stage 4)
   name a retired or deleted patch ever had, for 30 days. In the filmed run the agent hit
   `name_taken` at publish and renamed the patch itself, so the folder, the conversation's patch
   label ("Deal Analytics") and the tool ("Deals By Month") disagree.
-- An error from the person's own agent config (another MCP server failing) is not handled: it did
-  not reproduce with Claude in this setup (round one probably saw it on a Codex turn).
+- An error from the person's own agent config is shown, not handled. On a Codex turn, Codex's own
+  `codex_apps` connector failed to start (HTTP 401 from its sign-in) and the full message showed
+  in the conversation above the right answer. Claude turns showed nothing of the kind.
 - A wide patch cut off on the right did not reproduce: the webview reflows on window and pane
   resizes (measured 1184 → 724 px). What remains is a patch's own table clipping inside a very
   narrow pane.
-- Opening a patch from the palette moves focus to the panel header's Reload button, which shows
-  its tooltip.
 - Claude sessions load the machine's own `~/.claude` (global CLAUDE.md, skills, other MCP servers).
+  A global CLAUDE.md that names the machine's owner makes the agent stop to work out whom it acts
+  for.
 - ACP agents get the instructions but not Patchy MCP. Pi gets neither.
 - Developer mode hides UI, not keybindings or command palette entries (the terminal shortcut and
   "new thread in project" still exist). It also hides lineage, side chats and automations, which
