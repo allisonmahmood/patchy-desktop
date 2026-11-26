@@ -2,13 +2,15 @@
 // otherwise full-window at /patchy. Every Patchy page uses the default browser profile, so one
 // sign-in covers the pages the person opens and the ones the agent opens. Opening a page that is
 // already open beside the conversation, by the person or the agent, shows its tab again. Opening a
-// patch clears its new dot.
+// patch clears its new dot. Focus stays with the composer, as when the agent opens a page: the
+// panel's own focus would land on the reduced header's Reload button and show its tooltip.
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 
 import { openUrlInPreview } from "~/browser/openFileInPreview";
 import { toastManager } from "~/components/ui/toast";
+import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
 import { readThreadPreviewState, setActivePreviewTab } from "~/previewStateStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { previewEnvironment } from "~/state/preview";
@@ -48,6 +50,7 @@ export function useOpenPatchyPage(): (
     if (existing !== undefined && sessions[existing]) {
       setActivePreviewTab(threadRef, existing);
       useRightPanelStore.getState().openBrowser(threadRef, existing);
+      requestWorkspaceContentFocus();
       return;
     }
     void openUrlInPreview({
@@ -61,6 +64,7 @@ export function useOpenPatchyPage(): (
         void navigate({ to: "/patchy", search: { url } });
         return;
       }
+      requestWorkspaceContentFocus();
       const tabId = readThreadPreviewState(threadRef).activeTabId;
       if (tabId) openedTabs.set(key, tabId);
     });
