@@ -7,6 +7,7 @@ import type {
   ThreadId,
 } from "@patchy-desktop/contracts";
 
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import { isScratchProject } from "@patchy-desktop/client-runtime/state/projects";
 
@@ -98,6 +99,8 @@ interface ThreadDetailsPanelProps extends Pick<
 }
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+  // Patchy: the thread details card belongs to developer mode.
+  const patchyDeveloperMode = useDeveloperMode();
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const gt = useGT();
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -155,6 +158,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : {}),
   };
 
+  if (!patchyDeveloperMode) return null;
   return (
     <ThreadDetailsCard
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}

@@ -15,7 +15,6 @@ import {
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
-import { PatchyDesktopWordmark } from "../PatchyDesktopWordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -42,6 +41,8 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { PatchyWordmark } from "~/patchy/PatchyMark";
+import { useDeveloperMode } from "~/patchy/patchyState";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -184,21 +185,8 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
-  return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <PatchyDesktopWordmark aria-label="Patchy" className="h-[1cap] w-auto shrink-0" />
-      <span
-        className={cn(
-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
-        )}
-      >
-        {/* oxlint-disable-next-line patchy-desktop/no-untranslated-copy -- product wordmark */}
-        {"Code"}
-      </span>
-    </span>
-  );
+function SidebarBrandMark(_props: { onBackdrop: boolean }) {
+  return <PatchyWordmark />;
 }
 
 function SidebarUtilityItem({
@@ -232,8 +220,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
-  const pullRequestsSupported = usePullRequestsSupported();
-  const issuesSupported = useIssuesSupported();
+  // Patchy: Pull requests and Issues belong to developer mode.
+  const patchyDeveloperMode = useDeveloperMode();
+  const pullRequestsSupported = usePullRequestsSupported() && patchyDeveloperMode;
+  const issuesSupported = useIssuesSupported() && patchyDeveloperMode;
   const closeMobileSidebar = () => {
     if (isMobile) {
       setOpenMobile(false);

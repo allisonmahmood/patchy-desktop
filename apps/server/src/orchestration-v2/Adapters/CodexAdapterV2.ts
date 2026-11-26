@@ -122,6 +122,7 @@ import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@patchy-desktop/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import { PATCHY_MCP_SERVER_NAME, patchyMcpServer } from "../../patchy/PatchyConnection.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -982,6 +983,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               model: input.modelSelection.model,
               reasoningEffort: effort ?? undefined,
               agentFeedback: input.agentFeedback ?? "off",
+              cwd: input.runtimePolicy.cwd,
             },
             {
               browser: input.browserToolsAvailable ?? true,
@@ -1768,8 +1770,22 @@ function codexThreadRuntimeParams(input: {
               omit_tools_from: ["code_mode", "deferred"],
             },
           }),
+      // Patchy: Patchy MCP in every thread, replacing any same-named server from the user's config.
+      ...patchyCodexMcpConfig(),
     },
   };
+}
+
+function patchyCodexMcpConfig(): Readonly<Record<string, Schema.Json>> {
+  const patchy = patchyMcpServer();
+  return patchy === undefined
+    ? {}
+    : {
+        [`mcp_servers.${PATCHY_MCP_SERVER_NAME}`]: {
+          url: patchy.url,
+          http_headers: { Authorization: patchy.authorizationHeader },
+        },
+      };
 }
 
 const decodeCodexResumeMetadata = Schema.decodeUnknownEffect(

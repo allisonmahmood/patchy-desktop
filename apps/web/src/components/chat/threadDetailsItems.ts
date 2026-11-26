@@ -36,7 +36,19 @@ type ThreadDetailsItem = (typeof THREAD_DETAILS_ITEMS)[number];
 type ThreadDetailsItemSettings = Pick<
   ClientSettings,
   "threadDetailsItems" | "threadDetailsUsageEnabled"
->;
+> &
+  Partial<Pick<ClientSettings, "patchyDeveloperMode">>;
+
+// Patchy: outside developer mode, the code and source-control items stay hidden.
+const PATCHY_DEVELOPER_ITEMS: ReadonlySet<string> = new Set([
+  "environment",
+  "openIn",
+  "scripts",
+  "branch",
+  "gitActions",
+  "changes",
+  "servers",
+]);
 
 // People who turned on the retired Labs toggle keep Usage and Context until they change them here.
 function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSettings) {
@@ -51,7 +63,9 @@ export function resolveThreadDetailsVisibility(
   return Object.fromEntries(
     THREAD_DETAILS_ITEMS.map((item) => [
       item.id,
-      settings.threadDetailsItems[item.id] ?? defaultVisible(item, settings),
+      settings.patchyDeveloperMode === false && PATCHY_DEVELOPER_ITEMS.has(item.id)
+        ? false
+        : (settings.threadDetailsItems[item.id] ?? defaultVisible(item, settings)),
     ]),
   ) as Record<ThreadDetailsItemId, boolean>;
 }

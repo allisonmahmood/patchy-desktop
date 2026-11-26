@@ -4,6 +4,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@patchy-desktop/contracts";
+import { isPatchProjectRoot, useDeveloperMode, usePatchyStatus } from "~/patchy/patchyState";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
@@ -86,6 +87,10 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  // Patchy: outside developer mode the breadcrumb is the conversation's title, after its patch's
+  // name when it belongs to one.
+  const patchyDeveloperMode = useDeveloperMode();
+  const patchyProjectsFolder = usePatchyStatus()?.projectsFolder ?? null;
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -263,7 +268,9 @@ export const ChatHeader = memo(function ChatHeader({
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
-        {activeProject ? (
+        {activeProject &&
+        (patchyDeveloperMode ||
+          isPatchProjectRoot(activeProject.workspaceRoot, patchyProjectsFolder)) ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
               <SharedTooltipTrigger

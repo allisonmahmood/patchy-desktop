@@ -39,9 +39,13 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    // Patchy: a run with its own home gets its own Chromium profile (cookies, storage) too.
+    // @effect-diagnostics-next-line processEnvInEffect:off -- read once at startup, like the home
+    const patchyUserData = process.env.PATCHY_DESKTOP_USER_DATA?.trim();
+    if (patchyUserData) return patchyUserData;
     const names = input.isDevelopment
-      ? { current: "patchy-desktop-dev", legacy: "Patchy (Dev)" }
-      : { current: "patchy-desktop", legacy: "Patchy (Alpha)" };
+      ? { current: "patchy-desktop-dev", legacy: "Patchy (Dev legacy)" }
+      : { current: "patchy-desktop", legacy: "Patchy (Legacy)" };
     const destinationPath = path.join(input.appDataDirectory, names.current);
     const legacyPath = path.join(input.appDataDirectory, names.legacy);
     const inspect = (resourcePath: string) =>

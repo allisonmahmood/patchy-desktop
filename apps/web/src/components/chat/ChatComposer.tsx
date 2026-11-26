@@ -94,6 +94,7 @@ import {
   replaceTextRange,
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
@@ -533,6 +534,8 @@ const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 
 export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps) {
+  // Patchy: the plain shell invites building as well as asking.
+  const patchyDeveloperMode = useDeveloperMode();
   const gt = useGT();
   const m = useMessages();
   const {
@@ -3992,7 +3995,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt("Choose a project above to start a thread")
                             : showProviderUnavailable
                               ? gt("Enable a provider in Settings to send a message")
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredPromptSuggestion ??
+                                (patchyDeveloperMode
+                                  ? m(DEFAULT_COMPOSER_PLACEHOLDER)
+                                  : "Ask, or describe a tool to build"))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (

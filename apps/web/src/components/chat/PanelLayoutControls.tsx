@@ -5,6 +5,7 @@ import {
   Maximize2Icon,
   Minimize2Icon,
 } from "lucide-react";
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 
@@ -58,6 +59,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   onToggleThreadPanel,
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
+  // Patchy: the terminal toggle belongs to developer mode.
+  const patchyDeveloperMode = useDeveloperMode();
   const gt = useGT();
   const threadPanelToggle = (
     <Toggle
@@ -95,7 +98,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       data-panel-layout-controls
     >
       {showThreadPanelControl ? threadPanelControl : null}
-      {showTerminalControl ? (
+      {showTerminalControl && patchyDeveloperMode ? (
         <SharedTooltipTrigger
           render={<span className="flex shrink-0" />}
           label={

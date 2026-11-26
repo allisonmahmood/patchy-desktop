@@ -29,6 +29,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
+import { revealPatchyPageBeside } from "~/patchy/revealPatchyPage";
 
 /**
  * Shows browsers an agent or another client revealed for a thread: floating
@@ -41,6 +42,8 @@ export function revealServerTabs(
 ): void {
   if (!readEnvironmentSupportsServerBrowser(threadRef.environmentId)) return;
   for (const session of sessions) {
+    // Patchy: a Patchy page the agent opens sits beside the conversation, not floating over it.
+    if (revealPatchyPageBeside(threadRef, session)) continue;
     const force = session.revealRequest?.force === true;
     if (!options.autoShowFloatingPreview && !force) continue;
     const surface = useRightPanelStore

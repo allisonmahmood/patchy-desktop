@@ -1,3 +1,4 @@
+import { patchyListPatches, patchyStatus } from "./patchy/PatchyRpc.ts";
 import { GitCommandError, OrchestrationDispatchCommandError } from "@patchy-desktop/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -2489,6 +2490,9 @@ export const layerWsRpc = (
             workspaceSnapshotsOnDemand: false,
             deferNetworkDiscovery: false,
           }),
+        // Patchy prototype
+        [WS_METHODS.patchyStatus]: (_input) => patchyStatus,
+        [WS_METHODS.patchyListPatches]: (input) => patchyListPatches(input),
         [WS_METHODS.serverSearchAcpRegistry]: (input) =>
           acpRegistryCatalog
             .search(input)

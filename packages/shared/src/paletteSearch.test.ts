@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { WORKTREE_BRANCH_PREFIX } from "./git.ts";
+
 import {
   findSearchTokenRanges,
   foldSearchQuery,
@@ -212,7 +214,7 @@ describe("scoreThreadSearch", () => {
       rankTitles("patchy-desktop connect", [
         thread("Diagnose Connect provisioning failures", {
           ...busy,
-          branch: "patchy/diagnose-connect",
+          branch: `${WORKTREE_BRANCH_PREFIX}/diagnose-connect`,
           projectTitle: "patchy-desktop",
         }),
         thread("Remote access Tunnel Lifecycle Review", { projectTitle: "patchy-desktop" }),
@@ -323,7 +325,7 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
 
   it("says which field matched when the title does not", () => {
     const subject = thread("Trim model lists", {
-      branch: "patchy/cleanup-payloads",
+      branch: `${WORKTREE_BRANCH_PREFIX}/cleanup-payloads`,
       pullRequests: [{ number: 22889, title: "Smaller MCP payloads" }],
     });
     for (const query of ["#22889", "pr 22889", "pr22889", "pull request #22889"]) {
@@ -343,14 +345,14 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
     });
     expect(scoreThreadSearch("trim", subject, NOW)?.explain?.()).toBeUndefined();
     // Nor is it in the flat patchy-desktop-<hex> form used when a `patchy-desktop` branch blocks nested refs.
-    const flat = thread("Add search", { branch: "patchy-desktop-abcd1234" });
-    expect(scoreThreadSearch("patchy-desktop", flat, NOW)).toBeNull();
-    expect(scoreThreadSearch("patchy-desktop connect", flat, NOW)).toBeNull();
+    const flat = thread("Add search", { branch: `${WORKTREE_BRANCH_PREFIX}-abcd1234` });
+    expect(scoreThreadSearch(WORKTREE_BRANCH_PREFIX, flat, NOW)).toBeNull();
+    expect(scoreThreadSearch(`${WORKTREE_BRANCH_PREFIX} connect`, flat, NOW)).toBeNull();
     expect(scoreThreadSearch("abcd1234", flat, NOW)).not.toBeNull();
     for (const query of [
-      "patchy-desktop-abcd",
-      "patchy-desktop-abcd1234 connect",
-      "connect patchy-desktop-abcd1234",
+      `${WORKTREE_BRANCH_PREFIX}-abcd`,
+      `${WORKTREE_BRANCH_PREFIX}-abcd1234 connect`,
+      `connect ${WORKTREE_BRANCH_PREFIX}-abcd1234`,
     ]) {
       expect(scoreThreadSearch(query, { ...flat, projectTitle: "connect" }, NOW)).not.toBeNull();
     }

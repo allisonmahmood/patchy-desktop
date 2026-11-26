@@ -23,6 +23,8 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 
 interface Props {
+  /** Patchy: a Patchy page shows the reduced Patchy header instead. */
+  hidden?: boolean;
   url: string;
   loading: boolean;
   canGoBack: boolean;
@@ -54,6 +56,7 @@ interface Props {
 const NOOP = () => {};
 
 export function PreviewChromeRow({
+  hidden = false,
   url,
   loading,
   canGoBack,
@@ -92,6 +95,7 @@ export function PreviewChromeRow({
     inputRef.current?.blur();
   };
 
+  if (hidden) return null;
   return (
     <div className="relative">
       <form

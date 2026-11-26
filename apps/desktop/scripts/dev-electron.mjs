@@ -116,9 +116,11 @@ function startApp() {
     return;
   }
 
-  const electronArgs = remoteDebuggingPort
-    ? [`--remote-debugging-port=${remoteDebuggingPort}`]
-    : [];
+  const electronArgs = [
+    ...(remoteDebuggingPort ? [`--remote-debugging-port=${remoteDebuggingPort}`] : []),
+    // Patchy prototype: extra Chromium switches for a dev run (scripts/patchy-dev.sh passes them).
+    ...(process.env.PATCHY_DESKTOP_ELECTRON_FLAGS?.trim().split(/\s+/).filter(Boolean) ?? []),
+  ];
   const launchArgs = devProtocolClient
     ? electronArgs
     : [...electronArgs, `--patchy-desktop-dev-root=${desktopDir}`, "dist-electron/main.cjs"];

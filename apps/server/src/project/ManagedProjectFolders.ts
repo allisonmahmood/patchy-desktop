@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import { patchyProjectsFolder, readPatchyConnection } from "../patchy/PatchyConnection.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -390,7 +391,12 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const namedProjectsRoot = path.resolve(config.baseDir, "projects");
+  // Patchy: while connected, a named project is a patch: an empty folder in the projects folder,
+  // left for `patchy init` to fill (it refuses a folder with anything in it).
+  const patchyProjects = readPatchyConnection() !== undefined;
+  const namedProjectsRoot = patchyProjects
+    ? patchyProjectsFolder()
+    : path.resolve(config.baseDir, "projects");
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,
@@ -402,7 +408,10 @@ const make = Effect.gen(function* () {
           (cause) => new NamedProjectFolderError({ folder: namedProjectsRoot, cause }),
         ),
       );
-    const folderName = newProjectFolderName(name);
+    // Patchy: patch names are at most 32 characters, and init names the patch after its folder.
+    const folderName = patchyProjects
+      ? newProjectFolderName(name).slice(0, 32).replace(/-+$/, "")
+      : newProjectFolderName(name);
     const claimed = yield* claimFreeFolder(
       (attempt) =>
         Effect.succeed(
@@ -474,7 +483,7 @@ const make = Effect.gen(function* () {
     const workspaceRoot = yield* claimNamedFolder(input.name);
     const removeFolder = fileSystem.remove(workspaceRoot, { recursive: true }).pipe(Effect.ignore);
     const prepared = yield* Effect.all([
-      scaffoldRepository(workspaceRoot, input.name).pipe(
+      (patchyProjects ? Effect.undefined : scaffoldRepository(workspaceRoot, input.name)).pipe(
         Effect.mapError((cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause })),
       ),
       random

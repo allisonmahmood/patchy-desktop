@@ -232,6 +232,7 @@ import {
   PATCHY_DESKTOP_ORCHESTRATION_INSTRUCTIONS,
 } from "@patchy-desktop/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
+import { PATCHY_MCP_SERVER_NAME, patchyMcpServer } from "../../patchy/PatchyConnection.ts";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -2924,8 +2925,16 @@ export function claudeMcpQueryOverrides(input: {
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_PATCHY_DESKTOP_MCP_ALLOWED_TOOLS
     : [CLAUDE_PATCHY_DESKTOP_MCP_TOOL_WILDCARD];
+  // Patchy: Patchy MCP rides beside Patchy's server in every session, its tools pre-approved.
+  const patchy = patchyMcpServer();
   return {
-    allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
+    allowedTools: Array.from(
+      new Set([
+        ...(input.allowedTools ?? []),
+        ...mcpAllowedTools,
+        ...(patchy === undefined ? [] : [`mcp__${PATCHY_MCP_SERVER_NAME}__*`]),
+      ]),
+    ),
     mcpServers: {
       [CLAUDE_PATCHY_DESKTOP_MCP_SERVER]: {
         type: "http",
@@ -2935,6 +2944,15 @@ export function claudeMcpQueryOverrides(input: {
         },
         timeout: CLAUDE_PATCHY_DESKTOP_MCP_TOOL_TIMEOUT_MS,
       },
+      ...(patchy === undefined
+        ? {}
+        : {
+            [PATCHY_MCP_SERVER_NAME]: {
+              type: "http" as const,
+              url: patchy.url,
+              headers: { Authorization: patchy.authorizationHeader },
+            },
+          }),
     },
   };
 }

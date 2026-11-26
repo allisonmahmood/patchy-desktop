@@ -190,6 +190,10 @@
     "./server/usageLimits": {
       "types": "./src/server/usageLimits.ts",
       "import": "./src/server/usageLimits.ts"
+    },
+    "./server/patchyInstructions": {
+      "types": "./src/server/patchyInstructions.ts",
+      "import": "./src/server/patchyInstructions.ts"
     }
   },
   "scripts": {

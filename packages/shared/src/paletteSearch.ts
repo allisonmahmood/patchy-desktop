@@ -1103,9 +1103,10 @@ export interface SearchMatchHint {
   readonly ranges: ReadonlyArray<SearchRange>;
 }
 
-// Most threads' branches start with the app's own worktree prefix ("patchy-desktop/", and
-// "patchy-desktop/" before it, "patchy-desktop-<hex>" when a "patchy-desktop" branch blocks nested refs), so
-// "patchy-desktop connect" would match nearly every thread.
+// Most threads' branches start with the app's own worktree prefix
+// (WORKTREE_BRANCH_PREFIX + "/", an older "patchy-desktop/", or the flat "<prefix>-<hex>" form
+// used when a "<prefix>" branch blocks nested refs), so searching for the prefix
+// would match nearly every thread.
 // Only before more text, so typing "patchy-desktop/" does not empty the list for a keystroke.
 const WORKTREE_BRANCH_PREFIX_PATTERN = new RegExp(
   `^(?:(?:${WORKTREE_BRANCH_PREFIX}|patchyDesktop)/(?=\\S)|${WORKTREE_BRANCH_PREFIX}-(?=[0-9a-f]{8}$))`,

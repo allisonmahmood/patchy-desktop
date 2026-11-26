@@ -1,3 +1,4 @@
+import { isPatchProjectRoot, useDeveloperMode, usePatchyStatus } from "~/patchy/patchyState";
 import type { DraftId } from "~/composerDraftStore";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { resolveEnvironmentMachineKind, type ScopedProjectRef } from "@patchy-desktop/contracts";
@@ -64,6 +65,9 @@ export function DraftHeroHeadline({
   activeProjectTitle,
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
+  // Patchy: outside developer mode a new chat has no project to pick; a patch's chat names it.
+  const patchyDeveloperMode = useDeveloperMode();
+  const patchyProjectsFolder = usePatchyStatus()?.projectsFolder ?? null;
   const projects = useProjects();
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -334,6 +338,19 @@ export function DraftHeroHeadline({
         {noProjectShortcut ? <TooltipPopup side="bottom">{noProjectShortcut}</TooltipPopup> : null}
       </Tooltip>
     ) : null;
+
+  if (!patchyDeveloperMode) {
+    const patchName =
+      activeProject !== null &&
+      isPatchProjectRoot(activeProject.workspaceRoot, patchyProjectsFolder)
+        ? (activeProjectTitle ?? activeProject.title)
+        : null;
+    return (
+      <h1 className="mx-auto w-full max-w-5xl text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
+        {patchName === null ? "What should we work on?" : `What should ${patchName} do?`}
+      </h1>
+    );
+  }
 
   if (isScratchDraft && isTriageDraftPrompt) {
     const environment = environments.find(

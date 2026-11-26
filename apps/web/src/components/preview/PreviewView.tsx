@@ -77,6 +77,8 @@ import { closePreviewSession } from "./closePreviewSession";
 import { openPreviewSession } from "./openPreviewSession";
 import { showPreviewPopup } from "./showPreviewPopup";
 import { PreviewChromeRow } from "./PreviewChromeRow";
+import { PatchyPageHeader } from "~/patchy/PatchyPageHeader";
+import { usePatchyPageTitle } from "~/patchy/patchyState";
 import { PreviewEmptyState } from "./PreviewEmptyState";
 import { PreviewMoreMenu, type PreviewMoreMenuActions } from "./PreviewMoreMenu";
 import { commitBrowserViewportChange } from "~/browser/browserViewportActions";
@@ -258,6 +260,8 @@ export function PreviewView({
       : undefined;
   const navStatus = desktopNavStatus ?? snapshot?.navStatus ?? { _tag: "Idle" as const };
   const url = navStatus._tag === "Idle" ? "" : navStatus.url;
+  // Patchy: Patchy pages get a reduced header instead of the browser toolbar.
+  const patchyTitle = usePatchyPageTitle(url);
   const loading = desktopOverlay?.loading ?? navStatus._tag === "Loading";
   const canGoBack = desktopOverlay?.canGoBack ?? snapshot?.canGoBack ?? false;
   const canGoForward = desktopOverlay?.canGoForward ?? snapshot?.canGoForward ?? false;
@@ -1005,7 +1009,20 @@ export function PreviewView({
           keybindings={keybindings}
         />
       ) : null}
+      {patchyTitle !== null ? (
+        <PatchyPageHeader
+          title={patchyTitle}
+          onReload={handleRefresh}
+          onOpenInBrowser={tabId ? handleOpenInBrowser : undefined}
+          onClose={
+            tabId
+              ? () => void closePreviewSession({ closePreview, snapshot, tabId, threadRef })
+              : undefined
+          }
+        />
+      ) : null}
       <PreviewChromeRow
+        hidden={patchyTitle !== null}
         url={url}
         loading={loading || serverStreamPending}
         canGoBack={canGoBack && !serverInputDisabled}

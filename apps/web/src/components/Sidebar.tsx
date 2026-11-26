@@ -262,6 +262,8 @@ import {
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { PatchySidebarTools } from "~/patchy/PatchySidebarTools";
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -930,6 +932,8 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 }
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
+  // Patchy: outside developer mode, conversations are slim one-line rows.
+  const patchyDeveloperMode = useDeveloperMode();
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -3511,7 +3515,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
                       const isCard =
-                        section === "active" || section === "pinned" || section === "working";
+                        patchyDeveloperMode &&
+                        (section === "active" || section === "pinned" || section === "working");
                       const rowVariant = folderRow
                         ? folderRowsMultiline
                           ? "folder-multiline"
@@ -3803,6 +3808,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      {/* Patchy: the company's tools above the footer. */}
+      <PatchySidebarTools />
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

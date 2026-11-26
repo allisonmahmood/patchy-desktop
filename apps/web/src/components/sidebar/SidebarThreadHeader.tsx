@@ -1,5 +1,8 @@
+import { requestNewPatch } from "~/patchy/PatchyNewPatchDialog";
+import { useDeveloperMode, usePatchyStatus } from "~/patchy/patchyState";
+import { useStartPatchyChat } from "~/patchy/startPatchyChat";
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { SearchIcon, SquarePenIcon, SquarePlusIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -49,6 +52,10 @@ export function SidebarThreadHeader({
   onClearSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
+  // Patchy: outside developer mode, New chat starts a no-project conversation at once.
+  const patchyDeveloperMode = useDeveloperMode();
+  const startPatchyChat = useStartPatchyChat();
+  const patchyConnected = usePatchyStatus()?.connected === true;
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
@@ -97,11 +104,17 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        {hasProjects ? projectScope : null}
+        {hasProjects && patchyDeveloperMode ? projectScope : null}
+        {/* Patchy: New patch sits beside New chat outside developer mode. */}
+        {patchyConnected && !patchyDeveloperMode ? (
+          <SidebarHeaderIconButton label="New patch" onClick={requestNewPatch}>
+            <SquarePlusIcon />
+          </SidebarHeaderIconButton>
+        ) : null}
         <SidebarHeaderIconButton
-          label={gt("New thread")}
+          label={patchyDeveloperMode ? gt("New thread") : "New chat"}
           tooltip={
-            showNewThreadInProjectHint ? (
+            showNewThreadInProjectHint && patchyDeveloperMode ? (
               <span className="flex flex-col gap-0.5">
                 <span>{newThreadLabel}</span>
                 <span className="text-muted-foreground">
@@ -112,12 +125,14 @@ export function SidebarThreadHeader({
                     : gt("New thread in current project: Shift+click")}
                 </span>
               </span>
-            ) : (
+            ) : patchyDeveloperMode ? (
               newThreadLabel
+            ) : (
+              "New chat"
             )
           }
-          disabled={newThreadDisabled}
-          onClick={onNewThread}
+          disabled={newThreadDisabled && patchyDeveloperMode}
+          onClick={patchyDeveloperMode ? onNewThread : () => void startPatchyChat()}
         >
           <SquarePenIcon />
         </SidebarHeaderIconButton>

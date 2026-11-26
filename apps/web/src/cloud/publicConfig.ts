@@ -95,6 +95,8 @@ export function resolveRelayTracingConfig() {
 }
 
 export function hasCloudPublicConfig(): boolean {
+  // Patchy: Remote access (relay, phone, Patchy accounts) is off unless explicitly re-enabled.
+  if (import.meta.env.VITE_PATCHY_ALLOW_REMOTE_ACCESS !== "1") return false;
   const config = resolveCloudPublicConfig();
   if (!config.clerkPublishableKey || !config.clerkJwtTemplate || !config.relayUrl) {
     return false;

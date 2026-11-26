@@ -11,6 +11,7 @@ import * as Result from "effect/Result";
 
 import { foldLatinDiacritics } from "./path.ts";
 
+// Patchy: worktree branches are patchy/<hex> (patchy-<hex> when a "patchy" branch blocks nested refs).
 export const WORKTREE_BRANCH_PREFIX = "patchy";
 const TEMP_WORKTREE_HEX_TOKEN = "[0-9a-f]{8}";
 const TEMP_WORKTREE_UUID_V4_TOKEN =

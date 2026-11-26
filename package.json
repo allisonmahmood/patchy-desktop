@@ -10,6 +10,8 @@
     "dev:server": "node scripts/dev-runner.ts dev:server",
     "dev:web": "node scripts/dev-runner.ts dev:web",
     "dev:desktop": "node scripts/dev-runner.ts dev:desktop",
+    "patchy:desktop": "bash scripts/patchy-dev.sh desktop",
+    "patchy:web": "bash scripts/patchy-dev.sh web",
     "migrate-dev-db": "node apps/server/scripts/migrate-dev-db.ts",
     "start": "vp run --filter patchy-desktop start",
     "start:desktop": "vp run --filter @patchy-desktop/desktop start",

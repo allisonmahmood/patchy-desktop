@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "Patchy (Dev)" : "Patchy (Beta)";
+const APP_DISPLAY_NAME = isDevelopment ? "Patchy (Dev)" : "Patchy";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.patchyhq.patchydesktop.dev.${devBundleIdSuffix || "local"}`
   : "com.patchyhq.patchydesktop";

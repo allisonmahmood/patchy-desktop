@@ -1,3 +1,4 @@
+import { isPatchProjectRoot, useDeveloperMode, usePatchyStatus } from "~/patchy/patchyState";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
@@ -706,6 +707,16 @@ function ThreadRenameInput(props: {
 }
 
 const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+  // Patchy: outside developer mode a row is its title and time: no project, machine, branch or PR,
+  // except the patch a conversation belongs to, named quietly after its title.
+  const patchyDeveloperMode = useDeveloperMode();
+  const patchyProjectsFolder = usePatchyStatus()?.projectsFolder ?? null;
+  const patchName =
+    !patchyDeveloperMode &&
+    props.project &&
+    isPatchProjectRoot(props.project.workspaceRoot, patchyProjectsFolder)
+      ? (props.projectDisplayName ?? props.project.title)
+      : null;
   const gt = useGT();
   const messages = useMessages();
   const {
@@ -1286,11 +1297,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const diff = latestRunDiff(thread);
   // Only the trailing icons would remain, so the row moves them to the title line instead.
   const metaLineEmpty =
-    props.environmentLabel === null &&
-    prBadge === null &&
-    issueBadge === null &&
-    diff === null &&
-    runningTerminalIds.length === 0;
+    !patchyDeveloperMode ||
+    (props.environmentLabel === null &&
+      prBadge === null &&
+      issueBadge === null &&
+      diff === null &&
+      runningTerminalIds.length === 0);
   const metaLine = metaLineEmpty ? null : (
     <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-secondary-label text-xs">
       {props.environmentLabel !== null ? (
@@ -1397,6 +1409,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             )}
             {draftIndicator}
             {title}
+            {patchName !== null ? (
+              <span className="max-w-[45%] shrink-0 truncate text-secondary-label text-xs">
+                {patchName}
+              </span>
+            ) : null}
             {multiline ? titleLineIcons : null}
             {pinIndicator}
             {multiline ? null : terminalStatusIcon}
@@ -1595,13 +1612,13 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             {draftIndicator}
-            {props.project ? (
+            {props.project && patchyDeveloperMode ? (
               <ProjectFavicon project={props.project} className="size-4 shrink-0" />
             ) : null}
             {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
             {pinIndicator}
-            {props.projectDisplayName ? (
+            {props.projectDisplayName && patchyDeveloperMode ? (
               <span
                 className={cn("min-w-0 flex-1 truncate font-normal text-secondary-label text-xs")}
               >

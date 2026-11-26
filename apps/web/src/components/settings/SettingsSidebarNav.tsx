@@ -33,6 +33,8 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
+import { patchySettingsNavGroups } from "~/patchy/PatchyDeveloperModeSection";
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { resolveEventKeys } from "@patchy-desktop/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -148,7 +150,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
+  // Patchy: code settings pages show only in developer mode.
+  const navGroups = patchySettingsNavGroups(
+    settingsNavGroups(useHasSecretProvidersEnvironment()),
+    useDeveloperMode(),
+  );
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;

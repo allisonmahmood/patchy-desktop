@@ -1,3 +1,4 @@
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
@@ -478,6 +479,8 @@ const ignoreComposerFocus = () => {};
 
 export default function ChatView(props: ChatViewProps) {
   const gt = useGT();
+  // Patchy: outside developer mode, no branch toolbar or terminal drawers.
+  const patchyDeveloperMode = useDeveloperMode();
   const messages = useMessages();
   const {
     environmentId,
@@ -1924,6 +1927,7 @@ export default function ChatView(props: ChatViewProps) {
           reportedModelSelection,
         );
   const showComposerContextStrip =
+    patchyDeveloperMode &&
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
@@ -3523,7 +3527,7 @@ export default function ChatView(props: ChatViewProps) {
   const panelToggleControls = (
     <PanelLayoutControls
       {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      showThreadPanelControl={patchyDeveloperMode && !inlineRightPanelOwnsTitleBar}
     />
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
@@ -3596,7 +3600,7 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
-            {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+            {inlineRightPanelOwnsTitleBar && patchyDeveloperMode ? threadPanelHeaderControl : null}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
@@ -4224,7 +4228,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded ? null : (
+        {embedded || !patchyDeveloperMode ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}

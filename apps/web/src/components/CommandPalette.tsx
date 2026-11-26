@@ -137,6 +137,8 @@ import { useScratchProject } from "../hooks/useScratchProject";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
+import { Kbd, KbdGroup } from "./ui/kbd";
+import { usePatchyPaletteGroup, withPatchyPaletteGroup } from "~/patchy/PatchyPaletteGroup";
 import { useNewProject } from "../hooks/useNewProject";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -575,6 +577,8 @@ function OpenCommandPaletteDialog(props: {
     activeThread: activeThread ?? null,
     query: deferredQuery,
   });
+  // Patchy: New chat, New patch, the company's patches and All patches lead the palette.
+  const patchyGroup = usePatchyPaletteGroup(deferredQuery);
   const currentView = viewStack.at(-1)?.view ?? null;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
   const [browseGeneration, setBrowseGeneration] = useState(0);
@@ -1902,7 +1906,10 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
+  const rootGroups = withPatchyPaletteGroup(
+    patchyGroup,
+    buildRootGroups({ actionItems, recentThreadItems }, messages),
+  );
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
   const activeGroups =
@@ -2617,7 +2624,10 @@ function OpenCommandPaletteDialog(props: {
     newProjectFlow !== null
       ? gt("Project name")
       : (remoteProjectInputPlaceholder(addProjectCloneFlow, messages) ??
-        getCommandPaletteInputPlaceholder(paletteMode, messages));
+        // Patchy: the root search names what it finds first.
+        (patchyGroup !== null && paletteMode === "root"
+          ? "Search patches, chats and commands…"
+          : getCommandPaletteInputPlaceholder(paletteMode, messages)));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
   const hasHighlightedBrowseItem = highlightedItemValue?.startsWith("browse:") ?? false;
   const canWriteSourceControl = useEnvironmentScope(
@@ -2802,6 +2812,27 @@ function OpenCommandPaletteDialog(props: {
         void handleAddProject(resolvedAddProjectPath);
       }
       return;
+    }
+
+    // Patchy: the primary modifier with Enter runs a row's alternate action (a patch full-window).
+    if (
+      event.key === "Enter" &&
+      isPrimaryModifierPressed(event) &&
+      !event.nativeEvent.isComposing
+    ) {
+      const highlightedItem = findHighlightedCommandPaletteItem(
+        displayedGroups,
+        highlightedItemValue ??
+          (autoHighlightsFirstRow ? (resultRows.itemValues[0] ?? null) : null),
+      );
+      if (highlightedItem?.kind === "action" && highlightedItem.runAlternate) {
+        (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        void highlightedItem.runAlternate();
+        return;
+      }
     }
 
     if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
@@ -3095,6 +3126,11 @@ function OpenCommandPaletteDialog(props: {
           ? gt("Select")
           : undefined;
 
+  // Patchy: a row with an alternate action (a patch) says how to open it full-window.
+  const highlightedAlternate = findHighlightedCommandPaletteItem(
+    displayedGroups,
+    highlightedItemValue ?? (autoHighlightsFirstRow ? (resultRows.itemValues[0] ?? null) : null),
+  );
   const footerTrailing = canOpenProjectFromFileManager ? (
     <CommandFooterAction
       disabled={isPickingProjectFolder}
@@ -3104,6 +3140,12 @@ function OpenCommandPaletteDialog(props: {
     >
       {gt("Open in {app}", { app: fileManagerName })}
     </CommandFooterAction>
+  ) : highlightedAlternate?.kind === "action" && highlightedAlternate.runAlternate ? (
+    <KbdGroup>
+      <Kbd>{submitModifierLabel}</Kbd>
+      <Kbd>Enter</Kbd>
+      <span>Full window</span>
+    </KbdGroup>
   ) : isThreadSearchPending && !isLinkedThreadSearch && !isBrowsing ? (
     // In the footer, so the list keeps its height while message results may
     // still arrive below it.

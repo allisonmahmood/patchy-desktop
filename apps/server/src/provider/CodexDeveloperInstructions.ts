@@ -34,6 +34,8 @@ const toolInstructions = (availability: boolean | PatchyDesktopToolAvailability)
 
 export interface CodexRuntimeInfo {
   readonly agentFeedback?: AgentFeedbackMode;
+  /** Patchy: the working folder, for the Patchy instructions. */
+  readonly cwd?: string | null;
   readonly model: string;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;

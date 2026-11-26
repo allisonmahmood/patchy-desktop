@@ -1,6 +1,7 @@
 import type { AgentFeedbackMode } from "@patchy-desktop/contracts";
 
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
+import { getPatchyInstructions } from "./patchyInstructions.ts";
 
 /** None while agent feedback is off, so users who never opt in pay no context for it. */
 export const AGENT_FEEDBACK_INSTRUCTIONS = {
@@ -26,6 +27,8 @@ export function buildRuntimeInstructions(runtime: {
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Patchy: the working folder, for harnesses that pass it without a runtime policy. */
+  readonly cwd?: string | null | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -44,7 +47,12 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  const patchy = getPatchyInstructions(runtime.runtimePolicy?.cwd ?? runtime.cwd ?? null);
+  return [
+    linked + feedback,
+    ...(workspace === "" ? [] : [workspace]),
+    ...(patchy ? [patchy] : []),
+  ].join("\n\n");
 }
 
 function toSingleLine(value: string): string {

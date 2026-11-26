@@ -101,6 +101,8 @@ import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { CodexSetupSection } from "../settings/CodexSetupSection";
+import { PatchyWelcomeSection } from "~/patchy/PatchyWelcomeSection";
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -133,6 +135,7 @@ export function WelcomePage({
   readonly environmentId: EnvironmentId;
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
 }) {
+  const patchyDeveloperMode = useDeveloperMode();
   const { environments } = useEnvironments();
   const gt = useGT();
   const label =
@@ -255,7 +258,8 @@ export function WelcomePage({
     onDone: finish,
   });
   // Without import permission, starting simply skips the projects.
-  const selected = projectImport.canWrite ? projectImport.selected : [];
+  // Patchy: the welcome page never imports projects from agent history.
+  const selected: typeof projectImport.selected = [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
     keepChoicesRef.current = scans.some((scan) => scan.data === null);
@@ -282,15 +286,18 @@ export function WelcomePage({
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">
               <T>Welcome to Patchy</T>
             </h1>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              <T>
-                Setting up{" "}
-                <span className="text-foreground">
-                  <Var>{label}</Var>
-                </span>
-                .
-              </T>
-            </p>
+            {/* Patchy: the machine's name means nothing to someone setting up their agent. */}
+            {patchyDeveloperMode ? (
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                <T>
+                  Setting up{" "}
+                  <span className="text-foreground">
+                    <Var>{label}</Var>
+                  </span>
+                  .
+                </T>
+              </p>
+            ) : null}
             <div className="mt-10 border-t border-border/60">
               <AgentsSection
                 environmentId={environmentId}
@@ -298,12 +305,8 @@ export function WelcomePage({
                 isPrimary={isPrimary}
                 onImportSourceEnabled={() => scans[0]?.refresh()}
               />
-              <ProjectsSection
-                scan={scans[0]}
-                projectImport={projectImport}
-                isImporting={isImporting}
-              />
-              {showPhone ? <PhoneSection environmentId={environmentId} /> : null}
+              {/* Patchy: no project import or phone sections; the Patchy sign-in row instead. */}
+              <PatchyWelcomeSection />
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {agentReady ? (
