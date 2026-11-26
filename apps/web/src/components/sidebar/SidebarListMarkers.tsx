@@ -119,7 +119,12 @@ export function SidebarSectionHeader(props: {
   dragging?: boolean;
   isDropTarget?: boolean;
   toggle: { expanded: boolean; onToggle: () => void };
+  /** Patchy: no header outside developer mode; the empty marker keeps drag sections intact. */
+  plain?: boolean;
 }) {
+  if (props.plain) {
+    return <SortableSidebarMarker marker={props.marker} className="relative mx-0.5 -mb-px h-0" />;
+  }
   const shelf =
     props.marker === "working-header"
       ? "working"
