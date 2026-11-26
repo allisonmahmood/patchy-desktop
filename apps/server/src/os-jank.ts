@@ -23,6 +23,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 
+import { applyPatchyEnvironment } from "./patchy/PatchyConnection.ts";
+
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(
     `[server] ${message} ${error instanceof Error ? error.message : (error ?? "")}\n`,
@@ -95,6 +97,8 @@ function applyLoginShellEnvironment(
   ) {
     env.PATCHY_DESKTOP_FEATURE_FLAGS = shellEnvironment.PATCHY_DESKTOP_FEATURE_FLAGS;
   }
+  // Patchy: a PATH read again from the login shell keeps the Patchy CLI first.
+  applyPatchyEnvironment(env);
 }
 
 function hydratePosixPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void {

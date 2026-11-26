@@ -1,7 +1,8 @@
 // Patchy prototype: the connection to a Patchy instance, read once from the JSON file named by
 // PATCHY_DESKTOP_CONNECTION. Missing or invalid means "not connected" and every hook is a no-op.
 //
-// Hooks that use it: server startup (applyPatchyEnvironment), the Claude and Codex MCP builders
+// Hooks that use it: server startup and every later PATH rewrite (applyPatchyEnvironment, from
+// os-jank's login-shell re-read and the desktop's shell snapshot), the Claude and Codex MCP builders
 // (patchyMcpServer), the shared runtime instructions (patchyStandingInstructions, set at startup
 // through provider-core's setPatchyInstructions) and named project folders (patchyProjectsFolder).
 // @effect-diagnostics nodeBuiltinImport:off -- read once, synchronously, before any layer exists
@@ -62,7 +63,8 @@ export function isPatchyProjectFolder(folder: string): boolean {
 
 /**
  * Points every provider and terminal at Patchy: the CLI's own state, its bin first on PATH, and no
- * ambient API token (one would outrank the CLI's signed-in state).
+ * ambient API token (one would outrank the CLI's signed-in state). Idempotent: it runs again after
+ * anything that replaces PATH, or the base app's own PATH refreshes would drop the CLI.
  */
 export function applyPatchyEnvironment(env: NodeJS.ProcessEnv): void {
   const connection = readPatchyConnection();
