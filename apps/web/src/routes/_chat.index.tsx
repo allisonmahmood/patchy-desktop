@@ -21,6 +21,7 @@ import {
   useVisibleThreadShells,
 } from "../state/entities";
 import { useEnvironments } from "../state/environments";
+import { useDeveloperMode } from "~/patchy/patchyState";
 
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
@@ -45,12 +46,16 @@ function IndexDraftLanding() {
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
 
-  const mostRecentProject =
-    sortScopedProjectsForSidebar(
-      projects.filter((project) => project.archivedAt == null),
-      threads,
-      "updated_at",
-    )[0] ?? null;
+  // Patchy: outside developer mode home is a new no-project chat (NoProjectsHero starts it), never
+  // a draft in a patch's project.
+  const developerMode = useDeveloperMode();
+  const mostRecentProject = !developerMode
+    ? null
+    : (sortScopedProjectsForSidebar(
+        projects.filter((project) => project.archivedAt == null),
+        threads,
+        "updated_at",
+      )[0] ?? null);
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
