@@ -1,0 +1,8 @@
+{
+  "uuid": "snap-shot@hosted.invalid",
+  "name": "Patchy SnapShots",
+  "description": "Allows Patchy to capture the focused window, identify it for optional accessibility text, and animate it into Patchy. Disable this extension to revoke access.",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "version": 3,
+  "url": "https://source.invalid/patchy-desktop"
+}

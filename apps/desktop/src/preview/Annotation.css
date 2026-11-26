@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--patchy-desktop-font-sans);
+  --font-mono: var(--patchy-desktop-font-mono);
+  --color-background: var(--patchy-desktop-background);
+  --color-foreground: var(--patchy-desktop-foreground);
+  --color-popover: var(--patchy-desktop-popover);
+  --color-popover-foreground: var(--patchy-desktop-popover-foreground);
+  --color-primary: var(--patchy-desktop-primary);
+  --color-primary-foreground: var(--patchy-desktop-primary-foreground);
+  --color-muted: var(--patchy-desktop-muted);
+  --color-muted-foreground: var(--patchy-desktop-muted-foreground);
+  --color-accent: var(--patchy-desktop-accent);
+  --color-accent-foreground: var(--patchy-desktop-accent-foreground);
+  --color-border: var(--patchy-desktop-border);
+  --color-input: var(--patchy-desktop-input);
+  --color-ring: var(--patchy-desktop-ring);
+  --radius-sm: calc(var(--patchy-desktop-radius) - 4px);
+  --radius-md: calc(var(--patchy-desktop-radius) - 2px);
+  --radius-lg: var(--patchy-desktop-radius);
+  --radius-xl: calc(var(--patchy-desktop-radius) + 4px);
+  --radius-2xl: calc(var(--patchy-desktop-radius) + 8px);
+}
+
+:host {
+  --patchy-desktop-font-sans:
+    "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+  --patchy-desktop-font-mono:
+    "SF Mono", "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  --patchy-desktop-radius: 0.625rem;
+  --patchy-desktop-background: white;
+  --patchy-desktop-foreground: oklch(0.269 0 0);
+  --patchy-desktop-popover: white;
+  --patchy-desktop-popover-foreground: oklch(0.269 0 0);
+  --patchy-desktop-primary: oklch(0.488 0.217 264);
+  --patchy-desktop-primary-foreground: white;
+  --patchy-desktop-destructive: oklch(0.577 0.245 27.325);
+  --patchy-desktop-muted: rgb(0 0 0 / 4%);
+  --patchy-desktop-muted-foreground: oklch(0.556 0 0);
+  --patchy-desktop-accent: rgb(0 0 0 / 4%);
+  --patchy-desktop-accent-foreground: oklch(0.269 0 0);
+  --patchy-desktop-border: rgb(0 0 0 / 8%);
+  --patchy-desktop-input: rgb(0 0 0 / 10%);
+  --patchy-desktop-ring: oklch(0.488 0.217 264);
+  color: var(--patchy-desktop-foreground);
+  font-family: var(--patchy-desktop-font-sans);
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--patchy-desktop-border);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--patchy-desktop-ring) 72%, transparent);
+  outline-offset: -2px;
+}
+
+/* Utility display classes must not override the native hidden state. */
+[hidden] {
+  display: none !important;
+}

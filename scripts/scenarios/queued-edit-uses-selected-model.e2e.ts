@@ -1,0 +1,69 @@
+import { expect } from "e2e";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import { PATCHY_DESKTOP_HOME } from "../e2e.config.ts";
+import { makeState, runPromise, test, WEB } from "./patchy-desktop.ts";
+
+const SettingsJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
+const decodeSettings = Schema.decodeEffect(SettingsJson);
+const encodeSettings = Schema.encodeEffect(SettingsJson);
+
+const threadRuntimeSettings = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const settingsPath = (yield* Path.Path).join(PATCHY_DESKTOP_HOME, "userdata/settings.json");
+  const original = yield* fs.readFileString(settingsPath);
+  const settings = yield* decodeSettings(original);
+  return {
+    supervise: fs.writeFileString(
+      settingsPath,
+      yield* encodeSettings({ ...settings, defaultRuntimeMode: "approval-required" }),
+    ),
+    restore: fs.writeFileString(settingsPath, original),
+  };
+});
+
+test(
+  "A queued message runs with the model chosen while editing it",
+  WEB,
+  async ({ patchyDesktop, app, screen, browser }) => {
+    const settings = await runPromise(threadRuntimeSettings);
+    try {
+      await runPromise(settings.supervise);
+      const project = await patchyDesktop.project("demo");
+      const thread = await patchyDesktop.thread({
+        project,
+        title: "Queued model",
+        messages: ["Change the file"],
+        model: "approval",
+      });
+      const { cli } = makeState(PATCHY_DESKTOP_HOME);
+      await runPromise(cli(["thread", "send", thread.threadId, "Queued message"]));
+      await patchyDesktop.open(thread);
+      await screen.getByRole("button", "Edit queued message").tap();
+      await browser.locator("[data-chat-provider-model-picker-label]").first().tap();
+      await browser.keyboard.type("Showcase");
+      await browser.keyboard.press("Enter");
+      await browser.keyboard.press("Escape");
+      await screen.getByRole("button", "Update queued message", { exact: false }).tap();
+      await screen.getByRole("button", "Approve", { exact: true }).tap();
+      await expect
+        .poll(async () => {
+          const shown = await runPromise(cli(["thread", "show", thread.threadId, "--json"]));
+          const result = JSON.parse(shown.stdout) as {
+            thread: { model: string };
+            messages: Array<{ text: string }>;
+          };
+          return result.messages.some((message) => message.text === "Queued message")
+            ? result.thread.model
+            : null;
+        })
+        .toBe("showcase");
+      await app.screenshot("queued-model");
+    } finally {
+      await runPromise(settings.restore);
+    }
+  },
+);

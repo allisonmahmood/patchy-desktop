@@ -1,0 +1,25 @@
+{
+  "name": "@patchy-desktop/source-control-definitions",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./registry": {
+      "types": "./src/registry.ts",
+      "import": "./src/registry.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit"
+  },
+  "dependencies": {
+    "@patchy-desktop/source-control-azure-devops": "workspace:*",
+    "@patchy-desktop/source-control-bitbucket": "workspace:*",
+    "@patchy-desktop/source-control-core": "workspace:*",
+    "@patchy-desktop/source-control-cursor-origin": "workspace:*",
+    "@patchy-desktop/source-control-forgejo": "workspace:*",
+    "@patchy-desktop/source-control-gitcafe": "workspace:*",
+    "@patchy-desktop/source-control-github": "workspace:*",
+    "@patchy-desktop/source-control-gitlab": "workspace:*",
+    "@patchy-desktop/source-control-tanstack-source": "workspace:*"
+  }
+}
