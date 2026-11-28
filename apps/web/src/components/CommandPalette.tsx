@@ -2814,7 +2814,7 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
-    // Patchy: the primary modifier with Enter runs a row's alternate action (a patch full-window).
+    // Patchy: the primary modifier with Enter runs a row's alternate action (a patch beside the chat).
     if (
       event.key === "Enter" &&
       isPrimaryModifierPressed(event) &&
@@ -3126,7 +3126,7 @@ function OpenCommandPaletteDialog(props: {
           ? gt("Select")
           : undefined;
 
-  // Patchy: a row with an alternate action (a patch) says how to open it full-window.
+  // Patchy: a row with an alternate action (a patch) says how to open it beside the chat.
   const highlightedAlternate = findHighlightedCommandPaletteItem(
     displayedGroups,
     highlightedItemValue ?? (autoHighlightsFirstRow ? (resultRows.itemValues[0] ?? null) : null),
@@ -3144,7 +3144,7 @@ function OpenCommandPaletteDialog(props: {
     <KbdGroup>
       <Kbd>{submitModifierLabel}</Kbd>
       <Kbd>Enter</Kbd>
-      <span>Full window</span>
+      <span>Beside the chat</span>
     </KbdGroup>
   ) : isThreadSearchPending && !isLinkedThreadSearch && !isBrowsing ? (
     // In the footer, so the list keeps its height while message results may

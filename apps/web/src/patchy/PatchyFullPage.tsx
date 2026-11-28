@@ -1,9 +1,9 @@
-// Patchy prototype: a Patchy page full-window, used when no conversation is open (and for sign-in).
-// Electron renders it in a webview on the default browser profile's partition, the same cookie jar
-// as Patchy pages beside a chat. The browser client cannot host a signed-in page outside a chat, so
-// it offers the system browser instead.
+// Patchy prototype: a Patchy page full-window, the default way a tool opens. Electron renders it in
+// a webview on the default browser profile, the cookie jar the app signs in at startup; the page
+// waits for that sign-in, and Close returns to where the person was. The browser client cannot
+// host a signed-in page outside a chat, so it offers the system browser instead.
 import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
 import { usePreviewWebviewConfig } from "~/browser/previewWebviewConfigState";
@@ -15,7 +15,8 @@ import { readLocalApi } from "~/localApi";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { PatchyPageHeader } from "./PatchyPageHeader";
-import { usePatchyPageTitle } from "./patchyState";
+import { useOpenPatchyPage } from "./openPatchyPage";
+import { usePatchyCameFrom, usePatchyPageTitle, usePatchySession } from "./patchyState";
 
 export interface PatchyWebview extends HTMLElement {
   reload: () => void;
@@ -29,12 +30,15 @@ export function openInSystemBrowser(url: string) {
 }
 
 export function PatchyFullPage(props: { readonly url: string }) {
-  const navigate = useNavigate();
+  const router = useRouter();
+  const openPage = useOpenPatchyPage();
+  const cameFrom = usePatchyCameFrom();
+  const signingIn = usePatchySession((session) => session.state === "checking");
   const title = usePatchyPageTitle(props.url) ?? "Patchy";
   const environmentId = usePrimaryEnvironmentId();
   const webviewRef = useRef<PatchyWebview | null>(null);
   const [reloads, setReloads] = useState(0);
-  const close = () => void navigate({ to: "/" });
+  const close = () => router.history.push(cameFrom.href ?? "/");
 
   return (
     <SidebarInset role="main" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -46,10 +50,17 @@ export function PatchyFullPage(props: { readonly url: string }) {
             if (webviewRef.current) webviewRef.current.reload();
             else setReloads((count) => count + 1);
           }}
+          onBesideChat={
+            isElectron && cameFrom.threadRef !== null
+              ? () => openPage(props.url, { besideChat: true })
+              : undefined
+          }
           onOpenInBrowser={() => openInSystemBrowser(webviewRef.current?.getURL() ?? props.url)}
           onClose={close}
         />
-        {isElectron && environmentId !== null ? (
+        {isElectron && signingIn ? (
+          <div className="flex-1" />
+        ) : isElectron && environmentId !== null ? (
           <PatchyWebviewFrame
             key={`${props.url}#${reloads}`}
             environmentId={environmentId}

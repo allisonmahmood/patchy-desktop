@@ -19,6 +19,7 @@ import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { PatchyNewPatchDialogHost } from "../patchy/PatchyNewPatchDialog";
+import { PatchySessionHost } from "../patchy/PatchySessionHost";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
@@ -210,6 +211,8 @@ function RootRouteBranch() {
       <CustomSnoozeDialogHost />
       {/* Patchy: the New patch name prompt. */}
       <PatchyNewPatchDialogHost />
+      {/* Patchy: signs the app's browser profile in to Patchy. */}
+      <PatchySessionHost />
       <GuestShareDialogHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />

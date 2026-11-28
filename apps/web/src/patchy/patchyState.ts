@@ -1,9 +1,15 @@
 // Patchy prototype: the connection status, the company's patches and developer mode, for the shell.
 // Status and patches come from the primary environment's server (patchy.status, patchy.listPatches).
-import { isPatchyAddress, type PatchyPatch, type PatchyStatus } from "@patchy-desktop/contracts";
+import {
+  isPatchyAddress,
+  type PatchyPatch,
+  type PatchyStatus,
+  type ScopedThreadRef,
+} from "@patchy-desktop/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { create } from "zustand";
 
+import { isElectron } from "~/env";
 import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -44,6 +50,21 @@ export function readPatchyStatus(): PatchyStatus | null {
   );
 }
 
+/**
+ * Whether this app's own browser profile is signed in to Patchy. The app signs it in itself at
+ * startup (PatchySessionHost), so "checking" is brief; Patchy pages wait for it. The browser client
+ * has no profile of its own and starts signed out.
+ */
+export const usePatchySession = create<{
+  readonly state: "checking" | "signedIn" | "signedOut";
+}>(() => ({ state: isElectron ? "checking" : "signedOut" }));
+
+/** Where the person was when they opened a tool full-window: closing it returns there. */
+export const usePatchyCameFrom = create<{
+  readonly href: string | null;
+  readonly threadRef: ScopedThreadRef | null;
+}>(() => ({ href: null, threadRef: null }));
+
 /** The patch an address belongs to: the longest patch address it starts with. */
 export function patchForAddress(
   patches: ReadonlyArray<PatchyPatch>,
@@ -62,6 +83,12 @@ function isLoopbackAddress(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** The address when it is a page on the connected Patchy instance, else null. */
+export function usePatchyAddress(url: string): string | null {
+  const status = usePatchyStatus();
+  return url && status?.connected === true && isPatchyAddress(url, status.instanceUrl) ? url : null;
 }
 
 /** A readable title for a Patchy address beside a chat, or null when it is not a Patchy page. */

@@ -1,11 +1,11 @@
 // Patchy prototype: the company's tools in the sidebar. Tier 2 patches under Tools, tier 1 under a
-// collapsed Pages, and the portal's Home as "All patches". Clicking one opens it beside the open
-// conversation, or full-window when none is open. The list refreshes when an agent turn settles,
+// collapsed Pages, and the portal's Home as "All patches". Clicking one opens it full-window, and
+// the one that is open is marked. The list refreshes when an agent turn settles,
 // when the window regains focus and on the query's slow interval, so a patch shows up once it is
 // published; one that was not in an earlier list carries a dot until it is first opened.
 import type { PatchyPatch } from "@patchy-desktop/contracts";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
-import { useNavigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, LayoutGridIcon, LogInIcon, RotateCwIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -40,12 +40,14 @@ function SectionLabel(props: {
 function PatchRow(props: {
   readonly patch: PatchyPatch;
   readonly isNew: boolean;
+  readonly isOpen: boolean;
   readonly onOpen: (url: string) => void;
 }) {
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         size="sm"
+        isActive={props.isOpen}
         title={props.patch.description || props.patch.title}
         onClick={() => props.onOpen(props.patch.address)}
         className="text-sidebar-foreground"
@@ -81,6 +83,11 @@ export function PatchySidebarTools() {
   const patchesQuery = usePatchyPatches();
   const openPage = useOpenPatchyPage();
   const navigate = useNavigate();
+  // The address open full-window, if any.
+  const openUrl = useLocation({
+    select: (location) =>
+      location.pathname === "/patchy" ? (location.search as { url?: string }).url : undefined,
+  });
   const [pagesOpen, setPagesOpen] = useState(false);
   const unopened = usePatchySeen((state) => state.unopened);
   const patchList = patchesQuery.data;
@@ -128,11 +135,21 @@ export function PatchySidebarTools() {
       </SectionLabel>
       <SidebarMenu>
         {tools.map((patch) => (
-          <PatchRow key={patch.id} patch={patch} isNew={unopened.has(patch.id)} onOpen={openPage} />
+          <PatchRow
+            key={patch.id}
+            patch={patch}
+            isNew={unopened.has(patch.id)}
+            isOpen={openUrl === patch.address}
+            onOpen={openPage}
+          />
         ))}
         {status.homeUrl ? (
           <SidebarMenuItem>
-            <SidebarMenuButton size="sm" onClick={() => openPage(status.homeUrl!)}>
+            <SidebarMenuButton
+              size="sm"
+              isActive={openUrl === status.homeUrl}
+              onClick={() => openPage(status.homeUrl!)}
+            >
               <LayoutGridIcon />
               <span>All patches</span>
             </SidebarMenuButton>
@@ -159,6 +176,7 @@ export function PatchySidebarTools() {
                 key={patch.id}
                 patch={patch}
                 isNew={unopened.has(patch.id)}
+                isOpen={openUrl === patch.address}
                 onOpen={openPage}
               />
             ))

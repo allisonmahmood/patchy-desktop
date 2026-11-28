@@ -1,8 +1,8 @@
 // Patchy prototype: Patchy's group in the command palette, ahead of the base app's groups. With an empty
 // query: New chat, New patch…, the company's tools (tier 2) and All patches; pages (tier 1) join
-// once the person types. A patch matches by name, description or owner. Enter opens it beside the
-// conversation (full-window when none is open); the palette's primary modifier with Enter opens it
-// full-window. The patches are the list the sidebar already fetched.
+// once the person types. A patch matches by name, description or owner. Enter opens it full-window;
+// the palette's primary modifier with Enter opens it beside the open conversation. The patches are
+// the list the sidebar already fetched.
 import type { PatchyPatch } from "@patchy-desktop/contracts";
 import { LayoutGridIcon, SquarePenIcon, SquarePlusIcon } from "lucide-react";
 
@@ -38,7 +38,7 @@ export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null
       <span className="ms-auto shrink-0 ps-3 text-muted-foreground/70 text-xs">{patch.owner}</span>
     ),
     run: async () => openPage(patch.address),
-    runAlternate: async () => openPage(patch.address, { fullWindow: true }),
+    runAlternate: async () => openPage(patch.address, { besideChat: true }),
   });
 
   const items: Array<CommandPaletteActionItem> = [
@@ -71,7 +71,7 @@ export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null
             searchTerms: ["all patches", "home", "portal", "tools", "pages"],
             icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
             run: async () => openPage(status.homeUrl!),
-            runAlternate: async () => openPage(status.homeUrl!, { fullWindow: true }),
+            runAlternate: async () => openPage(status.homeUrl!, { besideChat: true }),
           },
         ]
       : []),

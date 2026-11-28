@@ -5,7 +5,7 @@ A prototype of a Patchy desktop app. It is for trying the idea, not for merging 
 You talk to your own agent (Claude or Codex, with your own subscription). The agent is already
 connected to your company's Patchy: it can use the company's tools (patches), build new ones with
 the `patchy` CLI, and open what it used or built beside the conversation. The company's tools are
-listed in the sidebar and open beside the conversation, or full-window when none is open.
+listed in the sidebar and open full-window, already signed in as you.
 
 ## Try it
 
@@ -25,11 +25,11 @@ pnpm patchy:desktop                                     # the Electron app (pnpm
 
 Five things to try:
 
-1. On the welcome page, Sign in, then Start.
+1. On the welcome page, Start. The Patchy row already says who you are, signed in.
 2. Ask "How are sales doing?". The agent reads Brightline's patches as Jordan and opens one beside
    the chat.
-3. Open a tool from the sidebar, or press Ctrl/Cmd+K and type its name; Ctrl/Cmd+Enter opens it
-   full-window.
+3. Open a tool from the sidebar, or press Ctrl/Cmd+K and type its name: it fills the window.
+   Its header switches it to beside the chat and back; Ctrl/Cmd+Enter opens it beside the chat.
 4. Click New patch (beside New chat), name it and describe the tool you want. When the preview
    looks right, say "publish it": it appears under Tools. Publishing only reaches your local
    instance.
@@ -79,7 +79,8 @@ repo, so don't commit while an agent turn you care about is running.
 ```
 
 `devSignInUrl` is optional; without it, sign-in opens `homeUrl` (a normal Clerk sign-in in
-production). In a real product, signing in to Patchy would write this file.
+production). In a real product, signing in to Patchy would happen once, in the app's own browser
+profile, and write this file.
 
 ### Screenshot helpers
 
@@ -144,19 +145,21 @@ Agent browser tools were already on by default in the base app, so `preview_open
 On: everything the base app shows.
 
 Sidebar **Tools**: tier 2 patches by readable name, "All patches" (the portal's Home), and a
-collapsed **Pages** for tier 1. Clicking one:
+collapsed **Pages** for tier 1. Clicking one opens it full-window at `/patchy?url=…`, because a
+tool is opened to be used; the open one is marked in the sidebar and Close returns to where you
+were. In Electron this is a `<webview>` on the default browser profile's partition. The browser
+client shows a fallback ("Open a conversation to see it beside it", "Open in a new tab").
 
-- with a conversation open: opens it beside the conversation as a live page with a reduced header
-  (name, reload, open in your browser, close); a second click shows the same tab. Other addresses
-  keep the normal browser toolbar;
-- with no conversation open: full-window at `/patchy?url=…`. In Electron this is a `<webview>` on
-  the default browser profile's partition. The browser client shows a fallback ("Open a
-  conversation to see it beside it", "Open in a new tab").
+A Patchy page has a reduced header (name, reload, open in your browser, close) in both views, with
+one button to switch: "Beside the chat" from the full-window view (it returns to the conversation
+you came from, with the page beside it) and "Full view" from beside the chat. Other addresses keep
+the normal browser toolbar.
 
-One cookie jar: every Patchy page, opened by the person or the agent, uses the default browser
-profile. When the agent calls `preview_open` on a Patchy address, the page appears beside the
-conversation as an automatic panel change, so focus stays in the composer. Opening one from the
-sidebar or the palette keeps the composer focused too.
+**One sign-in.** Every Patchy page, opened by the person or the agent, uses the default browser
+profile, and the app signs that profile in itself at startup (`PatchySessionHost`: an unseen view
+loads the sign-in address; a page opened in that moment waits for it). The person is never asked.
+When the agent calls `preview_open` on a Patchy address, the page appears beside the conversation
+as an automatic panel change, so focus stays in the composer.
 
 **Patches live in the projects folder.** One setting, `PATCHY_DESKTOP_PROJECTS`, default
 `~/Patchy`. While connected, the base app's named projects (`projects.createNew`) are patches: an empty
@@ -170,9 +173,9 @@ quietly on its sidebar row; the base app's project picker and grouping stay hidd
 
 **Command palette.** Patchy's group leads: New chat, New patch…, the tier 2 tools, All patches;
 then recent conversations, then the base app's actions. Pages (tier 1) join once you type; a patch
-matches by name, description or owner and shows its mark, name and owner. Enter opens it beside the
-conversation (full-window when none is open); Ctrl/Cmd+Enter opens it full-window, and the footer
-says so when a patch row is highlighted. The rows come from the list the sidebar already loaded.
+matches by name, description or owner and shows its mark, name and owner. Enter opens it full-window;
+Ctrl/Cmd+Enter opens it beside the open conversation, and the footer says so when a patch row is
+highlighted. The rows come from the list the sidebar already loaded.
 
 **The tool list follows publishes.** The sidebar refreshes the list when an agent turn settles,
 when the window regains focus and every 30 s, without flicker. A patch that was not in an earlier
@@ -187,9 +190,9 @@ included; with developer mode on, only Patchy addresses do.
 (`WORKTREE_BRANCH_PREFIX`); pull request checkouts are `patchy-desktop/pr-…`.
 
 **First open.** The welcome page says Patchy, keeps the base app's agent rows, drops the phone and
-project-import sections, and has a Patchy row ("<person> at <company>", Sign in). In Electron, Sign
-in opens the sign-in address in an embedded Patchy view on the shared profile, shows "Signed in"
-once it lands outside the sign-in page, and folds the view a moment later. The machine-name line
+project-import sections, and has a Patchy row ("<person> at <company>", "Signed in" once the app has
+signed its profile in). Only when that could not happen by itself does the row offer Sign in, which
+opens the sign-in address in an embedded Patchy view on the shared profile. The machine-name line
 ("Setting up <host>") shows only in developer mode. The auto-started new chat waits until first-run
 setup is done, so the welcome page opens on a fresh home. Outside developer mode the patch folders
 listed from the projects folder don't count as signs the home was used before; only conversations
@@ -276,7 +279,7 @@ Projects, palette and refresh (stage 4)
   two tests follow the constant)
 - `apps/web/src/components/CommandPalette.tsx`, `CommandPalette.logic.ts` Patchy's group,
   `runAlternate` on Ctrl/Cmd+Enter, placeholder, footer hint
-- `apps/web/src/routes/__root.tsx` the New patch dialog host
+- `apps/web/src/routes/__root.tsx` the New patch dialog host and the sign-in host
 - `apps/web/src/components/sidebar/SidebarThreadHeader.tsx` New patch beside New chat
 - `apps/web/src/components/sidebar/SidebarThreadRow.tsx` a patch's name on its conversations' rows
 - `apps/web/src/components/chat/ChatHeader.tsx`, `DraftHeroHeadline.tsx` a patch's chat names it

@@ -1,7 +1,7 @@
 // Patchy prototype: the reduced header a Patchy page gets instead of the browser toolbar, beside a
-// chat and full-window: the tool's name, reload, open in the system browser, close, and Publish
-// while the page is a local dev preview of a patch being built.
-import { ExternalLinkIcon, RotateCwIcon, XIcon } from "lucide-react";
+// chat and full-window: the tool's name, reload, the switch to the other of those two views, open
+// in the system browser, close, and Publish while the page is a local dev preview being built.
+import { ExternalLinkIcon, Maximize2Icon, PanelRightIcon, RotateCwIcon, XIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -11,6 +11,8 @@ import { PatchyGlyph } from "./PatchyMark";
 export function PatchyPageHeader(props: {
   readonly title: string;
   readonly onReload: () => void;
+  readonly onFullView?: (() => void) | undefined;
+  readonly onBesideChat?: (() => void) | undefined;
   readonly onOpenInBrowser?: (() => void) | undefined;
   readonly onClose?: (() => void) | undefined;
   readonly onPublish?: (() => void) | undefined;
@@ -29,6 +31,16 @@ export function PatchyPageHeader(props: {
       <HeaderIconButton label="Reload" onClick={props.onReload}>
         <RotateCwIcon />
       </HeaderIconButton>
+      {props.onFullView ? (
+        <HeaderIconButton label="Full view" onClick={props.onFullView}>
+          <Maximize2Icon />
+        </HeaderIconButton>
+      ) : null}
+      {props.onBesideChat ? (
+        <HeaderIconButton label="Beside the chat" onClick={props.onBesideChat}>
+          <PanelRightIcon />
+        </HeaderIconButton>
+      ) : null}
       {props.onOpenInBrowser ? (
         <HeaderIconButton label="Open in your browser" onClick={props.onOpenInBrowser}>
           <ExternalLinkIcon />

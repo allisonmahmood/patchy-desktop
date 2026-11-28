@@ -1,5 +1,6 @@
 // Patchy prototype: the welcome page's Patchy row. Shows who this app acts for and at which
-// company, and signs this app's browser profile in to Patchy so its pages open signed in.
+// company, and that the app has signed its browser profile in to Patchy (PatchySessionHost). Only
+// when that could not happen by itself does the row offer Sign in, in an embedded Patchy view.
 import { CheckIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -10,14 +11,15 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { PatchyGlyph } from "./PatchyMark";
 import { PatchyPageHeader } from "./PatchyPageHeader";
 import { openInSystemBrowser, type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
-import { usePatchyStatus } from "./patchyState";
+import { usePatchySession, usePatchyStatus } from "./patchyState";
 
 export function PatchyWelcomeSection() {
   const status = usePatchyStatus();
   const environmentId = usePrimaryEnvironmentId();
   const webviewRef = useRef<PatchyWebview | null>(null);
   const [signingIn, setSigningIn] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
+  const session = usePatchySession((state) => state.state);
+  const signedIn = session === "signedIn";
   const signInUrl = status?.signInUrl ?? null;
 
   const startSignIn = () => {
@@ -44,7 +46,7 @@ export function PatchyWelcomeSection() {
               <CheckIcon className="size-3.5" />
               Signed in
             </span>
-          ) : signInUrl !== null && !signingIn ? (
+          ) : session === "signedOut" && signInUrl !== null && !signingIn ? (
             <Button size="xs" variant="outline" onClick={startSignIn}>
               Sign in
             </Button>
@@ -65,7 +67,7 @@ export function PatchyWelcomeSection() {
               }}
               onNavigate={(url) => {
                 if (new URL(url).pathname.includes("sign-in")) return;
-                setSignedIn(true);
+                usePatchySession.setState({ state: "signedIn" });
                 // Signed in: the embedded view has done its job; leave the tick a moment, then fold it.
                 window.setTimeout(() => setSigningIn(false), 1200);
               }}

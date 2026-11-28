@@ -1,10 +1,10 @@
-// Patchy prototype: opens a Patchy page beside the conversation, or full-window at /patchy when none
-// is open, on the default browser profile so one sign-in covers every Patchy page. A page already
-// open beside it shows its tab again, opening a patch clears its new dot, and the composer keeps
-// focus (the panel's own focus would land on the header's Reload button and show its tooltip).
+// Patchy prototype: opens a Patchy page full-window at /patchy (a tool is opened to be used) or,
+// with besideChat, beside the conversation, both on the default browser profile the app signs in.
+// A page already open beside the chat shows its tab again, opening a patch clears its new dot, and
+// beside the chat the composer keeps focus (panel focus would land on Reload and show its tooltip).
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate, useParams, useRouter } from "@tanstack/react-router";
 
 import { openUrlInPreview } from "~/browser/openFileInPreview";
 import { toastManager } from "~/components/ui/toast";
@@ -15,27 +15,41 @@ import { previewEnvironment } from "~/state/preview";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { resolveThreadRouteRef } from "~/threadRoutes";
 
-import { notePatchyOpened, patchForAddress, usePatchyPatches } from "./patchyState";
+import {
+  notePatchyOpened,
+  patchForAddress,
+  usePatchyCameFrom,
+  usePatchyPatches,
+} from "./patchyState";
 
 /** Tabs this shell opened, by conversation and address, so a second click reuses the tab. */
 const openedTabs = new Map<string, string>();
 
 export function useOpenPatchyPage(): (
   url: string,
-  options?: { readonly fullWindow?: boolean },
+  options?: { readonly besideChat?: boolean },
 ) => void {
   const params = useParams({ strict: false });
-  const threadRef = resolveThreadRouteRef(params);
+  const routeThreadRef = resolveThreadRouteRef(params);
+  const router = useRouter();
   const navigate = useNavigate();
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const patches = usePatchyPatches().data?.patches ?? [];
   return (url, options) => {
     const patch = patchForAddress(patches, url);
     if (patch) notePatchyOpened(patch.id);
-    if (threadRef === null || options?.fullWindow === true) {
+    const here = router.state.location;
+    const cameFrom = usePatchyCameFrom.getState();
+    // In the full-window view the conversation is the one the person came from.
+    const threadRef = here.pathname === "/patchy" ? cameFrom.threadRef : routeThreadRef;
+    if (threadRef === null || options?.besideChat !== true) {
+      if (here.pathname !== "/patchy") {
+        usePatchyCameFrom.setState({ href: here.href, threadRef: routeThreadRef });
+      }
       void navigate({ to: "/patchy", search: { url } });
       return;
     }
+    if (routeThreadRef === null && cameFrom.href !== null) router.history.push(cameFrom.href);
     const key = `${scopedThreadKey(threadRef)} ${url}`;
     const sessions = readThreadPreviewState(threadRef).sessions;
     // A tab already showing this page, opened here or by the agent, is shown instead of a second.
