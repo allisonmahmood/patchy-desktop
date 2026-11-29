@@ -47,6 +47,7 @@ import {
 import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import { applyPatchyEnvironment, patchyStandingInstructions } from "./patchy/PatchyConnection.ts";
+import * as AssistantsDatabase from "./patchy/AssistantsDatabase.ts";
 import { setPatchyInstructions } from "@patchy-desktop/provider-core/server/patchyInstructions";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
@@ -1454,6 +1455,8 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FetchHttpClient.layer),
       Layer.provide(VcsProcess.layer),
       Layer.provideMerge(AgentScopeLive.layer),
+      // Patchy: the app's own database opens, or refuses to start, before anything above it.
+      Layer.provideMerge(AssistantsDatabase.layer),
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
