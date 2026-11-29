@@ -113,19 +113,26 @@ reads the connection file. When connected:
 
 - every session gets Patchy MCP as an MCP server named `patchy`, through the base app's shared tools
   layer: `PatchyAgentTools.ts` adds it to the servers resolved from settings, the project and the
-  thread, and `tools.list` shows it as a `builtin` entry. Ours outranks a same-named server from the
-  person's own agent config where the agent lets a session's servers win (Claude's SDK option,
-  Codex's per-thread config), and a `patchy` entry stored in this app's own settings, globally or in
-  a project (that one keeps only its on/off switch). Settings never fail to load over such an entry;
-  writing a new one is refused with a plain message (`PatchySettings.ts`). Claude pre-approves its
-  tools (`mcp__patchy__*`). An ACP agent without HTTP MCP reaches it through the app's own stdio
-  bridge (`acp-mcp-bridge`), with the token in the bridge's environment, not its arguments;
-- the shared tools layer doesn't reach Pi, Muse or an OpenCode server the person runs themselves (a
-  `serverUrl`): `tools.list` leaves Patchy out for a thread on one of them, and their instructions
-  point at the CLI only. OpenCode 2 registers ours as `<digest of the thread id>-patchy`, beside any
-  literal `patchy` of the person's; its instructions don't name the server (the server's own
-  instructions describe it). This closes properly with the connections ticket (#1647), which serves
-  tools through the app's own MCP server that every agent already gets;
+  thread. Ours outranks a same-named server from the person's own agent config where the agent lets
+  a session's servers win (Claude's SDK option, Codex's per-thread config), and a `patchy` entry
+  stored in this app's own settings, globally or in a project (that one contributes only its on/off
+  switch). Settings never fail to load over such an entry, and saving one is allowed: while
+  connected it is ignored. Claude pre-approves its tools (`mcp__patchy__*`). An ACP agent without
+  HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), with the token in the
+  bridge's environment, not its arguments;
+- the resolver decides, once per session, whether its agent may receive Patchy at all:
+  - an agent server the person runs themselves (an OpenCode instance with a `serverUrl`, either
+    generation) must not: it would be sent our server entry and its bearer. It gets no Patchy MCP,
+    no CLI environment and no instructions that mention either;
+  - Pi and Muse can't: the shared tools layer doesn't reach them. Muse's instructions point at the
+    CLI only; Pi gets the CLI but no instructions about it;
+  - `tools.list` follows the same answer: while ours reaches the thread's agent, one built-in
+    `patchy` row, on or off per the thread (a stored `patchy` is folded into it); otherwise, or while
+    not connected, exactly the base's listing, where a stored `patchy` is the person's own server;
+  - OpenCode 2 registers ours as `<digest of the thread id>-patchy`, beside any literal `patchy` of
+    the person's, so its instructions describe only the CLI (the server's own instructions describe
+    it). This closes properly with the connections ticket (#1647), which serves tools through the
+    app's own MCP server that every agent already gets;
 - one switch per conversation: the thread's tool overrides (`thread.tool-overrides.set` with
   `mcpServers: { patchy: false }`) turn Patchy off from the next turn; on is the default. Off takes
   away the MCP server, the standing instructions and the CLI;
@@ -135,14 +142,21 @@ reads the connection file. When connected:
   Patchy environment is applied again. Where the base app gives a session its own environment, the
   session sets the CLI's variables for its switch (on, the values above; off, emptied) and the CLI's
   folder is added to or removed from the `PATH` that session already has, every other entry kept in
-  place: Claude (per query), Codex (per-thread shell settings, since one app-server serves every
-  thread; they also reach a person whose Codex config passes only core variables to its shells), the
-  ACP family (the runtime's spawn, so an ACP Registry agent's own install folder stays, and
-  terminals an ACP agent opens), local OpenCode (its server is started per session) and terminals.
-  Cursor runs one worker for every conversation, so off can't reach its CLI; its instructions only
-  ever describe the CLI;
-- standing instructions built from the person, the company and the session's working folder, unless
-  Patchy is off for it: in a
+  place: Claude (per query), Codex (per-thread shell settings over its app-server's own
+  environment, since one app-server serves every thread; they also reach a person whose Codex config
+  passes only core variables to its shells), the ACP family (the runtime's spawn, so an ACP Registry
+  agent's own install folder stays, and terminals an ACP agent opens), local OpenCode 1 (its server
+  is started per session) and terminals;
+- can't be switched off per conversation: Cursor and local OpenCode 2 run one process for every
+  conversation, so off leaves their CLI. OpenCode 2's instructions follow the switch per turn (CLI
+  only while on, none while off); Cursor's always describe only the CLI;
+- every session gets standing instructions built from the person, the company and the session's
+  working folder, unless Patchy is off for it: in a patch's project the folder is that patch's repo
+  and `patchy init` runs in place (it needs an empty folder and names the patch after it); elsewhere
+  a new patch goes in `<projects folder>/<name>`. They also ask the agent to open a patch beside the
+  chat rather than draw its data, to reply in a few plain sentences, and to point to Tools in the
+  sidebar once a patch is published. Claude passes the folder already; Codex now passes it too;
+  harnesses that don't get the generic wording;
 - `patchy.status` (now with the projects folder) and `patchy.listPatches` feed the UI. The list
   comes from `patchy list --json`, live patches only; the server only joins calls within 2 s and
   the client refreshes it.
@@ -345,27 +359,27 @@ Identity (stage 1)
 
 Connection (stage 2)
 
-- `apps/server/src/server.ts` `startPatchySession` after `fixPath`; the settings layer wrapped by
-  `PatchySettings.guarded`
+- `apps/server/src/server.ts` `startPatchySession` after `fixPath`
 - `apps/server/src/orchestration-v2/ProviderSessionManager.ts` imports `resolveAgentTools` from
-  `patchy/PatchyAgentTools.ts`, which adds Patchy MCP
+  `patchy/PatchyAgentTools.ts`, which adds Patchy MCP for an agent that may take it, and passes it
+  the thread
 - `apps/server/src/ws.ts` imports `listAgentTools` from there too and passes the thread's agent;
   terminal launches go through `patchyTerminalLaunch`
 - `packages/contracts/src/agentTools.ts` a `tools.list` entry can be `builtin`
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` pre-approves `mcp__patchy__*` while
   Patchy is on; the CLI's variables in the query's environment; the instructions' switch
-- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` the CLI's variables as per-thread
-  shell settings; the instructions' switch, with the working folder, on a local beside the base's
-  runtime info; `codexThreadRuntimeParams` exported for the switch's test
+- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` records each app-server's environment;
+  the CLI's variables as per-thread shell settings over it; the instructions' switch, with the
+  working folder, on a local beside the base's runtime info; re-exports `codexThreadRuntimeParams`
+  for the switch's test
 - `packages/provider-acp/src/server/adapter.ts` Patchy MCP over the stdio bridge in the lists an agent
-  without HTTP takes; the CLI's variables in the thread's process environment; the instructions'
-  switch; `acpMcpContext` exported for the switch's test
+  without HTTP takes; the CLI's variables in the thread's process environment, and its folder on the
+  PATH an ACP agent's terminals inherit; the instructions' switch; re-exports `acpMcpContext`
 - `packages/provider-acp/src/server/AcpSessionRuntime.ts` the spawn takes the thread's variables
   (Grok passes them through) and the CLI's folder placed on its own `PATH`
-- `packages/provider-acp/src/server/clientTerminals.ts` the CLI's folder placed on an ACP agent's
-  terminal's `PATH`
 - `packages/provider-opencode/src/server/adapter.ts` a server started for a session gets the CLI's
-  variables; the instructions' switch
+  variables; the instructions' switch (none for a server the person runs)
+- `packages/provider-opencode/src/server/v2/adapter.ts` the instructions follow the switch per turn
 - `apps/server/src/mcp/AcpMcpStdioBridge.ts` (a base fix) once stdin closes, requests still open
   after 2 s are aborted so the bridge exits
 - `packages/provider-core/src/server/runtimeInstructions.ts` appends the Patchy instructions for the
@@ -470,7 +484,9 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   - switching off doesn't take back what the agent already read (Claude's resumed history keeps
     earlier Patchy results), and it brings a person's own same-named `patchy` server back, since we
     only govern what we inject;
-  - off leaves the CLI in Cursor, Pi and Muse sessions.
+  - off leaves the CLI in Cursor, OpenCode 2, Pi and Muse sessions;
+  - the stdio bridge gives open requests two seconds after its agent closes stdin, then aborts
+    them: a slow call can be cut off after the agent has gone (it may still complete on the server).
 - The connection file is read once at startup, so connecting needs a restart until sign-in is built.
   A file whose MCP token isn't a valid HTTP header value is refused (not connected), with a log line
   that doesn't print it.
