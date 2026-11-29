@@ -1,3 +1,4 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@patchy-desktop/contracts/settings";
 import { beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
@@ -24,3 +25,6 @@ beforeEach(async () => {
 
 // The app initializes GT at startup; components using its hooks need the same here.
 initializeI18n(() => {});
+
+// Patchy: the base app's tests see all of it, as developer mode shows it (patchy/patchyState.ts).
+Object.assign(DEFAULT_CLIENT_SETTINGS, { patchyDeveloperMode: true });

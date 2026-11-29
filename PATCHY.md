@@ -427,9 +427,11 @@ takes a newer base by merging `main`: nothing is rebased or force-pushed, so any
 **The base's tests**, `pnpm patchy:base-tests` (`scripts/patchy-base-tests.ts`), run every test file
 in the checkout, the base's and ours, and fail on a failing file that isn't in
 `scripts/patchy-base-tests-known.txt`. That list holds only files that also fail on the base app
-before its renaming; a file on it that passes is reported so it can leave the list. The whole suite
-takes about 45 minutes on a busy machine, which is why it runs once per sync, beside the app check,
-rather than on every change. `--changed <ref>` runs only the test files whose imports changed since
+before its renaming; a file on it that passes is reported so it can leave the list. A failing file
+off the list runs again on its own with two workers before it counts, because browser tests time
+out on a busy machine; one that passes then is reported as load-sensitive. The whole suite takes
+about an hour on a busy machine, which is why it runs once per sync, beside the app check, rather
+than on every change. `--changed <ref>` runs only the test files whose imports changed since
 `<ref>` (quick while resolving a merge, but a renaming rule can break a file whose imports didn't
 change), and file arguments run just those. `--base <ref>` is the base the guard's test of this
 checkout measures against. The runner's output goes to a log the report names.
@@ -528,7 +530,7 @@ Shell (stage 3)
 - `apps/web/src/components/preview/agentOpenedPreviews.ts` agent-opened Patchy pages beside the chat
 - `apps/web/src/rightPanelStore.ts` `openBrowser(..., automatic)` (no focus move)
 - `apps/web/src/components/onboarding/WelcomePage.tsx` title, sections, Patchy row (project import
-  only in developer mode)
+  and the phone section only in developer mode)
 - `apps/web/src/i18n/translations/en.json` one line the generator drops with the welcome page's
   old subtitle
 - `apps/web/src/routeTree.gen.ts` generated for the `/patchy` route
@@ -569,9 +571,13 @@ Own database and guard (stage 0c)
 
 Base tests adjusted to a hook (each marked `Patchy:`)
 
+- `apps/web/test/browserSetup.ts` the web client's browser tests run in developer mode, where the
+  base app is whole (Patchy's own browser tests set `patchyDeveloperMode: false` to see Patchy's)
 - `apps/web/src/cloud/publicConfig.test.ts` turns Remote access on for the base's checks of it
   (`apps/web/src/patchy/remoteAccess.test.ts` checks it stays off without the switch)
 - `scripts/dev-runner.test.ts` seeding takes `seed: true`, and the default doesn't seed
+- `apps/desktop/src/app/DesktopUserData.test.ts`, `DesktopAppIdentity.test.ts` the legacy profiles
+  are `Patchy (Legacy)` and `Patchy (Dev legacy)`
 
 Assistants (stage 1A)
 

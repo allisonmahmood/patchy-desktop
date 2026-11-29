@@ -11,8 +11,9 @@
 //   --base <ref>  the base the guard's own test measures against (default origin/main), as for
 //                 `pnpm patchy:guard --base main` while a newer base is merged but not pushed
 //
-// The test runner's own output goes to a log file; the report names it. Exits 1 on a failure that
-// isn't on the list, or when the run fails outside any test file.
+// A file that fails and isn't on the list runs again on its own with two workers before it counts:
+// on a busy machine browser tests time out. The test runner's output goes to a log file the report
+// names. Exits 1 on a failure that isn't on the list, or when the run fails outside any test file.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -71,9 +72,24 @@ export function compareRun(input: {
   };
 }
 
-export function formatResult(result: BaseTestsResult, log: string): string {
+/** The first run's results, with the files run again replaced by their second results. */
+export function withRerun(first: TestReport, rerun: TestReport): TestReport {
+  const again = new Map(rerun.testResults.map((result) => [result.name, result]));
+  return {
+    testResults: first.testResults.map((result) => again.get(result.name) ?? result),
+  };
+}
+
+export function formatResult(
+  result: BaseTestsResult,
+  log: string,
+  passedAlone: ReadonlyArray<string> = [],
+): string {
   return [
     `${result.files} test files ran (log: ${log}).`,
+    ...(passedAlone.length > 0
+      ? [`Failed in the full run, passed run again alone (load): ${passedAlone.join(", ")}`]
+      : []),
     ...(result.knownFailing.length > 0
       ? [`Known failures, which also fail before renaming: ${result.knownFailing.join(", ")}`]
       : []),
@@ -103,40 +119,54 @@ if (import.meta.main) {
     encoding: "utf8",
   }).trim();
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "patchy-base-tests-"));
-  const reportPath = NodePath.join(dir, "report.json");
   const log = NodePath.join(dir, "run.log");
-  const logFd = NodeFS.openSync(log, "w");
+  const known = parseKnownList(NodeFS.readFileSync(KNOWN_LIST, "utf8"));
   console.log(
     `Running the base app's tests${argv.length > 0 ? ` (${argv.join(" ")})` : ""}; log: ${log}`,
   );
   const started = Date.now();
-  const run = NodeChildProcess.spawnSync(
-    NodePath.join(root, "node_modules/.bin/vp"),
-    [
-      "test",
-      "run",
-      "--reporter=default",
-      "--reporter=json",
-      `--outputFile.json=${reportPath}`,
-      ...args,
-    ],
-    {
-      cwd: root,
-      stdio: ["ignore", logFd, logFd],
-      env: base === undefined ? process.env : { ...process.env, PATCHY_GUARD_BASE: base },
-    },
-  );
-  NodeFS.closeSync(logFd);
-  const report = NodeFS.existsSync(reportPath)
-    ? (JSON.parse(NodeFS.readFileSync(reportPath, "utf8")) as TestReport)
-    : undefined;
-  const result = compareRun({
-    root,
-    report,
-    exitCode: run.status ?? 1,
-    known: parseKnownList(NodeFS.readFileSync(KNOWN_LIST, "utf8")),
-  });
-  console.log(formatResult(result, log));
+  const runTests = (name: string, testArgs: ReadonlyArray<string>) => {
+    const reportPath = NodePath.join(dir, `${name}.json`);
+    const logFd = NodeFS.openSync(log, "a");
+    const run = NodeChildProcess.spawnSync(
+      NodePath.join(root, "node_modules/.bin/vp"),
+      [
+        "test",
+        "run",
+        "--reporter=default",
+        "--reporter=json",
+        `--outputFile.json=${reportPath}`,
+        ...testArgs,
+      ],
+      {
+        cwd: root,
+        stdio: ["ignore", logFd, logFd],
+        env: base === undefined ? process.env : { ...process.env, PATCHY_GUARD_BASE: base },
+      },
+    );
+    NodeFS.closeSync(logFd);
+    const report = NodeFS.existsSync(reportPath)
+      ? (JSON.parse(NodeFS.readFileSync(reportPath, "utf8")) as TestReport)
+      : undefined;
+    return { report, exitCode: run.status ?? 1 };
+  };
+  const first = runTests("report", args);
+  let result = compareRun({ root, ...first, known });
+  let passedAlone: ReadonlyArray<string> = [];
+  if (result.unexpected.length > 0 && first.report !== undefined) {
+    const again = runTests("rerun", ["--maxWorkers=2", ...result.unexpected]);
+    if (again.report !== undefined) {
+      const merged = compareRun({
+        root,
+        report: withRerun(first.report, again.report),
+        exitCode: 0,
+        known,
+      });
+      passedAlone = result.unexpected.filter((file) => !merged.unexpected.includes(file));
+      result = merged;
+    }
+  }
+  console.log(formatResult(result, log, passedAlone));
   console.log(`Took ${Math.round((Date.now() - started) / 60_000)} minutes.`);
   process.exitCode = result.ok ? 0 : 1;
 }

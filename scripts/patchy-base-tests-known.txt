@@ -3,4 +3,5 @@
 # Anything else that fails is new: fix it or the renaming rule that caused it, don't add it here.
 
 # Fails where a grok CLI is installed in /usr/bin: the test expects an empty PATH search to miss.
+# Failing, it leaves tmp/acp-cgroup-wrapper-* in the checkout, which the guard counts as new files.
 apps/server/src/provider/acp/AcpSessionRuntime.processTree.test.ts
