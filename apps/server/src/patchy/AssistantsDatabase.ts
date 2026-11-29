@@ -116,7 +116,11 @@ const migrations = [
             'cancelled', 'missed'
           )),
           started_at TEXT NOT NULL,
+          -- The schedule's time limit when the run started; a later edit doesn't shorten it.
+          time_limit_minutes INTEGER,
           waiting_since TEXT,
+          -- How it ends once the agent has stopped: asked by the person, or past its limit.
+          stop_requested TEXT CHECK (stop_requested IN ('cancelled', 'timed_out')),
           finished_at TEXT,
           reported INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)),
           needs_attention INTEGER NOT NULL DEFAULT 0 CHECK (needs_attention IN (0, 1)),

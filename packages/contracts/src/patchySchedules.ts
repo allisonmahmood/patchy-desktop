@@ -6,7 +6,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { RunId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { AssistantId, PatchyAssistantError } from "./patchyAssistants.ts";
 
 export const PATCHY_SCHEDULE_WS_METHODS = {
@@ -51,7 +51,10 @@ export const AssistantScheduleOnce = Schema.Struct({
 export const AssistantScheduleWhen = Schema.Union([AssistantScheduleDaily, AssistantScheduleOnce]);
 export type AssistantScheduleWhen = typeof AssistantScheduleWhen.Type;
 
-/** How long a run may take, waiting on an approval or a question included, before it gives up. */
+/**
+ * How long a run may take from its start, waiting on an approval or a question included, before it
+ * gives up. A run keeps the limit it started with.
+ */
 export const AssistantRunTimeoutMinutes = Schema.Int.check(
   Schema.isBetween({ minimum: 5, maximum: 720 }),
 );
@@ -133,14 +136,14 @@ export const UpdateAssistantScheduleInput = Schema.Struct({
 export type UpdateAssistantScheduleInput = typeof UpdateAssistantScheduleInput.Type;
 
 /**
- * How a run went. `running` and `waiting` (on an approval or a question) are still going; the rest
- * are how it ended: `quiet` reported nothing worth the person's time, `attention` reported something
- * to read, `unreported` ended without reporting, `timed_out` gave up, `cancelled` was cancelled by the
- * person, `missed` holds occurrences that never ran.
+ * Going: `running`, `waiting` (on an approval or a question), `stopping` (until the agent has).
+ * Ended: `quiet` (nothing for the person), `attention` (something to read), `unreported`, `failed`,
+ * `timed_out`, `cancelled` (by the person); `missed` holds occurrences that never ran.
  */
 export const AssistantRunStatus = Schema.Literals([
   "running",
   "waiting",
+  "stopping",
   "quiet",
   "attention",
   "unreported",
@@ -157,6 +160,8 @@ export const AssistantRun = Schema.Struct({
   assistantId: AssistantId,
   scheduleTitle: Schema.String,
   runThreadId: ThreadId,
+  /** The base's run on that thread, which holds every run of the schedule; null for missed ones. */
+  baseRunId: Schema.NullOr(RunId),
   /** `missed` for a record of missed occurrences. */
   trigger: Schema.Literals(["scheduled", "manual", "missed"]),
   status: AssistantRunStatus,
@@ -169,13 +174,15 @@ export const AssistantRun = Schema.Struct({
   summary: Schema.NullOr(Schema.String),
   /** Why it failed or gave up, in a few plain words. */
   error: Schema.NullOr(Schema.String),
+  /** The time limit it started with, in minutes; null for missed ones. */
+  timeLimitMinutes: Schema.NullOr(Schema.Int),
   /** Missed occurrences only: how many, and the last. */
   missedCount: Schema.NullOr(Schema.Int),
   missedLastAt: Schema.NullOr(Schema.String),
 });
 export type AssistantRun = typeof AssistantRun.Type;
 
-/** Newest first. Without an assistant, every assistant's; `active` keeps only running and waiting runs. */
+/** Newest first. Without an assistant, every assistant's; `active` keeps only runs still going. */
 export const ListAssistantRunsInput = Schema.Struct({
   assistantId: Schema.optionalKey(AssistantId),
   scheduleId: Schema.optionalKey(AssistantScheduleId),
@@ -205,8 +212,9 @@ export const AssistantCard = Schema.Struct({
   assistantId: AssistantId,
   scheduleId: AssistantScheduleId,
   scheduleTitle: Schema.String,
-  /** Open read-only. */
+  /** Open read-only, at `baseRunId` when there is one. */
   runThreadId: ThreadId,
+  baseRunId: Schema.NullOr(RunId),
   kind: Schema.Literals(["attention", "failed", "timed_out", "unreported"]),
   summary: Schema.NullOr(Schema.String),
   error: Schema.NullOr(Schema.String),
