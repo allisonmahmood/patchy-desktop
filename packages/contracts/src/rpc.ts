@@ -6,7 +6,7 @@ import {
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
-import { PATCHY_WS_METHODS, WsPatchyListPatchesRpc, WsPatchyStatusRpc } from "./patchy.ts";
+import { PATCHY_RPCS, PATCHY_WS_METHODS } from "./patchy.ts";
 import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   McpAppCallToolInput,
@@ -2517,8 +2517,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 
 export const WsRpcGroup = RpcGroup.make(
   // Patchy prototype
-  WsPatchyStatusRpc,
-  WsPatchyListPatchesRpc,
+  ...PATCHY_RPCS,
   WsIssuesListRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,

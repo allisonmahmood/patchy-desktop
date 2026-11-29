@@ -1,9 +1,14 @@
-// Patchy prototype: the wire contract for the two Patchy calls the UI makes. The server answers
-// them from the connection file it read at startup (apps/server/src/patchy).
+// Patchy prototype: the wire contract for the Patchy calls the UI makes. The server answers them
+// from the connection file it read at startup and from the app's own assistants (apps/server/src/patchy).
+// The base's RPC group, method list, scopes and aggregates spread the lists below, so a new call
+// here needs no new line in a base file.
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
+import { PATCHY_ASSISTANT_RPCS, PATCHY_ASSISTANT_WS_METHODS } from "./patchyAssistants.ts";
+
+export * from "./patchyAssistants.ts";
 
 /**
  * The name every agent session sees Patchy MCP under. While connected, ours outranks a server of
@@ -14,7 +19,9 @@ export const PATCHY_MCP_SERVER_NAME = "patchy";
 export const PATCHY_WS_METHODS = {
   patchyStatus: "patchy.status",
   patchyListPatches: "patchy.listPatches",
+  ...PATCHY_ASSISTANT_WS_METHODS,
 } as const;
+export type PatchyWsMethod = (typeof PATCHY_WS_METHODS)[keyof typeof PATCHY_WS_METHODS];
 
 /** Whether this app is connected to Patchy, as whom, and where its pages live. */
 export const PatchyStatus = Schema.Struct({
@@ -68,6 +75,13 @@ export const WsPatchyListPatchesRpc = Rpc.make(PATCHY_WS_METHODS.patchyListPatch
   success: PatchyPatchList,
   error: EnvironmentAuthorizationError,
 });
+
+/** Every Patchy call, for the base's RPC group. */
+export const PATCHY_RPCS = [
+  WsPatchyStatusRpc,
+  WsPatchyListPatchesRpc,
+  ...PATCHY_ASSISTANT_RPCS,
+] as const;
 
 /** Addresses on the connected Patchy instance get the reduced Patchy header beside a chat. */
 export function isPatchyAddress(url: string, instanceUrl: string | null): boolean {

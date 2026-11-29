@@ -1,0 +1,189 @@
+// Patchy prototype: the wire contract for assistants. An assistant is one continuous conversation
+// (a thread of the base app) with its own folder of plain files, and a record of what it can reach.
+// The server keeps it in `assistants.sqlite` and `<home>/assistants/<id>/` (apps/server/src/patchy).
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
+
+export const PATCHY_ASSISTANT_WS_METHODS = {
+  listAssistants: "patchy.listAssistants",
+  getAssistant: "patchy.getAssistant",
+  createAssistant: "patchy.createAssistant",
+  updateAssistant: "patchy.updateAssistant",
+  archiveAssistant: "patchy.archiveAssistant",
+  restoreAssistant: "patchy.restoreAssistant",
+  deleteAssistant: "patchy.deleteAssistant",
+  readAssistantFile: "patchy.readAssistantFile",
+  writeAssistantFile: "patchy.writeAssistantFile",
+  listAssistantSkills: "patchy.listAssistantSkills",
+  getAssistantReach: "patchy.getAssistantReach",
+  setAssistantReach: "patchy.setAssistantReach",
+} as const;
+
+/** Immutable, and the name of the assistant's folder. Never a name or a handle. */
+export const AssistantId = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+);
+export type AssistantId = typeof AssistantId.Type;
+
+export const AssistantName = TrimmedNonEmptyString.check(Schema.isMaxLength(48));
+/** Whatever the UI shows as the assistant's picture: an emoji, a colour, an asset key. */
+export const AssistantAvatar = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
+export const Assistant = Schema.Struct({
+  id: AssistantId,
+  name: Schema.String,
+  avatar: Schema.NullOr(Schema.String),
+  /** The first assistant, named at onboarding: listed first, renamed only, never archived or deleted. */
+  isDefault: Schema.Boolean,
+  /**
+   * Its conversation, a thread of the base app whose working folder is `folder`. Null only while
+   * that thread is being made, or remade by the start-up repair after a crash.
+   */
+  threadId: Schema.NullOr(ThreadId),
+  /** `<home>/assistants/<id>`: IDENTITY.md, MEMORY.md, skills/<slug>/SKILL.md. */
+  folder: Schema.String,
+  createdAt: Schema.String,
+  archivedAt: Schema.NullOr(Schema.String),
+});
+export type Assistant = typeof Assistant.Type;
+
+export const AssistantRef = Schema.Struct({ id: AssistantId });
+
+export const CreateAssistantInput = Schema.Struct({
+  name: AssistantName,
+  avatar: Schema.optionalKey(AssistantAvatar),
+  /** The conversation's model; the app's default model when absent. */
+  modelSelection: Schema.optionalKey(ModelSelection),
+});
+export type CreateAssistantInput = typeof CreateAssistantInput.Type;
+
+/** Renames, or changes the picture; null clears it. */
+export const UpdateAssistantInput = Schema.Struct({
+  id: AssistantId,
+  name: Schema.optionalKey(AssistantName),
+  avatar: Schema.optionalKey(Schema.NullOr(AssistantAvatar)),
+});
+export type UpdateAssistantInput = typeof UpdateAssistantInput.Type;
+
+export const AssistantFileName = Schema.Literals(["IDENTITY.md", "MEMORY.md"]);
+export type AssistantFileName = typeof AssistantFileName.Type;
+
+export const AssistantFileRef = Schema.Struct({ id: AssistantId, file: AssistantFileName });
+
+/** A file's text and the SHA-256 of it; a missing file reads as empty. */
+export const AssistantFile = Schema.Struct({
+  content: Schema.String,
+  hash: Schema.String,
+});
+export type AssistantFile = typeof AssistantFile.Type;
+
+/** Refused with `stale_file` unless the file still has `expectedHash`, so an agent's edit isn't lost. */
+export const WriteAssistantFileInput = Schema.Struct({
+  id: AssistantId,
+  file: AssistantFileName,
+  content: Schema.String.check(Schema.isMaxLength(256 * 1024)),
+  expectedHash: Schema.String,
+});
+export type WriteAssistantFileInput = typeof WriteAssistantFileInput.Type;
+
+export const AssistantSkill = Schema.Struct({
+  /** Its folder under skills/. */
+  slug: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  path: Schema.String,
+});
+export type AssistantSkill = typeof AssistantSkill.Type;
+
+export const AssistantSkillList = Schema.Struct({ skills: Schema.Array(AssistantSkill) });
+export type AssistantSkillList = typeof AssistantSkillList.Type;
+
+/** One server or skill the base's tools layer knows, and whether this assistant reaches it. */
+export const AssistantReachEntry = Schema.Struct({
+  name: Schema.String,
+  /** A server's command line or URL, never a secret; a skill's description. */
+  summary: Schema.String,
+  /** `builtin` is Patchy itself; `settings` and `project` are servers the app injects. */
+  definedBy: Schema.Literals(["builtin", "settings", "project", "provider"]),
+  enabled: Schema.Boolean,
+});
+export type AssistantReachEntry = typeof AssistantReachEntry.Type;
+
+export const AssistantReach = Schema.Struct({
+  mcpServers: Schema.Array(AssistantReachEntry),
+  skills: Schema.Array(AssistantReachEntry),
+  /**
+   * False while the record waits for the conversation to finish its current work: it is kept and
+   * applied as soon as the thread is idle ("Applies on next turn").
+   */
+  applied: Schema.Boolean,
+});
+export type AssistantReach = typeof AssistantReach.Type;
+
+/** Switches by name, as in a thread's tool overrides; names left out keep their setting. */
+export const SetAssistantReachInput = Schema.Struct({
+  id: AssistantId,
+  mcpServers: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, Schema.Boolean)),
+  skills: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, Schema.Boolean)),
+});
+export type SetAssistantReachInput = typeof SetAssistantReachInput.Type;
+
+export const AssistantList = Schema.Struct({
+  /** The default first, then by creation; archived ones included, with `archivedAt` set. */
+  assistants: Schema.Array(Assistant),
+});
+export type AssistantList = typeof AssistantList.Type;
+
+export class PatchyAssistantError extends Schema.TaggedError<PatchyAssistantError>()(
+  "PatchyAssistantError",
+  {
+    reason: Schema.Literals([
+      "not_found",
+      /** The default assistant can be renamed only. */
+      "default_assistant",
+      /** The file changed since it was read; `currentHash` is what it has now. */
+      "stale_file",
+      "failed",
+    ]),
+    message: Schema.String,
+    currentHash: Schema.optionalKey(Schema.String),
+  },
+) {}
+
+const errors = Schema.Union([PatchyAssistantError, EnvironmentAuthorizationError]);
+const M = PATCHY_ASSISTANT_WS_METHODS;
+
+export const PATCHY_ASSISTANT_RPCS = [
+  Rpc.make(M.listAssistants, { payload: Schema.Struct({}), success: AssistantList, error: errors }),
+  Rpc.make(M.getAssistant, { payload: AssistantRef, success: Assistant, error: errors }),
+  Rpc.make(M.createAssistant, { payload: CreateAssistantInput, success: Assistant, error: errors }),
+  Rpc.make(M.updateAssistant, { payload: UpdateAssistantInput, success: Assistant, error: errors }),
+  Rpc.make(M.archiveAssistant, { payload: AssistantRef, success: Assistant, error: errors }),
+  Rpc.make(M.restoreAssistant, { payload: AssistantRef, success: Assistant, error: errors }),
+  Rpc.make(M.deleteAssistant, { payload: AssistantRef, success: Schema.Struct({}), error: errors }),
+  Rpc.make(M.readAssistantFile, {
+    payload: AssistantFileRef,
+    success: AssistantFile,
+    error: errors,
+  }),
+  Rpc.make(M.writeAssistantFile, {
+    payload: WriteAssistantFileInput,
+    success: AssistantFile,
+    error: errors,
+  }),
+  Rpc.make(M.listAssistantSkills, {
+    payload: AssistantRef,
+    success: AssistantSkillList,
+    error: errors,
+  }),
+  Rpc.make(M.getAssistantReach, { payload: AssistantRef, success: AssistantReach, error: errors }),
+  Rpc.make(M.setAssistantReach, {
+    payload: SetAssistantReachInput,
+    success: AssistantReach,
+    error: errors,
+  }),
+] as const;

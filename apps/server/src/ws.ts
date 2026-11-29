@@ -1,4 +1,4 @@
-import { patchyListPatches, patchyStatus } from "./patchy/PatchyRpc.ts";
+import { patchyRpcHandlers, patchyRpcServices } from "./patchy/PatchyRpc.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -2049,6 +2049,7 @@ export const layerWsRpc = (
       });
 
       const handlers = ServerWsRpcGroup.of({
+        ...patchyRpcHandlers, // Patchy prototype
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),
@@ -2496,9 +2497,6 @@ export const layerWsRpc = (
             workspaceSnapshotsOnDemand: false,
             deferNetworkDiscovery: false,
           }),
-        // Patchy prototype
-        [WS_METHODS.patchyStatus]: (_input) => patchyStatus,
-        [WS_METHODS.patchyListPatches]: (input) => patchyListPatches(input),
         [WS_METHODS.serverSearchAcpRegistry]: (input) =>
           acpRegistryCatalog
             .search(input)
@@ -3910,6 +3908,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
+    const patchyServices = yield* patchyRpcServices; // Patchy prototype
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -4017,6 +4016,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
+              Layer.provide(patchyServices),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
