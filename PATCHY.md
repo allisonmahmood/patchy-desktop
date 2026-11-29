@@ -208,13 +208,26 @@ migration only sets `PRAGMA user_version = 1`; each later one ends by setting `u
 own id, and tables arrive with the tickets that use them. The base app's database gets no migration
 from us.
 
-Before opening an existing file for writing, the server reads a copy of it (with its WAL): SQLite
-rewrites the `-shm` index even on a read-only open, and a read-write close folds a leftover WAL into
-the file. When the copy's `user_version` or its ledger is ahead of this build, the server stops with
-`AssistantsDatabaseTooNewError`; when the copy can't be read as SQLite, with
-`AssistantsDatabaseUnreadableError`. Both name the file and say what to do (start the newer version,
-or quit, move the file and its `-wal` and `-shm` aside, and start again), and the file is left as
-it was. Neither starts a degraded mode.
+Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
+private folder beside it (`assistants-check/`, removed on every exit and cleared at startup if a
+killed start left it). It reads a copy because SQLite rewrites the `-shm` index even on a read-only
+open, and a read-write close folds a leftover WAL into the file. The server stops, without a
+degraded mode and with an error that names the paths and says what to do, when:
+
+- the copy's `user_version` or its ledger is ahead of this build (`AssistantsDatabaseTooNewError`);
+- the copy isn't readable as SQLite (`AssistantsDatabaseUnreadableError`);
+- the copy can't be made or read for another reason, such as a full disk
+  (`AssistantsDatabaseCheckFailedError`; it says the database may be fine and not to move it);
+- `assistants.sqlite` is missing but `assistants.sqlite-wal` is still there, as when someone moved
+  only the main file aside (`AssistantsDatabaseOrphanedWalError`). Opening would discard that WAL,
+  which can hold saved data. A `-shm` left alone holds no data, so it doesn't stop a fresh start.
+
+In each of those cases the file is left byte for byte as it was. After the read-write open, and
+before any migration, the server reads `user_version` and the ledger again on the real file. That
+stops a version reset if another process swapped the file in after the check, though a refusal at
+that point may already have recovered a leftover WAL. To start fresh, quit Patchy, then move
+`assistants.sqlite` and any `assistants.sqlite-wal` and `assistants.sqlite-shm` beside it out of
+the folder.
 
 **The guard**, `pnpm patchy:guard` (`scripts/patchy-guard.ts`; `--base <ref>`, default
 `origin/main`), measures the working tree (staged, unstaged and untracked changes together; it is
@@ -224,22 +237,36 @@ yet), and 1 with one line per violation when:
 
 - anything under the base app's persistence folder (`BASE_PERSISTENCE_DIR`) differs from the base:
   added, changed, removed or moved. The layer has no business there;
+- a file in a `patchy/` folder imports a database client (the shared SQLite client, `SqlClient`,
+  `node:sqlite`) or anything from the base's persistence folder. The layer reads base state through
+  the base's services, never its tables. `AssistantsDatabase.ts` may import what builds its own
+  client, and tests, which don't ship, may build fixture files;
 - our reach into the base passes `HOOK_BUDGET` at the top of the script: base files edited, lines
   added, lines removed, and new files outside our own paths (`patchy/` folders, this file, files
   named `patchy…`), which it lists. A base file is one that exists on the base branch. Renames are
-  off, so a moved base file counts as removed plus a new file. A changed binary base file is a
-  violation of its own, since lines can't measure it. The four files a base merge regenerates
-  (lockfile, route tree, English catalogues) are exempt, hand edits included. It prints the totals
-  and the ten largest hooks. Raising the budget is a decision, not a fix;
+  off, so a moved base file counts as removed plus a new file, and a new symlink, dangling or not,
+  is a new file. A changed binary base file is a violation of its own, since lines can't measure
+  it. The four files a base merge regenerates (lockfile, route tree, English catalogues) are
+  exempt, hand edits included. It prints the totals and the ten largest hooks. Raising the budget
+  is a decision, not a fix;
 - upstream naming (its names, hosts, home folder and URL schemes) appears in a line or a file name
   we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
   compares salted digests of every token and every pair of neighbouring tokens; `--digest <token>`
-  makes a new entry. A line that also appears in the file's base version is the base's, and a new
+  makes a new entry. Every git listing is read NUL-separated, so tabs, newlines and quoted paths
+  come through whole. A line that also appears in the file's base version is the base's, and a new
   file whose content matches a base blob is a moved or copied base file, so only its new name is
-  checked; a moved base file that was also edited is scanned whole. It misses a name run into a
-  longer lowercase word, broken up by other characters or encoded, and anything in a binary file.
-  Upstream's default port is not checked: the base still carries it, and a bare number matches too
-  much.
+  checked; a moved base file that was also edited is scanned whole. A symlink's name and target
+  are checked. Upstream's default port is not checked: the base still carries it, and a bare
+  number matches too much.
+
+What the guard can miss:
+
+- a name run into a longer lowercase word, broken up by other characters or encoded, or inside a
+  binary file;
+- a large rewrite on few lines, such as a 1 MB single-line file, which the line budget barely sees;
+- layer code that reaches the base's database some way other than importing a client or
+  persistence module;
+- a stale local base ref that is still an ancestor of `HEAD`, which passes. Fetch first.
 
 ## Updating the base app
 
