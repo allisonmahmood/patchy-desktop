@@ -20,6 +20,11 @@ const withTempDatabase = <A, E>(use: (filename: string) => Effect.Effect<A, E>) 
     (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
   );
 
+// Every migration this build ships, and one id past them that only a newer build would write.
+const KNOWN_LEDGER = ["1_SchemaVersion", "2_Assistants"];
+const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
+const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
+
 const checkDirOf = (filename: string) =>
   NodePath.join(NodePath.dirname(filename), AssistantsDatabase.CHECK_DIR);
 
@@ -84,8 +89,8 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
     Effect.gen(function* () {
       const opened = yield* open(filename);
       assert.isTrue(NodeFS.existsSync(filename));
-      assert.deepEqual(opened.ledger, ["1_SchemaVersion"]);
-      assert.deepEqual(opened.tables, ["assistants_migrations"]);
+      assert.deepEqual(opened.ledger, KNOWN_LEDGER);
+      assert.deepEqual(opened.tables, ["assistant_scopes", "assistants", "assistants_migrations"]);
       // Every migration keeps the header in step with the ledger.
       assert.equal(opened.userVersion, AssistantsDatabase.LATEST_MIGRATION_ID);
     }),
@@ -109,17 +114,14 @@ it.effect("refuses a newer build's ledger without touching the file or a leftove
   withTempDatabase((filename) =>
     Effect.gen(function* () {
       yield* open(filename);
-      writeAndCrash(
-        filename,
-        "INSERT INTO assistants_migrations (migration_id, name) VALUES (2, 'FromANewerBuild'); PRAGMA user_version = 2;",
-      );
+      writeAndCrash(filename, NEWER_BUILD);
       const before = snapshot(filename);
       assert.notEqual(before[1], "absent");
 
       const failure = yield* Effect.flip(open(filename));
       assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseTooNewError);
-      assert.deepEqual(failure.unknownMigrations, ["2_FromANewerBuild"]);
-      assert.equal(failure.schemaVersion, 2);
+      assert.deepEqual(failure.unknownMigrations, [`${NEWER}_FromANewerBuild`]);
+      assert.equal(failure.schemaVersion, NEWER);
       assert.isTrue(failure.untouched);
       assert.include(failure.message, filename);
       assert.include(failure.message, "assistants.sqlite-wal and assistants.sqlite-shm beside it");
@@ -132,8 +134,8 @@ it.effect("refuses a newer build's ledger without touching the file or a leftove
 it.effect("refuses a newer schema version even when the ledger is missing or empty", () =>
   Effect.forEach(
     [
-      "PRAGMA user_version = 3; CREATE TABLE newer (id INTEGER);",
-      "CREATE TABLE assistants_migrations (migration_id integer PRIMARY KEY NOT NULL, created_at datetime NOT NULL DEFAULT current_timestamp, name VARCHAR(255) NOT NULL); PRAGMA user_version = 3;",
+      `PRAGMA user_version = ${NEWER + 1}; CREATE TABLE newer (id INTEGER);`,
+      `CREATE TABLE assistants_migrations (migration_id integer PRIMARY KEY NOT NULL, created_at datetime NOT NULL DEFAULT current_timestamp, name VARCHAR(255) NOT NULL); PRAGMA user_version = ${NEWER + 1};`,
     ],
     (statements) =>
       withTempDatabase((filename) =>
@@ -143,7 +145,7 @@ it.effect("refuses a newer schema version even when the ledger is missing or emp
 
           const failure = yield* Effect.flip(open(filename));
           assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseTooNewError);
-          assert.equal(failure.schemaVersion, 3);
+          assert.equal(failure.schemaVersion, NEWER + 1);
           assert.deepEqual(failure.unknownMigrations, []);
           assert.deepEqual(snapshot(filename), before);
         }),
@@ -179,7 +181,7 @@ it.effect("starts fresh beside a -shm left alone, which holds no data", () =>
     Effect.gen(function* () {
       NodeFS.writeFileSync(`${filename}-shm`, Buffer.alloc(32768, 0xab));
       const opened = yield* open(filename);
-      assert.deepEqual(opened.ledger, ["1_SchemaVersion"]);
+      assert.deepEqual(opened.ledger, KNOWN_LEDGER);
     }),
   ),
 );
@@ -191,9 +193,7 @@ it.effect("looks again after opening, and refuses a newer file swapped in after 
       const newer = `${filename}.newer`;
       NodeFS.copyFileSync(filename, newer);
       const db = new NodeSqlite.DatabaseSync(newer);
-      db.exec(
-        "INSERT INTO assistants_migrations (migration_id, name) VALUES (2, 'FromANewerBuild'); PRAGMA user_version = 2;",
-      );
+      db.exec(NEWER_BUILD);
       db.close();
       const swap = Effect.sync(() => NodeFS.renameSync(newer, filename));
 
@@ -207,8 +207,8 @@ it.effect("looks again after opening, and refuses a newer file swapped in after 
       assert.notInclude(failure.message, "was not changed");
       // Nothing migrated: the newer build's version and ledger are still there.
       assert.deepEqual(readLedger(filename), {
-        ledger: ["1_SchemaVersion", "2_FromANewerBuild"],
-        userVersion: 2,
+        ledger: [...KNOWN_LEDGER, `${NEWER}_FromANewerBuild`],
+        userVersion: NEWER,
       });
     }),
   ),

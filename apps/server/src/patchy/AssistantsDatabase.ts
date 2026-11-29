@@ -35,6 +35,41 @@ const migrations = [
       yield* sql`PRAGMA user_version = 1`;
     }),
   ],
+  [
+    2,
+    "Assistants",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // An assistant's id names its folder, `<home>/assistants/<id>`; its conversation is a base
+      // thread in a base project rooted at that folder, both made through the base's services.
+      // The row comes first, so a crash leaves a row whose folder or thread the start-up repair makes.
+      yield* sql`
+        CREATE TABLE assistants (
+          id TEXT PRIMARY KEY NOT NULL,
+          name TEXT NOT NULL,
+          avatar TEXT,
+          is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+          project_id TEXT,
+          thread_id TEXT,
+          created_at TEXT NOT NULL,
+          archived_at TEXT
+        )
+      `;
+      yield* sql`CREATE UNIQUE INDEX assistants_one_default ON assistants (is_default) WHERE is_default = 1`;
+      // What an assistant reaches, by the name the base's tools layer knows a server or skill by.
+      // A server without a row follows settings for the default assistant and is off for others.
+      yield* sql`
+        CREATE TABLE assistant_scopes (
+          assistant_id TEXT NOT NULL REFERENCES assistants (id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('mcp', 'skill')),
+          name TEXT NOT NULL,
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          PRIMARY KEY (assistant_id, kind, name)
+        )
+      `;
+      yield* sql`PRAGMA user_version = 2`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));
