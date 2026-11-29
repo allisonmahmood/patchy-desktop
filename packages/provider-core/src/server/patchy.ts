@@ -101,33 +101,70 @@ export function withCliPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /**
  * What a session sets over `base`, the environment it would inherit, for its switch: the CLI's
- * variables, and `base`'s PATH with only the CLI's folder added or removed.
+ * variables, and PATH only when the CLI's folder has to be added to or removed from `base`'s.
  */
 export function sessionVariables(on: boolean, base: NodeJS.ProcessEnv): Record<string, string> {
   const variables = cliVariables(on);
   if (registered === undefined) return variables;
   const env = withCliPath({ ...base, ...variables });
   const key = pathKey(env, registered.windows);
-  return env[key] === undefined ? variables : { ...variables, [key]: env[key] };
+  const path = env[key];
+  return path === undefined || path === base[key] ? variables : { ...variables, [key]: path };
 }
 
 /**
- * The same as Codex's per-thread shell settings, since one app-server serves every thread. Its
- * shells inherit the app-server's PATH, which already has the CLI first, so only off sets PATH.
+ * For a provider started per session with an `{ environment }`: that environment with the session's
+ * switch applied. Nothing while not connected, so the caller's own value stands.
+ */
+export function withSessionEnvironment(
+  on: boolean,
+  environment: NodeJS.ProcessEnv,
+): { readonly environment?: NodeJS.ProcessEnv } {
+  if (registered === undefined) return {};
+  return { environment: { ...environment, ...sessionVariables(on, environment) } };
+}
+
+/** Each Codex instance's app-server environment, which its shells inherit. */
+const providerEnvironments = new Map<string, NodeJS.ProcessEnv>();
+
+/** Records the environment a provider instance's shared process was started with. */
+export function rememberEnvironment(instanceId: string, env: NodeJS.ProcessEnv): void {
+  providerEnvironments.set(instanceId, env);
+}
+
+/**
+ * The same as Codex's per-thread shell settings, since one app-server serves every thread: its
+ * shells inherit the app-server's environment, so PATH is that one with only the CLI's folder moved.
  */
 export function codexShellSettings(
   servers: ReadonlyArray<{ readonly name: string }>,
+  instanceId: string | undefined,
 ): Record<string, string> {
-  const isOn = on(servers);
-  const settings = isOn
-    ? cliVariables(true)
-    : sessionVariables(false, registered?.serverEnvironment() ?? {});
+  const base =
+    (instanceId === undefined ? undefined : providerEnvironments.get(instanceId)) ??
+    registered?.serverEnvironment() ??
+    {};
   return Object.fromEntries(
-    Object.entries(settings).map(([name, value]) => [
+    Object.entries(sessionVariables(on(servers), base)).map(([name, value]) => [
       `shell_environment_policy.set.${name}`,
       value,
     ]),
   );
+}
+
+/**
+ * An ACP adapter's per-session terminal environment, with the CLI's folder placed on the PATH the
+ * terminal inherits from `base` (the thread's variables carry no PATH of their own).
+ */
+export function terminals(
+  base: NodeJS.ProcessEnv,
+  environmentFor: (sessionId: string) => NodeJS.ProcessEnv | undefined,
+): (sessionId: string) => NodeJS.ProcessEnv | undefined {
+  return (sessionId) => {
+    const env = environmentFor(sessionId);
+    if (env === undefined || env.PATCHY_API_URL === undefined) return env;
+    return { ...env, ...sessionVariables(env.PATCHY_API_URL !== "", { ...base, ...env }) };
+  };
 }
 
 /**

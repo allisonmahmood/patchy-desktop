@@ -1290,6 +1290,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   EffectAcpErrors.AcpError,
   ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
 > {
+  options = Patchy.acpRuntimeOptions(options); // Patchy: the thread's variables, the CLI's PATH
   const random = yield* SecureRandom.SecureRandom;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const hostPlatform = yield* HostProcess.Platform;
@@ -3042,7 +3043,7 @@ export const layer = (
   AcpSessionRuntime,
   EffectAcpErrors.AcpError,
   ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom
-> => Layer.effect(AcpSessionRuntime, make(Patchy.acpRuntimeOptions(options))); // Patchy: the CLI's PATH
+> => Layer.effect(AcpSessionRuntime, make(options));
 
 function sessionConfigOptionsFromSetup(
   response:

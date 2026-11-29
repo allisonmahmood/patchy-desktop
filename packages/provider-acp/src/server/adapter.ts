@@ -1223,7 +1223,7 @@ function acpUserMcpServers(
   );
 }
 
-export function acpMcpContext(
+function acpMcpContext(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
   self: SelfInvocation,
   mcpOverHttp: boolean | undefined,
@@ -2708,6 +2708,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             terminalEnvironmentBySessionId.set(sessionId, environment);
           }
         };
+        // Patchy: what an ACP agent's terminals inherit, so the CLI's folder is placed on its PATH.
+        const terminalBase = options.clientTerminals?.environment ?? hostEnvironment;
         const clientTerminals: AcpClientTerminals | undefined =
           options.clientTerminals === undefined
             ? undefined
@@ -2715,7 +2717,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 defaultCwd: input.runtimePolicy.cwd ?? process.cwd(),
                 environment: options.clientTerminals.environment,
                 shellCommands: options.clientTerminals.shellCommands,
-                environmentForSession: (sessionId) => {
+                environmentForSession: Patchy.terminals(terminalBase, (sessionId) => {
                   const remembered = terminalEnvironmentBySessionId.get(sessionId);
                   if (remembered !== undefined) return remembered;
                   if (pendingTerminalEnvironment === null) return undefined;
@@ -2731,7 +2733,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   return pendingTerminalEnvironment.sessionId === sessionId
                     ? pendingTerminalEnvironment.environment
                     : undefined;
-                },
+                }),
               }).pipe(
                 Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
               );
@@ -12455,3 +12457,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
     ),
   });
 });
+
+// Patchy: exported for the Patchy switch's test.
+export { acpMcpContext };

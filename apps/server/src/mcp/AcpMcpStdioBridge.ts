@@ -363,6 +363,7 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
     // open (an SSE stream, a slow call) is aborted so the bridge exits instead of outliving it.
     yield* Fiber.awaitAll(running).pipe(Effect.timeoutOption("2 seconds"));
     yield* Fiber.interruptAll(running);
+    yield* Fiber.awaitAll(running);
   });
 }
 

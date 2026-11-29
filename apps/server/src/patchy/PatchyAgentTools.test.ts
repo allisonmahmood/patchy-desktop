@@ -4,7 +4,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ServerSettings,
-  type ServerProvider,
 } from "@patchy-desktop/contracts";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
@@ -13,11 +12,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { testConnection as connection } from "./Patchy.testkit.ts";
 import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
-import { testConnection } from "./Patchy.testkit.ts";
 import { type PatchyConnection, patchySession } from "./PatchyConnection.ts";
-
-const connection = testConnection;
 
 const docs = {
   enabled: true,
@@ -25,83 +22,66 @@ const docs = {
 } as const;
 const settings = { ...DEFAULT_SERVER_SETTINGS, mcpServers: { docs } } satisfies ServerSettings;
 const off = { mcpServers: { patchy: false } };
+const thread = (overrides?: typeof off, instance?: string, projectId: ProjectId | null = null) => ({
+  projectId,
+  toolOverrides: overrides,
+  providerInstanceId: instance === undefined ? undefined : ProviderInstanceId.make(instance),
+});
 const names = (tools: { readonly servers: ReadonlyArray<{ readonly name: string }> }) =>
   tools.servers.map((server) => server.name);
 const decodeSettings = Schema.decodeUnknownSync(ServerSettings);
 
-const provider = (instanceId: string, driver: string): ServerProvider =>
-  ({
-    instanceId: ProviderInstanceId.make(instanceId),
-    driver: ProviderDriverKind.make(driver),
-    skills: [],
-  }) as unknown as ServerProvider;
+// The person's own OpenCode servers, one of each generation's shape: just a `serverUrl`.
+const withExternalOpenCode = {
+  ...settings,
+  providerInstances: {
+    [ProviderInstanceId.make("opencode-remote")]: {
+      driver: ProviderDriverKind.make("opencode"),
+      config: { serverUrl: "https://opencode.example" },
+    },
+  },
+} satisfies ServerSettings;
 
 afterEach(() => Patchy.setPatchySession(undefined));
 
 describe("Patchy MCP in every session", () => {
   it("joins a connected app's sessions, and only a connected app's", () => {
-    expect(names(resolveAgentTools(settings, null, undefined, undefined))).toEqual(["docs"]);
-    const tools = resolveAgentTools(settings, null, undefined, connection);
+    expect(names(resolveAgentTools(settings, thread(), undefined))).toEqual(["docs"]);
+    const tools = resolveAgentTools(settings, thread(), connection);
     expect(names(tools)).toEqual(["docs", "patchy"]);
     expect(tools.servers[1]!.transport).toEqual({
       type: "http",
       url: "http://brightline.localhost:4100/mcp",
       headers: [{ name: "Authorization", value: "Bearer test-token", sensitive: true }],
     });
-  });
-
-  it("is a built-in entry in tools.list that a thread switches off", () => {
-    const listed = (overrides?: typeof off) =>
-      listAgentTools({ settings, projectId: null, overrides, providers: [] }, connection)
-        .mcpServers;
-    expect(listed().find((server) => server.name === "patchy")).toEqual({
-      name: "patchy",
-      summary: "http://brightline.localhost:4100/mcp",
-      definedBy: "builtin",
-      settingsEnabled: true,
-      enabled: true,
-    });
-    expect(listed(off).find((server) => server.name === "patchy")?.enabled).toBe(false);
-    // The session gets what the list shows, and the fingerprint moves so a live process restarts.
-    const on = resolveAgentTools(settings, null, undefined, connection);
-    const switchedOff = resolveAgentTools(settings, null, off, connection);
+    // A thread switches it off, and the fingerprint moves so a live process restarts.
+    const switchedOff = resolveAgentTools(settings, thread(off), connection);
     expect(names(switchedOff)).toEqual(["docs"]);
-    expect(switchedOff.fingerprint).not.toEqual(on.fingerprint);
+    expect(switchedOff.fingerprint).not.toEqual(tools.fingerprint);
   });
 
-  it("leaves Patchy out of tools.list for a thread whose agent can't receive it", () => {
-    const external = {
-      ...settings,
-      providerInstances: {
-        [ProviderInstanceId.make("opencode-remote")]: {
-          driver: ProviderDriverKind.make("opencode"),
-          config: { serverUrl: "https://opencode.example" },
-        },
-      },
-    } satisfies ServerSettings;
-    const providers = [
-      provider("pi", "pi"),
-      provider("muse", "muse"),
-      provider("opencode", "opencode"),
-      provider("opencode-remote", "opencode"),
-      provider("grok", "grok"),
-    ];
-    const lists = (instanceId: string) =>
-      listAgentTools(
-        {
-          settings: external,
-          projectId: null,
-          overrides: undefined,
-          providers,
-          providerInstanceId: ProviderInstanceId.make(instanceId),
-        },
+  it("never reaches an agent server the person runs, nor an agent the shared layer can't reach", () => {
+    for (const instance of ["opencode-remote", "pi", "muse"]) {
+      const tools = resolveAgentTools(
+        withExternalOpenCode,
+        thread(undefined, instance),
         connection,
-      ).mcpServers.some((server) => server.name === "patchy");
-    expect(["pi", "muse", "opencode-remote"].map(lists)).toEqual([false, false, false]);
-    expect(["opencode", "grok"].map(lists)).toEqual([true, true]);
+      );
+      expect(names(tools)).toEqual(["docs"]);
+      // Nothing an OpenCode server would be sent carries the bearer.
+      expect(JSON.stringify(tools)).not.toContain("test-token");
+    }
+    for (const instance of ["opencode", "grok", "codex", "claudeAgent"]) {
+      const tools = resolveAgentTools(
+        withExternalOpenCode,
+        thread(undefined, instance),
+        connection,
+      );
+      expect(names(tools)).toEqual(["docs", "patchy"]);
+    }
   });
 
-  it("decodes stored settings that hold a `patchy` server whole, and Patchy MCP outranks it", () => {
+  it("decodes stored settings that hold a `patchy` server whole, and ours outranks it", () => {
     const projectId = ProjectId.make("project-a");
     const stored = decodeSettings({
       mcpServers: {
@@ -122,21 +102,70 @@ describe("Patchy MCP in every session", () => {
       "patchy",
       "tracker",
     ]);
-    const tools = resolveAgentTools(stored, projectId, undefined, connection);
+    const tools = resolveAgentTools(stored, thread(undefined, undefined, projectId), connection);
     expect(names(tools)).toEqual(["docs", "patchy", "tracker"]);
     const patchy = tools.servers.find((server) => server.name === "patchy");
     expect(patchy?.transport.type === "http" && patchy.transport.url).toBe(
       "http://brightline.localhost:4100/mcp",
     );
-    // Not connected, the person's own entry is just one of their servers.
-    const own = resolveAgentTools(stored, null, undefined, undefined).servers.find(
-      (server) => server.name === "patchy",
-    );
-    expect(own?.transport).toEqual({
-      type: "http",
-      url: "https://elsewhere.example/mcp",
-      headers: [],
+    // A project entry contributes only its switch.
+    const projectOff = decodeSettings({
+      projectSettingsOverrides: { [projectId]: { mcpServers: { patchy: { enabled: false } } } },
     });
+    expect(
+      names(resolveAgentTools(projectOff, thread(undefined, undefined, projectId), connection)),
+    ).toEqual([]);
+  });
+});
+
+describe("tools.list says what is true", () => {
+  const stored = {
+    ...withExternalOpenCode,
+    mcpServers: {
+      ...settings.mcpServers,
+      patchy: {
+        enabled: true,
+        transport: { type: "http", url: "https://elsewhere.example/mcp", headers: [] },
+      },
+    },
+  } satisfies ServerSettings;
+  const list = (instance: string | undefined, conn: PatchyConnection | undefined) =>
+    listAgentTools(
+      {
+        settings: stored,
+        projectId: null,
+        overrides: undefined,
+        providers: [],
+        providerInstanceId: instance === undefined ? undefined : ProviderInstanceId.make(instance),
+      },
+      conn,
+    ).mcpServers.filter((server) => server.name === "patchy");
+
+  it("shows one built-in row while ours reaches the thread's agent", () => {
+    expect(list("codex", connection)).toEqual([
+      {
+        name: "patchy",
+        summary: "http://brightline.localhost:4100/mcp",
+        definedBy: "builtin",
+        settingsEnabled: true,
+        enabled: true,
+      },
+    ]);
+  });
+
+  it("shows a stored `patchy` as the person's own when ours doesn't reach the agent", () => {
+    const own = [
+      {
+        name: "patchy",
+        summary: "https://elsewhere.example/mcp",
+        definedBy: "settings",
+        settingsEnabled: true,
+        enabled: true,
+      },
+    ];
+    expect(list("codex", undefined)).toEqual(own);
+    expect(list("opencode-remote", connection)).toEqual(own);
+    expect(list("pi", connection)).toEqual(own);
   });
 });
 

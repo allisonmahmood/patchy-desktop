@@ -1094,7 +1094,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const scope = yield* Effect.scope;
         const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
-        const mcpSession = yield* mcpSessions.read(input.threadId);
+        const patchyTools = (yield* mcpSessions.read(input.threadId))?.tools; // Patchy: its switch
         const connection = yield* runtime.connectToOpenCodeServer({
           binaryPath: options.settings.binaryPath,
           directory: cwd,
@@ -1102,11 +1102,8 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           ...(settingsSecretLiteral(options.settings.serverPassword)
             ? { serverPassword: settingsSecretLiteral(options.settings.serverPassword) }
             : {}),
-          // Patchy: a server started for this session gets the CLI for its switch.
-          environment: {
-            ...options.environment,
-            ...Patchy.sessionVariables(Patchy.on(mcpSession?.tools?.servers), options.environment),
-          },
+          environment: options.environment,
+          ...Patchy.withSessionEnvironment(Patchy.on(patchyTools?.servers), options.environment),
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",
@@ -1128,6 +1125,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             : {}),
         });
 
+        const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasPatchyDesktopMcp = mcpSession !== undefined && !connection.external;
         const orchestrationSystemPrompt = patchyDesktopOrchestrationSystemPrompt(
           hasPatchyDesktopMcp,

@@ -61,7 +61,7 @@ import {
   type McpProviderSessionTools,
 } from "@patchy-desktop/provider-core/server/mcpSession";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
-// Patchy: the shared resolution, plus Patchy MCP unless the thread turns it off.
+// Patchy: the shared resolution, plus Patchy MCP for an agent that may take it, unless switched off.
 import { agentTools, resolveAgentTools } from "../patchy/PatchyAgentTools.ts";
 import {
   environmentReferenceNames,
@@ -576,7 +576,7 @@ export const layerWithOptions = (
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
-                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                    resolveAgentTools(settings, thread),
                   ),
                 };
             }
@@ -586,7 +586,7 @@ export const layerWithOptions = (
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
                 threadId,
-                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                resolveAgentTools(settings, thread),
               ),
             };
           }).pipe(

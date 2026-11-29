@@ -45,7 +45,7 @@ const session = (overrides: ThreadToolOverrides | undefined): McpProviderSession
   endpoint: "http://127.0.0.1:43123/mcp",
   authorizationHeader: "Bearer app-token",
   browserToolsAvailable: true,
-  tools: resolveAgentTools(settings, null, overrides, testConnection),
+  tools: resolveAgentTools(settings, { projectId: null, toolOverrides: overrides }, testConnection),
 });
 
 beforeEach(() =>
@@ -137,6 +137,45 @@ describe("on, off, on", () => {
         patchy: Patchy.mode(mcpSession.tools?.servers),
       });
       expect(instructions.includes("<patchy>")).toBe(on);
+    }
+  });
+
+  it("Codex with a custom PATH: only the CLI's folder moves on the app-server's own PATH", () => {
+    const instance = ProviderInstanceId.make("codex-custom");
+    const withInstance = (overrides: ThreadToolOverrides | undefined) => ({
+      ...session(overrides),
+      providerInstanceId: instance,
+    });
+    Patchy.rememberEnvironment(instance, { PATH: "/custom/bin:/usr/bin" });
+    const settingsFor = (overrides: ThreadToolOverrides | undefined) => {
+      const mcpSession = withInstance(overrides);
+      return codexThreadRuntimeParams({ threadId: mcpSession.threadId, mcpSession }).config;
+    };
+    expect(settingsFor(undefined)["shell_environment_policy.set.PATH"]).toBe(
+      "/opt/patchy/bin:/custom/bin:/usr/bin",
+    );
+    expect(
+      settingsFor({ mcpServers: { patchy: false } })["shell_environment_policy.set.PATH"],
+    ).toBe(undefined);
+    Patchy.rememberEnvironment(instance, { PATH: "/custom/bin:/opt/patchy/bin:/usr/bin" });
+    expect(
+      settingsFor({ mcpServers: { patchy: false } })["shell_environment_policy.set.PATH"],
+    ).toBe("/custom/bin:/usr/bin");
+  });
+
+  it("ACP agents' terminals: the CLI's folder follows the session's switch on what they inherit", () => {
+    const inherited = { PATH: "/managed/bin:/opt/patchy/bin:/usr/bin" };
+    for (const [on, overrides] of steps) {
+      const context = acpMcpContext(
+        session(overrides),
+        { command: "node", entrypoint: undefined },
+        false,
+        undefined,
+        undefined,
+      );
+      const terminal = Patchy.terminals(inherited, () => context.processEnvironment)("session-1");
+      expect(terminal?.PATH).toBe(on ? undefined : "/managed/bin:/usr/bin");
+      expect(terminal?.PATCHY_API_URL).toBe(on ? url : "");
     }
   });
 });

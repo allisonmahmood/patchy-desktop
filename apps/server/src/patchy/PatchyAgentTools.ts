@@ -8,7 +8,6 @@ import {
   PATCHY_MCP_SERVER_NAME,
   type ProjectId,
   type ProviderInstanceId,
-  type ServerProvider,
   type ServerSettings,
   ThreadId,
   type ThreadToolOverrides,
@@ -67,41 +66,49 @@ function withPatchyServer(
 }
 
 /**
- * A session's tools: the shared resolution, with Patchy MCP while connected and on for the thread.
- * `connection` defaults to the app's own; tests pass one.
- */
-export function resolveAgentTools(
-  settings: ServerSettings,
-  projectId: ProjectId | null,
-  overrides: ThreadToolOverrides | undefined,
-  connection: PatchyConnection | undefined = readPatchyConnection(),
-): McpProviderSessionTools {
-  return Shared.resolveAgentTools(withPatchyServer(settings, connection), projectId, overrides);
-}
-
-/**
- * Whether the thread's agent can receive Patchy MCP. Pi and Muse never get the shared tools layer's
- * servers, and an OpenCode server the person runs themselves (a `serverUrl`) gets none of ours.
+ * Whether a thread's agent may receive Patchy MCP. Pi and Muse can't: the shared tools layer doesn't
+ * reach them. An agent server the person runs themselves must not: an OpenCode instance with a
+ * `serverUrl` (either generation) is sent whatever servers the session has, so ours, with its
+ * bearer, would leave this machine. A default instance's id is its driver kind.
  */
 export function agentTakesPatchyMcp(
   settings: ServerSettings,
-  providers: ReadonlyArray<ServerProvider>,
   instanceId: ProviderInstanceId | undefined,
 ): boolean {
-  const driver = providers.find((provider) => provider.instanceId === instanceId)?.driver;
+  if (instanceId === undefined) return true;
+  const instance = settings.providerInstances[instanceId];
+  const driver = instance?.driver ?? instanceId;
   if (driver === "pi" || driver === "muse") return false;
-  if (driver !== "opencode" || instanceId === undefined) return true;
-  const config = settings.providerInstances[instanceId]?.config;
+  const config = instance?.config;
   const serverUrl =
     typeof config === "object" && config !== null && "serverUrl" in config
       ? config.serverUrl
       : undefined;
-  return typeof serverUrl !== "string" || serverUrl.trim().length === 0;
+  return driver !== "opencode" || typeof serverUrl !== "string" || serverUrl.trim() === "";
 }
 
 /**
- * What `tools.list` shows: the shared listing, with Patchy MCP as a built-in entry, left out for a
- * thread whose agent can't receive it (`providerInstanceId`, the thread's agent, when known).
+ * A thread's session tools: the shared resolution, with Patchy MCP while connected, on for the
+ * thread and receivable by its agent. `connection` defaults to the app's own.
+ */
+export function resolveAgentTools(
+  settings: ServerSettings,
+  thread: {
+    readonly projectId: ProjectId | null;
+    readonly toolOverrides?: ThreadToolOverrides | undefined;
+    readonly providerInstanceId?: ProviderInstanceId | undefined;
+  },
+  connection: PatchyConnection | undefined = readPatchyConnection(),
+): McpProviderSessionTools {
+  const ours = agentTakesPatchyMcp(settings, thread.providerInstanceId) ? connection : undefined;
+  const effective = withPatchyServer(settings, ours);
+  return Shared.resolveAgentTools(effective, thread.projectId, thread.toolOverrides);
+}
+
+/**
+ * What `tools.list` shows, by the same rule: while Patchy MCP reaches the thread's agent, one
+ * built-in `patchy` row (a stored `patchy` of the person's is folded into it); otherwise exactly
+ * the base's listing, where a stored `patchy` is the person's own server.
  */
 export function listAgentTools(
   input: Parameters<typeof Shared.listAgentTools>[0] & {
@@ -109,9 +116,13 @@ export function listAgentTools(
   },
   connection: PatchyConnection | undefined = readPatchyConnection(),
 ): AgentToolsList {
-  const reachable = agentTakesPatchyMcp(input.settings, input.providers, input.providerInstanceId);
-  const settings = withPatchyServer(input.settings, reachable ? connection : undefined);
-  const listed = Shared.listAgentTools({ ...input, settings });
+  if (connection === undefined || !agentTakesPatchyMcp(input.settings, input.providerInstanceId)) {
+    return Shared.listAgentTools(input);
+  }
+  const listed = Shared.listAgentTools({
+    ...input,
+    settings: withPatchyServer(input.settings, connection),
+  });
   return {
     ...listed,
     mcpServers: listed.mcpServers.map((server) =>

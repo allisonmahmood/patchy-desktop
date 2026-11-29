@@ -1733,7 +1733,7 @@ function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
     .map(([name]) => name);
 }
 
-export function codexThreadRuntimeParams(input: {
+function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly stdioMcpServers?: ReadonlyArray<string>;
@@ -1800,7 +1800,7 @@ export function codexThreadRuntimeParams(input: {
             },
           }),
       // Patchy: the CLI follows the thread's switch (Patchy MCP is among the user's servers above).
-      ...Patchy.codexShellSettings(tools.servers),
+      ...Patchy.codexShellSettings(tools.servers, mcpSession?.providerInstanceId),
     },
   };
 }
@@ -2066,6 +2066,7 @@ export const layerAppServerClientFactory: Layer.Layer<
           ...codexAppServerEnvironment(input.environment),
           ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
         };
+        Patchy.rememberEnvironment(input.instanceId, environment); // Patchy: its shells' PATH base
         const binaryPath = input.settings.binaryPath || "codex";
         const args = yield* resolveCodexAppServerArgs({
           binaryPath,
@@ -9925,3 +9926,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     ),
   });
 });
+
+// Patchy: exported for the Patchy switch's test.
+export { codexThreadRuntimeParams };

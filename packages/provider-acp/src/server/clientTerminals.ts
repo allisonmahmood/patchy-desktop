@@ -13,7 +13,6 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeBuffer from "node:buffer";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
-import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { gitForWindowsBash, SpawnExecutableResolution } from "@patchy-desktop/shared/shell";
 
 const MAX_LIVE_TERMINALS = 16;
@@ -261,7 +260,6 @@ export const makeAcpClientTerminals = Effect.fn("makeAcpClientTerminals")(functi
             Object.entries(sessionEnvironment ?? {}),
             (request.env ?? []).map((variable) => [variable.name, variable.value] as const),
           ]);
-          Object.assign(environment, Patchy.withCliPath(environment)); // Patchy: the CLI's folder
           // Agents that send shell source write bash; Node's shell on Windows is cmd.exe.
           const gitExecutable =
             isWindows && options.shellCommands === true

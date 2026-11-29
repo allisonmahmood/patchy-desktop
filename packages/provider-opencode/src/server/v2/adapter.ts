@@ -72,6 +72,7 @@ import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSession from "@patchy-desktop/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
+import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { patchyDesktopOrchestrationSystemPrompt } from "@patchy-desktop/provider-core/server/orchestrationInstructions";
 import { SKILL_MENTION_PATTERN } from "@patchy-desktop/shared/composerInlineTokens";
 import { HTML_RENDER_TOOL_NAME } from "@patchy-desktop/shared/htmlRender";
@@ -4703,6 +4704,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           harness: "OpenCode",
           model: turnInput.modelSelection.model,
           runtimePolicy: turnInput.runtimePolicy,
+          // Patchy: its shared server keeps the CLI, and names ours with a prefix; none while off.
+          patchy: mcpAvailable && Patchy.on(mcpSession?.tools?.servers) ? "cli" : "off",
         }),
         patchyDesktopOrchestrationSystemPrompt(
           mcpAvailable,
