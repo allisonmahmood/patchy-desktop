@@ -245,36 +245,53 @@ It has no screens yet; a client drives it over the calls below.
   launch service in a base project rooted at that folder, so the folder is the agent's working
   folder and the agent edits the files with its own tools. A rename changes the row and the
   thread's and project's titles, never the folder.
-- **Who it is** (`AssistantContext.ts`): a session whose working folder is an assistant's gets a
-  block in its standing instructions: its name and folder, `IDENTITY.md` (the first 4 KB),
-  `MEMORY.md` (whole up to 4 KB; past that, its newest 4 KB from a line start and a nudge to
-  consolidate; nothing is moved or deleted) and a list of its skills. The files are read each
-  time the instructions are built, so an edit made outside the session reaches the next turn.
-  Claude takes the block in its system prompt; when the text changes, its next turn reopens the
-  agent's process, resuming the conversation, and the prompt is never pinned to the session
-  (`snapshot: false`: Claude Code can otherwise keep a session's first system prompt until it
-  compacts). Codex takes it as numbered context entries under its 4,000-byte cap, resent when
-  they change and restored after compaction. ACP agents, Cursor and OpenCode resend their
-  standing instructions when the text changes or after compaction. The block follows the folder,
-  not the Patchy switch or the connection.
+- **The assistant is its conversation thread.** Every seam finds it by thread id
+  (`AssistantRegistry.ts`): a second chat, a worker or a delegated thread in its folder is not the
+  assistant and gets none of what follows.
+- **Who it is** (`AssistantContext.ts`): its conversation's standing instructions carry a block with
+  its name and folder, `IDENTITY.md` (the first 8 KB, and a line saying it was cut), `MEMORY.md`
+  (whole up to 4 KB; past that, its newest 4 KB from a line start and a nudge to consolidate;
+  nothing is moved or deleted) and up to 20 of its skills. The files are read with bounded,
+  asynchronous reads (the memory from its tail, each `SKILL.md` from its head) at the start of each
+  of its runs, before the agent builds its instructions; a file that is missing or can't be read
+  says so in one line, and a file's text can't close its block. A symlinked file or folder is never
+  read. Codex takes the block as numbered context entries under its 4,000-byte cap, split between
+  lines. ACP agents, Cursor, OpenCode and Muse resend changed standing instructions themselves.
+- **Claude keeps what it started with.** Claude Code pins a session's system prompt, so Claude's
+  process isn't restarted for an edit. Instead, when `IDENTITY.md` or `MEMORY.md` changed since the
+  conversation was last told, its next prompt carries one line per file, once: the file changed,
+  and if the assistant didn't just change it itself, to read it again now. A new process or a
+  compaction builds the prompt from the files again.
 - **Each prompt opens with a header** well under 100 tokens:
-  `[Now: Sunday 29 November 2026, 17:04 (Europe/London). From: Jordan Lee, in this chat.]`.
-  "From" names the person for a typed message; schedules and the open patch join `TurnTrigger`
-  with their tickets.
+  `[Now: Sunday 29 November 2026, 17:04 (Europe/London). From: Jordan Lee, in this chat.]`. A
+  message a scheduled task sent says "From: a schedule"; an agent's message names no sender (the
+  base's own note says who). A steer gets no header. The open patch joins `TurnTrigger` with its
+  ticket.
 - **What it reaches** is `assistant_scopes`: on or off per server or skill name the base's tools
   layer knows (Patchy's is `patchy`). Servers known when the assistant is made keep their settings;
   a server added later is off for every assistant but the default, which follows settings. The
-  record is put on the conversation with `thread.tool-overrides.set`, changing only the names it
-  governs. A busy thread refuses the change: the record waits (`applied: false`, "Applies on next
-  turn") and is applied when a run on the thread settles, when settings change, and at start. The
-  person's own agent configuration is never touched, so a same-named server of theirs
-  (`~/.claude.json`, `~/.codex/config.toml`) is what their agent gets once ours is off.
+  record is enforced where every session's tools are resolved (`PatchyAgentTools.resolveAgentTools`):
+  it is laid over the conversation's own overrides, so a session never gets more than it allows,
+  whatever the thread's overrides say. `tools.list` for the conversation shows the same. The record
+  is also mirrored onto the thread's overrides, by one applier per assistant that merges only the
+  switches the record owns: that detaches an idle session so a change takes effect, and is what
+  workers inherit. A busy thread refuses the mirror: `applied` is false ("Applies on next turn")
+  until a run on the thread settles, settings change, or the app starts. The person's own agent
+  configuration is never touched, so a same-named server of theirs (`~/.claude.json`,
+  `~/.codex/config.toml`) is what their agent gets once ours is off.
+- **What it is given whatever its reach**: its identity and memory go to whatever agent runs its
+  conversation, an OpenCode server the person runs themselves included, and with the Patchy switch
+  on or off: they are the person's own notes, not the company's token. The skills in its own folder
+  are listed whatever its reach. Pi gets no assistant context yet.
 - **Archive** archives the conversation too and keeps the folder; **restore** brings both back
-  and applies the record; **delete** removes the rows and the folder and leaves the conversation
-  in the base's archive (its project stays).
-- **At start**, a repair gives a row its missing folder or conversation, moves a folder named like
-  an id that has no row to `assistants/.orphaned/` (never deletes it), puts the thread's archive
-  state back in step with the row, and applies a waiting record.
+  and applies the record; **delete** removes the rows and the folder (a real folder directly in
+  `assistants/`; a symlink in its place is unlinked, never followed) and leaves the conversation in
+  the base's archive (its project stays).
+- **Repair only creates.** At start, and from a read that finds the conversation gone (until then
+  its `threadId` is null), a row gets its missing folder, files, project (made again if the base
+  deleted it, restored if the base archived it) or conversation; a conversation the base archived
+  behind the record's back is restored; one default is marked, the oldest live assistant, when none
+  is. A folder without a row is left where it is and logged once.
 
 The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
 `reason`: `not_found`, `default_assistant`, `stale_file`, `failed`):
@@ -283,9 +300,10 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   `threadId` (null only while it is being made or repaired), `folder`, `createdAt`, `archivedAt`;
 - `patchy.createAssistant {name, avatar?, modelSelection?}`, `patchy.updateAssistant {id, name?,
   avatar?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`, `patchy.deleteAssistant {id}`;
-- `patchy.readAssistantFile {id, file}` (`IDENTITY.md` or `MEMORY.md`): `{content, hash}`, the hash
-  a SHA-256; `patchy.writeAssistantFile {id, file, content, expectedHash}` refuses with
-  `stale_file` and the `currentHash` when the file changed since it was read;
+- `patchy.readAssistantFile {id, file}` (`IDENTITY.md` or `MEMORY.md`, never a path; at most
+  256 KB): `{content, hash}`, the hash a SHA-256; `patchy.writeAssistantFile {id, file, content,
+  expectedHash}` refuses with `stale_file` and the `currentHash` when the file changed since it was
+  read. Both, and the skills list, ask for the base's file scopes, as its project-file calls do;
 - `patchy.listAssistantSkills {id}`: `slug`, `name`, `description`, `path` from each `SKILL.md`;
 - `patchy.getAssistantReach {id}`, `patchy.setAssistantReach {id, mcpServers?, skills?}`: each
   server and skill with `name`, `summary`, `definedBy` and `enabled`, and whether the
@@ -515,12 +533,16 @@ Own database and guard (stage 0c)
 Assistants (stage 1A)
 
 - `apps/server/src/server.ts` provides `Assistants.layer`
-- `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` opens an assistant's prompts with
-  the turn header, on both ways a prompt is sent (with handoff context and without)
-- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` the assistant block in the query's
-  key, so a change reopens the process, and `snapshot: false` on an assistant's system prompt
-- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` the assistant block as context
-  entries of its own
+- `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` once per run, an assistant's prompt
+  is read and headed (`assistantPrompt`) and sent that way on both paths (with handoff context and
+  without)
+- `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the thread id
+- the thread id passed to the instructions: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts`
+  (and to its query options), `CodexAdapterV2.ts` (and the assistant block as context entries of its
+  own), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
+  `packages/provider-opencode/src/server/v2/adapter.ts`, `packages/provider-cursor/src/server/adapter.ts`,
+  `packages/provider-muse/src/server/adapter.ts`
+- `apps/server/src/ws.ts` `tools.list` passes the thread, for its agent and an assistant's record
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
@@ -577,14 +599,15 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - The stretch "Publish" button for local dev previews is not built; publishing is asked of the
   agent.
 - Assistants have no screens yet; the calls above are the whole surface.
-- Any thread working in an assistant's folder gets its identity and the turn header, a second chat
-  made in its project with developer mode on included; only its conversation gets its reach.
-- On Claude, a changed identity or memory reopens the agent's process on the next turn. If that
-  process is still running background work, the base refuses to replace it and the turn fails.
-  An unpinned prompt also means each change starts the prompt cache again from the system prompt.
+- On Claude, an edit reaches a running conversation as a line asking it to read the file again,
+  not in its system prompt. The assistant's own memory edits add that line to its next prompt too.
+  After a compaction, Claude's prompt carries the files as they were when its process started.
 - Claude Code can pin a session's first system prompt (it does for the account this was tried on),
-  so Patchy's own instructions don't follow the Patchy switch in a resumed Claude conversation
-  either; only assistant sessions unpin it.
-- `assistants/.orphaned/` is never emptied, and a deleted assistant's base project stays.
+  so Patchy's own instructions don't follow the Patchy switch in a resumed Claude conversation.
+- Saving through the editor checks the hash again just before the rename; an agent's edit landing
+  in that last instant is still replaced.
+- A base override edit landing between the reach applier's read and its write is replaced by the
+  mirror; the record still holds at resolution.
+- A deleted assistant's base project stays.
 - The base app's lint, knip and i18n gates are skipped for prototype code (commits use `--no-verify`);
   touched packages typecheck and every web file compiles under the React Compiler.
