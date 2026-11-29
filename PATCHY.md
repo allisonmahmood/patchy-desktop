@@ -159,7 +159,9 @@ reads the connection file. When connected:
   harnesses that don't get the generic wording;
 - `patchy.status` (now with the projects folder) and `patchy.listPatches` feed the UI. The list
   comes from `patchy list --json`, live patches only; the server only joins calls within 2 s and
-  the client refreshes it.
+  the client refreshes it. Every Patchy call is declared in `packages/contracts/src/patchy*.ts` and
+  spread into the base's RPC group, method list, scopes and aggregates, so a new one needs no line
+  in a base file.
 
 Agent browser tools were already on by default in the base app, so `preview_open` works.
 
@@ -231,6 +233,64 @@ setup is done, so the welcome page opens on a fresh home. Outside developer mode
 listed from the projects folder don't count as signs the home was used before; only conversations
 do.
 
+## Assistants
+
+An assistant is one continuous conversation with its own files (`apps/server/src/patchy/Assistants.ts`).
+It has no screens yet; a client drives it over the calls below.
+
+- **Made by naming it.** The first one made is the default: listed first, renamed only, never
+  archived or deleted (the server refuses). There is no built-in name.
+- **Its folder** is `<home>/assistants/<id>/`, keyed by an id that never changes: `IDENTITY.md`,
+  `MEMORY.md`, `skills/<slug>/SKILL.md`. Its conversation is a base thread, made by the base's
+  launch service in a base project rooted at that folder, so the folder is the agent's working
+  folder and the agent edits the files with its own tools. A rename changes the row and the
+  thread's and project's titles, never the folder.
+- **Who it is** (`AssistantContext.ts`): a session whose working folder is an assistant's gets a
+  block in its standing instructions: its name and folder, `IDENTITY.md` (the first 4 KB),
+  `MEMORY.md` (whole up to 4 KB; past that, its newest 4 KB from a line start and a nudge to
+  consolidate; nothing is moved or deleted) and a list of its skills. The files are read each
+  time the instructions are built, so an edit made outside the session reaches the next turn.
+  Claude takes the block in its system prompt; when the text changes, its next turn reopens the
+  agent's process, resuming the conversation, and the prompt is never pinned to the session
+  (`snapshot: false`: Claude Code can otherwise keep a session's first system prompt until it
+  compacts). Codex takes it as numbered context entries under its 4,000-byte cap, resent when
+  they change and restored after compaction. ACP agents, Cursor and OpenCode resend their
+  standing instructions when the text changes or after compaction. The block follows the folder,
+  not the Patchy switch or the connection.
+- **Each prompt opens with a header** well under 100 tokens:
+  `[Now: Sunday 29 November 2026, 17:04 (Europe/London). From: Jordan Lee, in this chat.]`.
+  "From" names the person for a typed message; schedules and the open patch join `TurnTrigger`
+  with their tickets.
+- **What it reaches** is `assistant_scopes`: on or off per server or skill name the base's tools
+  layer knows (Patchy's is `patchy`). Servers known when the assistant is made keep their settings;
+  a server added later is off for every assistant but the default, which follows settings. The
+  record is put on the conversation with `thread.tool-overrides.set`, changing only the names it
+  governs. A busy thread refuses the change: the record waits (`applied: false`, "Applies on next
+  turn") and is applied when a run on the thread settles, when settings change, and at start. The
+  person's own agent configuration is never touched, so a same-named server of theirs
+  (`~/.claude.json`, `~/.codex/config.toml`) is what their agent gets once ours is off.
+- **Archive** archives the conversation too and keeps the folder; **restore** brings both back
+  and applies the record; **delete** removes the rows and the folder and leaves the conversation
+  in the base's archive (its project stays).
+- **At start**, a repair gives a row its missing folder or conversation, moves a folder named like
+  an id that has no row to `assistants/.orphaned/` (never deletes it), puts the thread's archive
+  state back in step with the row, and applies a waiting record.
+
+The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
+`reason`: `not_found`, `default_assistant`, `stale_file`, `failed`):
+
+- `patchy.listAssistants`, `patchy.getAssistant {id}`: `id`, `name`, `avatar`, `isDefault`,
+  `threadId` (null only while it is being made or repaired), `folder`, `createdAt`, `archivedAt`;
+- `patchy.createAssistant {name, avatar?, modelSelection?}`, `patchy.updateAssistant {id, name?,
+  avatar?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`, `patchy.deleteAssistant {id}`;
+- `patchy.readAssistantFile {id, file}` (`IDENTITY.md` or `MEMORY.md`): `{content, hash}`, the hash
+  a SHA-256; `patchy.writeAssistantFile {id, file, content, expectedHash}` refuses with
+  `stale_file` and the `currentHash` when the file changed since it was read;
+- `patchy.listAssistantSkills {id}`: `slug`, `name`, `description`, `path` from each `SKILL.md`;
+- `patchy.getAssistantReach {id}`, `patchy.setAssistantReach {id, mcpServers?, skills?}`: each
+  server and skill with `name`, `summary`, `definedBy` and `enabled`, and whether the
+  conversation carries the record yet (`applied`).
+
 ## Its own database, and the guard
 
 **`assistants.sqlite`** (`apps/server/src/patchy/AssistantsDatabase.ts`) holds the app's own state,
@@ -238,8 +298,8 @@ in the same folder as the base app's database (`<home>/userdata/`). It has its o
 own ledger (`assistants_migrations`) and its own service, `AssistantsDatabase`, whose `sql` our
 services use; the server opens it at startup, before anything that could use it. The first
 migration only sets `PRAGMA user_version = 1`; each later one ends by setting `user_version` to its
-own id, and tables arrive with the tickets that use them. The base app's database gets no migration
-from us.
+own id, and tables arrive with the tickets that use them: the second adds `assistants` and
+`assistant_scopes`. The base app's database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
 private folder beside it (`assistants-check/`, removed on every exit and cleared at startup if a
@@ -325,7 +385,7 @@ takes a newer base by merging `main`: nothing is rebased or force-pushed, so any
 ## Base files edited (the hooks)
 
 Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
-`packages/contracts/src/patchy.ts`, `packages/provider-core/src/server/patchy.ts`,
+`packages/contracts/src/patchy*.ts`, `packages/provider-core/src/server/patchy.ts`,
 `apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
 marked `Patchy` in a comment where they are not a plain rename.
 
@@ -385,9 +445,12 @@ Connection (stage 2)
 - `packages/provider-core/src/server/runtimeInstructions.ts` appends the Patchy instructions for the
   session's mode: with Patchy MCP, CLI only, or none while off
 - `packages/provider-core/package.json` export for `patchy`
-- `packages/contracts/src/rpc.ts`, `packages/contracts/src/index.ts` the two Patchy RPCs
-- `apps/server/src/ws.ts`, `apps/server/src/auth/RpcAuthorization.ts`,
-  `apps/server/src/observability/RpcInstrumentation.ts` handlers, scopes, aggregates
+- `packages/contracts/src/rpc.ts` spreads `PATCHY_RPCS` and `PATCHY_WS_METHODS`;
+  `packages/contracts/src/index.ts` exports them
+- `apps/server/src/ws.ts` spreads `patchyRpcHandlers` and provides `patchyRpcServices` to each
+  connection; `apps/server/src/auth/RpcAuthorization.ts` and
+  `apps/server/src/observability/RpcInstrumentation.ts` spread `PATCHY_RPC_SCOPES` and
+  `PATCHY_RPC_AGGREGATES` (`apps/server/src/patchy/PatchyRpcPolicy.ts`)
 - `packages/client-runtime/src/state/server.ts` query atoms
 
 Shell (stage 3)
@@ -449,6 +512,16 @@ Own database and guard (stage 0c)
 - `apps/server/src/server.ts` opens `assistants.sqlite` at startup (`AssistantsDatabase.layer`)
 - `package.json` `patchy:guard`
 
+Assistants (stage 1A)
+
+- `apps/server/src/server.ts` provides `Assistants.layer`
+- `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` opens an assistant's prompts with
+  the turn header, on both ways a prompt is sent (with handoff context and without)
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` the assistant block in the query's
+  key, so a change reopens the process, and `snapshot: false` on an assistant's system prompt
+- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` the assistant block as context
+  entries of its own
+
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
@@ -503,5 +576,15 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - Fonts stay the base app's (Inter); only the default light theme is restyled; dark mode is the base app's.
 - The stretch "Publish" button for local dev previews is not built; publishing is asked of the
   agent.
+- Assistants have no screens yet; the calls above are the whole surface.
+- Any thread working in an assistant's folder gets its identity and the turn header, a second chat
+  made in its project with developer mode on included; only its conversation gets its reach.
+- On Claude, a changed identity or memory reopens the agent's process on the next turn. If that
+  process is still running background work, the base refuses to replace it and the turn fails.
+  An unpinned prompt also means each change starts the prompt cache again from the system prompt.
+- Claude Code can pin a session's first system prompt (it does for the account this was tried on),
+  so Patchy's own instructions don't follow the Patchy switch in a resumed Claude conversation
+  either; only assistant sessions unpin it.
+- `assistants/.orphaned/` is never emptied, and a deleted assistant's base project stays.
 - The base app's lint, knip and i18n gates are skipped for prototype code (commits use `--no-verify`);
   touched packages typecheck and every web file compiles under the React Compiler.
