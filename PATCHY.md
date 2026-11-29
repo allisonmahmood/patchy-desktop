@@ -282,15 +282,16 @@ yet), and 1 with one line per violation when:
   it. The four files a base merge regenerates (lockfile, route tree, English catalogues) are
   exempt, hand edits included. It prints the totals and the ten largest hooks. Raising the budget
   is a decision, not a fix;
-- upstream naming (its names, hosts, home folder and URL schemes) appears in a line or a file name
-  we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
+- upstream naming (its names, hosts, home folder, URL schemes and ports) appears in a line or a
+  file name we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
   compares salted digests of every token and every pair of neighbouring tokens; `--digest <token>`
   makes a new entry. Every git listing is read NUL-separated, so tabs, newlines and quoted paths
   come through whole. A line that also appears in the file's base version is the base's, and a new
   file whose content matches a base blob is a moved or copied base file, so only its new name is
   checked; a moved base file that was also edited is scanned whole. A symlink's name and target
-  are checked. Upstream's default port is not checked: the base still carries it, and a bare
-  number matches too much.
+  are checked. The renaming moves the base off upstream's ports, so the app and upstream's own can
+  run side by side: the app listens on 4773, dev servers from 14773 and dev web servers from 6733.
+  The guard flags upstream's default port and its dev servers' first ports.
 
 What the guard can miss:
 

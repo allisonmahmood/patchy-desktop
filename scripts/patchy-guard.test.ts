@@ -146,6 +146,22 @@ it("fails on upstream naming the layer writes, but not on the base's own lines o
   ]);
 });
 
+it("fails on upstream's ports the layer writes, with or without a numeric separator", () => {
+  const { write, guard } = fixture();
+  // Built so this file never spells them: the default port, then a dev server's first port.
+  const port = String(3000 + 773);
+  const devPort = String(13_000 + 773);
+  write(
+    "apps/web/src/patchy/ports.ts",
+    `export const url = "http://127.0.0.1:${port}";\nexport const dev = ${devPort.slice(0, 2)}_${devPort.slice(2)};\nexport const ours = 4773;\n`,
+  );
+  const label = "upstream port (the base's are 4773, and 14773 and 6733 up in dev)";
+  expect(guard().violations).toEqual([
+    `naming: apps/web/src/patchy/ports.ts:1: carries an ${label}`,
+    `naming: apps/web/src/patchy/ports.ts:2: carries an ${label}`,
+  ]);
+});
+
 it("refuses a base ref that doesn't resolve or that this branch hasn't merged", () => {
   const { cwd, write, git } = fixture();
   expect(() => runGuard({ cwd, base: "nowhere" })).toThrow(/doesn't resolve/);

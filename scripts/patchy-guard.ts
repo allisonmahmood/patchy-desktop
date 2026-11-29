@@ -7,7 +7,8 @@
 //   - anything under the base app's persistence folder differs from the base, or a file in a
 //     `patchy/` folder imports the base's database client or persistence;
 //   - our edits to base files, or our new files outside our own paths, grow past HOOK_BUDGET;
-//   - a line or file name we added names upstream: its names, hosts, home folder or URL schemes.
+//   - a line or file name we added names upstream: its names, hosts, home folder, URL schemes or
+//     ports.
 // Exits 2 when the base ref doesn't resolve or this branch hasn't merged it.
 //
 //   node scripts/patchy-guard.ts [--base <ref>]     (pnpm patchy:guard; the base defaults to origin/main)
@@ -72,6 +73,10 @@ const UPSTREAM_TOKENS = new Map([
   ["f7036dfb73715a6d", "upstream host"],
   ["12089caf8597ea3b", "upstream host"],
   ["fb42ce808dcecc17", "upstream host"],
+  // Its default port and its dev servers' first ports; numeric separators join back into one.
+  ["3fa4fd292bcb61e3", "upstream port (the base's are 4773, and 14773 and 6733 up in dev)"],
+  ["72989afa21326b80", "upstream port (the base's are 4773, and 14773 and 6733 up in dev)"],
+  ["a3adab6435bf18cd", "upstream port (the base's are 4773, and 14773 and 6733 up in dev)"],
 ]);
 const NAMING_EXEMPT = /^third-party-licenses\//;
 
