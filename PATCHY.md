@@ -198,6 +198,36 @@ setup is done, so the welcome page opens on a fresh home. Outside developer mode
 listed from the projects folder don't count as signs the home was used before; only conversations
 do.
 
+## Its own database, and the guard
+
+**`assistants.sqlite`** (`apps/server/src/patchy/AssistantsDatabase.ts`) holds the app's own state,
+in the same folder as the base app's database (`<home>/userdata/`). It has its own migrations, its
+own ledger (`assistants_migrations`) and its own service, `AssistantsDatabase`, whose `sql` our
+services use; the server opens it at startup, before anything that could use it. The first
+migration only sets `PRAGMA user_version = 1`; each later one ends by setting `user_version` to its
+own id, and tables arrive with the tickets that use them. A file whose ledger names a migration
+this build doesn't know (a newer build wrote it) stops the server with an error that says so, and
+is left as it was. The base app's database gets no migration from us.
+
+**The guard**, `pnpm patchy:guard` (`scripts/patchy-guard.ts`; `--base <ref>`, default
+`origin/main`), compares the working tree with the base branch and exits 1 with one line per
+violation:
+
+- a migration in the base app's persistence (its `Migrations/` folder or the list in
+  `Migrations.ts`) that the base snapshot doesn't have;
+- edits to base files past `HOOK_BUDGET` at the top of the script: files touched, lines added,
+  lines removed. A base file is one that exists on the base branch, so `patchy/` folders, this file
+  and the `patchy*` files and scripts we added never count, and neither do the files a base merge
+  regenerates (lockfile, route tree, English catalogues). It prints the totals and the ten largest
+  hooks. Raising the budget is a decision, not a fix;
+- upstream naming (its names, hosts, home folder, URL schemes and default port) in a line or a file
+  name we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
+  compares salted digests of every token and every pair of neighbouring tokens; `--digest <token>`
+  makes a new entry. A line that also appears in the file's base version is the base's: the base
+  still carries upstream's default port, and the renaming script checks the base's own naming. It
+  misses a name run into a longer lowercase word, broken up by other characters or encoded, and
+  anything in a binary file.
+
 ## Updating the base app
 
 `main` holds only renamed snapshots of the base app, one commit per update, each naming the upstream
@@ -216,14 +246,15 @@ takes a newer base by merging `main`: nothing is rebased or force-pushed, so any
    smallest form; when upstream rewrote a hooked file, update its line in that list.
 4. **Regenerate and check.** `node scrub.mjs <checkout> --regenerate-only` rebuilds the lockfile,
    the route tree and the English catalogue and runs the naming check. Then format the files you
-   touched, typecheck, run the app (Try it above) and open a pull request into this branch.
+   touched, typecheck, run `pnpm patchy:guard`, run the app (Try it above) and open a pull request
+   into this branch.
 
 ## Base files edited (the hooks)
 
 Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
 `packages/contracts/src/patchy.ts`, `packages/provider-core/src/server/patchyInstructions.ts`,
-`apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs}` and this file. Edits are marked
-`Patchy` in a comment where they are not a plain rename.
+`apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
+marked `Patchy` in a comment where they are not a plain rename.
 
 Identity (stage 1)
 
@@ -320,6 +351,11 @@ The combined build (stage 5)
 - `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/sidebar/SidebarListMarkers.tsx`
   plain conversation list outside developer mode
 - `README.md` points here
+
+Own database and guard (stage 0c)
+
+- `apps/server/src/server.ts` opens `assistants.sqlite` at startup (`AssistantsDatabase.layer`)
+- `package.json` `patchy:guard`
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
