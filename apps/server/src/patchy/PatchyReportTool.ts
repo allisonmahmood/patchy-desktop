@@ -13,6 +13,7 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import { reportForThread, runThreadFor } from "./AssistantRegistry.ts";
+import { SUMMARY_MAX_CHARS } from "./AssistantRunRules.ts";
 
 /** `McpSchema.EnabledWhen`: only a session of a schedule's run thread sees `report`. */
 const onlyInRunThreads = (): boolean => {
@@ -26,8 +27,11 @@ const ReportTool = Tool.make("report", {
   description:
     "End this scheduled run: what you found or did, and whether the person needs to see it. Call it once, as the last thing you do.",
   parameters: Schema.Struct({
-    summary: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4000)).annotate({
-      description: "A few plain sentences, written for the person.",
+    summary: Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(SUMMARY_MAX_CHARS),
+    ).annotate({
+      description: "A few plain sentences, written for the person. Kept as plain text.",
     }),
     needsAttention: Schema.Boolean.annotate({
       description: "True when it is worth their time; false keeps it quiet, only logged.",

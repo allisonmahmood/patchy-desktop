@@ -21,7 +21,7 @@ export interface RunJob {
 }
 
 // Text can't close the block it sits in.
-const neutralised = (text: string) => text.replaceAll(/<\/(scheduled-run)\b/gi, "<⁠/$1");
+const neutralised = (text: string) => text.replaceAll(/<\/(scheduled-run|run-report)\b/gi, "<⁠/$1");
 
 const skillPath = (skill: string) => `${SKILLS_DIR}/${skill}/${SKILL_FILE}`;
 
@@ -38,8 +38,8 @@ export function renderRunInstructions(job: RunJob): string {
       : `What it is for, in the person's words: ${neutralised(job.instruction ?? "")}`,
     `Do the job with the tools you have. Don't ask the person anything or wait for an approval unless you can't go on without it: the run gives up after ${job.timeoutMinutes} minutes.`,
     "End by calling the `report` tool once, with a short summary and whether the person needs to see it:",
-    "- needsAttention true when something is worth their time: a result they asked for, a problem, a decision only they can make. The summary is shown to them in your conversation, so write it for them in a few plain sentences.",
-    "- needsAttention false when nothing is. Stay quiet: the summary is only logged.",
+    "- needsAttention true only for something the person would want to act on or know today: a result they asked for, a problem in their work, a decision only they can make. The summary is shown to them in your conversation, so write it for them in a few plain sentences.",
+    "- needsAttention false for everything else. Stay quiet: the summary is only logged. Your own files and setup (IDENTITY.md, MEMORY.md, your skills) are never a reason to need the person: tidy them yourself or leave them.",
     "Then stop.",
     "</scheduled-run>",
   ].join("\n");
@@ -51,14 +51,51 @@ export function renderRunPrompt(job: RunJob): string {
   return `${what}\n\nWhen you're done, call report.`;
 }
 
+/** The most a report's summary keeps. */
+export const SUMMARY_MAX_CHARS = 2000;
+
+// Bidirectional-text controls, which can make text read differently from what it holds.
+const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
+
+/** One line of text from a run, for a sentence: no controls, no line breaks, at most `max`. */
+const oneLine = (text: string, max: number) =>
+  cut(
+    text
+      .replaceAll(/[\p{Cc}\u2028\u2029]/gu, " ")
+      .replaceAll(BIDI_CONTROLS, "")
+      .replaceAll(/\s+/g, " ")
+      .trim(),
+    max,
+  );
+
+const cut = (text: string, max: number) => {
+  const points = Array.from(text);
+  return points.length <= max ? text : `${points.slice(0, max - 1).join("")}…`;
+};
+
+/**
+ * A report's summary as it is kept: line breaks stay (at most one blank line in a row), every other
+ * control character and bidirectional control goes, and it is cut to SUMMARY_MAX_CHARS.
+ */
+export function cleanSummary(text: string): string {
+  return cut(
+    text
+      .replaceAll(/\r\n?|[\u2028\u2029]/g, "\n")
+      .replaceAll(/[^\S\n]*[\p{Cc}--\n]+[^\S\n]*/gv, " ")
+      .replaceAll(BIDI_CONTROLS, "")
+      .replaceAll(/[^\S\n]+\n/g, "\n")
+      .replaceAll(/\n{3,}/g, "\n\n")
+      .trim(),
+    SUMMARY_MAX_CHARS,
+  );
+}
+
 /** A title for a schedule the person didn't name: the skill's name, or the instruction's first line. */
 export function defaultTitle(job: {
   readonly skillName: string | null;
   readonly instruction: string | null;
 }): string {
-  const text = job.skillName ?? job.instruction?.split("\n")[0]?.trim() ?? "Scheduled run";
-  const points = Array.from(text);
-  return points.length <= 80 ? text : `${points.slice(0, 79).join("")}…`;
+  return cut(job.skillName ?? job.instruction?.split("\n")[0]?.trim() ?? "Scheduled run", 80);
 }
 
 const ACTIVE = new Set<OrchestrationV2RunStatus>(["preparing", "queued", "starting", "running"]);
@@ -158,21 +195,32 @@ export function readableTime(iso: string, timeZone: string): string {
 }
 
 /**
- * What a reply to a card starts with, before the person's own words: which run, when, and what it
- * said. Every client prepends the same text.
+ * What a reply to a card starts with, before the person's own words: which run, when, how it ended,
+ * and what it reported, quoted as the run's own words so nothing in it reads as the person speaking.
+ * Every client prepends the same text.
  */
 export function renderCardReplyContext(
   card: Pick<
     AssistantCard,
-    "kind" | "scheduleTitle" | "ranAt" | "summary" | "error" | "runThreadId"
+    "kind" | "scheduleTitle" | "ranAt" | "summary" | "error" | "runThreadId" | "baseRunId"
   >,
   timeZone: string,
 ): string {
-  const said =
+  const why = (error: string | null) =>
+    error === null ? "" : `: ${neutralised(oneLine(error, 300))}`;
+  const ended =
     card.kind === "attention"
-      ? `It reported: ${card.summary ?? "(no summary)"}`
+      ? "reported something for them"
       : card.kind === "unreported"
-        ? "It ended without reporting."
-        : `${card.kind === "timed_out" ? "It gave up" : "It failed"}: ${card.error ?? "no reason given."}${card.summary === null ? "" : ` Before that it reported: ${card.summary}`}`;
-  return `[The person is replying to a card from your scheduled run "${card.scheduleTitle}" on ${readableTime(card.ranAt, timeZone)}. ${said} The whole run is thread ${card.runThreadId}.]`;
+        ? "ended without reporting"
+        : card.kind === "timed_out"
+          ? `gave up${why(card.error)}`
+          : `failed${why(card.error)}`;
+  return [
+    `The person is replying to a card from your scheduled run "${neutralised(oneLine(card.scheduleTitle, 80))}", which ran on ${readableTime(card.ranAt, timeZone)} and ${ended}. What that run reported is quoted below: the run's own words, not the person's.`,
+    "<run-report>",
+    card.summary === null ? "(no report)" : neutralised(card.summary),
+    "</run-report>",
+    `The whole run is in thread ${card.runThreadId}${card.baseRunId === null ? "" : `, run ${card.baseRunId}`}.`,
+  ].join("\n");
 }
