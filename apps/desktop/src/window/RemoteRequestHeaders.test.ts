@@ -16,7 +16,7 @@ const devPolicy: MainWindowRequestHeaderPolicy = {
   desktopOrigin: "patchy-desktop-dev://app",
   mainWebContentsId: 42,
   clerkFrontendApiHostname: "clerk.hosted.invalid",
-  devServerOrigin: "http://devbox.internal:5733",
+  devServerOrigin: "http://devbox.internal:6733",
   isDevelopment: true,
 };
 
@@ -85,13 +85,13 @@ describe("RemoteRequestHeaders", () => {
 
   it("preserves headers for dev loopback and exact devServerOrigin, while stripping other ports and remote hosts", () => {
     for (const url of [
-      "http://localhost:3773/api/health",
-      "http://app.localhost:3773/api/health",
-      "http://127.0.0.1:3773/api/health",
-      "http://[::1]:3773/api/health",
-      "ws://127.0.0.1:3773/ws",
-      "http://devbox.internal:5733/api/health",
-      "ws://devbox.internal:5733/ws",
+      "http://localhost:4773/api/health",
+      "http://app.localhost:4773/api/health",
+      "http://127.0.0.1:4773/api/health",
+      "http://[::1]:4773/api/health",
+      "ws://127.0.0.1:4773/ws",
+      "http://devbox.internal:6733/api/health",
+      "ws://devbox.internal:6733/ws",
     ]) {
       assert.isUndefined(
         stripDesktopOriginHeaders(devPolicy, {

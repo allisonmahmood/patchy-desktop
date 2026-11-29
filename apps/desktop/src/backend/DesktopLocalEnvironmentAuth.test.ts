@@ -29,14 +29,14 @@ const config = {
   bootstrap: {
     mode: "desktop",
     noBrowser: true,
-    port: 3773,
+    port: 4773,
     patchyDesktopHome: "/tmp/patchy-desktop",
     host: "127.0.0.1",
     desktopBootstrapToken: "desktop-bootstrap-token",
     tailscaleServeEnabled: false,
     tailscaleServePort: 443,
   },
-  httpBaseUrl: new URL("http://127.0.0.1:3773"),
+  httpBaseUrl: new URL("http://127.0.0.1:4773"),
   captureOutput: true,
 };
 

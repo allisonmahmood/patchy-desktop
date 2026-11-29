@@ -226,7 +226,7 @@ const resumedMcpQueryInput = {
     mcpServers: {
       "patchy-desktop": {
         type: "http",
-        url: "http://localhost:3773/mcp",
+        url: "http://localhost:4773/mcp",
         headers: { Authorization: "Bearer test-mcp-credential" },
       },
     },

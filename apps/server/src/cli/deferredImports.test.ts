@@ -86,7 +86,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CLI deferred imp
         state: {
           ...(yield* makePersistedServerRuntimeState({
             config: { host: "127.0.0.1", devUrl: undefined },
-            port: 3_773,
+            port: 4_773,
           })),
           ownerId: "dead-server",
         },
@@ -121,7 +121,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("CLI deferred imp
         path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
           config: { host: "127.0.0.1", devUrl: undefined },
-          port: 3_773,
+          port: 4_773,
         }),
       });
 

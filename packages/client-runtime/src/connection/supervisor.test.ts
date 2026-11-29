@@ -103,8 +103,8 @@ const LAN_ROUTE = {
       connectionId: LAN_TARGET.connectionId,
       environmentId: TARGET.environmentId,
       label: TARGET.label,
-      httpBaseUrl: "http://192.168.1.10:3773/",
-      wsBaseUrl: "ws://192.168.1.10:3773/",
+      httpBaseUrl: "http://192.168.1.10:4773/",
+      wsBaseUrl: "ws://192.168.1.10:4773/",
     }),
   ),
 } satisfies ConnectionRoute;
@@ -1390,8 +1390,8 @@ describe("EnvironmentSupervisor", () => {
               connectionId: tailnetTarget.connectionId,
               environmentId: TARGET.environmentId,
               label: TARGET.label,
-              httpBaseUrl: "http://100.100.1.2:3773/",
-              wsBaseUrl: "ws://100.100.1.2:3773/",
+              httpBaseUrl: "http://100.100.1.2:4773/",
+              wsBaseUrl: "ws://100.100.1.2:4773/",
               network: "tailscale",
             }),
           ),
@@ -1453,8 +1453,8 @@ describe("EnvironmentSupervisor", () => {
       const harness = yield* makeSilentSocketHarness();
       const target = new PrimaryConnectionTarget({
         ...TARGET,
-        httpBaseUrl: "http://127.0.0.1:3773",
-        wsBaseUrl: "ws://127.0.0.1:3773",
+        httpBaseUrl: "http://127.0.0.1:4773",
+        wsBaseUrl: "ws://127.0.0.1:4773",
       });
       const supervisor = yield* EnvironmentSupervisor.make(
         { ...TARGET_ENTRY, target },
@@ -2220,8 +2220,8 @@ describe("EnvironmentSupervisor routes", () => {
                 connectionId: secondLanTarget.connectionId,
                 environmentId: TARGET.environmentId,
                 label: TARGET.label,
-                httpBaseUrl: "http://192.168.56.1:3773/",
-                wsBaseUrl: "ws://192.168.56.1:3773/",
+                httpBaseUrl: "http://192.168.56.1:4773/",
+                wsBaseUrl: "ws://192.168.56.1:4773/",
               }),
             ),
           },
@@ -2301,8 +2301,8 @@ describe("EnvironmentSupervisor routes", () => {
                 connectionId: tailnetTarget.connectionId,
                 environmentId: TARGET.environmentId,
                 label: TARGET.label,
-                httpBaseUrl: "http://100.100.1.2:3773/",
-                wsBaseUrl: "ws://100.100.1.2:3773/",
+                httpBaseUrl: "http://100.100.1.2:4773/",
+                wsBaseUrl: "ws://100.100.1.2:4773/",
                 network: "tailscale",
               }),
             ),
@@ -2554,8 +2554,8 @@ describe("EnvironmentSupervisor routes", () => {
             connectionId: loopbackTarget.connectionId,
             environmentId: TARGET.environmentId,
             label: TARGET.label,
-            httpBaseUrl: "http://127.0.0.1:3773/",
-            wsBaseUrl: "ws://127.0.0.1:3773/",
+            httpBaseUrl: "http://127.0.0.1:4773/",
+            wsBaseUrl: "ws://127.0.0.1:4773/",
           }),
         ),
         alternateRoutes: [LAN_ROUTE, { target: RELAY_TARGET, profile: Option.none() }],
@@ -2937,7 +2937,7 @@ describe("EnvironmentSupervisor routes", () => {
               directEndpoints:
                 discovery !== "initial"
                   ? []
-                  : [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" }],
+                  : [{ kind: "lan", httpBaseUrl: "http://192.168.1.10:4773/" }],
             } as unknown as ServerConfig),
         });
         const current = yield* Ref.make(relayEntry);
@@ -3021,7 +3021,7 @@ describe("EnvironmentSupervisor routes", () => {
           "BearerConnectionTarget",
         );
         expect(yield* Ref.get(learned)).toEqual([
-          `learned:${TARGET.environmentId}:${discovery !== "initial" ? "https://fixture.tail1234.ts.net" : "http://192.168.1.10:3773"}`,
+          `learned:${TARGET.environmentId}:${discovery !== "initial" ? "https://fixture.tail1234.ts.net" : "http://192.168.1.10:4773"}`,
         ]);
       }),
   );

@@ -940,7 +940,7 @@ describe("AntigravityAdapterV2 html_render pages", () => {
         threadId,
         providerSessionId: ProviderSessionId.make("provider-session-antigravity-html-render"),
         providerInstanceId: instanceId,
-        endpoint: "http://127.0.0.1:3773/mcp",
+        endpoint: "http://127.0.0.1:4773/mcp",
         authorizationHeader: "Bearer antigravity-html-render-token",
         browserToolsAvailable: true,
       });

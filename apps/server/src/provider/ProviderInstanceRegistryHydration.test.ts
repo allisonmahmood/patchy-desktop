@@ -142,7 +142,7 @@ describe("seedDevReplayInstance", () => {
   );
 
   effectIt.effect("points a dev server at the replay agent and keeps user edits", () =>
-    seed(new URL("http://localhost:5733")).pipe(
+    seed(new URL("http://localhost:6733")).pipe(
       Effect.map((instance) => {
         expect(instance?.displayName).toBe("My replay");
         expect(instance?.enabled).toBe(false);

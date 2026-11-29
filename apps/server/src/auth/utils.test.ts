@@ -133,7 +133,7 @@ describe("session cookie isolation", () => {
   it("isolates remote web servers by server state", () => {
     const first = resolveSessionCookieName({
       mode: "web",
-      port: 3773,
+      port: 4773,
       host: "192.168.1.50",
       instanceKey: "/srv/patchy-desktop-one",
       environmentId: "environment-one",

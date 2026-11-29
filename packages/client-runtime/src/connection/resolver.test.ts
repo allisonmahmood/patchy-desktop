@@ -178,8 +178,8 @@ describe("ConnectionResolver", () => {
       const target = new PrimaryConnectionTarget({
         environmentId: ENVIRONMENT_ID,
         label: "Primary",
-        httpBaseUrl: "http://127.0.0.1:3777",
-        wsBaseUrl: "ws://127.0.0.1:3777",
+        httpBaseUrl: "http://127.0.0.1:4777",
+        wsBaseUrl: "ws://127.0.0.1:4777",
       });
 
       const error = yield* Effect.flip(broker.prepare(catalogEntry(target)));
@@ -196,16 +196,16 @@ describe("ConnectionResolver", () => {
       const target = new PrimaryConnectionTarget({
         environmentId: ENVIRONMENT_ID,
         label: "Primary",
-        httpBaseUrl: "http://127.0.0.1:3777",
-        wsBaseUrl: "ws://127.0.0.1:3777",
+        httpBaseUrl: "http://127.0.0.1:4777",
+        wsBaseUrl: "ws://127.0.0.1:4777",
       });
 
       expect(yield* broker.prepare(catalogEntry(target))).toEqual({
         environmentId: ENVIRONMENT_ID,
         label: "Primary",
-        httpBaseUrl: "http://127.0.0.1:3777",
+        httpBaseUrl: "http://127.0.0.1:4777",
         socketUrl:
-          "ws://127.0.0.1:3777/ws?clientSurface=web&clientDeviceType=desktop&connectionMethod=direct&orchestrationProtocol=2&clientCapabilities=settingsSecretReferences%2ChttpUsageLimitSources",
+          "ws://127.0.0.1:4777/ws?clientSurface=web&clientDeviceType=desktop&connectionMethod=direct&orchestrationProtocol=2&clientCapabilities=settingsSecretReferences%2ChttpUsageLimitSources",
         httpAuthorization: null,
         target,
         // The shell reads the server's build and shell flags here before the socket opens.

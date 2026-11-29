@@ -79,7 +79,7 @@ describe("ElectronProtocol", () => {
           const protocol = yield* ElectronProtocol.ElectronProtocol;
           yield* protocol.registerDesktopProtocol({
             scheme: "patchy-desktop-dev",
-            targetOrigin: new URL("http://127.0.0.1:3773/"),
+            targetOrigin: new URL("http://127.0.0.1:4773/"),
             clerkFrontendApiHostname: "clerk.hosted.invalid",
           });
           assert.isDefined(handler);
@@ -120,7 +120,7 @@ describe("ElectronProtocol", () => {
         handleMock.mock.calls.map((call) => call[0]),
         ["patchy-desktop-dev"],
       );
-      assert.equal(netFetchMock.mock.calls[0]?.[0], "http://127.0.0.1:3773/api/health?verbose=1");
+      assert.equal(netFetchMock.mock.calls[0]?.[0], "http://127.0.0.1:4773/api/health?verbose=1");
       const forwardedHeaders = new Headers(netFetchMock.mock.calls[0]?.[1]?.headers);
       assert.equal(forwardedHeaders.get("accept"), "application/json");
       assert.isNull(forwardedHeaders.get("origin"));
@@ -143,7 +143,7 @@ describe("ElectronProtocol", () => {
           const protocol = yield* ElectronProtocol.ElectronProtocol;
           yield* protocol.registerDesktopProtocol({
             scheme: "patchy-desktop-dev",
-            targetOrigin: new URL("http://127.0.0.1:5733/"),
+            targetOrigin: new URL("http://127.0.0.1:6733/"),
             clerkFrontendApiHostname: undefined,
           });
           yield* Effect.promise(() =>
@@ -158,8 +158,8 @@ describe("ElectronProtocol", () => {
       assert.deepEqual(
         netFetchMock.mock.calls.map((call) => call[0]),
         [
-          "http://127.0.0.1:5733//example.com/src/main.tsx?t=1",
-          "http://127.0.0.1:5733//example.com/",
+          "http://127.0.0.1:6733//example.com/src/main.tsx?t=1",
+          "http://127.0.0.1:6733//example.com/",
         ],
       );
     }).pipe(Effect.provide(layerProtocol)),
@@ -177,7 +177,7 @@ describe("ElectronProtocol", () => {
           const protocol = yield* ElectronProtocol.ElectronProtocol;
           yield* protocol.registerDesktopProtocol({
             scheme: "patchy-desktop",
-            targetOrigin: new URL("http://127.0.0.1:3773/"),
+            targetOrigin: new URL("http://127.0.0.1:4773/"),
             clerkFrontendApiHostname: undefined,
           });
           return yield* Effect.promise(() => handler!(new Request("patchy-desktop://other/")));

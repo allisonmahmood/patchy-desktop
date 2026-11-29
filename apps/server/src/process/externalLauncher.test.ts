@@ -130,7 +130,7 @@ it.effect.each([
       module: "ChildProcess",
       method: "spawn",
     });
-    const target = "http://localhost:3773";
+    const target = "http://localhost:4773";
     const spawned: ChildProcess.StandardCommand[] = [];
     yield* ExternalLauncher.ExternalLauncher.use((launcher) => launcher.launchBrowser(target)).pipe(
       Effect.provide(
@@ -166,7 +166,7 @@ it.effect.each([
 it.effect("reports a browser that cannot spawn because PATH ends in a file as a launch error", () =>
   Effect.gen(function* () {
     const error = yield* ExternalLauncher.ExternalLauncher.use((launcher) =>
-      launcher.launchBrowser("http://localhost:3773"),
+      launcher.launchBrowser("http://localhost:4773"),
     ).pipe(
       Effect.provide(
         layerTest({

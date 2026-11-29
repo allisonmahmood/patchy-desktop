@@ -56,28 +56,28 @@ const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, Net
 const baseState = {
   version: 1,
   pid: 123,
-  port: 3_773,
-  origin: "http://127.0.0.1:3773",
+  port: 4_773,
+  origin: "http://127.0.0.1:4773",
   startedAt: "2026-06-20T00:00:00.000Z",
 } as const satisfies PersistedServerRuntimeState;
 
 describe("pair tailscale local target", () => {
   it("proxies the dev web port for dev servers", () => {
-    expect(resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://localhost:5733/" })).toEqual(
-      { localPort: 5_733 },
+    expect(resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://localhost:6733/" })).toEqual(
+      { localPort: 6_733 },
     );
     // tailscale serve defaults to loopback, so non-loopback dev servers need an explicit target.
     expect(
-      resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://192.168.1.10:5733/" }),
-    ).toEqual({ localPort: 5_733, localHost: "192.168.1.10" });
+      resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://192.168.1.10:6733/" }),
+    ).toEqual({ localPort: 6_733, localHost: "192.168.1.10" });
     expect(
-      resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://[fd7a:115c::1]:5733/" }),
-    ).toEqual({ localPort: 5_733, localHost: "[fd7a:115c::1]" });
+      resolveTailscaleLocalTarget({ ...baseState, devUrl: "http://[fd7a:115c::1]:6733/" }),
+    ).toEqual({ localPort: 6_733, localHost: "[fd7a:115c::1]" });
   });
 
   it("rejects HTTPS dev URLs, which tailscale serve cannot proxy", () => {
     expect(
-      resolveTailscaleLocalTarget({ ...baseState, devUrl: "https://localhost:5733/" }),
+      resolveTailscaleLocalTarget({ ...baseState, devUrl: "https://localhost:6733/" }),
     ).toBeInstanceOf(DevServerNotProxiableError);
   });
 });
@@ -357,14 +357,14 @@ describe("patchy-desktop pair", () => {
         yield* persistServerRuntimeState({
           path: statePath,
           state: yield* makePersistedServerRuntimeState({
-            config: { host: undefined, devUrl: new URL("http://localhost:5733") },
+            config: { host: undefined, devUrl: new URL("http://localhost:6733") },
             port,
           }),
         });
 
         const output = yield* captureStdout(runCli(["pair", "--base-dir", baseDir]));
 
-        assert.include(output, "Pairing URL: http://localhost:5733/pair#token=");
+        assert.include(output, "Pairing URL: http://localhost:6733/pair#token=");
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
@@ -595,7 +595,7 @@ describe("patchy-desktop pair", () => {
         path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
           config: { host: "127.0.0.2", devUrl: undefined },
-          port: 3773,
+          port: 4773,
         }),
       });
       const spawner = ChildProcessSpawner.make((command) => {
@@ -637,7 +637,7 @@ describe("patchy-desktop pair", () => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(HostProcess.Platform, "darwin"),
           Effect.provideService(FetchHttpClient.Fetch, async (input) => {
-            if (String(input) === "http://127.0.0.2:3773/.well-known/patchy-desktop/environment") {
+            if (String(input) === "http://127.0.0.2:4773/.well-known/patchy-desktop/environment") {
               return Response.json(testDescriptor);
             }
             assert.equal(
@@ -666,7 +666,7 @@ describe("patchy-desktop pair", () => {
         path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
           config: { host: "127.0.0.1", devUrl: undefined },
-          port: 3773,
+          port: 4773,
         }),
       });
       const spawner = ChildProcessSpawner.make((command) => {
@@ -692,7 +692,7 @@ describe("patchy-desktop pair", () => {
             stderr: Stream.make(
               new TextEncoder().encode(
                 serve
-                  ? "sending serve config: Access denied: serve config denied\n\nUse 'sudo tailscale serve --https=443 --bg http://127.0.0.1:3773'.\nTo not require root, use 'sudo tailscale set --operator=$USER' once.\n"
+                  ? "sending serve config: Access denied: serve config denied\n\nUse 'sudo tailscale serve --https=443 --bg http://127.0.0.1:4773'.\nTo not require root, use 'sudo tailscale set --operator=$USER' once.\n"
                   : "",
               ),
             ),
@@ -708,7 +708,7 @@ describe("patchy-desktop pair", () => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(HostProcess.Platform, "linux"),
           Effect.provideService(FetchHttpClient.Fetch, async (input) => {
-            if (String(input) === "http://127.0.0.1:3773/.well-known/patchy-desktop/environment") {
+            if (String(input) === "http://127.0.0.1:4773/.well-known/patchy-desktop/environment") {
               return Response.json(testDescriptor);
             }
             assert.equal(
@@ -942,7 +942,7 @@ describe("auth scope options", () => {
 });
 
 describe("auth pairing create --base-url", () => {
-  it.effect.each(["192.168.1.5:3773", "localhost:3773", "ftp://localhost:3773"])(
+  it.effect.each(["192.168.1.5:4773", "localhost:4773", "ftp://localhost:4773"])(
     "rejects %s before issuing a token",
     (baseUrl) =>
       Effect.gen(function* () {
@@ -976,7 +976,7 @@ describe("auth pairing create --base-url", () => {
       }),
   );
 
-  it.effect.each(["http://192.168.1.5:3773", "https://example.com", "http:localhost:3773"])(
+  it.effect.each(["http://192.168.1.5:4773", "https://example.com", "http:localhost:4773"])(
     "prints a pair URL for %s",
     (baseUrl) =>
       Effect.gen(function* () {

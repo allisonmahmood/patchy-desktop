@@ -47,22 +47,22 @@ describe("folderDropTarget", () => {
     ],
     [
       "a saved loopback server on desktop",
-      { ...thinClient, connection: savedServer("http://127.0.0.1:3773") },
+      { ...thinClient, connection: savedServer("http://127.0.0.1:4773") },
       "local",
     ],
     [
       "a saved LAN server",
-      { ...thinClient, connection: savedServer("http://192.168.1.20:3773") },
+      { ...thinClient, connection: savedServer("http://192.168.1.20:4773") },
       "remote",
     ],
     [
       "a saved loopback server in a browser",
-      { ...thinClient, isDesktopRenderer: false, connection: savedServer("http://localhost:3773") },
+      { ...thinClient, isDesktopRenderer: false, connection: savedServer("http://localhost:4773") },
       "remote",
     ],
     [
       "a desktop WSL backend",
-      { ...thinClient, connection: savedServer("http://127.0.0.1:3774", "local:wsl:Ubuntu") },
+      { ...thinClient, connection: savedServer("http://127.0.0.1:4774", "local:wsl:Ubuntu") },
       { wslBackendId: "wsl:Ubuntu" },
     ],
     [

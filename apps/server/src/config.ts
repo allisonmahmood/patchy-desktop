@@ -32,7 +32,7 @@ export const telemetryChannel: ReleaseChannel =
     ? "dev"
     : __PATCHY_DESKTOP_TELEMETRY_CHANNEL__;
 
-export const DEFAULT_PORT = 3773;
+export const DEFAULT_PORT = 4773;
 
 export const RuntimeMode = Schema.Literals(["web", "desktop"]);
 export type RuntimeMode = typeof RuntimeMode.Type;

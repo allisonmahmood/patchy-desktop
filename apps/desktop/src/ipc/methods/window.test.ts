@@ -56,14 +56,14 @@ const readyWslConfig: DesktopBackendManager.DesktopBackendStartConfig = {
   bootstrap: {
     mode: "desktop",
     noBrowser: true,
-    port: 3774,
+    port: 4774,
     host: "0.0.0.0",
     desktopBootstrapToken: "bootstrap-token",
     tailscaleServeEnabled: false,
     tailscaleServePort: 443,
   },
   bootstrapDelivery: "stdin",
-  httpBaseUrl: new URL("http://127.0.0.1:3774"),
+  httpBaseUrl: new URL("http://127.0.0.1:4774"),
   captureOutput: true,
   preflightFailure: Option.none(),
   runningDistro: "Ubuntu",
@@ -108,8 +108,8 @@ describe("getLocalEnvironmentBootstraps", () => {
           id: "wsl:default",
           label: "WSL (Ubuntu)",
           runningDistro: "Ubuntu",
-          httpBaseUrl: "http://127.0.0.1:3774/",
-          wsBaseUrl: "ws://127.0.0.1:3774/",
+          httpBaseUrl: "http://127.0.0.1:4774/",
+          wsBaseUrl: "ws://127.0.0.1:4774/",
           bootstrapToken: "current-window-token",
         },
       ]);
@@ -140,8 +140,8 @@ describe("getLocalEnvironmentBootstraps", () => {
           id: "wsl:default",
           label: "WSL (Ubuntu)",
           runningDistro: "Ubuntu",
-          httpBaseUrl: "http://127.0.0.1:3774/",
-          wsBaseUrl: "ws://127.0.0.1:3774/",
+          httpBaseUrl: "http://127.0.0.1:4774/",
+          wsBaseUrl: "ws://127.0.0.1:4774/",
         },
       ]);
     }).pipe(

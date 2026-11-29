@@ -40,7 +40,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))((it) => {
         Effect.gen(function* () {
           const state = yield* makePersistedServerRuntimeState({
             config: { host: undefined, devUrl: undefined },
-            port: 3773,
+            port: 4773,
             ...(managedPolicy === undefined ? {} : { managedPolicy }),
           });
           yield* fs.writeFileString(statePath, yield* encodeState(state));

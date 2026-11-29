@@ -3004,7 +3004,7 @@ it.layer(
       const { manager, ptyAdapter } = yield* createManager(5, {
         env: {
           PORT: "5173",
-          PATCHY_DESKTOP_PORT: "3773",
+          PATCHY_DESKTOP_PORT: "4773",
           PATCHY_DESKTOP_THREAD_ID: "server-thread",
           VITE_DEV_SERVER_URL: "http://localhost:5173",
           TEST_TERMINAL_KEEP: "keep-me",
