@@ -653,7 +653,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
         });
         if (
           request.url ===
-          "https://api.github.com/repos/example/patchy-desktop/releases?per_page=100&page=1"
+          "https://releases.invalid/repos/patchy-desktop/releases?per_page=100&page=1"
         ) {
           return Effect.succeed(
             HttpClientResponse.fromWeb(
@@ -706,7 +706,7 @@ it.layer(NodeServices.layer)("ensurePinnedRuntimeInstalled", (it) => {
       assert.equal(paths.entryPath, path.join(paths.versionDir, "patchy-desktop"));
       assert.deepEqual(requests, [
         {
-          url: "https://api.github.com/repos/example/patchy-desktop/releases?per_page=100&page=1",
+          url: "https://releases.invalid/repos/patchy-desktop/releases?per_page=100&page=1",
           accept: "application/vnd.github+json",
           authorization: "Bearer gh-secret",
         },

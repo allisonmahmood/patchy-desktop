@@ -1740,7 +1740,7 @@ describe("pull request panel context beside a thread", () => {
   it("recognizes an unsynced manual link, and matches host and repository case-insensitively", () => {
     const thread = { projectId: "proj-a", pullRequests: [link(7, { host: "GitHub.com" })] };
     expect(
-      pullRequestPanelContext(thread, surface(7, { repository: "Example/PatchyDesktop" })),
+      pullRequestPanelContext(thread, surface(7, { repository: "Example/Patchy-Desktop" })),
     ).toBe("thread");
     expect(pullRequestPanelContext(thread, surface(7, { host: undefined }))).toBe("thread");
     expect(pullRequestPanelContext(thread, surface(7, { host: "gitlab.com" }))).toBe("page");
@@ -1763,7 +1763,7 @@ describe("pull request panel context beside a thread", () => {
     };
     const mixedCaseLegacy = {
       ...legacy,
-      repository: "Example/PatchyDesktop",
+      repository: "Example/Patchy-Desktop",
     };
     expect(
       pullRequestPanelContext({ projectId: "proj-a", linkedPullRequest: legacy }, surface(3)),
@@ -1774,7 +1774,7 @@ describe("pull request panel context beside a thread", () => {
     expect(
       pullRequestPanelContext(
         { projectId: "proj-a", linkedPullRequest: legacy },
-        surface(3, { repository: "Example/PatchyDesktop" }),
+        surface(3, { repository: "Example/Patchy-Desktop" }),
       ),
     ).toBe("thread");
     expect(

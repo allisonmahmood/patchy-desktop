@@ -74,11 +74,11 @@ function makeProject(
     locator: {
       source: "git-remote",
       remoteName: "origin",
-      remoteUrl: "git@github.com:example/patchy-desktop.git",
+      remoteUrl: "git@github.com:Example/Patchy-Desktop.git",
     },
     provider: SourceControlProviderKind.make("github"),
-    displayName: "example/patchy-desktop",
-    owner: "PatchyDesktopTools",
+    displayName: "Example/Patchy-Desktop",
+    owner: "Example",
     name: "PatchyDesktop",
   },
 ): OrchestrationProjectShell {
@@ -282,13 +282,13 @@ describe("pull request toolkit handlers", () => {
     Effect.gen(function* () {
       const harness = yield* makeHarness();
       const result = yield* harness.call("link_pull_request", {
-        url: "https://github.com/example/patchy-desktop/pull/123/files",
+        url: "https://github.com/Example/Patchy-Desktop/pull/123/files",
       });
       expect(result).toEqual({
         host: "github.com",
         repository: "example/patchy-desktop",
         number: 123,
-        url: "https://github.com/example/patchy-desktop/pull/123/files",
+        url: "https://github.com/Example/Patchy-Desktop/pull/123/files",
         alreadyLinked: false,
       });
       expect(yield* Ref.get(harness.commands)).toMatchObject([
@@ -328,9 +328,9 @@ describe("pull request toolkit handlers", () => {
       for (const host of ["git.cafe", "staging.git.cafe"]) {
         for (const project of [makeProject(), makeProject(null)]) {
           for (const target of [
-            { host, repository: "Example/PatchyDesktop", number: 21353 },
-            { url: `https://${host}/Example/PatchyDesktop/pull/21353` },
-            { url: `https://${host}/Example/PatchyDesktop/pulls/21353` },
+            { host, repository: "Example/Patchy-Desktop", number: 21353 },
+            { url: `https://${host}/Example/Patchy-Desktop/pull/21353` },
+            { url: `https://${host}/Example/Patchy-Desktop/pulls/21353` },
           ]) {
             const harness = yield* makeHarness({ project });
             const result = yield* harness.call("link_pull_request", target);

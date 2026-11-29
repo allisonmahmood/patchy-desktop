@@ -975,7 +975,7 @@ it.effect("resolves a branch's base once while its refs and branch config are un
       yield* git(cwd, ["commit", "-m", "feature"]);
       const lookups = () => {
         const count = spawnedArgs.filter((args) =>
-          args.includes("branch.feature/x.patchyDesktop-merge-base-ref"),
+          args.includes("branch.feature/x.patchy-desktop-merge-base-ref"),
         ).length;
         spawnedArgs.length = 0;
         return count;
@@ -1027,7 +1027,7 @@ it.effect("resolves a branch's base once while its refs and branch config are un
 
       yield* git(cwd, [
         "config",
-        "branch.feature/x.patchyDesktop-merge-base-ref",
+        "branch.feature/x.patchy-desktop-merge-base-ref",
         "refs/heads/main",
       ]);
       yield* driver.statusDetailsLocal(cwd);
@@ -1042,7 +1042,7 @@ it.effect("resolves a branch's base once while its refs and branch config are un
         "config",
         "--file",
         includedConfig,
-        "branch.feature/x.patchyDesktop-merge-base",
+        "branch.feature/x.patchy-desktop-merge-base",
         "main",
       ]);
       yield* driver.statusDetailsLocal(cwd);
@@ -1054,9 +1054,9 @@ it.effect("resolves a branch's base once while its refs and branch config are un
         "--file",
         includedConfig,
         "--unset",
-        "branch.feature/x.patchyDesktop-merge-base",
+        "branch.feature/x.patchy-desktop-merge-base",
       ]);
-      yield* git(cwd, ["config", "--unset", "branch.feature/x.patchyDesktop-merge-base-ref"]);
+      yield* git(cwd, ["config", "--unset", "branch.feature/x.patchy-desktop-merge-base-ref"]);
       failRemoteLookup = true;
       yield* driver.getReviewDiffPreview({ cwd });
       failRemoteLookup = false;
@@ -1096,7 +1096,7 @@ it.effect("keeps a branch's base cached while only other refs' commits move", ()
       yield* git(cwd, ["pack-refs", "--all"]);
       const lookups = () => {
         const count = spawnedArgs.filter((args) =>
-          args.includes("branch.feature/x.patchyDesktop-merge-base-ref"),
+          args.includes("branch.feature/x.patchy-desktop-merge-base-ref"),
         ).length;
         spawnedArgs.length = 0;
         return count;
@@ -1124,7 +1124,7 @@ it.effect("keeps a branch's base cached while only other refs' commits move", ()
       yield* git(cwd, ["update-ref", "-d", "refs/remotes/origin/develop"]);
       yield* driver.statusDetailsLocal(cwd);
       assert.equal(lookups(), 1);
-      yield* git(cwd, ["config", "branch.feature/x.patchyDesktop-merge-base", "other"]);
+      yield* git(cwd, ["config", "branch.feature/x.patchy-desktop-merge-base", "other"]);
       yield* driver.statusDetailsLocal(cwd);
       assert.equal(lookups(), 1);
     }),
@@ -1156,7 +1156,7 @@ it.effect("rereads the base after a nested remote's HEAD is retargeted", () =>
       yield* git(cwd, ["checkout", "-b", "feature/x"]);
       const lookups = () => {
         const count = spawnedArgs.filter((args) =>
-          args.includes("branch.feature/x.patchyDesktop-merge-base-ref"),
+          args.includes("branch.feature/x.patchy-desktop-merge-base-ref"),
         ).length;
         spawnedArgs.length = 0;
         return count;
@@ -1198,7 +1198,7 @@ it.effect("keeps the base cached when a remote branch has a HEAD path component"
       yield* git(cwd, ["checkout", "-b", "feature/x"]);
       const lookups = () => {
         const count = spawnedArgs.filter((args) =>
-          args.includes("branch.feature/x.patchyDesktop-merge-base-ref"),
+          args.includes("branch.feature/x.patchy-desktop-merge-base-ref"),
         ).length;
         spawnedArgs.length = 0;
         return count;
@@ -1219,7 +1219,7 @@ it.effect("keeps one cached base per branch however often its refs change", () =
       const spawner = ChildProcessSpawner.make((command) => {
         if (
           ChildProcess.isStandardCommand(command) &&
-          command.args.map(String).includes("branch.feature/x.patchyDesktop-merge-base-ref")
+          command.args.map(String).includes("branch.feature/x.patchy-desktop-merge-base-ref")
         ) {
           lookupCount++;
         }
@@ -1241,7 +1241,7 @@ it.effect("keeps one cached base per branch however often its refs change", () =
         return { lookups: lookupCount, aheadCount: status.aheadCount };
       });
       const useBase = (base: string) =>
-        git(cwd, ["config", "branch.feature/x.patchyDesktop-merge-base", base]);
+        git(cwd, ["config", "branch.feature/x.patchy-desktop-merge-base", base]);
 
       yield* useBase(initialBranch);
       assert.deepStrictEqual(yield* read(), { lookups: 1, aheadCount: 1 });
@@ -5344,7 +5344,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* git(cwd, ["checkout", "-b", "feature/from-local-main"]);
         yield* git(cwd, [
           "config",
-          "branch.feature/from-local-main.patchyDesktop-merge-base",
+          "branch.feature/from-local-main.patchy-desktop-merge-base",
           "main",
         ]);
         yield* writeTextFile(cwd, "feature.txt", "intended branch change\n");
@@ -5387,14 +5387,10 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* git(cwd, ["fetch", "origin"]);
         yield* git(cwd, ["fetch", "upstream"]);
         yield* git(cwd, ["checkout", "-b", "patchy/temporary"]);
+        yield* git(cwd, ["config", "branch.patchy/temporary.patchy-desktop-merge-base", "main"]);
         yield* git(cwd, [
           "config",
-          "branch.patchyDesktop/temporary.patchyDesktop-merge-base",
-          "main",
-        ]);
-        yield* git(cwd, [
-          "config",
-          "branch.patchyDesktop/temporary.patchyDesktop-merge-base-ref",
+          "branch.patchy/temporary.patchy-desktop-merge-base-ref",
           "refs/remotes/upstream/main",
         ]);
         yield* writeTextFile(cwd, "feature.txt", "thread work\n");
@@ -6423,7 +6419,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             const configured = yield* driver.execute({
               operation: "GitVcsDriver.test.base",
               cwd: linked,
-              args: ["config", "--get", "branch.feature.patchyDesktop-merge-base-ref"],
+              args: ["config", "--get", "branch.feature.patchy-desktop-merge-base-ref"],
               allowNonZeroExit: true,
             });
             const base = configured.exitCode === 0 ? configured.stdout.trim() : defaultRef;
@@ -6484,7 +6480,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* git(linked, [
             "config",
             "--worktree",
-            "branch.feature.patchyDesktop-merge-base-ref",
+            "branch.feature.patchy-desktop-merge-base-ref",
             "refs/remotes/origin/main",
           ]);
           const configuredBase = yield* readPoll();
@@ -6515,7 +6511,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             yield* git(localWorktree, [
               "config",
               "--get",
-              "branch.local-feature.patchyDesktop-merge-base",
+              "branch.local-feature.patchy-desktop-merge-base",
             ]),
             "local-base",
           );
@@ -7183,51 +7179,49 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect.each(["patchy-desktop", "Patchy"])(
+    it.effect.each(["patchy", "PATCHY"])(
       "flattens a generated name when parent %s blocks it",
       (parent) =>
         Effect.gen(function* () {
           const cwd = yield* makeTmpDir();
           yield* initRepoWithCommit(cwd);
           const driver = yield* GitVcsDriver.GitVcsDriver;
-          // A local `patchy-desktop` branch is why launches start on the flat `patchy-desktop-<hex>` temporary branch.
+          // A local `patchy` branch is why launches start on the flat `patchy-<hex>` temporary branch.
           yield* git(cwd, ["branch", parent]);
-          yield* git(cwd, ["checkout", "-b", "patchy-desktop-abcd1234"]);
-          yield* git(cwd, ["branch", "patchy-desktop-fix-login"]);
+          yield* git(cwd, ["checkout", "-b", "patchy-abcd1234"]);
+          yield* git(cwd, ["branch", "patchy-fix-login"]);
 
           const renamed = yield* driver.renameBranch({
             cwd,
-            oldBranch: "patchy-desktop-abcd1234",
+            oldBranch: "patchy-abcd1234",
             newBranch: "patchy/fix-login",
           });
 
-          assert.equal(renamed.branch, "patchy-desktop-fix-login-1");
-          assert.equal(yield* git(cwd, ["branch", "--show-current"]), "patchy-desktop-fix-login-1");
+          assert.equal(renamed.branch, "patchy-fix-login-1");
+          assert.equal(yield* git(cwd, ["branch", "--show-current"]), "patchy-fix-login-1");
         }),
     );
 
-    it.effect.each([
-      "patchy-desktop-fix-login/child",
-      "Patchy-Fix-Login/child",
-      "Patchy-FIX-LOGIN",
-    ])("skips a flattened name blocked by %s", (occupied) =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTmpDir();
-        yield* initRepoWithCommit(cwd);
-        const driver = yield* GitVcsDriver.GitVcsDriver;
-        yield* git(cwd, ["branch", "patchy-desktop"]);
-        yield* git(cwd, ["checkout", "-b", "patchy-desktop-abcd1234"]);
-        yield* git(cwd, ["branch", occupied]);
+    it.effect.each(["patchy-fix-login/child", "Patchy-Fix-Login/child", "PATCHY-FIX-LOGIN"])(
+      "skips a flattened name blocked by %s",
+      (occupied) =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTmpDir();
+          yield* initRepoWithCommit(cwd);
+          const driver = yield* GitVcsDriver.GitVcsDriver;
+          yield* git(cwd, ["branch", "patchy"]);
+          yield* git(cwd, ["checkout", "-b", "patchy-abcd1234"]);
+          yield* git(cwd, ["branch", occupied]);
 
-        const renamed = yield* driver.renameBranch({
-          cwd,
-          oldBranch: "patchy-desktop-abcd1234",
-          newBranch: "patchy/fix-login",
-        });
+          const renamed = yield* driver.renameBranch({
+            cwd,
+            oldBranch: "patchy-abcd1234",
+            newBranch: "patchy/fix-login",
+          });
 
-        assert.equal(renamed.branch, "patchy-desktop-fix-login-1");
-        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "patchy-desktop-fix-login-1");
-      }),
+          assert.equal(renamed.branch, "patchy-fix-login-1");
+          assert.equal(yield* git(cwd, ["branch", "--show-current"]), "patchy-fix-login-1");
+        }),
     );
 
     it.effect("refuses exhausted automatic suffixes without changing existing branches", () =>
@@ -7738,7 +7732,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* git(cwd, ["rev-parse", "HEAD"]),
         );
         assert.equal(
-          yield* git(cwd, ["config", "branch.feature/parallel.patchyDesktop-merge-base"]),
+          yield* git(cwd, ["config", "branch.feature/parallel.patchy-desktop-merge-base"]),
           initialBranch,
         );
         for (const [configured, expected] of [
@@ -7956,7 +7950,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
           assert.equal(yield* git(worktreePath, ["rev-parse", "HEAD"]), commit);
           assert.equal(
-            yield* driver.readConfigValue(cwd, "branch.feature/revision.patchyDesktop-merge-base"),
+            yield* driver.readConfigValue(cwd, "branch.feature/revision.patchy-desktop-merge-base"),
             null,
           );
         }),
@@ -8152,7 +8146,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           });
 
           assert.equal(
-            yield* driver.readConfigValue(cwd, "branch.feature/branch.patchyDesktop-merge-base"),
+            yield* driver.readConfigValue(cwd, "branch.feature/branch.patchy-desktop-merge-base"),
             baseBranch,
           );
         }),
@@ -8185,7 +8179,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         });
 
         assert.equal(
-          yield* driver.readConfigValue(cwd, "branch.feature/remote.patchyDesktop-merge-base"),
+          yield* driver.readConfigValue(cwd, "branch.feature/remote.patchy-desktop-merge-base"),
           branch,
         );
         const preview = yield* driver.getReviewDiffPreview({ cwd: worktreePath });
@@ -8786,7 +8780,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.equal(
           yield* driver.readConfigValue(
             worktreePath,
-            "branch.feature/locked-config.patchyDesktop-merge-base",
+            "branch.feature/locked-config.patchy-desktop-merge-base",
           ),
           null,
         );
@@ -10550,7 +10544,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.equal(
           yield* driver.readConfigValue(
             worktreePath,
-            "branch.feature/from-upstream.patchyDesktop-merge-base",
+            "branch.feature/from-upstream.patchy-desktop-merge-base",
           ),
           "release",
         );
@@ -10687,13 +10681,13 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
 
           if (autoSetupMerge) {
             assert.equal(
-              yield* driver.readConfigValue(cwd, "branch.feature/push.patchyDesktop-merge-base"),
+              yield* driver.readConfigValue(cwd, "branch.feature/push.patchy-desktop-merge-base"),
               initialBranch,
             );
             assert.equal(
               yield* driver.readConfigValue(
                 cwd,
-                "branch.feature/push.patchyDesktop-merge-base-ref",
+                "branch.feature/push.patchy-desktop-merge-base-ref",
               ),
               `refs/heads/${initialBranch}`,
             );
@@ -10829,7 +10823,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.equal(
           yield* (yield* GitVcsDriver.GitVcsDriver).readConfigValue(
             cwd,
-            "branch.feature/push.patchyDesktop-merge-base",
+            "branch.feature/push.patchy-desktop-merge-base",
           ),
           "release",
         );
@@ -11125,7 +11119,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* git(cwd, ["config", `branch.feature/y.${baseKey}`, "release/v2"]);
           yield* git(cwd, [
             "config",
-            "branch.feature/y.patchyDesktop-merge-base-ref",
+            "branch.feature/y.patchy-desktop-merge-base-ref",
             "refs/heads/release/v2",
           ]);
           yield* writeTextFile(cwd, "feature.txt", "feature\n");
@@ -11146,7 +11140,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           );
           assert.equal(yield* driver.readBranchBase(cwd, "feature/y"), "release/v2");
           assert.equal(
-            yield* driver.readConfigValue(cwd, "branch.feature/y.patchyDesktop-merge-base-ref"),
+            yield* driver.readConfigValue(cwd, "branch.feature/y.patchy-desktop-merge-base-ref"),
             "refs/heads/release/v2",
           );
         }),

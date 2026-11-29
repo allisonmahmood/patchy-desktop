@@ -15,20 +15,17 @@ it("removes URL credentials, query parameters, and fragments from error transpor
 });
 
 it.each([
-  ["git@github.com:example/patchy-desktop.git", "example/patchy-desktop"],
-  ["git@github.com:/example/patchy-desktop.git", "example/patchy-desktop"],
-  ["github.com:example/patchy-desktop.git", "example/patchy-desktop"],
-  ["github.com:/example/patchy-desktop.git", "example/patchy-desktop"],
-  [
-    "gitlab.com:PatchyDesktopTools/platform/patchy-desktop",
-    "PatchyDesktopTools/platform/patchy-desktop",
-  ],
+  ["git@github.com:Example/patchy-desktop.git", "Example/patchy-desktop"],
+  ["git@github.com:/Example/patchy-desktop.git", "Example/patchy-desktop"],
+  ["github.com:Example/patchy-desktop.git", "Example/patchy-desktop"],
+  ["github.com:/Example/patchy-desktop.git", "Example/patchy-desktop"],
+  ["gitlab.com:Example/platform/patchy-desktop", "Example/platform/patchy-desktop"],
   ["hg::user@host:Owner/Repo.git", null],
-  ["https://github.com/example/patchy-desktop.git", "example/patchy-desktop"],
-  ["https://github.com/example/patchy-desktop.git?view=compact", "example/patchy-desktop"],
-  ["https://github.com/example/patchy-desktop.git#section", "example/patchy-desktop"],
+  ["https://github.com/Example/patchy-desktop.git", "Example/patchy-desktop"],
+  ["https://github.com/Example/patchy-desktop.git?view=compact", "Example/patchy-desktop"],
+  ["https://github.com/Example/patchy-desktop.git#section", "Example/patchy-desktop"],
   ["C:/repos/patchy-desktop", null],
-  ["file:///tmp/example/patchy-desktop.git", null],
+  ["file:///tmp/Example/patchy-desktop.git", null],
 ])("reads the repository path of %s", (remoteUrl, expected) => {
   assert.strictEqual(repositoryPathFromRemoteUrl(remoteUrl), expected);
 });

@@ -43,7 +43,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "git@github.com:example/patchy-desktop.git"]);
+      yield* git(cwd, ["remote", "add", "origin", "git@github.com:Example/patchy-desktop.git"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
@@ -55,9 +55,9 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(identity).not.toBeNull();
       expect(identity?.canonicalKey).toBe("github.com/example/patchy-desktop");
       expect(normalizeResolvedPath(resolvedIdentityRoot)).toBe(normalizeResolvedPath(resolvedCwd));
-      expect(identity?.displayName).toBe("example/patchy-desktop");
+      expect(identity?.displayName).toBe("Example/patchy-desktop");
       expect(identity?.provider).toBe("github");
-      expect(identity?.owner).toBe("PatchyDesktopTools");
+      expect(identity?.owner).toBe("Example");
       expect(identity?.name).toBe("patchy-desktop");
       expect(yield* resolver.resolve(path.join(cwd, ".git"))).toBeNull();
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
@@ -71,14 +71,14 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "github.com:example/patchy-desktop.git"]);
+      yield* git(cwd, ["remote", "add", "origin", "github.com:Example/patchy-desktop.git"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
       expect(identity?.canonicalKey).toBe("github.com/example/patchy-desktop");
       expect(identity?.provider).toBe("github");
-      expect(identity?.displayName).toBe("example/patchy-desktop");
+      expect(identity?.displayName).toBe("Example/patchy-desktop");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
 
@@ -136,29 +136,29 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "https://github.com/example/patchy-desktop.git"]);
+      yield* git(cwd, ["remote", "add", "origin", "https://github.com/Example/patchy-desktop.git"]);
       yield* git(cwd, ["config", "url.https://proxy.example/.insteadOf", "https://github.com/"]);
       yield* git(cwd, ["config", "remote.origin.gh-resolved", "base"]);
       const remotes = yield* git(cwd, ["remote", "-v"]);
-      expect(remotes.stdout).toContain("https://proxy.example/example/patchy-desktop.git (fetch)");
+      expect(remotes.stdout).toContain("https://proxy.example/Example/patchy-desktop.git (fetch)");
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
       expect(identity?.canonicalKey).toBe("github.com/example/patchy-desktop");
       expect(identity?.provider).toBe("github");
-      expect(identity?.displayName).toBe("example/patchy-desktop");
+      expect(identity?.displayName).toBe("Example/patchy-desktop");
       expect(identity?.locator).toEqual({
         source: "git-remote",
         remoteName: "origin",
-        remoteUrl: "https://github.com/example/patchy-desktop.git",
+        remoteUrl: "https://github.com/Example/patchy-desktop.git",
       });
 
       const shorthandCwd = yield* fileSystem.makeTempDirectoryScoped({
         prefix: "patchy-desktop-repository-identity-instead-of-shorthand-test-",
       });
       yield* git(shorthandCwd, ["init"]);
-      yield* git(shorthandCwd, ["remote", "add", "origin", "gh:example/patchy-desktop.git"]);
+      yield* git(shorthandCwd, ["remote", "add", "origin", "gh:Example/patchy-desktop.git"]);
       yield* git(shorthandCwd, ["config", "url.https://github.com/.insteadOf", "gh:"]);
 
       const shorthandIdentity = yield* resolver.resolve(shorthandCwd);
@@ -166,7 +166,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(shorthandIdentity?.canonicalKey).toBe("github.com/example/patchy-desktop");
       expect(shorthandIdentity?.provider).toBe("github");
       expect(shorthandIdentity?.locator.remoteUrl).toBe(
-        "https://github.com/example/patchy-desktop.git",
+        "https://github.com/Example/patchy-desktop.git",
       );
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
@@ -203,14 +203,8 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       });
 
       yield* git(cwd, ["init"]);
-      yield* git(cwd, ["remote", "add", "origin", "git@github.com:example/patchy-desktop.git"]);
-      yield* git(cwd, [
-        "remote",
-        "set-url",
-        "--push",
-        "origin",
-        "git@github.com:PatchyDesktopTools/push.git",
-      ]);
+      yield* git(cwd, ["remote", "add", "origin", "git@github.com:Example/patchy-desktop.git"]);
+      yield* git(cwd, ["remote", "set-url", "--push", "origin", "git@github.com:Example/push.git"]);
       yield* git(cwd, ["config", "remote.origin.promisor", "true"]);
       yield* git(cwd, ["config", "remote.origin.partialclonefilter", "blob:none"]);
 
@@ -220,7 +214,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
       expect(identity?.canonicalKey).toBe("github.com/example/patchy-desktop");
-      expect(identity?.locator.remoteUrl).toBe("git@github.com:example/patchy-desktop.git");
+      expect(identity?.locator.remoteUrl).toBe("git@github.com:Example/patchy-desktop.git");
       expect(identity?.locator.remoteName).toBe("origin");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
@@ -260,12 +254,12 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "remote",
         "add",
         "upstream",
-        "https://x-access-token:upstream-secret@github.com/example/patchy-desktop.git?token=query-secret",
+        "https://x-access-token:upstream-secret@github.com/Example/patchy-desktop.git?token=query-secret",
       ]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
-      expect(identity?.locator.remoteUrl).toBe("https://github.com/example/patchy-desktop.git");
+      expect(identity?.locator.remoteUrl).toBe("https://github.com/Example/patchy-desktop.git");
       expect(identity?.origin?.remoteUrl).toBe("https://github.com/me/patchy-desktop.git");
       expect(JSON.stringify(identity)).not.toContain("secret");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
@@ -289,7 +283,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
           "remote",
           "add",
           "origin",
-          "git@github.com:example/patchy-desktop.git",
+          "git@github.com:Example/patchy-desktop.git",
         ]);
 
         const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -327,7 +321,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
           "remote",
           "add",
           "origin",
-          "git@github.com:example/patchy-desktop.git",
+          "git@github.com:Example/patchy-desktop.git",
         ]);
         yield* git(root, ["init", "--bare", bareGitDir]);
         if (layout === "dot-bare") {
@@ -339,7 +333,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
           "remote",
           "add",
           "origin",
-          "https://github.com/example/patchy-desktop.git",
+          "https://github.com/Example/patchy-desktop.git",
         ]);
 
         const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -426,7 +420,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "remote",
         "add",
         "mirror",
-        "git@github.com:example/patchy-desktop.git",
+        "git@github.com:Example/patchy-desktop.git",
       ]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -450,27 +444,20 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         yield* git(cwd, ["init"]);
         yield* git(cwd, ["remote", "add", "origin", "git@github.com:jarvis/patchy-desktop.git"]);
         if (change === "replace") {
-          yield* git(cwd, [
-            "remote",
-            "add",
-            "upstream",
-            "git@github.com:PatchyDesktopTools/previous.git",
-          ]);
+          yield* git(cwd, ["remote", "add", "upstream", "git@github.com:Example/previous.git"]);
         }
 
         const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
         const initialIdentity = yield* resolver.resolve(cwd);
         expect(initialIdentity?.canonicalKey).toBe(
-          change === "add"
-            ? "github.com/jarvis/patchy-desktop"
-            : "github.com/patchy-desktop/previous",
+          change === "add" ? "github.com/jarvis/patchy-desktop" : "github.com/example/previous",
         );
 
         yield* git(cwd, [
           "remote",
           change === "add" ? "add" : "set-url",
           "upstream",
-          "git@github.com:example/patchy-desktop.git",
+          "git@github.com:Example/patchy-desktop.git",
         ]);
         expect(yield* resolver.resolve(cwd)).toEqual(initialIdentity);
         const identity = yield* resolver.resolve(cwd, { refresh: true });
@@ -478,7 +465,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         expect(identity).not.toBeNull();
         expect(identity?.locator.remoteName).toBe("upstream");
         expect(identity?.canonicalKey).toBe("github.com/example/patchy-desktop");
-        expect(identity?.displayName).toBe("example/patchy-desktop");
+        expect(identity?.displayName).toBe("Example/patchy-desktop");
         expect(yield* resolver.resolve(cwd)).toEqual(identity);
       }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );
@@ -492,13 +479,13 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       yield* git(cwd, ["init"]);
       yield* git(cwd, ["remote", "add", "origin", "git@github.com:jarvis/patchy-desktop-fork.git"]);
-      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:example/patchy-desktop.git"]);
+      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:Example/patchy-desktop.git"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
       expect(identity?.canonicalKey).toBe("github.com/example/patchy-desktop");
-      expect(identity?.displayName).toBe("example/patchy-desktop");
+      expect(identity?.displayName).toBe("Example/patchy-desktop");
       expect(identity?.origin).toEqual({
         canonicalKey: "github.com/jarvis/patchy-desktop-fork",
         remoteUrl: "git@github.com:jarvis/patchy-desktop-fork.git",
@@ -516,7 +503,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       yield* git(cwd, ["init"]);
       yield* git(cwd, ["remote", "add", "origin", "git@github.com:jarvis/patchy-desktop-fork.git"]);
-      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:example/patchy-desktop.git"]);
+      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:Example/patchy-desktop.git"]);
       yield* git(cwd, ["config", "remote.origin.gh-resolved", "base"]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -543,7 +530,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "fork",
         "https://github.com/jarvis/patchy-desktop-fork.git",
       ]);
-      yield* git(cwd, ["remote", "add", "main", "https://github.com/example/patchy-desktop.git"]);
+      yield* git(cwd, ["remote", "add", "main", "https://github.com/Example/patchy-desktop.git"]);
       yield* git(cwd, ["remote", "add", "upstream", "https://github.com/other/patchy-desktop.git"]);
       yield* git(cwd, ["config", "remote.fork.gh-resolved", "example/patchy-desktop"]);
       const parent = yield* resolveFresh();
@@ -551,7 +538,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(parent?.locator).toEqual({
         source: "git-remote",
         remoteName: "main",
-        remoteUrl: "https://github.com/example/patchy-desktop.git",
+        remoteUrl: "https://github.com/Example/patchy-desktop.git",
       });
 
       // No remote fetches the marked repository, and several marks leave gh's choice unknown.
@@ -585,7 +572,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       yield* git(cwd, ["init"]);
       yield* git(cwd, ["remote", "add", "origin", "git@github.com:jarvis/patchy-desktop-fork.git"]);
-      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:example/patchy-desktop.git"]);
+      yield* git(cwd, ["remote", "add", "upstream", "git@github.com:Example/patchy-desktop.git"]);
       yield* git(cwd, ["config", "remote.origin.gh-resolved", "base"]);
       yield* git(other, ["init"]);
       yield* git(other, ["config", "remote.upstream.gh-resolved", "base"]);
@@ -613,16 +600,16 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "remote",
         "add",
         "origin",
-        "git@gitlab.com:PatchyDesktopTools/platform/patchy-desktop.git",
+        "git@gitlab.com:Example/platform/patchy-desktop.git",
       ]);
 
       const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
       const identity = yield* resolver.resolve(cwd);
 
       expect(identity).not.toBeNull();
-      expect(identity?.canonicalKey).toBe("gitlab.com/patchy-desktop/platform/patchy-desktop");
-      expect(identity?.displayName).toBe("PatchyDesktopTools/platform/patchy-desktop");
-      expect(identity?.owner).toBe("PatchyDesktopTools");
+      expect(identity?.canonicalKey).toBe("gitlab.com/example/platform/patchy-desktop");
+      expect(identity?.displayName).toBe("Example/platform/patchy-desktop");
+      expect(identity?.owner).toBe("Example");
       expect(identity?.name).toBe("patchy-desktop");
     }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
   );

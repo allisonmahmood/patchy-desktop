@@ -291,7 +291,7 @@ describe("resolveLiveThreadBranchUpdate", () => {
   it("does not regress a semantic thread ref back to a temporary worktree ref", () => {
     const update = resolveLiveThreadBranchUpdate({
       threadBranch: "patchy-desktop/github-query-rate-limit",
-      gitStatus: status({ refName: "patchy-desktop/bda76797" }),
+      gitStatus: status({ refName: "patchydesktop/bda76797" }),
     });
 
     assert.equal(update, null);

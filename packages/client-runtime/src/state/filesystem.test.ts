@@ -223,9 +223,9 @@ describe("browse entry filtering", () => {
   });
 
   it("matches substrings and subsequences, best match first", () => {
-    expect(names("code")).toEqual(["patchy-desktop", "PatchyDesktop-old", "my-patchy-desktop"]);
+    expect(names("sktop")).toEqual(["patchy-desktop", "PatchyDesktop-old", "my-patchy-desktop"]);
     expect(names("pat")).toEqual(["patchy-desktop", "PatchyDesktop-old", "my-patchy-desktop"]);
-    expect(names("tcd")).toEqual(["patchy-desktop", "PatchyDesktop-old", "my-patchy-desktop"]);
+    expect(names("dsk")).toEqual(["patchy-desktop", "PatchyDesktop-old", "my-patchy-desktop"]);
     expect(names("xyz")).toEqual([]);
   });
 

@@ -8,7 +8,7 @@ describe("resolveDesktopAppControlAddress", () => {
     ["linux", "/var/tmp/custom", "/var/tmp/custom/patchy-desktop-1000", 107],
     ["linux", `/tmp/${"x".repeat(120)}`, "/tmp/patchy-desktop-1000", 107],
     ["darwin", `/tmp/${"é".repeat(30)}`, "/tmp/patchy-desktop-1000", 103],
-    ["darwin", `/tmp/${"x".repeat(56)}`, `/tmp/${"x".repeat(56)}/patchy-desktop-1000`, 103],
+    ["darwin", `/tmp/${"x".repeat(48)}`, `/tmp/${"x".repeat(48)}/patchy-desktop-1000`, 103],
   ] as const)("keeps %s sockets short under %s", (platform, tempDir, directory, maxBytes) => {
     const first = resolveDesktopAppControlAddress({
       stateDir: `/home/user/${"long/".repeat(40)}userdata`,

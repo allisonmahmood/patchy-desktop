@@ -345,7 +345,7 @@ describe("ssh tunnel scripts", () => {
           assert.include(result.stderr, ARCHIVE.archiveVersion);
           assert.include(
             result.stderr,
-            "https://github.com/example/patchy-desktop/releases/download",
+            "https://releases.invalid/patchy-desktop/releases/download",
           );
         } else {
           assert.notInclude(result.stderr, "download attempt");

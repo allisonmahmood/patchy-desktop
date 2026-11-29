@@ -240,7 +240,7 @@ describe("DesktopPreReadyPlatform", () => {
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
-                PATCHY_DESKTOP_DESKTOP_LAUNCHER_PATH: " /opt/Patchy/patchy-desktop ",
+                PATCHY_DESKTOP_DESKTOP_LAUNCHER_PATH: " /opt/Patchy Desktop/patchy-desktop ",
               }),
             ),
           ),
@@ -248,7 +248,7 @@ describe("DesktopPreReadyPlatform", () => {
         const entry = writeFileSyncMock.mock.calls.find(
           ([path]) => path === "/xdg/applications/com.patchyhq.PatchyDesktop.desktop",
         )?.[1];
-        assert.include(entry, 'Exec="/opt/Patchy/patchy-desktop" %U');
+        assert.include(entry, 'Exec="/opt/Patchy Desktop/patchy-desktop" %U');
       }),
     ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
   });

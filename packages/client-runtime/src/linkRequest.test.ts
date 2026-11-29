@@ -235,7 +235,7 @@ describe("linkableMachines", () => {
       links: [],
       connect: new Map([[box.environmentId, discovered(box.environmentId, "Box")]]),
     });
-    expect(listed?.urls).toEqual(["https://environment-box.patchyDesktop.example"]);
+    expect(listed?.urls).toEqual(["https://environment-box.patchy-desktop.example"]);
     // Until discovery has found it, there is no address to offer.
     expect(
       linkableMachines({
@@ -262,7 +262,7 @@ describe("linkableMachines", () => {
     expect(listed?.urls).toEqual([
       "https://vps.ts.net",
       "http://192.168.1.20:4773",
-      "https://environment-vps.patchyDesktop.example",
+      "https://environment-vps.patchy-desktop.example",
     ]);
   });
 
@@ -314,7 +314,7 @@ describe("linkableMachines", () => {
       connected: false,
       connectOnly: true,
       linked: false,
-      urls: ["https://environment-mini.patchyDesktop.example"],
+      urls: ["https://environment-mini.patchy-desktop.example"],
     });
     expect(listed[2]).toMatchObject({ machine: "server", linked: true });
 
