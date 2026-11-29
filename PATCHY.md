@@ -327,8 +327,10 @@ takes a newer base by merging `main`: nothing is rebased or force-pushed, so any
    `main` has the new snapshot, and against `origin/main` the guard would count upstream's changes
    as ours. Run the tests the snapshot changed and the ones the layer adds or edits,
    `vp test run $(git diff --name-only <previous snapshot> main -- '*.test.*')` and
-   `vp test run $(git diff --name-only main -- '*.test.*')`, then the app (Try it above). The
-   guard's test of this checkout measures against `origin/main`, so it passes only after step 4.
+   `vp test run $(git diff --name-only main -- '*.test.*')`, then the app (Try it above). Some base
+   tests already fail from the renaming (its notes list them): a failure that the previous snapshot
+   or this branch before the merge also had isn't the sync's. The guard's test of this checkout
+   measures against `origin/main`, so it passes only after step 4.
 4. **Push.** Once the checks pass, `git push origin main` (a fast-forward), push the ticket branch
    and open a pull request into this branch. If a check sends you back to the rules instead, nothing
    is pushed yet: `git branch -f main origin/main`, cut the ticket branch again and start over at
