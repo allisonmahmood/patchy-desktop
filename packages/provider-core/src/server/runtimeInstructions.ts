@@ -1,7 +1,7 @@
 import type { AgentFeedbackMode } from "@patchy-desktop/contracts";
 
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
-import { getPatchyInstructions } from "./patchyInstructions.ts";
+import * as Patchy from "./patchy.ts";
 
 /** None while agent feedback is off, so users who never opt in pay no context for it. */
 export const AGENT_FEEDBACK_INSTRUCTIONS = {
@@ -29,6 +29,7 @@ export function buildRuntimeInstructions(runtime: {
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
   /** Patchy: the working folder, for harnesses that pass it without a runtime policy. */
   readonly cwd?: string | null | undefined;
+  readonly patchy?: boolean | undefined; // Patchy: false while Patchy is off for the session
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -47,7 +48,7 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  const patchy = getPatchyInstructions(runtime.runtimePolicy?.cwd ?? runtime.cwd ?? null);
+  const patchy = Patchy.instructions(runtime);
   return [
     linked + feedback,
     ...(workspace === "" ? [] : [workspace]),

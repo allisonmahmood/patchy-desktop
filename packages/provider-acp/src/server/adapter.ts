@@ -144,6 +144,7 @@ import {
   type PatchyDesktopAcpInstructionState,
 } from "@patchy-desktop/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
+import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@patchy-desktop/provider-core/server/ProviderContinuationRequests";
 import {
@@ -1254,11 +1255,12 @@ function acpMcpContext(
             : [{ name: "PATCHY_DESKTOP_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
         ],
       },
-      ...userServers,
+      // Patchy: lists an agent may take without HTTP MCP reach Patchy MCP over our stdio bridge.
+      ...acpUserMcpServers(Patchy.overStdio(session.tools?.servers ?? [], self), resolveCommand),
     ],
     acpServers: [
       { type: "acp", name: "patchy-desktop", serverId: "patchy-desktop" },
-      ...userServers,
+      ...acpUserMcpServers(Patchy.overStdio(session.tools?.servers ?? [], self), resolveCommand),
     ],
     httpServers:
       mcpOverHttp === true
@@ -1293,6 +1295,7 @@ function acpMcpContext(
         ? {}
         : { PATCHY_DESKTOP_ACP_MCP_ENTRYPOINT: self.entrypoint }),
       ...(callLauncher === undefined ? {} : { PATCHY_DESKTOP_ACP_MCP_CALL: callLauncher }),
+      ...Patchy.sessionVariables(Patchy.on(session.tools?.servers)), // Patchy: the CLI's switch
     },
   };
 }
@@ -10442,6 +10445,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             harness: flavor.runtimeHarness ?? driver,
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
+            patchy: Patchy.on(mcpSession?.tools?.servers),
             pullRequestLinking:
               sessionSetup === null ||
               flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,

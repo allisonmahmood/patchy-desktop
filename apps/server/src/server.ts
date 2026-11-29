@@ -46,9 +46,9 @@ import {
 } from "./httpResponseErrorGuard.ts";
 import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
-import { applyPatchyEnvironment, patchyStandingInstructions } from "./patchy/PatchyConnection.ts";
+import { applyPatchyEnvironment, patchySession } from "./patchy/PatchyConnection.ts";
 import * as AssistantsDatabase from "./patchy/AssistantsDatabase.ts";
-import { setPatchyInstructions } from "@patchy-desktop/provider-core/server/patchyInstructions";
+import { setPatchySession } from "@patchy-desktop/provider-core/server/patchy";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1005,7 +1005,7 @@ const layerMakeServer = Layer.unwrap(
     yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
     // Patchy: point every provider and terminal at Patchy, and give every session its instructions.
     applyPatchyEnvironment(yield* HostProcess.Environment);
-    setPatchyInstructions(patchyStandingInstructions);
+    setPatchySession(patchySession());
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {

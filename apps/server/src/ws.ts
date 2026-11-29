@@ -11,7 +11,8 @@ import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { listAgentTools } from "./mcp/resolveAgentTools.ts";
+// Patchy: tools.list shows Patchy MCP; a thread with Patchy off opens terminals without the CLI.
+import { listAgentTools, patchyTerminalLaunch } from "./patchy/PatchyAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
@@ -3523,6 +3524,9 @@ export const layerWsRpc = (
         [WS_METHODS.terminalOpen]: (input) =>
           prepareTerminalLaunch(input).pipe(
             Effect.flatMap((launch) =>
+              patchyTerminalLaunch(launch, threadManagement.getThreadRecords),
+            ),
+            Effect.flatMap((launch) =>
               terminalManager
                 .open(launch.input)
                 .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
@@ -3531,6 +3535,9 @@ export const layerWsRpc = (
         [WS_METHODS.terminalAttach]: (input, metadata) =>
           Stream.unwrap(
             prepareTerminalLaunch(input).pipe(
+              Effect.flatMap((launch) =>
+                patchyTerminalLaunch(launch, threadManagement.getThreadRecords),
+              ),
               Effect.map((launch) =>
                 terminalManager
                   .attachOutputStream(launch.input, terminalViewerId(metadata))

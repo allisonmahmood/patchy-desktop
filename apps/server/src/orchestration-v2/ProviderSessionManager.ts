@@ -61,7 +61,8 @@ import {
   type McpProviderSessionTools,
 } from "@patchy-desktop/provider-core/server/mcpSession";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
-import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+// Patchy: the shared resolution, plus Patchy MCP unless the thread turns it off.
+import { agentTools, resolveAgentTools } from "../patchy/PatchyAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,

@@ -2,14 +2,16 @@
 // PATCHY_DESKTOP_CONNECTION. Missing or invalid means "not connected" and every hook is a no-op.
 //
 // Hooks that use it: server startup and every later PATH rewrite (applyPatchyEnvironment, from
-// os-jank's login-shell re-read and the desktop's shell snapshot), the Claude and Codex MCP builders
-// (patchyMcpServer), the shared runtime instructions (patchyStandingInstructions, set at startup
-// through provider-core's setPatchyInstructions) and named project folders (patchyProjectsFolder).
+// os-jank's login-shell re-read and the desktop's shell snapshot), every session's MCP servers
+// (PatchyAgentTools), what a session gets with Patchy on or off (patchySession, registered at
+// startup through provider-core's setPatchySession) and named project folders (patchyProjectsFolder).
 // @effect-diagnostics nodeBuiltinImport:off -- read once, synchronously, before any layer exists
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts";
+import type { PatchySession } from "@patchy-desktop/provider-core/server/patchy";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -24,9 +26,6 @@ export const PatchyConnectionFile = Schema.Struct({
 export type PatchyConnection = typeof PatchyConnectionFile.Type;
 
 const decodeConnection = Schema.decodeUnknownOption(Schema.fromJsonString(PatchyConnectionFile));
-
-/** The name every agent session sees Patchy MCP under. */
-export const PATCHY_MCP_SERVER_NAME = "patchy";
 
 let cached: Option.Option<PatchyConnection> | undefined;
 
@@ -62,29 +61,47 @@ export function isPatchyProjectFolder(folder: string): boolean {
 }
 
 /**
- * Points every provider and terminal at Patchy: the CLI's own state, its bin first on PATH, and no
- * ambient API token (one would outrank the CLI's signed-in state). Idempotent: it runs again after
- * anything that replaces PATH, or the base app's own PATH refreshes would drop the CLI.
+ * Points every provider and terminal at Patchy (the CLI's variables with Patchy on). Idempotent: it
+ * runs again after anything that replaces PATH, or the base app's own PATH refreshes would drop the
+ * CLI. A session with Patchy switched off sets the off values over it (patchySession).
  */
 export function applyPatchyEnvironment(env: NodeJS.ProcessEnv): void {
   const connection = readPatchyConnection();
-  if (connection === undefined) return;
-  env.PATCHY_API_URL = connection.instanceUrl;
-  env.PATCHY_STATE_DIR = connection.cli.stateDir;
-  delete env.PATCHY_API_TOKEN;
-  const entries = (env.PATH ?? "").split(NodePath.delimiter).filter((entry) => entry.length > 0);
-  env.PATH = [
-    connection.cli.binDir,
-    ...entries.filter((entry) => entry !== connection.cli.binDir),
-  ].join(NodePath.delimiter);
+  if (connection !== undefined) Object.assign(env, patchyCliVariables(connection, true, env));
 }
 
-/** Patchy MCP for a session, as the URL and Authorization header both adapters need. */
-export function patchyMcpServer(): { url: string; authorizationHeader: string } | undefined {
+/**
+ * The CLI's variables over `base`. On: its instance and signed-in state, its bin dir first on PATH,
+ * and an empty PATCHY_API_TOKEN (the CLI reads an empty variable as unset; an ambient token would
+ * outrank its signed-in state). Off: its variables empty and its bin dir off PATH.
+ */
+export function patchyCliVariables(
+  connection: PatchyConnection,
+  on: boolean,
+  base: NodeJS.ProcessEnv,
+): Record<string, string> {
+  const rest = (base.PATH ?? "")
+    .split(NodePath.delimiter)
+    .filter((entry) => entry.length > 0 && entry !== connection.cli.binDir);
+  return on
+    ? {
+        PATCHY_API_URL: connection.instanceUrl,
+        PATCHY_STATE_DIR: connection.cli.stateDir,
+        PATCHY_API_TOKEN: "",
+        PATH: [connection.cli.binDir, ...rest].join(NodePath.delimiter),
+      }
+    : { PATCHY_API_URL: "", PATCHY_STATE_DIR: "", PATH: rest.join(NodePath.delimiter) };
+}
+
+/** What sessions get from Patchy, for provider-core's setPatchySession; undefined while not connected. */
+export function patchySession(): PatchySession | undefined {
   const connection = readPatchyConnection();
   return connection === undefined
     ? undefined
-    : { url: connection.mcp.url, authorizationHeader: `Bearer ${connection.mcp.token}` };
+    : {
+        instructions: patchyStandingInstructions,
+        variables: (on, base) => patchyCliVariables(connection, on, base ?? process.env),
+      };
 }
 
 /**

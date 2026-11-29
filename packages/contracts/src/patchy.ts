@@ -5,6 +5,12 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
 
+/**
+ * The name every agent session sees Patchy MCP under. Reserved in settings (`McpServerName`), so a
+ * server of the person's own can't take it; a thread switches it like any other server.
+ */
+export const PATCHY_MCP_SERVER_NAME = "patchy";
+
 export const PATCHY_WS_METHODS = {
   patchyStatus: "patchy.status",
   patchyListPatches: "patchy.listPatches",

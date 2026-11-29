@@ -35,6 +35,7 @@ export interface CodexRuntimeInfo {
   readonly agentFeedback?: AgentFeedbackMode;
   /** Patchy: the working folder, for the Patchy instructions. */
   readonly cwd?: string | null;
+  readonly patchy?: boolean | undefined; // Patchy: false while Patchy is off for the session
   readonly model: string;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;

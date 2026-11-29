@@ -131,7 +131,7 @@ import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@patchy-desktop/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
-import { PATCHY_MCP_SERVER_NAME, patchyMcpServer } from "../../patchy/PatchyConnection.ts";
+import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -931,6 +931,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
     readonly modelSelection: ModelSelection;
     readonly hasPatchyDesktopMcp?: boolean;
+    readonly patchy?: boolean; // Patchy: false while Patchy is off for the session
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
@@ -993,6 +994,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               reasoningEffort: effort ?? undefined,
               agentFeedback: input.agentFeedback ?? "off",
               cwd: input.runtimePolicy.cwd,
+              patchy: input.patchy,
             },
             {
               browser: input.browserToolsAvailable ?? true,
@@ -1796,8 +1798,8 @@ function codexThreadRuntimeParams(input: {
               config: tools.disabledSkills.map((name) => ({ name, enabled: false })),
             },
           }),
-      // Patchy: Patchy MCP in every thread, replacing any same-named server from the user's config.
-      ...patchyCodexMcpConfig(),
+      // Patchy: the CLI follows the thread's switch (Patchy MCP is among the user's servers above).
+      ...Patchy.codexShellSettings(tools.servers),
     },
   };
 }
@@ -1821,18 +1823,6 @@ function codexUserMcpServers(
           },
     ]),
   );
-}
-
-function patchyCodexMcpConfig(): Readonly<Record<string, Schema.Json>> {
-  const patchy = patchyMcpServer();
-  return patchy === undefined
-    ? {}
-    : {
-        [`mcp_servers.${PATCHY_MCP_SERVER_NAME}`]: {
-          url: patchy.url,
-          http_headers: { Authorization: patchy.authorizationHeader },
-        },
-      };
 }
 
 const decodeCodexResumeMetadata = Schema.decodeUnknownEffect(
@@ -8292,6 +8282,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               runtimePolicy: turnInput.runtimePolicy,
               modelSelection: turnInput.modelSelection,
               hasPatchyDesktopMcp: mcpSession !== undefined,
+              patchy: Patchy.on(mcpSession?.tools?.servers),
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,

@@ -235,7 +235,7 @@ import {
   PATCHY_DESKTOP_ORCHESTRATION_INSTRUCTIONS,
 } from "@patchy-desktop/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
-import { PATCHY_MCP_SERVER_NAME, patchyMcpServer } from "../../patchy/PatchyConnection.ts";
+import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -1797,6 +1797,8 @@ export const layerQueryRunner: Layer.Layer<
               }
             : {}),
           [PortScanner.AGENT_THREAD_ENV]: input.threadId,
+          // Patchy: the CLI follows the session's Patchy switch.
+          ...Patchy.sessionVariables(Patchy.on(mcpServers), sdkOptions.env ?? hostEnvironment),
         },
       };
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
@@ -2761,6 +2763,7 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          patchy: Patchy.on(input.mcpServers), // Patchy: its instructions follow its switch
         }) +
           (input.mcpServers?.[CLAUDE_PATCHY_DESKTOP_MCP_SERVER] === undefined
             ? ""
@@ -2933,15 +2936,13 @@ export function claudeMcpQueryOverrides(input: {
     : [CLAUDE_PATCHY_DESKTOP_MCP_TOOL_WILDCARD];
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
-  // Patchy: Patchy MCP rides beside Patchy's server in every session, its tools pre-approved, and
-  // replaces a same-named server of the user's.
-  const patchy = patchyMcpServer();
+  // Patchy: Patchy MCP, one of the session's servers while on, is pre-approved like ours.
   return {
     allowedTools: Array.from(
       new Set([
         ...(input.allowedTools ?? []),
         ...mcpAllowedTools,
-        ...(patchy === undefined ? [] : [`mcp__${PATCHY_MCP_SERVER_NAME}__*`]),
+        ...(Patchy.on(tools.servers) ? ["mcp__patchy__*"] : []),
       ]),
     ),
     mcpServers: {
@@ -2954,15 +2955,6 @@ export function claudeMcpQueryOverrides(input: {
         },
         timeout: CLAUDE_PATCHY_DESKTOP_MCP_TOOL_TIMEOUT_MS,
       },
-      ...(patchy === undefined
-        ? {}
-        : {
-            [PATCHY_MCP_SERVER_NAME]: {
-              type: "http" as const,
-              url: patchy.url,
-              headers: { Authorization: patchy.authorizationHeader },
-            },
-          }),
     },
     ...(tools.disabledSkills.length === 0
       ? {}
