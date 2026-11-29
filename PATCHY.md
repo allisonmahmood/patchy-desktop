@@ -346,10 +346,10 @@ instruction the person wrote. Nothing else comes through our calls: no webhook o
   thread's sessions see it (Claude loads it up front); anywhere else it is refused. It records on the
   thread's active run; calling it again replaces what it said.
 - **Run history** is `assistant_runs`, keyed by run thread and the base's run id, kept from the base's
-  run events: `running`, `waiting` (on an approval or a question), then how it ended: `quiet`,
-  `attention`, `unreported` (completed without `report`), `failed` (an interruption nobody here asked
-  for, such as a restart, counts), `timed_out`, or `cancelled` by the person. A run of another message
-  on a run thread isn't recorded.
+  run and request events: `running`, `waiting` (while an approval or a question is open; the base
+  keeps the run itself `running`), then how it ended: `quiet`, `attention`, `unreported` (completed
+  without `report`), `failed` (an interruption nobody here asked for, such as a restart, counts),
+  `timed_out`, or `cancelled` by the person. A run of another message on a run thread isn't recorded.
 - **Cards.** An `attention`, `failed`, `timed_out` or `unreported` run is a card for the assistant's
   conversation, with an acknowledged flag. A reply to one starts with the text
   `patchy.getAssistantCardReplyContext` returns: which run, when, what it said, and its run thread.

@@ -143,6 +143,11 @@ const makeWorld = Effect.gen(function* () {
   const threads = new Map<string, FakeThread>();
   const runs = new Map<string, FakeRun>();
   const messages = new Map<string, FakeMessage>();
+  // Approvals and questions the agents asked, by id.
+  const requests = new Map<
+    string,
+    { readonly id: string; readonly threadId: string; readonly kind: string; status: string }
+  >();
   const projects = new Map<string, { id: ProjectId; workspaceRoot: string; archivedAt: null }>();
   const events = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
   // Each message sent to a thread, as the agent would receive it.
@@ -252,6 +257,7 @@ const makeWorld = Effect.gen(function* () {
         (filter?.messageIds === undefined || filter.messageIds.includes(message.id)),
     ),
     turnItems: [],
+    runtimeRequests: [...requests.values()].filter((request) => request.threadId === threadId),
   });
 
   const projections = {
@@ -371,10 +377,27 @@ const makeWorld = Effect.gen(function* () {
       };
     });
 
+  /** The run's agent asks for an approval (or it is answered), as the orchestration reports it. */
+  const request = (runId: string, status: "pending" | "resolved", kind = "command_approval") =>
+    Effect.gen(function* () {
+      const run = runs.get(runId)!;
+      const id = `request-${runId}`;
+      const entry = requests.get(id) ?? { id, threadId: run.threadId, kind, status };
+      entry.status = status;
+      requests.set(id, entry);
+      yield* PubSub.publish(events, {
+        type: "runtime-request.updated",
+        threadId: run.threadId,
+        runId,
+        payload: { ...entry },
+      } as unknown as OrchestrationV2DomainEvent);
+    });
+
   return {
     home,
     threads,
     runs,
+    request,
     settings,
     interrupts,
     start,
@@ -469,6 +492,11 @@ describe("a scheduled run", () => {
         );
         assert.equal(running[0]?.status, "running");
         assert.equal(running[0]?.trigger, "scheduled");
+        // An approval makes it wait until it is answered.
+        yield* world.request(sent.runId, "pending");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "waiting", "waiting");
+        yield* world.request(sent.runId, "resolved");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "running", "running");
         assert.include(
           yield* reportForThread(runThread, { summary: "Nothing new.", needsAttention: false }),
           "quietly",
@@ -526,8 +554,9 @@ describe("a scheduled run", () => {
           yield* world.moveRun(runOf(found), "completed");
           yield* world.moveRun(runOf(failing), "failed");
           yield* world.moveRun(runOf(silent), "completed");
-          yield* world.moveRun(runOf(stuck), "waiting");
-          yield* world.moveRun(runOf(cancelled), "waiting");
+          // Two ask the person, an approval and a question; the runs themselves stay running.
+          yield* world.request(runOf(stuck), "pending");
+          yield* world.request(runOf(cancelled), "pending", "user_input");
           const waiting = yield* waitFor(
             services.schedules.listRuns({ assistantId: wren.id, active: true, limit: 50 }),
             (listed) =>
@@ -602,7 +631,8 @@ describe("a scheduled run", () => {
         yield* advance(2 * 60_000 + 5_000);
         const first = yield* world.nextSend;
         yield* waitFor(runsOf(services, schedule.id), (r) => r.length === 1, "the first run");
-        yield* world.moveRun(first.runId, "waiting");
+        yield* world.request(first.runId, "pending");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "waiting", "waiting");
         assert.equal(reason(yield* Effect.flip(services.schedules.runNow(schedule.id))), "busy");
         yield* advance(5 * 60_000 + 20_000);
         yield* waitFor(
@@ -892,7 +922,10 @@ describe("report", () => {
         );
         assert.equal(reason(moved), "invalid");
         assert.include(moved.message, "has passed");
-        assert.equal((yield* services.schedules.list(wren.id)).schedules[0]?.when.type, "fixed_time");
+        assert.equal(
+          (yield* services.schedules.list(wren.id)).schedules[0]?.when.type,
+          "fixed_time",
+        );
       }),
     ),
   );

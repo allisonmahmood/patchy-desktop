@@ -15,6 +15,7 @@ import {
   type ListAssistantRunsInput,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
   PatchyAssistantError,
   ProjectId,
   RunId,
@@ -645,6 +646,43 @@ export const make = Effect.gen(function* () {
   });
 
   /**
+   * An approval or a question on a run thread: while one is open, its run is waiting (the base keeps
+   * the run's own status `running` meanwhile); once none is, it is running again. A tool call the
+   * host answers itself (`dynamic_tool_call`) never makes a run wait.
+   */
+  const observeRequest = Effect.fn("AssistantSchedules.observeRequest")(function* (
+    threadId: ThreadId,
+    runId: RunId | undefined,
+    request: OrchestrationV2RuntimeRequest,
+  ) {
+    if (request.kind === "dynamic_tool_call") return;
+    const target =
+      runId ??
+      (yield* orchestrator.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)))
+        ?.activeRunId;
+    if (target === undefined || target === null) return;
+    if (request.status === "pending") {
+      yield* sql`
+        UPDATE assistant_runs SET status = 'waiting', waiting_since = COALESCE(waiting_since, ${yield* nowIso})
+        WHERE run_thread_id = ${threadId} AND base_run_id = ${target}
+          AND status IN ('running', 'waiting')
+      `.pipe(Effect.mapError(dbFailed));
+      return;
+    }
+    const { runtimeRequests } = yield* projections
+      .getThreadRecords(threadId, ["runtimeRequests"])
+      .pipe(Effect.mapError(failed("A run's requests could not be read")));
+    const open = runtimeRequests.some(
+      (other) => other.status === "pending" && other.kind !== "dynamic_tool_call",
+    );
+    if (open) return;
+    yield* sql`
+      UPDATE assistant_runs SET status = 'running', waiting_since = NULL
+      WHERE run_thread_id = ${threadId} AND base_run_id = ${target} AND status = 'waiting'
+    `.pipe(Effect.mapError(dbFailed));
+  });
+
+  /**
    * A run thread's report, on the run going on it now. Refusals are sentences for the agent; a
    * failure to read or write is logged, and the agent is told to try once more.
    */
@@ -1246,12 +1284,15 @@ export const make = Effect.gen(function* () {
           ),
           { startImmediately: true },
         );
-      yield* follow(orchestrator.streamDomainEvents, (event) =>
-        (event.type === "run.created" || event.type === "run.updated") &&
-        runThreadFor(event.threadId) !== undefined
-          ? observeRun(event.payload).pipe(Effect.asVoid)
-          : Effect.void,
-      );
+      yield* follow(orchestrator.streamDomainEvents, (event) => {
+        if (runThreadFor(event.threadId) === undefined) return Effect.void;
+        if (event.type === "run.created" || event.type === "run.updated") {
+          return observeRun(event.payload);
+        }
+        return event.type === "runtime-request.updated"
+          ? observeRequest(event.threadId, event.runId, event.payload)
+          : Effect.void;
+      });
       // Each change to the base's tasks (a run dispatched, a missed occurrence skipped) is checked.
       yield* follow(tasks.subscribeList(), () => checkMisses);
       yield* follow(Stream.tick(LATE_RUN_CHECK), () => giveUpLateRuns);
