@@ -111,14 +111,28 @@ unless `PATCHY_DESKTOP_TELEMETRY_ENABLED=true`.
 **Every agent session is connected to Patchy** (`apps/server/src/patchy/`). At startup the server
 reads the connection file. When connected:
 
+- every session, whatever the agent, gets Patchy MCP as an MCP server named `patchy`, through the
+  base app's shared tools layer: `PatchyAgentTools.ts` adds it to the servers resolved from
+  settings, the project and the thread, and `tools.list` shows it as a `builtin` entry. The name is
+  reserved in settings. Ours outranks a same-named server from the person's own agent config where
+  the agent lets a session's servers win (Claude's SDK option, Codex's per-thread config). Claude
+  pre-approves its tools (`mcp__patchy__*`). An ACP agent without HTTP MCP reaches it through the
+  app's own stdio bridge (`acp-mcp-bridge`), with the token in the bridge's environment, not its
+  arguments;
+- one switch per conversation: the thread's tool overrides (`thread.tool-overrides.set` with
+  `mcpServers: { patchy: false }`) turn Patchy off from the next turn; on is the default. Off takes
+  away the MCP server, the standing instructions and the CLI;
 - every provider and terminal gets `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on
-  `PATH`, and no `PATCHY_API_TOKEN`. The base app replaces `PATH` after startup (the desktop's
-  shell snapshot, login-shell re-reads); each time, the Patchy environment is applied again;
-- every Claude and Codex session gets Patchy MCP as an MCP server named `patchy`. Ours replaces a
-  same-named server from the person's own Claude or Codex config (observed: both sessions answered
-  as the local instance, not the production server the user config points at);
-- every provider (Claude, Codex, and the ACP family through the shared runtime instructions) gets
-  standing instructions built from the person, the company and the session's working folder: in a
+  `PATH`, and an empty `PATCHY_API_TOKEN` (the CLI reads an empty variable as unset). The base app
+  replaces `PATH` after startup (the desktop's shell snapshot, login-shell re-reads); each time, the
+  Patchy environment is applied again. Where the base app derives a session's environment per
+  thread, the session sets the CLI's variables for its switch: on, the values above; off, the
+  variables empty and `binDir` off `PATH`. That is Claude (per query), Codex (per-thread shell
+  settings, since one app-server serves every thread; they also reach a person whose Codex config
+  passes only core variables to its shells), the ACP family (one process per conversation; Grok now
+  takes the thread's environment like the others) and terminals;
+- every session gets standing instructions built from the person, the company and the session's
+  working folder, unless Patchy is off for it (Claude, Codex and the ACP family say so): in a
   patch's project the folder is that patch's repo and `patchy init` runs in place (it needs an empty
   folder and names the patch after it); elsewhere a new patch goes in `<projects folder>/<name>`.
   They also ask the agent to open a patch beside the chat rather than draw its data, to reply in a
@@ -292,7 +306,7 @@ takes a newer base by merging `main`: nothing is rebased or force-pushed, so any
 ## Base files edited (the hooks)
 
 Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
-`packages/contracts/src/patchy.ts`, `packages/provider-core/src/server/patchyInstructions.ts`,
+`packages/contracts/src/patchy.ts`, `packages/provider-core/src/server/patchy.ts`,
 `apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
 marked `Patchy` in a comment where they are not a plain rename.
 
@@ -326,13 +340,25 @@ Identity (stage 1)
 
 Connection (stage 2)
 
-- `apps/server/src/server.ts` applies the environment and instructions after `fixPath`
-- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` `claudeMcpQueryOverrides` adds `patchy`
-  after the user's own servers, so ours wins
-- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` `codexThreadRuntimeParams` adds `patchy`,
-  likewise
-- `packages/provider-core/src/server/runtimeInstructions.ts` appends the Patchy instructions
-- `packages/provider-core/package.json` export for `patchyInstructions`
+- `apps/server/src/server.ts` applies the environment and registers what a session gets after
+  `fixPath`
+- `apps/server/src/orchestration-v2/ProviderSessionManager.ts` imports `resolveAgentTools` from
+  `patchy/PatchyAgentTools.ts`, which adds Patchy MCP
+- `apps/server/src/ws.ts` imports `listAgentTools` from there too; terminal launches go through
+  `patchyTerminalLaunch`
+- `packages/contracts/src/agentTools.ts` reserves `patchy`; a `tools.list` entry can be `builtin`
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` pre-approves `mcp__patchy__*` while
+  Patchy is on; the CLI's variables in the query's environment; the instructions' switch
+- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`,
+  `apps/server/src/provider/CodexDeveloperInstructions.ts` the CLI's variables as per-thread shell
+  settings; the instructions' switch
+- `packages/provider-acp/src/server/adapter.ts` Patchy MCP over the stdio bridge in the lists an agent
+  without HTTP takes; the CLI's variables in the thread's process environment; the instructions'
+  switch
+- `packages/provider-grok/src/server/adapter.ts` takes the thread's process environment
+- `packages/provider-core/src/server/runtimeInstructions.ts` appends the Patchy instructions unless the
+  session has Patchy off
+- `packages/provider-core/package.json` export for `patchy`
 - `packages/contracts/src/rpc.ts`, `packages/contracts/src/index.ts` the two Patchy RPCs
 - `apps/server/src/ws.ts`, `apps/server/src/auth/RpcAuthorization.ts`,
   `apps/server/src/observability/RpcInstrumentation.ts` handlers, scopes, aggregates
@@ -424,7 +450,15 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - Claude sessions load the machine's own `~/.claude` (global CLAUDE.md, skills, other MCP servers).
   A global CLAUDE.md that names the machine's owner makes the agent stop to work out whom it acts
   for.
-- ACP agents get the instructions but not Patchy MCP. Pi gets neither.
+- The Patchy switch has no button yet: the base app's own tool settings are still to come, so it is
+  set through `thread.tool-overrides.set`. Off takes Patchy MCP away from every agent, but leaves the
+  CLI and the instructions in Cursor and OpenCode sessions (no hook there, to keep the base files
+  few), and the CLI in Pi and Muse. Pi gets no Patchy MCP. With Patchy off, an ACP Registry agent the
+  app installed loses its install folder from `PATH` (the thread's `PATH` replaces the one it was
+  launched with; it still starts, from its absolute path).
+- Switching Patchy off mid-conversation doesn't take back what the agent already read: Claude's
+  resumed history still holds earlier Patchy results, and the person's own same-named server (if
+  their agent config has one) comes back, since we only govern what we inject.
 - Developer mode hides UI, not keybindings or command palette entries (the terminal shortcut and
   "new thread in project" still exist). It also hides lineage, side chats and automations, which
   live in the thread details card.
