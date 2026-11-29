@@ -205,28 +205,41 @@ in the same folder as the base app's database (`<home>/userdata/`). It has its o
 own ledger (`assistants_migrations`) and its own service, `AssistantsDatabase`, whose `sql` our
 services use; the server opens it at startup, before anything that could use it. The first
 migration only sets `PRAGMA user_version = 1`; each later one ends by setting `user_version` to its
-own id, and tables arrive with the tickets that use them. A file whose ledger names a migration
-this build doesn't know (a newer build wrote it) stops the server with an error that says so, and
-is left as it was. The base app's database gets no migration from us.
+own id, and tables arrive with the tickets that use them. The base app's database gets no migration
+from us.
+
+Before opening an existing file for writing, the server reads a copy of it (with its WAL): SQLite
+rewrites the `-shm` index even on a read-only open, and a read-write close folds a leftover WAL into
+the file. When the copy's `user_version` or its ledger is ahead of this build, the server stops with
+`AssistantsDatabaseTooNewError`; when the copy can't be read as SQLite, with
+`AssistantsDatabaseUnreadableError`. Both name the file and say what to do (start the newer version,
+or quit, move the file and its `-wal` and `-shm` aside, and start again), and the file is left as
+it was. Neither starts a degraded mode.
 
 **The guard**, `pnpm patchy:guard` (`scripts/patchy-guard.ts`; `--base <ref>`, default
-`origin/main`), compares the working tree with the base branch and exits 1 with one line per
-violation:
+`origin/main`), measures the working tree (staged, unstaged and untracked changes together; it is
+not a commit hook) against the base branch. Its report opens with the ref and its commit. It exits
+2 when the ref doesn't resolve or isn't an ancestor of `HEAD` (this branch hasn't merged that base
+yet), and 1 with one line per violation when:
 
-- a migration in the base app's persistence (its `Migrations/` folder or the list in
-  `Migrations.ts`) that the base snapshot doesn't have;
-- edits to base files past `HOOK_BUDGET` at the top of the script: files touched, lines added,
-  lines removed. A base file is one that exists on the base branch, so `patchy/` folders, this file
-  and the `patchy*` files and scripts we added never count, and neither do the files a base merge
-  regenerates (lockfile, route tree, English catalogues). It prints the totals and the ten largest
-  hooks. Raising the budget is a decision, not a fix;
-- upstream naming (its names, hosts, home folder, URL schemes and default port) in a line or a file
-  name we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
+- anything under the base app's persistence folder (`BASE_PERSISTENCE_DIR`) differs from the base:
+  added, changed, removed or moved. The layer has no business there;
+- our reach into the base passes `HOOK_BUDGET` at the top of the script: base files edited, lines
+  added, lines removed, and new files outside our own paths (`patchy/` folders, this file, files
+  named `patchy…`), which it lists. A base file is one that exists on the base branch. Renames are
+  off, so a moved base file counts as removed plus a new file. A changed binary base file is a
+  violation of its own, since lines can't measure it. The four files a base merge regenerates
+  (lockfile, route tree, English catalogues) are exempt, hand edits included. It prints the totals
+  and the ten largest hooks. Raising the budget is a decision, not a fix;
+- upstream naming (its names, hosts, home folder and URL schemes) appears in a line or a file name
+  we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
   compares salted digests of every token and every pair of neighbouring tokens; `--digest <token>`
-  makes a new entry. A line that also appears in the file's base version is the base's: the base
-  still carries upstream's default port, and the renaming script checks the base's own naming. It
-  misses a name run into a longer lowercase word, broken up by other characters or encoded, and
-  anything in a binary file.
+  makes a new entry. A line that also appears in the file's base version is the base's, and a new
+  file whose content matches a base blob is a moved or copied base file, so only its new name is
+  checked; a moved base file that was also edited is scanned whole. It misses a name run into a
+  longer lowercase word, broken up by other characters or encoded, and anything in a binary file.
+  Upstream's default port is not checked: the base still carries it, and a bare number matches too
+  much.
 
 ## Updating the base app
 
