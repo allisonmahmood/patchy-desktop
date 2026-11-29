@@ -22,6 +22,10 @@ import {
 } from "@patchy-desktop/provider-acp/server/runtimeModel";
 import { acpToolCallDiffPatch } from "@patchy-desktop/provider-acp/server/adapter";
 import { acpChangedPathsOfToolCall } from "@patchy-desktop/provider-acp/server/clientPolicy";
+import {
+  MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
+  toolOutputImages,
+} from "@patchy-desktop/shared/toolOutput";
 
 const isSessionNotification = Schema.is(AcpWireSchema.SessionNotification);
 
@@ -675,6 +679,40 @@ describe("Antigravity tool results", () => {
     );
   });
 
+  it("keeps bounded screenshot bytes from Patchy Desktop MCP tool results", () => {
+    const png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
+    const tooLarge = "A".repeat(MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH + 4);
+    const notification = {
+      sessionId: "session-1",
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: "shot-1",
+        status: "completed",
+        rawOutput: {
+          content: [
+            { type: "image", mimeType: "image/png", data: png },
+            { type: "image", mimeType: "image/png", data: tooLarge },
+            { type: "text", text: JSON.stringify({ url: "https://example.test/" }) },
+          ],
+        },
+        content: [
+          { type: "content", content: { type: "image", mimeType: "image/png", data: png } },
+        ],
+      },
+    } satisfies EffectAcpSchema.SessionNotification;
+    const normalized = normalizeAntigravitySessionUpdate(notification);
+    expect(isSessionNotification(normalized)).toBe(true);
+    const update = parseToolUpdate(normalized).toolCall.data;
+    expect(toolOutputImages(update.rawOutput)).toEqual([
+      { mimeType: "image/png", data: png },
+      { mimeType: "image/png" },
+    ]);
+    expect(normalized.update).toMatchObject({
+      content: [{ type: "content", content: { type: "image", mimeType: "image/png", data: png } }],
+    });
+  });
+
   const changesBeyondSizeLimits: ReadonlyArray<{
     readonly part: string;
     readonly update: Pick<EffectAcpSchema.ToolCallUpdate, "content" | "rawInput">;
@@ -876,6 +914,62 @@ describe("Antigravity served reads", () => {
       ).toolCall,
     );
     expect(patchyDesktopCall.data.rawInput).toEqual({ message: "Hello" });
+
+    const proxiedPatchyDesktopCall = normalizeAntigravityToolCall(
+      parseToolUpdate(
+        normalizeAntigravitySessionUpdate({
+          sessionId: "session-1",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "call_pd_proxy_send",
+            title: "Run mcp_patchy-desktop_tool_call",
+            kind: "other",
+            status: "in_progress",
+            rawInput: {
+              name: "send_to_user",
+              arguments: { message: "Hello", toolSummary: "Nested summary" },
+              toolSummary: "Outer summary",
+            },
+          },
+        }),
+      ).toolCall,
+    );
+    expect(proxiedPatchyDesktopCall.data.rawInput).toEqual({
+      name: "send_to_user",
+      arguments: { message: "Hello" },
+    });
+
+    const callMcpProxiedPatchyDesktopCall = normalizeAntigravityToolCall(
+      parseToolUpdate(
+        normalizeAntigravitySessionUpdate({
+          sessionId: "session-1",
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "call_pd_call_mcp_proxy_send",
+            title: "MCP Tool tool_call",
+            kind: "execute",
+            status: "in_progress",
+            rawInput: {
+              ServerName: "patchy-desktop",
+              ToolName: "tool_call",
+              Arguments: {
+                name: "send_to_user",
+                arguments: { message: "Hello", toolSummary: "Nested summary" },
+                toolSummary: "Outer summary",
+              },
+            },
+          },
+        }),
+      ).toolCall,
+    );
+    expect(callMcpProxiedPatchyDesktopCall.data.rawInput).toEqual({
+      ServerName: "patchy-desktop",
+      ToolName: "tool_call",
+      Arguments: {
+        name: "send_to_user",
+        arguments: { message: "Hello" },
+      },
+    });
 
     const foreignCall = normalizeAntigravityToolCall(
       parseToolUpdate({

@@ -16,15 +16,19 @@ it("removes URL credentials, query parameters, and fragments from error transpor
 
 it.each([
   ["git@github.com:example/patchy-desktop.git", "example/patchy-desktop"],
+  ["git@github.com:/example/patchy-desktop.git", "example/patchy-desktop"],
   ["github.com:example/patchy-desktop.git", "example/patchy-desktop"],
+  ["github.com:/example/patchy-desktop.git", "example/patchy-desktop"],
   [
     "gitlab.com:PatchyDesktopTools/platform/patchy-desktop",
     "PatchyDesktopTools/platform/patchy-desktop",
   ],
+  ["hg::user@host:Owner/Repo.git", null],
   ["https://github.com/example/patchy-desktop.git", "example/patchy-desktop"],
   ["https://github.com/example/patchy-desktop.git?view=compact", "example/patchy-desktop"],
   ["https://github.com/example/patchy-desktop.git#section", "example/patchy-desktop"],
   ["C:/repos/patchy-desktop", null],
+  ["file:///tmp/example/patchy-desktop.git", null],
 ])("reads the repository path of %s", (remoteUrl, expected) => {
   assert.strictEqual(repositoryPathFromRemoteUrl(remoteUrl), expected);
 });

@@ -93,11 +93,12 @@ it.live(
       expect(result._tag, "an unavailable cleanup shell must fail uninstall").toBe("Failure");
       const [, args, options] = spawned[0]!;
       expect(args.at(-1)).toBe(
-        '""%PATCHY_DESKTOP_UNINSTALL_PING%" -n 3 127.0.0.1 >nul & rmdir /s /q "%PATCHY_DESKTOP_UNINSTALL_RUNTIME%""',
+        '"start "" /wait "%PATCHY_DESKTOP_UNINSTALL_CONHOST%" --headless "%PATCHY_DESKTOP_UNINSTALL_PING%" -n 3 127.0.0.1 >nul & rmdir /s /q "%PATCHY_DESKTOP_UNINSTALL_RUNTIME%""',
       );
       expect(options).toMatchObject({
         cwd: String.raw`C:\Windows\System32`,
         env: {
+          PATCHY_DESKTOP_UNINSTALL_CONHOST: String.raw`C:\Windows\System32\conhost.exe`,
           PATCHY_DESKTOP_UNINSTALL_PING: String.raw`C:\Windows\System32\ping.exe`,
           PATCHY_DESKTOP_UNINSTALL_RUNTIME: runtimeDir,
         },
@@ -111,15 +112,26 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))(
     it.effect.each([
       {
         label: "names another home's service it leaves installed",
+        installedBaseDir: "/home/me/.patchy-desktop",
         otherFromRead: 1,
         removed: [],
         output: "--base-dir '/home/me/.patchy-desktop'",
       },
       {
         label: "leaves a service that serves another home by the time it is removed",
+        installedBaseDir: "/home/me/.patchy-desktop",
         otherFromRead: 2,
         removed: [],
         output: "Left the background service: it now serves another Patchy home.",
+      },
+      {
+        // A unit that names no home Patchy can read, such as a quoted Environment= line.
+        label: "names a service whose home it cannot read instead of saying nothing is installed",
+        installedBaseDir: undefined,
+        otherFromRead: Infinity,
+        removed: [],
+        output:
+          "A Patchy service definition was found, but its Patchy home could not be determined, so it was not removed. Check /home/me/.config/systemd/user/patchy-desktop.service.",
       },
     ])("$label", (input) =>
       Effect.gen(function* () {
@@ -137,7 +149,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))(
                 supported: true,
                 installed: true,
                 current: true,
-                installedBaseDir: "/home/me/.patchy-desktop",
+                ...(input.installedBaseDir === undefined
+                  ? {}
+                  : { installedBaseDir: input.installedBaseDir }),
                 ...(++reads >= input.otherFromRead
                   ? { otherBaseDir: "/home/me/.patchy-desktop" }
                   : {}),

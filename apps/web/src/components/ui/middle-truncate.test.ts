@@ -36,4 +36,11 @@ describe("splitForMiddleTruncate", () => {
       "achine",
     );
   });
+
+  it("keeps combining marks with their base letter", () => {
+    expect(
+      splitForMiddleTruncate("patchy-desktop/abcdefghijklmnopqrstuvwxye\u0301abcdefghi")?.tail,
+    ).toBe("e\u0301abcdefghi");
+    expect(splitForMiddleTruncate("patchy-desktop/परीक्षणशाखानयापेजबदलावक")?.tail).toBe("यापेजबदलावक");
+  });
 });
