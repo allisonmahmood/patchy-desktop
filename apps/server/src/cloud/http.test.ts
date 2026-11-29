@@ -47,7 +47,7 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 const DESKTOP_BOOTSTRAP_TOKEN = "test-desktop-bootstrap-token";
-const NON_LOOPBACK_ORIGIN = "http://172.24.162.233:3773";
+const NON_LOOPBACK_ORIGIN = "http://172.24.162.233:4773";
 const proofRequest: RelayLinkProofRequest = {
   challenge: "test-challenge",
   relayIssuer: "https://relay.example.test",
@@ -56,7 +56,7 @@ const proofRequest: RelayLinkProofRequest = {
     httpBaseUrl: "https://environment.example.test",
     wsBaseUrl: "wss://environment.example.test",
   },
-  origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+  origin: { localHttpHost: "127.0.0.1", localHttpPort: 4773 },
 };
 const decodeLinkProofPayload = Schema.decodeUnknownEffect(RelayEnvironmentLinkProofPayload);
 
@@ -73,7 +73,7 @@ const layerConfig = Layer.effect(
       ...config,
       mode: "desktop" as const,
       host: "0.0.0.0",
-      port: 3773,
+      port: 4773,
       desktopBootstrapToken: DESKTOP_BOOTSTRAP_TOKEN,
     };
   }),
@@ -114,7 +114,7 @@ const layerLinkProofRoutes = HttpApiBuilder.layer(LinkProofTestApi).pipe(
     Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
     Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
     Layer.mock(HttpServer.HttpServer)({
-      address: NetAddress.inetAddressFromIpStringUnsafe("0.0.0.0", 3773),
+      address: NetAddress.inetAddressFromIpStringUnsafe("0.0.0.0", 4773),
     }),
     Layer.succeed(
       HttpClient.HttpClient,
@@ -219,7 +219,7 @@ describe("link proof over a non-loopback transport", () => {
           audience: proofRequest.relayIssuer,
         });
         expect(verified).toMatchObject({
-          origin: { localHttpHost: "127.0.0.1", localHttpPort: 3773 },
+          origin: { localHttpHost: "127.0.0.1", localHttpPort: 4773 },
           endpoint: proofRequest.endpoint,
           challenge: proofRequest.challenge,
         });

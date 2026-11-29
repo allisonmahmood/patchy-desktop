@@ -634,7 +634,7 @@ describe("DesktopBackendConfiguration", () => {
         const linuxAppRoot = "/tmp/Patchy's launch";
         const linuxEntryPath = `${linuxAppRoot}/apps/server/dist/bin.mjs`;
         const resolvedPath = "/home/test user/bin:/opt/test's tools/bin:/usr/bin:/bin";
-        const devServerUrl = "http://127.0.0.1:5733/dev%20assets/?label=hello%20world";
+        const devServerUrl = "http://127.0.0.1:6733/dev%20assets/?label=hello%20world";
         const config = yield* Effect.gen(function* () {
           const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
           return yield* configuration.resolveWsl({ port: 5000, distro: "Ubuntu" });

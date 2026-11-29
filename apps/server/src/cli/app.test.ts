@@ -201,8 +201,8 @@ describe("patchy-desktop server command safety", () => {
         const record = yield* encodeRuntimeState({
           version: 1,
           pid: child.pid,
-          port: 3773,
-          origin: "http://127.0.0.1:3773",
+          port: 4773,
+          origin: "http://127.0.0.1:4773",
           startedAt: "2026-10-01T00:00:00.000Z",
           serviceManaged: true,
         });

@@ -61,7 +61,7 @@ it.effect("doctor --dry-run leaves the data directory and uploads alone", () =>
         ConfigProvider.layer(
           ConfigProvider.fromEnv({
             env: {
-              PATCHY_DESKTOP_PORT: "3773",
+              PATCHY_DESKTOP_PORT: "4773",
               PATCHY_DESKTOP_TRACE_FILE: path.join(baseDir, "trace", "trace.ndjson"),
             },
           }),
@@ -152,7 +152,7 @@ it.effect(
       calls.length = 0;
       const state = yield* makePersistedServerRuntimeState({
         config: { host: undefined, devUrl: undefined },
-        port: 3773,
+        port: 4773,
       });
       const refused = yield* Effect.scoped(
         acquireServerOwnership(serverRuntimeStatePath).pipe(
@@ -240,7 +240,7 @@ it.effect("warns how long reclaiming can take and reports each step with its ela
                 return {
                   beforeBytes: 12.8 * 1024 ** 3,
                   afterBytes: 12.8 * 1024 ** 3,
-                  deletedEventCount: 0,
+                  deletedEventCount: 1,
                   deletedReceiptCount: 0,
                 };
               }),
@@ -272,5 +272,6 @@ it.effect("warns how long reclaiming can take and reports each step with its ela
       ["0:00", "1:05", "12:46", "12:47"],
       "each compaction step must print one line with the elapsed time as it starts",
     );
+    assert.include(output, "Done in 12:48: 12.80 GiB -> 12.80 GiB, 1 superseded event removed.");
   }).pipe(Effect.provide(layerHost)),
 );

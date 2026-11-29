@@ -72,7 +72,7 @@ const devServerInput = {
   autoBootstrapProjectFromCwd: undefined,
   logWebSocketEvents: undefined,
   host: undefined,
-  port: 13_773,
+  port: 14_773,
   devUrl: undefined,
   dryRun: false,
   share: false,
@@ -179,7 +179,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
           assert.equal(env.VITE_HTTP_URL, undefined);
           assert.equal(env.VITE_WS_URL, undefined);
-          assert.equal(env.PATCHY_DESKTOP_PORT, "13773");
+          assert.equal(env.PATCHY_DESKTOP_PORT, "14773");
           assert.equal(env.PATCHY_DESKTOP_SINGLE_ORIGIN_DEV, "1");
         }),
     );
@@ -211,7 +211,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           const env = yield* createDevRunnerEnv({
             mode: "dev",
             baseEnv: {
-              PATCHY_DESKTOP_PORT: "3773",
+              PATCHY_DESKTOP_PORT: "4773",
               PATCHY_DESKTOP_HOST: "0.0.0.0",
               PATCHY_DESKTOP_LAN: "true",
             },
@@ -226,7 +226,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             devUrl: undefined,
           });
 
-          assert.equal(env.PATCHY_DESKTOP_PORT, "13773");
+          assert.equal(env.PATCHY_DESKTOP_PORT, "14773");
           assert.equal(env.PATCHY_DESKTOP_HOST, undefined);
           assert.equal(env.PATCHY_DESKTOP_LAN, undefined);
         }),
@@ -243,7 +243,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           encoding: "utf8",
           env: {
             ...process.env,
-            PATCHY_DESKTOP_PORT: "3773",
+            PATCHY_DESKTOP_PORT: "4773",
             PATCHY_DESKTOP_HOST: "0.0.0.0",
           },
         },
@@ -252,14 +252,14 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       assert.equal(result.status, 0, result.stderr);
       const output = `${result.stdout}${result.stderr}`;
       assert.match(output, /serverPort=\d+ /);
-      assert.notMatch(output, /serverPort=3773 /);
+      assert.notMatch(output, /serverPort=4773 /);
     });
   });
 
   describe("findFirstAvailableOffset", () => {
     it.effect("advances until all required ports are available", () =>
       Effect.gen(function* () {
-        const taken = new Set([13773, 5733, 13774, 5734]);
+        const taken = new Set([14773, 6733, 14774, 6734]);
         const offset = yield* findFirstAvailableOffset({
           startOffset: 0,
           requireServerPort: true,
@@ -275,8 +275,8 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       Effect.gen(function* () {
         const probed: Array<{ port: number; role: string | undefined }> = [];
         const offset = yield* findFirstAvailableOffset({
-          // 5733 + 833 = 6566, which browsers block as sane-port.
-          startOffset: 833,
+          // 6733 + 3347 = 10080, which browsers block (amanda).
+          startOffset: 3347,
           requireServerPort: true,
           requireWebPort: true,
           checkPortAvailability: (port, role) => {
@@ -285,10 +285,10 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           },
         });
 
-        assert.equal(offset, 834);
+        assert.equal(offset, 3348);
         assert.deepStrictEqual(probed, [
-          { port: 14_607, role: "server" },
-          { port: 6567, role: "web" },
+          { port: 18_121, role: "server" },
+          { port: 10_081, role: "web" },
         ]);
       }),
     );
@@ -296,13 +296,13 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
     it.effect("does not reject a server-only offset because its unused web port is blocked", () =>
       Effect.gen(function* () {
         const offset = yield* findFirstAvailableOffset({
-          startOffset: 833,
+          startOffset: 3347,
           requireServerPort: true,
           requireWebPort: false,
           checkPortAvailability: () => Effect.succeed(true),
         });
 
-        assert.equal(offset, 833);
+        assert.equal(offset, 3347);
       }),
     );
 
@@ -329,7 +329,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           const cause = exit._tag === "Failure" ? Cause.pretty(exit.cause) : "";
           assert.notInclude(cause, "DevRunnerPortExhaustedError");
           assert.include(cause, code);
-          assert.include(cause, "13773");
+          assert.include(cause, "14773");
           assert.isBelow(listenCalls, 10);
         }),
     );
@@ -338,7 +338,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
       "skips a port the OS reserves with %s while other ports still bind",
       (code) =>
         Effect.gen(function* () {
-          const reservedPort = 13_773;
+          const reservedPort = 14_773;
           const spy = vi.spyOn(NodeNet.Server.prototype, "listen").mockImplementation(function (
             this: NodeNet.Server,
             ...args
@@ -374,7 +374,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         const calls: Array<[number, string]> = [];
 
         const available = yield* checkPortAvailabilityOnHosts(
-          13_773,
+          14_773,
           ["127.0.0.1", "0.0.0.0", "::"],
           (port, host) =>
             Effect.promise(async () => {
@@ -389,9 +389,9 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
         assert.equal(available, true);
         assert.deepStrictEqual(calls, [
-          [13_773, "127.0.0.1"],
-          [13_773, "0.0.0.0"],
-          [13_773, "::"],
+          [14_773, "127.0.0.1"],
+          [14_773, "0.0.0.0"],
+          [14_773, "::"],
         ]);
       }),
     );
@@ -414,8 +414,8 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         });
 
         assert.deepStrictEqual(probed, [
-          { port: 13_773, role: "server" },
-          { port: 5733, role: "web" },
+          { port: 14_773, role: "server" },
+          { port: 6733, role: "web" },
         ]);
       }),
     );
@@ -424,7 +424,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
   describe("resolveModePortOffsets", () => {
     it.effect("uses a shared fallback offset for dev mode", () =>
       Effect.gen(function* () {
-        const taken = new Set([13773, 5733]);
+        const taken = new Set([14773, 6733]);
         const offsets = yield* resolveModePortOffsets({
           mode: "dev",
           startOffset: 0,
@@ -439,7 +439,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
     it.effect("keeps server offset stable for dev:web and only shifts web offset", () =>
       Effect.gen(function* () {
-        const taken = new Set([5733]);
+        const taken = new Set([6733]);
         const offsets = yield* resolveModePortOffsets({
           mode: "dev:web",
           startOffset: 0,
@@ -454,7 +454,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
     it.effect("shifts only server offset for dev:server", () =>
       Effect.gen(function* () {
-        const taken = new Set([13773]);
+        const taken = new Set([14773]);
         const offsets = yield* resolveModePortOffsets({
           mode: "dev:server",
           startOffset: 0,

@@ -124,14 +124,14 @@ describe("AcpClientTerminals", () => {
           command: process.execPath,
           args: [
             "-e",
-            "const env = process.env; process.stdout.write([env.PATCHY_DESKTOP_ACP_MCP_AUTHORIZATION ?? '', env.pd_Acp_Mcp_Endpoint ?? '', env.PATCHY_DESKTOP_THREAD_ID ?? '', env.PATCHY_DESKTOP_TEST_INHERITED, ...Object.keys(env).filter((name) => name.toUpperCase() === 'PATCHY_DESKTOP_TEST_OVERRIDE').map((name) => name + '=' + env[name])].join('|'))",
+            "const env = process.env; process.stdout.write([env.PATCHY_DESKTOP_ACP_MCP_AUTHORIZATION ?? '', env.Patchy_Desktop_Acp_Mcp_Endpoint ?? '', env.PATCHY_DESKTOP_THREAD_ID ?? '', env.PATCHY_DESKTOP_TEST_INHERITED, ...Object.keys(env).filter((name) => name.toUpperCase() === 'PATCHY_DESKTOP_TEST_OVERRIDE').map((name) => name + '=' + env[name])].join('|'))",
           ],
           ...(sessionId === "unknown"
             ? {}
             : {
                 env: [
                   { name: "PATCHY_DESKTOP_TEST_OVERRIDE", value: "first" },
-                  { name: "pd_Test_Override", value: "second" },
+                  { name: "Patchy_Desktop_Test_Override", value: "second" },
                   { name: "PATCHY_DESKTOP_TEST_OVERRIDE", value: "request" },
                 ],
               }),
@@ -144,7 +144,7 @@ describe("AcpClientTerminals", () => {
       Effect.provideService(HostProcess.Environment, {
         ...process.env,
         PATCHY_DESKTOP_ACP_MCP_AUTHORIZATION: "launching-thread-token",
-        pd_Acp_Mcp_Endpoint: "launching-thread-endpoint",
+        Patchy_Desktop_Acp_Mcp_Endpoint: "launching-thread-endpoint",
         PATCHY_DESKTOP_THREAD_ID: "launching-thread",
         PATCHY_DESKTOP_TEST_INHERITED: "kept",
         PATCHY_DESKTOP_TEST_OVERRIDE: "inherited",

@@ -515,7 +515,7 @@ describe("ssh tunnel scripts", () => {
       port: 2222,
     } as const;
     const spawner = ChildProcessSpawner.make(() =>
-      Effect.succeed(makeSuccessfulProcess('loaded nvm default\n{"remotePort":3774}\n')),
+      Effect.succeed(makeSuccessfulProcess('loaded nvm default\n{"remotePort":4774}\n')),
     );
     const layerSpawner = Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner);
     const layerProcess = Layer.merge(
@@ -525,7 +525,7 @@ describe("ssh tunnel scripts", () => {
 
     return Effect.gen(function* () {
       const result = yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE);
-      assert.equal(result.remotePort, 3774);
+      assert.equal(result.remotePort, 4774);
     }).pipe(Effect.provide(layerProcess));
   });
 
@@ -553,7 +553,7 @@ describe("ssh tunnel scripts", () => {
           Effect.sync(() => {
             const args = commandArgs(command);
             remoteCommands.push(args.slice(args.indexOf(target.alias) + 1).join(" "));
-            return makeSuccessfulProcess('{"remotePort":3774,"credential":"test"}\n');
+            return makeSuccessfulProcess('{"remotePort":4774,"credential":"test"}\n');
           }),
         );
         yield* SshTunnel.launchOrReuseRemoteServer(target, undefined, ARCHIVE).pipe(
@@ -690,7 +690,7 @@ describe("ssh tunnel scripts", () => {
                 exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
                 stderr: Stream.make(output.subarray(0, output.length - 1), output.subarray(-1)),
               }
-            : makeSuccessfulProcess('{"remotePort":3773}\n'),
+            : makeSuccessfulProcess('{"remotePort":4773}\n'),
         ),
       );
       const layer = Layer.mergeAll(
@@ -748,7 +748,7 @@ describe("ssh tunnel scripts", () => {
                   ),
                 ),
               }
-            : makeSuccessfulProcess('{"remotePort":3773}\n'),
+            : makeSuccessfulProcess('{"remotePort":4773}\n'),
         ),
       );
       const layer = Layer.mergeAll(
@@ -800,7 +800,7 @@ describe("ssh tunnel scripts", () => {
               yield* Deferred.succeed(tunnelSpawned, undefined);
               return makeRunningProcess(() => undefined);
             })
-          : Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n')),
+          : Effect.succeed(makeSuccessfulProcess('{"remotePort":4773}\n')),
       );
       const httpClient = HttpClient.make((request) =>
         forwardListening(LOCAL_PORT).pipe(
@@ -879,7 +879,7 @@ describe("ssh tunnel scripts", () => {
               ),
               Effect.as(makeRunningProcess(() => undefined)),
             )
-          : Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n')),
+          : Effect.succeed(makeSuccessfulProcess('{"remotePort":4773}\n')),
       );
       const httpClient = HttpClient.make((request) =>
         Effect.gen(function* () {
@@ -954,7 +954,7 @@ describe("ssh tunnel scripts", () => {
           tunnelPorts.push(args[args.indexOf("-p") + 1]);
           return Effect.succeed(makeRunningProcess(() => undefined));
         }
-        return Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n'));
+        return Effect.succeed(makeSuccessfulProcess('{"remotePort":4773}\n'));
       });
       const layer = Layer.mergeAll(
         NodeServices.layer,
@@ -1023,7 +1023,7 @@ describe("ssh tunnel scripts", () => {
             const port = Number(args[args.indexOf("-p") + 1]);
             return Effect.succeed(makeRunningProcess(() => killedPorts.push(port)));
           }
-          return Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n'));
+          return Effect.succeed(makeSuccessfulProcess('{"remotePort":4773}\n'));
         });
         const layer = Layer.mergeAll(
           NodeServices.layer,
@@ -1075,7 +1075,7 @@ describe("ssh tunnel scripts", () => {
                 }),
               ),
             )
-          : Effect.succeed(makeSuccessfulProcess('{"remotePort":3773}\n')),
+          : Effect.succeed(makeSuccessfulProcess('{"remotePort":4773}\n')),
       );
       const layer = Layer.mergeAll(
         NodeServices.layer,
@@ -1243,7 +1243,7 @@ describe("ssh tunnel scripts", () => {
                 launches += 1;
                 remoteRunning = true;
               }
-              return makeSuccessfulProcess('{"remotePort":3773}\n');
+              return makeSuccessfulProcess('{"remotePort":4773}\n');
             }
             const stop = makeSuccessfulProcess('{"stopped":true}\n');
             if (!isTarget) return stop;
@@ -1343,7 +1343,7 @@ describe("ssh tunnel scripts", () => {
               ? makeSuccessfulProcess("")
               : makeRunningProcess(() => undefined);
           }
-          return makeSuccessfulProcess('{"remotePort":3773}\n');
+          return makeSuccessfulProcess('{"remotePort":4773}\n');
         }),
       );
       const layer = Layer.mergeAll(
@@ -1903,7 +1903,7 @@ const canBind = (port) =>
     });
 
   // Installs a fake runtime per version so the runner never downloads. The
-  // seeded remembered port keeps the test off the default 3773, which a live
+  // seeded remembered port keeps the test off the default 4773, which a live
   // Patchy on this machine may own.
   const prepareLaunch = (versions: ReadonlyArray<string>) =>
     Effect.gen(function* () {
@@ -2112,7 +2112,7 @@ describe("SSH launch during desktop update", () => {
     Effect.gen(function* () {
       const result = runLauncher(yield* captureLauncher, {
         marker: { startedAt: 0, expiresAt: 60_000 },
-        initialPort: 3773,
+        initialPort: 4773,
         readyAt: 3_000,
       });
       assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });

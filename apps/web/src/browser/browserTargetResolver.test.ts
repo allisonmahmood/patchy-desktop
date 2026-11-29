@@ -33,14 +33,14 @@ describe("browser target resolver", () => {
     expect(() =>
       resolveReachableExternalServerUrl(environmentId, "http://localhost:3000/docs"),
     ).toThrow();
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.1.25:3773" });
+    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.1.25:4773" });
     expect(
       resolveReachableExternalServerUrl(environmentId, "http://localhost:3000/docs?x=1#top"),
     ).toBe("http://192.168.1.25:3000/docs?x=1#top");
   });
 
   it("normalizes schemeless localhost server-picker values", async () => {
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://localhost:3773" });
+    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://localhost:4773" });
     const { resolveDiscoveredServerUrl } = await import("./browserTargetResolver");
     expect(resolveDiscoveredServerUrl(EnvironmentId.make("environment-1"), "localhost:5173")).toBe(
       "http://localhost:5173/",
@@ -51,7 +51,7 @@ describe("browser target resolver", () => {
   });
 
   it("maps discovered loopback servers onto a remote environment host", async () => {
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.1.25:3773" });
+    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.1.25:4773" });
     const { resolveDiscoveredServerUrl } = await import("./browserTargetResolver");
     expect(
       resolveDiscoveredServerUrl(EnvironmentId.make("environment-1"), "localhost:3000/app"),
@@ -68,13 +68,13 @@ describe("browser target resolver", () => {
         { _tag: "BearerConnectionTarget", connectionId: "local:wsl:Ubuntu" },
         { _tag: "PrimaryConnectionTarget" },
       ]) {
-        readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://172.24.66.27:3773", target });
+        readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://172.24.66.27:4773", target });
         expect(
           resolveDiscoveredServerUrl(EnvironmentId.make("environment-1"), "localhost:3001/"),
         ).toBe("http://localhost:3001/");
       }
       readPreparedConnection.mockReturnValue({
-        httpBaseUrl: "http://192.168.1.25:3773",
+        httpBaseUrl: "http://192.168.1.25:4773",
         target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" },
       });
       // The webview's partition tunnels to the environment; the system browser has no tunnel.

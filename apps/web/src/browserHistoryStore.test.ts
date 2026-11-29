@@ -306,13 +306,13 @@ describe("useBrowserHistoryStore", () => {
   it("matches a requested localhost URL to the resolved environment host", () => {
     useBrowserHistoryStore.getState().registerThreadProject(threadRef, "proj-a");
     recordVisitForThread(threadRef, "http://localhost:5173/app", 1);
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.64.2:3773" });
+    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.64.2:4773" });
     settle("http://192.168.64.2:5173/app", "Local App");
     expect(useBrowserHistoryStore.getState().byProjectKey["proj-a"]?.[0]?.title).toBe("Local App");
   });
 
   it("deduplicates loopback aliases and the resolved environment host", () => {
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.64.2:3773" });
+    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.64.2:4773" });
     useBrowserHistoryStore.getState().registerThreadProject(threadRef, "proj-a");
     recordVisitForThread(threadRef, "http://localhost:5173/app", 1);
     recordVisitForThread(threadRef, "http://127.0.0.1:5173/app", 2);

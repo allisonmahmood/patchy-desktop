@@ -5917,7 +5917,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           threadId,
           providerSessionId: "mcp:opencode2-adapter",
           providerInstanceId: instanceId,
-          endpoint: "http://127.0.0.1:3773/mcp",
+          endpoint: "http://127.0.0.1:4773/mcp",
           authorizationHeader: "Bearer thread-credential",
           browserToolsAvailable: false,
         });
@@ -5928,7 +5928,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           "location[directory]": WORK,
           config: {
             type: "remote",
-            url: "http://127.0.0.1:3773/mcp",
+            url: "http://127.0.0.1:4773/mcp",
             headers: { Authorization: "Bearer thread-credential" },
             oauth: false,
           },
@@ -5987,7 +5987,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         threadId,
         providerSessionId: "mcp:opencode2-adapter",
         providerInstanceId: instanceId,
-        endpoint: "http://127.0.0.1:3773/mcp",
+        endpoint: "http://127.0.0.1:4773/mcp",
         authorizationHeader: "Bearer thread-credential",
         browserToolsAvailable: false,
         tools: {
@@ -6146,7 +6146,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         threadId: child,
         providerSessionId: "mcp:opencode2-adapter",
         providerInstanceId: instanceId,
-        endpoint: "http://127.0.0.1:3773/mcp",
+        endpoint: "http://127.0.0.1:4773/mcp",
         authorizationHeader: "Bearer thread-credential",
         browserToolsAvailable: false,
       });
@@ -6171,7 +6171,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           "location[directory]": WORK,
           config: {
             type: "remote",
-            url: "http://127.0.0.1:3773/mcp",
+            url: "http://127.0.0.1:4773/mcp",
             headers: { Authorization: "Bearer thread-credential" },
             oauth: false,
           },

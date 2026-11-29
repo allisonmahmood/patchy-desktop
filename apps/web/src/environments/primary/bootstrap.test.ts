@@ -53,9 +53,9 @@ describe("environmentBootstrap", () => {
   });
 
   it("uses the vite proxy for desktop-managed loopback descriptor requests during local dev", () => {
-    vi.stubEnv("VITE_DEV_SERVER_URL", "http://127.0.0.1:5733");
+    vi.stubEnv("VITE_DEV_SERVER_URL", "http://127.0.0.1:6733");
     vi.stubGlobal("window", {
-      location: new URL("http://127.0.0.1:5733/"),
+      location: new URL("http://127.0.0.1:6733/"),
       history: {
         replaceState: vi.fn(),
       },
@@ -65,8 +65,8 @@ describe("environmentBootstrap", () => {
           {
             id: "primary",
             label: "Windows",
-            httpBaseUrl: "http://127.0.0.1:3773",
-            wsBaseUrl: "ws://127.0.0.1:3773",
+            httpBaseUrl: "http://127.0.0.1:4773",
+            wsBaseUrl: "ws://127.0.0.1:4773",
             bootstrapToken: "desktop-bootstrap-token",
           },
         ],
@@ -74,7 +74,7 @@ describe("environmentBootstrap", () => {
     });
 
     expect(resolvePrimaryEnvironmentHttpUrl("/.well-known/patchy-desktop/environment")).toBe(
-      "http://127.0.0.1:5733/.well-known/patchy-desktop/environment",
+      "http://127.0.0.1:6733/.well-known/patchy-desktop/environment",
     );
   });
 });

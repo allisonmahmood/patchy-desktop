@@ -94,7 +94,7 @@ const runningConfig = {
   bootstrap: {
     mode: "desktop",
     noBrowser: true,
-    port: 3774,
+    port: 4774,
     patchyDesktopHome: "/tmp/patchy-desktop",
     host: "127.0.0.1",
     desktopBootstrapToken: "token",
@@ -103,7 +103,7 @@ const runningConfig = {
   },
   bootstrapDelivery: "fd3",
   extendEnv: true,
-  httpBaseUrl: new URL("http://127.0.0.1:3774"),
+  httpBaseUrl: new URL("http://127.0.0.1:4774"),
   captureOutput: false,
   preflightFailure: Option.none(),
 } satisfies DesktopBackendStartConfig;
@@ -250,7 +250,7 @@ const makeUpdateMarkerFixture = () =>
       bootstrap: {
         mode: "desktop",
         noBrowser: true,
-        port: 3774,
+        port: 4774,
         patchyDesktopHome: "/test-home",
         host: "127.0.0.1",
         desktopBootstrapToken: "token",
@@ -259,7 +259,7 @@ const makeUpdateMarkerFixture = () =>
       },
       bootstrapDelivery: "fd3",
       extendEnv: true,
-      httpBaseUrl: new URL("http://127.0.0.1:3774"),
+      httpBaseUrl: new URL("http://127.0.0.1:4774"),
       captureOutput: false,
       preflightFailure: Option.none(),
     };
@@ -318,8 +318,8 @@ const makeUpdateMarkerFixture = () =>
         JSON.stringify({
           version: 1,
           pid,
-          port: 3774,
-          origin: "http://127.0.0.1:3774",
+          port: 4774,
+          origin: "http://127.0.0.1:4774",
           startedAt: "2026-10-27T00:00:00.000Z",
         }),
       );

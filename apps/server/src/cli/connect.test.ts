@@ -307,7 +307,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         );
         const state = yield* makePersistedServerRuntimeState({
           config: { host: "127.0.0.1", devUrl: undefined },
-          port: 3773,
+          port: 4773,
         });
         yield* persistServerRuntimeState({
           path: `${baseDir}/userdata/server-runtime.json`,

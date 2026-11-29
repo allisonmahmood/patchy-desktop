@@ -30,6 +30,10 @@ const advertisedCommandNames = (process.env.PATCHY_DESKTOP_ACP_AVAILABLE_COMMAND
   .split(",")
   .map((name) => name.trim())
   .filter((name) => name.length > 0);
+// Agents that load their commands from disk advertise them after session/new answers.
+const advertisedCommandsDelayMs = Number(
+  process.env.PATCHY_DESKTOP_ACP_AVAILABLE_COMMANDS_DELAY_MS ?? "",
+);
 const loadedCommandNames =
   process.env.PATCHY_DESKTOP_ACP_LOADED_COMMANDS?.split(",").filter(Boolean);
 // omp advertises a loaded session's commands only after it answers session/load.
@@ -682,7 +686,7 @@ const program = Effect.gen(function* () {
         yield* publishAntigravityCommands(sessionId);
       }
       if (advertisedCommandNames.length > 0) {
-        yield* agent.client.sessionUpdate({
+        const publishCommands = agent.client.sessionUpdate({
           sessionId,
           update: {
             sessionUpdate: "available_commands_update",
@@ -692,6 +696,14 @@ const program = Effect.gen(function* () {
             })),
           },
         });
+        if (Number.isFinite(advertisedCommandsDelayMs)) {
+          yield* Effect.sleep(`${advertisedCommandsDelayMs} millis`).pipe(
+            Effect.andThen(publishCommands),
+            Effect.forkDetach,
+          );
+        } else {
+          yield* publishCommands;
+        }
       }
       return {
         sessionId,
@@ -1462,7 +1474,7 @@ const program = Effect.gen(function* () {
                 sources: [
                   { type: "url", url: "https://hosted.invalid" },
                   { type: "url", url: "https://hosted.invalid" },
-                  { type: "url", url: "https://source.invalid/patchy-desktop" },
+                  { type: "url", url: "https://github.com/example/patchy-desktop" },
                 ],
               },
               id: "grok-web-search",

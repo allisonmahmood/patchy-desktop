@@ -74,8 +74,8 @@ describe("connection presentation", () => {
         ),
       };
     };
-    const lan = route("lan", "http://192.168.4.53:3773/");
-    const tailnet = route("tailnet", "http://100.115.1.44:3773/");
+    const lan = route("lan", "http://192.168.4.53:4773/");
+    const tailnet = route("tailnet", "http://100.115.1.44:4773/");
     const serve = route("serve", "https://machine.tailnet.ts.net/");
     const entry: ConnectionCatalogEntry = {
       ...ENTRY,
@@ -85,9 +85,9 @@ describe("connection presentation", () => {
     };
 
     expect(environmentMcpUrl({ entry, connectedTarget: tailnet.target })).toBe(
-      "http://100.115.1.44:3773/mcp",
+      "http://100.115.1.44:4773/mcp",
     );
-    expect(environmentMcpUrl({ entry })).toBe("http://192.168.4.53:3773/mcp");
+    expect(environmentMcpUrl({ entry })).toBe("http://192.168.4.53:4773/mcp");
     expect(
       environmentMcpUrl({
         entry,
@@ -126,8 +126,8 @@ describe("connection presentation", () => {
     const primary = new PrimaryConnectionTarget({
       environmentId: TARGET.environmentId,
       label: "This machine",
-      httpBaseUrl: "http://127.0.0.1:3773",
-      wsBaseUrl: "ws://127.0.0.1:3773",
+      httpBaseUrl: "http://127.0.0.1:4773",
+      wsBaseUrl: "ws://127.0.0.1:4773",
     });
     const entry: ConnectionCatalogEntry = {
       ...ENTRY,
@@ -135,15 +135,15 @@ describe("connection presentation", () => {
       profile: Option.none(),
     };
 
-    expect(localEnvironmentMcpUrl({ entry })).toBe("http://127.0.0.1:3773/mcp");
+    expect(localEnvironmentMcpUrl({ entry })).toBe("http://127.0.0.1:4773/mcp");
 
     const lan: ConnectionCatalogEntry = {
       ...entry,
       target: new PrimaryConnectionTarget({
         environmentId: TARGET.environmentId,
         label: "This machine",
-        httpBaseUrl: "http://192.168.4.53:3773",
-        wsBaseUrl: "ws://192.168.4.53:3773",
+        httpBaseUrl: "http://192.168.4.53:4773",
+        wsBaseUrl: "ws://192.168.4.53:4773",
       }),
     };
     expect(localEnvironmentMcpUrl({ entry: lan })).toBeNull();

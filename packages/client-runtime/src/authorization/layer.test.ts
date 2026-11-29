@@ -480,18 +480,18 @@ describe("RemoteEnvironmentAuthorization", () => {
         yield* authorize;
         // Plain HTTP is no reason to read again where the address keeps its host.
         yield* remote.rememberCheckedDescriptor(
-          "http://127.0.0.1:3773",
+          "http://127.0.0.1:4773",
           Option.some(descriptor),
           true,
         );
-        yield* authorizeAt("http://127.0.0.1:3773");
+        yield* authorizeAt("http://127.0.0.1:4773");
         // After a network change, a plain LAN address can belong to another machine.
         yield* remote.rememberCheckedDescriptor(
-          "http://192.168.1.2:3773",
+          "http://192.168.1.2:4773",
           Option.some(descriptor),
           false,
         );
-        yield* authorizeAt("http://192.168.1.2:3773");
+        yield* authorizeAt("http://192.168.1.2:4773");
       }).pipe(Effect.provide(harness.layer));
 
       expect(harness.fetch.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
@@ -594,8 +594,8 @@ describe("RemoteEnvironmentAuthorization", () => {
               connectionMethod,
             })
             .pipe(Effect.flip, Effect.forkChild);
-        const lan = yield* authorizeAt("http://192.168.1.2:3773");
-        const tailnet = yield* authorizeAt("http://100.101.102.103:3773");
+        const lan = yield* authorizeAt("http://192.168.1.2:4773");
+        const tailnet = yield* authorizeAt("http://100.101.102.103:4773");
         // An SSH forward listens on loopback but reaches a remote host.
         const forwarded = yield* authorizeAt("http://127.0.0.1:4010", "ssh");
 
@@ -672,18 +672,18 @@ describe("RemoteEnvironmentAuthorization", () => {
         return yield* remote.authorizeDpop({
           expectedEnvironmentId: ENVIRONMENT_ID,
           directEndpoint: {
-            httpBaseUrl: "http://192.168.1.10:3773/",
-            wsBaseUrl: "ws://192.168.1.10:3773/",
+            httpBaseUrl: "http://192.168.1.10:4773/",
+            wsBaseUrl: "ws://192.168.1.10:4773/",
           },
         });
       }).pipe(Effect.provide(harness.layer));
 
-      expect(authorized.httpBaseUrl).toBe("http://192.168.1.10:3773/");
-      expect(authorized.socketUrl).toMatch(/^ws:\/\/192\.168\.1\.10:3773\/ws\?/);
+      expect(authorized.httpBaseUrl).toBe("http://192.168.1.10:4773/");
+      expect(authorized.socketUrl).toMatch(/^ws:\/\/192\.168\.1\.10:4773\/ws\?/);
       expect(yield* Ref.get(harness.bootstrapCalls)).toBe(0);
       expect(harness.fetch.calls.map(([url]) => String(url))).toEqual([
-        "http://192.168.1.10:3773/.well-known/patchy-desktop/environment",
-        "http://192.168.1.10:3773/api/auth/websocket-ticket/rpc",
+        "http://192.168.1.10:4773/.well-known/patchy-desktop/environment",
+        "http://192.168.1.10:4773/api/auth/websocket-ticket/rpc",
       ]);
     }),
   );
@@ -703,8 +703,8 @@ describe("RemoteEnvironmentAuthorization", () => {
           .authorizeDpop({
             expectedEnvironmentId: ENVIRONMENT_ID,
             directEndpoint: {
-              httpBaseUrl: "http://192.168.1.10:3773/",
-              wsBaseUrl: "ws://192.168.1.10:3773/",
+              httpBaseUrl: "http://192.168.1.10:4773/",
+              wsBaseUrl: "ws://192.168.1.10:4773/",
             },
           })
           .pipe(Effect.flip);
@@ -712,7 +712,7 @@ describe("RemoteEnvironmentAuthorization", () => {
 
       expect(error).toMatchObject({ _tag: "ConnectionBlockedError", reason: "configuration" });
       expect(harness.fetch.calls.map(([url]) => String(url))).toEqual([
-        "http://192.168.1.10:3773/.well-known/patchy-desktop/environment",
+        "http://192.168.1.10:4773/.well-known/patchy-desktop/environment",
       ]);
       expect((yield* Ref.get(harness.tokens)).get(ENVIRONMENT_ID)?.accessToken).toBe(
         "cached-access-token",

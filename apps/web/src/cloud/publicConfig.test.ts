@@ -32,7 +32,7 @@ describe("hasCloudPublicConfig", () => {
       },
     );
 
-    it.each(["http://localhost:3773", "https://machine.example.ts.net"])(
+    it.each(["http://localhost:4773", "https://machine.example.ts.net"])(
       "disables production auth on private browser origins: %s",
       (origin) => {
         vi.stubGlobal("window", { location: new URL(origin) });
@@ -41,7 +41,7 @@ describe("hasCloudPublicConfig", () => {
       },
     );
 
-    it.each(["http://app.example.com:443", "https://app.example.com:3773"])(
+    it.each(["http://app.example.com:443", "https://app.example.com:4773"])(
       "rejects unsupported schemes and ports even on the configured domain: %s",
       (origin) => {
         vi.stubGlobal("window", { location: new URL(origin) });

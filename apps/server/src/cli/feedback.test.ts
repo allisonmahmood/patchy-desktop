@@ -89,7 +89,7 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
     const runtimeStatePath = path.join(baseDir, "userdata", "server-runtime.json");
     const runtimeState = yield* makePersistedServerRuntimeState({
       config: { host: "127.0.0.1", devUrl: undefined },
-      port: 3_773,
+      port: 4_773,
     });
     const submit = ["--kind", "bug", "--subject", "general", "--expected", "a", "--actual", "b"];
     const cases: ReadonlyArray<{
@@ -230,7 +230,7 @@ it.effect("points to Labs only when the server hides the feedback tool", () =>
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "4773" } })),
       ),
     ),
   ),

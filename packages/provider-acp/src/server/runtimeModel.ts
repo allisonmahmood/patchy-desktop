@@ -1292,7 +1292,7 @@ export function extractMcpToolCallIdentity(
     if (
       qualified?.[1] &&
       qualified[2] &&
-      /^editor_pd_?code_[0-9a-f]{8}$/.test(qualified[1]) &&
+      /^editor_patchy_?desktop_[0-9a-f]{8}$/.test(qualified[1]) &&
       PATCHY_DESKTOP_MCP_TOOL_NAMES.has(qualified[2])
     ) {
       return { server: "patchy-desktop", tool: qualified[2] };
