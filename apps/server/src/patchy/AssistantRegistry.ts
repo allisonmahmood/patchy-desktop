@@ -1,6 +1,7 @@
 // Patchy prototype: what the synchronous seams know about assistants (an agent's standing
-// instructions, a session's tools, the tools listing), kept by the assistants service. Keyed by
-// each assistant's conversation thread: another thread working in its folder is not the assistant.
+// instructions, a session's tools, the tools listing, terminals), kept by the assistants service.
+// Keyed by each assistant's conversation thread: another thread in its folder is not the assistant,
+// though threads launched from its conversation resolve their tools under its record.
 import type { ThreadToolOverrides } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 
@@ -17,30 +18,61 @@ export interface RegisteredAssistant {
   readonly threadId: string;
   /** What it reaches, as `assistant_scopes` holds it. */
   readonly scopes: ReadonlyArray<AssistantScope>;
-  /** Its rendered standing context, refreshed before each of its turns; "" until first read. */
+  /** Its rendered standing context, refreshed before each of its runs; "" until first read. */
   readonly context: string;
 }
 
 let byThread = new Map<string, RegisteredAssistant>();
+let publishedVersion = 0;
 
-/** Replaces what the seams know: every assistant that has a conversation. */
-export function setAssistants(assistants: ReadonlyArray<RegisteredAssistant>): void {
+/**
+ * Replaces what the seams know with one consistent snapshot. A snapshot older than the one already
+ * published is ignored, so publications that finish out of order never step back.
+ */
+export function setAssistants(
+  version: number,
+  assistants: ReadonlyArray<RegisteredAssistant>,
+): void {
+  if (version <= publishedVersion) return;
+  publishedVersion = version;
   byThread = new Map(assistants.map((assistant) => [assistant.threadId, assistant]));
 }
 
-/** Updates one assistant's entry, found by its conversation. */
-export function updateAssistant(
-  threadId: string,
-  update: (assistant: RegisteredAssistant) => RegisteredAssistant,
-): void {
-  const current = byThread.get(threadId);
-  if (current !== undefined) byThread.set(threadId, update(current));
+/** Forgets everything, for a service that stops (and tests). */
+export function clearAssistants(): void {
+  publishedVersion = 0;
+  byThread = new Map();
 }
 
+/** The assistant whose conversation this thread is; only it gets the assistant's identity. */
 export function assistantForThread(
   threadId: string | null | undefined,
 ): RegisteredAssistant | undefined {
   return threadId === null || threadId === undefined ? undefined : byThread.get(threadId);
+}
+
+/** A thread as the base records it: enough to tell which family it belongs to. */
+export interface ThreadInFamily {
+  readonly id?: string | undefined;
+  readonly lineage?:
+    | { readonly parentThreadId?: string | null; readonly rootThreadId?: string | undefined }
+    | undefined;
+}
+
+/**
+ * The assistant whose record a thread's tools follow: its own conversation, or a worker, delegated
+ * task, fork or side chat launched from it, at any depth (traced by the lineage the base records,
+ * its parent and its family's root).
+ */
+export function assistantForTools(
+  thread: ThreadInFamily | undefined,
+): RegisteredAssistant | undefined {
+  if (thread === undefined) return undefined;
+  return (
+    assistantForThread(thread.id) ??
+    assistantForThread(thread.lineage?.parentThreadId) ??
+    assistantForThread(thread.lineage?.rootThreadId)
+  );
 }
 
 /** The standing context for a session of this thread; "" unless it is an assistant's conversation. */
@@ -49,9 +81,9 @@ export function contextForThread(threadId: string | null | undefined): string {
 }
 
 /**
- * A thread's tool overrides with an assistant's record laid over them. The record owns every
- * server it has a row for, every server it doesn't know yet (off) unless it is the default
- * assistant, and every skill it has a row for; every other switch keeps the thread's value.
+ * A thread's overrides with an assistant's record laid over them. The record owns the servers and
+ * skills it has rows for, and (unless it is the default) every server it doesn't know yet, as off.
+ * The base matches names ignoring case, so a switch spelling an owned name differently is dropped.
  */
 export function overridesForReach(input: {
   readonly current: ThreadToolOverrides | undefined;
@@ -61,16 +93,33 @@ export function overridesForReach(input: {
 }): ThreadToolOverrides {
   const row = (kind: AssistantScope["kind"], name: string) =>
     input.scopes.find((scope) => scope.kind === kind && scope.name === name);
-  const servers = input.knownServers.flatMap((name): Array<[string, boolean]> => {
-    const scope = row("mcp", name);
-    if (scope !== undefined) return [[name, scope.enabled]];
-    return input.isDefault ? [] : [[name, false]];
-  });
-  const skills = input.scopes
-    .filter((scope) => scope.kind === "skill")
-    .map((scope): [string, boolean] => [scope.name, scope.enabled]);
-  const mcpServers = { ...input.current?.mcpServers, ...Object.fromEntries(servers) };
-  const skillSwitches = { ...input.current?.skills, ...Object.fromEntries(skills) };
+  const servers = new Map<string, boolean>(
+    input.scopes
+      .filter((scope) => scope.kind === "mcp")
+      .map((scope) => [scope.name, scope.enabled]),
+  );
+  for (const name of input.knownServers) {
+    if (row("mcp", name) === undefined && !input.isDefault) servers.set(name, false);
+  }
+  const skills = new Map<string, boolean>(
+    input.scopes
+      .filter((scope) => scope.kind === "skill")
+      .map((scope) => [scope.name, scope.enabled]),
+  );
+  const merged = (
+    current: Readonly<Record<string, boolean>> | undefined,
+    owned: ReadonlyMap<string, boolean>,
+  ) => {
+    const ownedNames = new Set([...owned.keys()].map((name) => name.toLowerCase()));
+    return {
+      ...Object.fromEntries(
+        Object.entries(current ?? {}).filter(([name]) => !ownedNames.has(name.toLowerCase())),
+      ),
+      ...Object.fromEntries(owned),
+    };
+  };
+  const mcpServers = merged(input.current?.mcpServers, servers);
+  const skillSwitches = merged(input.current?.skills, skills);
   return {
     ...(Object.keys(mcpServers).length === 0 ? {} : { mcpServers }),
     ...(Object.keys(skillSwitches).length === 0 ? {} : { skills: skillSwitches }),
@@ -78,16 +127,17 @@ export function overridesForReach(input: {
 }
 
 /**
- * The overrides a session of this thread resolves its tools with: an assistant's conversation gets
- * its record laid over the thread's own, so a session never gets more than the record allows,
- * whatever the thread's overrides say. Any other thread's overrides are returned as they are.
+ * The overrides a session of this thread resolves its tools with: an assistant's conversation, and
+ * any thread launched from it, gets the assistant's record laid over the thread's own, so a session
+ * never gets more than the record allows, whatever the thread's overrides say (a child copies its
+ * parent's raw overrides at launch). Any other thread's overrides are returned as they are.
  */
 export function overridesWithReach(
-  threadId: string | null | undefined,
+  thread: ThreadInFamily | undefined,
   current: ThreadToolOverrides | undefined,
   knownServers: ReadonlyArray<string>,
 ): ThreadToolOverrides | undefined {
-  const assistant = assistantForThread(threadId);
+  const assistant = assistantForTools(thread);
   if (assistant === undefined) return current;
   return overridesForReach({
     current,
@@ -97,9 +147,10 @@ export function overridesWithReach(
   });
 }
 
-/** A prompt about to be sent on a thread, and the agent it goes to. */
+/** A run's prompt about to be sent on a thread, and the agent it goes to. */
 export interface AssistantPrompt {
   readonly threadId: string;
+  readonly runId: string;
   readonly driver: string;
   readonly message: { readonly createdBy: string; readonly scheduledTaskId?: string | undefined };
   readonly text: string;
@@ -118,11 +169,11 @@ export function setPromptHook(hook: typeof promptHook): void {
  * its instructions.
  */
 export const assistantPrompt = (
-  run: { readonly threadId: string },
+  run: { readonly id: string; readonly threadId: string },
   session: { readonly driver: string },
   message: AssistantPrompt["message"],
   text: string,
 ): Effect.Effect<string> =>
   promptHook === undefined || assistantForThread(run.threadId) === undefined
     ? Effect.succeed(text)
-    : promptHook({ threadId: run.threadId, driver: session.driver, message, text });
+    : promptHook({ threadId: run.threadId, runId: run.id, driver: session.driver, message, text });

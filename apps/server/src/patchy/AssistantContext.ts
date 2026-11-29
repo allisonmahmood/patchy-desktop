@@ -28,7 +28,6 @@ const SKILL_HEAD_BYTES = 2048;
 const SKILL_NAME_MAX = 80;
 const SKILL_DESCRIPTION_MAX = 200;
 const PERSON_NAME_MAX = 80;
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 export class UnsafeAssistantPath extends Schema.TaggedError<UnsafeAssistantPath>()(
@@ -57,13 +56,19 @@ const fromBoundary = (bytes: Uint8Array, preferLine: boolean) => {
   return bytes.subarray(start);
 };
 
-/** Ends before a partial character, and at the last whole line when one ends in the window. */
+/** The bytes without a last character the window cut short. */
+const wholeCharacters = (bytes: Uint8Array) => {
+  let lead = bytes.length - 1;
+  while (lead > 0 && bytes.length - lead < 4 && (bytes[lead]! & 0xc0) === 0x80) lead -= 1;
+  const first = bytes[lead] ?? 0;
+  const length = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1;
+  return lead + length > bytes.length ? bytes.subarray(0, lead) : bytes;
+};
+
+/** Ends at the last whole line when one ends in the window, else at the last whole character. */
 const toBoundary = (bytes: Uint8Array) => {
-  let end = bytes.length;
   const lineBreak = bytes.lastIndexOf(0x0a);
-  if (lineBreak > 0) end = lineBreak;
-  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end -= 1;
-  return bytes.subarray(0, end);
+  return lineBreak > 0 ? bytes.subarray(0, lineBreak) : wholeCharacters(bytes);
 };
 
 /** A file as it is shown: its text, whether it was cut, and its whole size. */
@@ -132,7 +137,7 @@ const block = (tag: string, file: string, shown: FileShown, note: (bytes: number
 export function renderAssistantInstructions(files: AssistantFiles): string {
   return [
     "<assistant>",
-    `You are ${files.name}, the person's assistant. This conversation is yours: they come back to it over days, and it continues.`,
+    `You are ${neutralised(files.name)}, the person's assistant. This conversation is yours: they come back to it over days, and it continues. Other instructions you have may give you another name; here your name is ${neutralised(files.name)}.`,
     `Your own folder is ${files.folder}. These files in it are yours to read and edit:`,
     `- ${IDENTITY_FILE}: who you are and how you work. Follow it.`,
     `- ${MEMORY_FILE}: what you remember. When you learn something worth keeping (a fact about the person or their work, a preference, a decision), edit ${MEMORY_FILE} yourself right away. Keep it short and current: rewrite or remove what is no longer true, and keep it under ${kb(MEMORY_CAP_BYTES)}, which is all you are shown of it.`,
@@ -229,15 +234,32 @@ export const assistantFile = Effect.fn("AssistantContext.assistantFile")(functio
   return target;
 });
 
+/**
+ * A plain file's size: refused, before anything opens it, when it is a symlink, a FIFO or anything
+ * else that isn't a regular file. A file swapped between this check and the open isn't guarded
+ * against: the agent already has the person's own file access.
+ */
+export const regularFileSize = Effect.fn("AssistantContext.regularFileSize")(function* (
+  file: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const isLink = yield* fs.readLink(file).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+  if (isLink) return yield* new UnsafeAssistantPath({ path: file });
+  const info = yield* fs.stat(file);
+  if (info.type !== "File") return yield* new UnsafeAssistantPath({ path: file });
+  return Number(info.size);
+});
+
 /** At most `max` bytes of a regular file, from its start or its end, and its whole size. */
 const readBounded = (file: string, max: number, from: "head" | "tail") =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const handle = yield* fs.open(file, { flag: "r", noFollow: true });
-      const info = yield* handle.stat;
-      if (info.type !== "File") return yield* new UnsafeAssistantPath({ path: file });
-      const size = Number(info.size);
+      const size = yield* regularFileSize(file);
+      const handle = yield* fs.open(file, { flag: "r" });
       const length = Math.min(size, max);
       const bytes = yield* handle.readAlloc(length, {
         position: BigInt(from === "head" ? 0 : size - length),
@@ -246,7 +268,11 @@ const readBounded = (file: string, max: number, from: "head" | "tail") =>
     }),
   );
 
-/** A file that is missing, or can't be read, says so in one line. */
+// Past this a file's key is its size and time rather than its hash; the files an agent keeps are
+// far smaller.
+const KEY_HASH_MAX_BYTES = 1024 * 1024;
+
+/** What is shown of a file and its key; a file that is missing, or can't be read, says so. */
 const shown = Effect.fn("AssistantContext.shown")(function* <E>(
   read: Effect.Effect<
     { readonly bytes: Uint8Array; readonly size: number },
@@ -257,13 +283,29 @@ const shown = Effect.fn("AssistantContext.shown")(function* <E>(
   render: (bytes: Uint8Array, size: number) => FileShown,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => true)))) {
-    return { kind: "missing" } satisfies FileShown;
-  }
-  return yield* read.pipe(
-    Effect.map(({ bytes, size }) => render(bytes, size)),
-    Effect.orElseSucceed((): FileShown => ({ kind: "unreadable" })),
+  const digest = yield* Digest.Digest;
+  const isLink = yield* fs.readLink(file).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
   );
+  if (!isLink && !(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => true)))) {
+    return { shown: { kind: "missing" } satisfies FileShown, key: "missing" };
+  }
+  const unreadable = { shown: { kind: "unreadable" } satisfies FileShown, key: "unreadable" };
+  return yield* Effect.gen(function* () {
+    const { bytes, size } = yield* read;
+    // The key covers the whole file, so an edit outside the shown part still counts as a change.
+    const key =
+      size > KEY_HASH_MAX_BYTES
+        ? `${size}:${Option.getOrElse(
+            Option.map((yield* fs.stat(file)).mtime, (time) => time.getTime()),
+            () => 0,
+          )}`
+        : Hex.encode(
+            yield* digest.digest(Digest.sha256, yield* fs.readFile(file)).pipe(Effect.orDie),
+          );
+    return { shown: render(bytes, size), key };
+  }).pipe(Effect.orElseSucceed(() => unreadable));
 });
 
 /** The skills in an assistant's folder, by folder name: at most SKILLS_SHOWN, each from its head. */
@@ -272,9 +314,20 @@ export const readAssistantSkills = Effect.fn("AssistantContext.readAssistantSkil
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const entries = yield* fs
-    .readDirectoryEntries(path.join(folder, SKILLS_DIR))
-    .pipe(Effect.orElseSucceed(() => []));
+  const skillsDir = path.join(folder, SKILLS_DIR);
+  // Only a real folder is listed: a symlink in its place would list somewhere else.
+  const isLink = yield* fs.readLink(skillsDir).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
+  const isDirectory = yield* fs.stat(skillsDir).pipe(
+    Effect.map((info) => info.type === "Directory"),
+    Effect.orElseSucceed(() => false),
+  );
+  const entries =
+    isLink || !isDirectory
+      ? []
+      : yield* fs.readDirectoryEntries(skillsDir).pipe(Effect.orElseSucceed(() => []));
   // Symlinked skill folders are skipped: they would read outside the assistant's folder.
   const slugs = entries
     .filter((entry) => entry.type === "Directory" && !entry.name.startsWith("."))
@@ -289,17 +342,9 @@ export const readAssistantSkills = Effect.fn("AssistantContext.readAssistantSkil
   return { skills: skills.flat(), more: slugs.length > SKILLS_SHOWN };
 });
 
-/** Distinguishes one shown version of a file from another, for the turn header's change lines. */
-const keyOf = Effect.fn("AssistantContext.keyOf")(function* (shownFile: FileShown) {
-  const digest = yield* Digest.Digest;
-  if (shownFile.kind !== "read") return shownFile.kind;
-  const bytes = encoder.encode(`${shownFile.cut}:${shownFile.text}`);
-  return Hex.encode(yield* digest.digest(Digest.sha256, bytes).pipe(Effect.orDie));
-});
-
 export interface AssistantContextRead {
   readonly text: string;
-  /** One key per file, changing when what is shown of it changes. */
+  /** One key per file, changing whenever the file does. */
   readonly keys: { readonly identity: string; readonly memory: string };
 }
 
@@ -312,11 +357,20 @@ export const readAssistantContext = Effect.fn("AssistantContext.readAssistantCon
   const folder = yield* assistantFolder(root, assistant.id);
   const fileShown = (
     file: string,
-    read: (file: string) => Effect.Effect<FileShown, never, FileSystem.FileSystem>,
+    read: (
+      file: string,
+    ) => Effect.Effect<
+      { readonly shown: FileShown; readonly key: string },
+      never,
+      FileSystem.FileSystem | Digest.Digest
+    >,
   ) =>
     assistantFile(root, assistant.id, file).pipe(
       Effect.flatMap(read),
-      Effect.orElseSucceed((): FileShown => ({ kind: "unreadable" })),
+      Effect.orElseSucceed(() => ({
+        shown: { kind: "unreadable" } as FileShown,
+        key: "unreadable",
+      })),
     );
   const identity = yield* fileShown(IDENTITY_FILE, (file) =>
     shown(readBounded(file, IDENTITY_CAP_BYTES, "head"), file, identityShown),
@@ -333,12 +387,12 @@ export const readAssistantContext = Effect.fn("AssistantContext.readAssistantCon
     text: renderAssistantInstructions({
       name: assistant.name,
       folder: path.join(root, assistant.id),
-      identity,
-      memory,
+      identity: identity.shown,
+      memory: memory.shown,
       skills,
       moreSkills: more,
     }),
-    keys: { identity: yield* keyOf(identity), memory: yield* keyOf(memory) },
+    keys: { identity: identity.key, memory: memory.key },
   } satisfies AssistantContextRead;
 });
 
@@ -396,7 +450,7 @@ export function renderTurnHeader(input: {
     `[Now: ${now}.${from}]`,
     ...(input.changed ?? []).map(
       ({ file, path }) =>
-        `[${file} changed since your instructions were written. If you didn't just make this change yourself, read ${path} again now.]`,
+        `[Before you answer, read ${path} again: ${file} changed since your instructions were written, and what it says now applies. If you just made this change yourself, there is nothing to do.]`,
     ),
   ].join("\n");
 }

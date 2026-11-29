@@ -19,7 +19,7 @@ import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";
 import * as Effect from "effect/Effect";
 
 import * as Shared from "../mcp/resolveAgentTools.ts";
-import { overridesWithReach } from "./AssistantRegistry.ts";
+import { overridesWithReach, type ThreadInFamily } from "./AssistantRegistry.ts";
 import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
 
 export { agentTools } from "../mcp/resolveAgentTools.ts";
@@ -100,8 +100,7 @@ const knownServers = (settings: ServerSettings, projectId: ProjectId | null) =>
  */
 export function resolveAgentTools(
   settings: ServerSettings,
-  thread: {
-    readonly id?: ThreadId | undefined;
+  thread: ThreadInFamily & {
     readonly projectId: ProjectId | null;
     readonly toolOverrides?: ThreadToolOverrides | undefined;
     readonly providerInstanceId?: ProviderInstanceId | undefined;
@@ -111,7 +110,7 @@ export function resolveAgentTools(
   const ours = agentTakesPatchyMcp(settings, thread.providerInstanceId) ? connection : undefined;
   const effective = withPatchyServer(settings, ours);
   const overrides = overridesWithReach(
-    thread.id,
+    thread,
     thread.toolOverrides,
     knownServers(effective, thread.projectId),
   );
@@ -119,15 +118,14 @@ export function resolveAgentTools(
 }
 
 /**
- * What `tools.list` shows, by the same rule: while Patchy MCP reaches the thread's agent, one
- * built-in `patchy` row (a stored `patchy` of the person's is folded into it); otherwise exactly
- * the base's listing, where a stored `patchy` is the person's own server. An assistant's
- * conversation shows what its sessions resolve: its record laid over the thread's overrides.
+ * What `tools.list` shows, by the same rule: while ours reaches the thread's agent, one built-in
+ * `patchy` row; otherwise the base's listing, where a stored `patchy` is the person's own. An
+ * assistant's thread shows its record laid over its overrides (a live session keeps what it had).
  */
 export function listAgentTools(
   input: Parameters<typeof Shared.listAgentTools>[0] & {
     readonly thread?:
-      | { readonly id: ThreadId; readonly providerInstanceId?: ProviderInstanceId | undefined }
+      | (ThreadInFamily & { readonly providerInstanceId?: ProviderInstanceId | undefined })
       | undefined;
   },
   connection: PatchyConnection | undefined = readPatchyConnection(),
@@ -139,7 +137,7 @@ export function listAgentTools(
       : undefined;
   const settings = withPatchyServer(input.settings, ours);
   const overrides = overridesWithReach(
-    input.thread?.id,
+    input.thread,
     input.overrides,
     knownServers(settings, input.projectId),
   );
@@ -162,9 +160,10 @@ export function patchyOnForThread(
 }
 
 /**
- * A prepared terminal launch with its thread's Patchy switch applied: a thread with Patchy off gets
- * the CLI's off values in the terminal's own variables. Unchanged otherwise (the server's own
- * environment already carries the CLI), so a running terminal of such a thread isn't restarted.
+ * A prepared terminal launch with its thread's Patchy switch applied, as its sessions resolve it (an
+ * assistant's record included): a thread with Patchy off gets the CLI's off values in the
+ * terminal's own variables. Unchanged otherwise (the server's own environment already carries the
+ * CLI), so a running terminal of such a thread isn't restarted.
  */
 export const patchyTerminalLaunch =
   <LookupError>(
@@ -172,7 +171,11 @@ export const patchyTerminalLaunch =
       threadId: ThreadId,
       records: [],
     ) => Effect.Effect<
-      { readonly thread: { readonly toolOverrides?: ThreadToolOverrides | undefined } },
+      {
+        readonly thread: ThreadInFamily & {
+          readonly toolOverrides?: ThreadToolOverrides | undefined;
+        };
+      },
       LookupError
     >,
     connection: PatchyConnection | undefined = readPatchyConnection(),
@@ -190,7 +193,9 @@ export const patchyTerminalLaunch =
     Effect.gen(function* () {
       if (connection === undefined) return launch;
       const overrides = yield* threadRecords(ThreadId.make(launch.input.threadId), []).pipe(
-        Effect.map(({ thread }) => thread.toolOverrides),
+        Effect.map(({ thread }) =>
+          overridesWithReach(thread, thread.toolOverrides, [PATCHY_MCP_SERVER_NAME]),
+        ),
         Effect.orElseSucceed(() => undefined),
       );
       if (patchyOnForThread(connection, overrides)) return launch;

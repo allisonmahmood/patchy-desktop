@@ -18,6 +18,7 @@ import {
   PatchyAssistantError,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   type SetAssistantReachInput,
   ThreadId,
   type ThreadToolOverrides,
@@ -25,6 +26,8 @@ import {
 } from "@patchy-desktop/contracts";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";
+import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -37,6 +40,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
@@ -52,6 +56,7 @@ import {
   type AssistantContextRead,
   assistantFile,
   assistantFolder,
+  regularFileSize,
   IDENTITY_FILE,
   localTimeZone,
   MEMORY_FILE,
@@ -66,6 +71,7 @@ import {
 import {
   type AssistantPrompt,
   type AssistantScope,
+  clearAssistants,
   contextForThread,
   overridesForReach,
   setAssistants,
@@ -111,6 +117,10 @@ const failed = (what: string) => (cause: unknown) =>
   new PatchyAssistantError({ reason: "failed", message: `${what}: ${describe(cause)}` });
 
 const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
+const isAssistantError = Schema.is(PatchyAssistantError);
+/** A run in one of these got its prompt to the agent; one in REFUSED_RUN may never have. */
+const ACCEPTED_RUN = new Set(["running", "waiting", "completed", "interrupted"]);
+const REFUSED_RUN = new Set(["failed", "cancelled", "rolled_back"]);
 
 const sameSwitches = (
   left: Readonly<Record<string, boolean>> | undefined,
@@ -183,6 +193,7 @@ export const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
+  const ids = yield* IdAllocator.IdAllocatorV2;
 
   const root = path.join(config.baseDir, ASSISTANTS_DIR);
   const folderOf = (id: string) => path.join(root, id);
@@ -195,7 +206,8 @@ export const make = Effect.gen(function* () {
       Effect.provideService(Digest.Digest, digest),
     );
 
-  // Creating (and its clean-up), deleting and marking the default never interleave.
+  // Every change to an assistant's existence (create and its clean-up, delete, archive, restore,
+  // repair from start-up or from a read, marking the default) holds this one lock.
   const lifecycle = yield* Semaphore.make(1);
   const lifecycleStep = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     lifecycle.withPermits(1)(effect);
@@ -216,6 +228,15 @@ export const make = Effect.gen(function* () {
   const strayFoldersLogged = new Set<string>();
   const backgroundRepairs = yield* FiberSet.make();
   const repairing = new Set<string>();
+  // Why an assistant's last repair failed, for the client to show; cleared by one that works.
+  const problems = new Map<string, string>();
+  // Change lines a run carries, by run: told once that run's prompt reached the agent.
+  const pendingAnnouncements = new Map<
+    string,
+    { readonly assistantId: string; readonly keys: AssistantContextRead["keys"] }
+  >();
+  // Publications are numbered when they start, so one that finishes late can't step back.
+  let publication = 0;
 
   const dbFailed = failed("Patchy's assistants database could not be read or written");
   const rows =
@@ -244,23 +265,44 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  /** Tells the synchronous seams the current assistants, records and contexts. */
+  /**
+   * Tells the synchronous seams the current assistants, records and contexts: rows and records from
+   * one read transaction, numbered before the read so a later-finishing older one is ignored.
+   */
   const publish = Effect.gen(function* () {
-    const all = yield* rows;
-    const registered = yield* Effect.forEach(all, (row) =>
-      row.thread_id === null
-        ? Effect.succeed([])
-        : Effect.map(scopesOf(row.id), (scopes) => [
-            {
-              id: row.id,
-              isDefault: row.is_default === 1,
-              threadId: row.thread_id!,
-              scopes,
-              context: contexts.get(row.id)?.text ?? "",
-            },
-          ]),
+    publication += 1;
+    const version = publication;
+    const [all, scopes] = yield* sql
+      .withTransaction(
+        Effect.all([
+          sql<AssistantRow>`SELECT * FROM assistants`,
+          sql<{
+            readonly assistant_id: string;
+            readonly kind: "mcp" | "skill";
+            readonly name: string;
+            readonly enabled: number;
+          }>`SELECT assistant_id, kind, name, enabled FROM assistant_scopes`,
+        ]),
+      )
+      .pipe(Effect.mapError(dbFailed));
+    setAssistants(
+      version,
+      all.flatMap((row) =>
+        row.thread_id === null
+          ? []
+          : [
+              {
+                id: row.id,
+                isDefault: row.is_default === 1,
+                threadId: row.thread_id,
+                scopes: scopes
+                  .filter((scope) => scope.assistant_id === row.id)
+                  .map(({ kind, name, enabled }) => ({ kind, name, enabled: enabled === 1 })),
+                context: contexts.get(row.id)?.text ?? "",
+              },
+            ],
+      ),
     );
-    setAssistants(registered.flat());
   });
 
   /** Reads an assistant's files, bounded, and publishes its context. Never fails. */
@@ -286,6 +328,7 @@ export const make = Effect.gen(function* () {
     folder: folderOf(row.id),
     createdAt: row.created_at,
     archivedAt: row.archived_at,
+    problem: problems.get(row.id) ?? null,
   });
 
   const now = Effect.map(DateTime.now, DateTime.formatIso);
@@ -297,9 +340,26 @@ export const make = Effect.gen(function* () {
       CommandId.make(`patchy-assistant:${row.id}:${what}:${nonce}`),
     );
 
+  /** Makes what is missing of an assistant's folder, checking each parent before making a child. */
   const ensureFolder = Effect.fn("Assistants.ensureFolder")(function* (id: string) {
-    const folder = folderOf(id);
-    yield* fs.makeDirectory(path.join(folder, SKILLS_DIR), { recursive: true });
+    yield* fs.makeDirectory(root, { recursive: true });
+    if (!(yield* fs.exists(folderOf(id)))) yield* fs.makeDirectory(folderOf(id));
+    const folder = yield* withFiles(assistantFolder(root, id));
+    const skills = path.join(folder, SKILLS_DIR);
+    const skillsIsLink = yield* fs.readLink(skills).pipe(
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (
+      skillsIsLink ||
+      ((yield* fs.exists(skills)) && (yield* fs.stat(skills)).type !== "Directory")
+    ) {
+      return yield* new PatchyAssistantError({
+        reason: "failed",
+        message: `${skills} is not a plain folder, so Patchy won't use it.`,
+      });
+    }
+    if (!(yield* fs.exists(skills))) yield* fs.makeDirectory(skills);
     for (const file of [IDENTITY_FILE, MEMORY_FILE]) {
       const target = yield* withFiles(assistantFile(root, id, file));
       if (!(yield* fs.exists(target))) yield* fs.writeFileString(target, "");
@@ -316,8 +376,16 @@ export const make = Effect.gen(function* () {
     Effect.scoped(
       Effect.gen(function* () {
         if (!(yield* fs.exists(target))) return "";
-        const handle = yield* fs.open(target, { flag: "r", noFollow: true });
-        const size = Number((yield* handle.stat).size);
+        const size = yield* withFiles(regularFileSize(target)).pipe(
+          Effect.mapError(
+            (cause) =>
+              new PatchyAssistantError({
+                reason: "failed",
+                message: cause._tag === "UnsafeAssistantPath" ? cause.message : String(cause),
+              }),
+          ),
+        );
+        const handle = yield* fs.open(target, { flag: "r" });
         if (size > EDITABLE_MAX_BYTES) {
           return yield* new PatchyAssistantError({
             reason: "failed",
@@ -382,10 +450,9 @@ export const make = Effect.gen(function* () {
   });
 
   /**
-   * Makes whatever of an assistant's project and conversation is gone, through the base's own
-   * services, and records them on its row: a project deleted through the base is made again, one
-   * archived through the base is restored, a deleted thread is replaced. Idempotent: the launch's
-   * command id is fixed per thread it replaces, so a retry after a crash finds the thread it made.
+   * Makes what is gone of an assistant's project and conversation, through the base's services. The
+   * thread's id is chosen by the base's allocator, recorded and published before the launch, so no
+   * session of it resolves as an ordinary thread; after a crash that same id is launched next time.
    */
   const ensureConversation = Effect.fn("Assistants.ensureConversation")(function* (
     row: AssistantRow,
@@ -412,7 +479,8 @@ export const make = Effect.gen(function* () {
       yield* sql`UPDATE assistants SET project_id = ${made.id} WHERE id = ${row.id}`.pipe(
         Effect.mapError(dbFailed),
       );
-      current = { ...current, project_id: made.id };
+      // A thread id recorded for the old project, and never launched, isn't reused.
+      current = { ...current, project_id: made.id, thread_id: null };
     } else if (project.value.archivedAt != null) {
       yield* projects
         .update({
@@ -422,14 +490,33 @@ export const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError(failed("The assistant's folder could not be restored")));
     }
-    if ((yield* findThread(current.thread_id)) !== null) return current;
+    const recorded =
+      current.thread_id === null
+        ? null
+        : yield* projections
+            .findThread(ThreadId.make(current.thread_id))
+            .pipe(Effect.mapError(failed("The conversation could not be read")));
+    if (recorded !== null && recorded.deletedAt === null) return current;
     const projectId = ProjectId.make(current.project_id!);
+    // A recorded id that was never launched (a crash) is launched now; a deleted one is replaced.
+    const threadId =
+      current.thread_id !== null && recorded === null
+        ? ThreadId.make(current.thread_id)
+        : yield* ids.allocate
+            .thread({ projectId })
+            .pipe(Effect.mapError(failed("The assistant's conversation could not be named")));
+    if (threadId !== current.thread_id) {
+      yield* sql`UPDATE assistants SET thread_id = ${threadId} WHERE id = ${row.id}`.pipe(
+        Effect.mapError(dbFailed),
+      );
+      current = { ...current, thread_id: threadId };
+    }
+    yield* publish;
     const { modelSelection, runtimeMode } = yield* modelSelectionFor(projectId, requested);
-    const launched = yield* threadLaunch
+    yield* threadLaunch
       .launch({
-        commandId: CommandId.make(
-          `patchy-assistant:${row.id}:thread:${current.thread_id ?? "first"}`,
-        ),
+        commandId: CommandId.make(`patchy-assistant:${row.id}:thread:${threadId}`),
+        threadId,
         projectId,
         title: row.name,
         titleRenamed: true,
@@ -442,10 +529,7 @@ export const make = Effect.gen(function* () {
         creationSource: "server",
       })
       .pipe(Effect.mapError(failed("The assistant's conversation could not be made")));
-    yield* sql`UPDATE assistants SET thread_id = ${launched.threadId} WHERE id = ${row.id}`.pipe(
-      Effect.mapError(dbFailed),
-    );
-    return { ...current, thread_id: launched.threadId };
+    return current;
   });
 
   // Mirrors the record onto the thread's overrides, only the switches it owns (enforcement is at
@@ -501,32 +585,51 @@ export const make = Effect.gen(function* () {
       );
   });
 
-  /** Brings one assistant back in step with its row; creates only, never moves or deletes. */
-  const repairOne = Effect.fn("Assistants.repairOne")(function* (row: AssistantRow) {
-    yield* ensureFolder(row.id);
-    const repaired = yield* ensureConversation(row);
-    yield* setThreadArchived(repaired, repaired.archived_at !== null);
-    yield* publish;
-    yield* refreshContext(repaired);
-    if (repaired.archived_at === null) yield* applyReach(repaired.id);
-  });
+  /**
+   * Brings one assistant back in step with its row, under the lifecycle lock and from a fresh read
+   * of the row, so two repairs never make two conversations. Creates only, never moves or deletes.
+   * A failure is kept as the assistant's `problem` until a repair works.
+   */
+  const repairOne = (id: string) =>
+    lifecycleStep(
+      Effect.gen(function* () {
+        const row = yield* findRow(id);
+        if (row === undefined) return;
+        yield* ensureFolder(row.id);
+        const repaired = yield* ensureConversation(row);
+        yield* setThreadArchived(repaired, repaired.archived_at !== null);
+        yield* publish;
+        yield* refreshContext(repaired);
+        problems.delete(id);
+        if (repaired.archived_at === null) yield* applyReach(repaired.id);
+      }),
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          const error = Cause.squash(cause);
+          problems.set(
+            id,
+            isAssistantError(error)
+              ? error.message
+              : "Its folder or conversation couldn't be repaired.",
+          );
+          yield* Effect.logWarning("An assistant could not be repaired", {
+            assistantId: id,
+            cause,
+          });
+        }),
+      ),
+      Effect.withSpan("Assistants.repairOne"),
+    );
 
-  /** A repair started from a read that found the conversation gone, at most one per assistant. */
-  const repairInBackground = (row: AssistantRow) =>
-    repairing.has(row.id)
+  /** A repair started from a read that found the conversation gone, at most one at a time each. */
+  const repairInBackground = (id: string) =>
+    repairing.has(id)
       ? Effect.void
-      : Effect.sync(() => repairing.add(row.id)).pipe(
+      : Effect.sync(() => repairing.add(id)).pipe(
           Effect.andThen(
             FiberSet.run(backgroundRepairs)(
-              repairOne(row).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("An assistant could not be repaired", {
-                    assistantId: row.id,
-                    cause,
-                  }),
-                ),
-                Effect.ensuring(Effect.sync(() => repairing.delete(row.id))),
-              ),
+              repairOne(id).pipe(Effect.ensuring(Effect.sync(() => repairing.delete(id)))),
             ),
           ),
           Effect.asVoid,
@@ -536,7 +639,7 @@ export const make = Effect.gen(function* () {
   const present = Effect.fn("Assistants.present")(function* (row: AssistantRow) {
     const thread = yield* findThread(row.thread_id);
     if (thread === null || (thread.archivedAt !== null) !== (row.archived_at !== null)) {
-      yield* repairInBackground(row);
+      yield* repairInBackground(row.id);
     }
     return toAssistant(row, thread !== null);
   });
@@ -591,13 +694,13 @@ export const make = Effect.gen(function* () {
           Effect.tapError(() =>
             Effect.gen(function* () {
               yield* sql`DELETE FROM assistants WHERE id = ${id}`.pipe(Effect.ignore);
+              yield* publish.pipe(Effect.ignore);
               yield* removeFolder(id).pipe(Effect.ignore);
             }),
           ),
         );
       }),
     );
-    yield* publish;
     // Its conversation starts out told about the files as they are now.
     const read = yield* refreshContext(made);
     if (Option.isSome(read)) yield* markAnnounced(made.id, read.value.keys);
@@ -656,28 +759,34 @@ export const make = Effect.gen(function* () {
         )
       : Effect.void;
 
-  const archive = Effect.fn("Assistants.archive")(function* (id: string) {
-    const row = yield* requireRow(id);
-    yield* refuseDefault(row, "archived");
-    if (row.archived_at !== null) return toAssistant(row);
-    yield* setThreadArchived(row, true);
-    const archivedAt = yield* now;
-    yield* sql`UPDATE assistants SET archived_at = ${archivedAt} WHERE id = ${id}`.pipe(
-      Effect.mapError(dbFailed),
-    );
-    return toAssistant({ ...row, archived_at: archivedAt });
-  });
+  const archive = (id: string) =>
+    lifecycleStep(
+      Effect.gen(function* () {
+        const row = yield* requireRow(id);
+        yield* refuseDefault(row, "archived");
+        if (row.archived_at !== null) return toAssistant(row);
+        yield* setThreadArchived(row, true);
+        const archivedAt = yield* now;
+        yield* sql`UPDATE assistants SET archived_at = ${archivedAt} WHERE id = ${id}`.pipe(
+          Effect.mapError(dbFailed),
+        );
+        return toAssistant({ ...row, archived_at: archivedAt });
+      }),
+    ).pipe(Effect.withSpan("Assistants.archive"));
 
-  const restore = Effect.fn("Assistants.restore")(function* (id: string) {
-    const row = yield* requireRow(id);
-    if (row.archived_at === null) return toAssistant(row);
-    yield* setThreadArchived(row, false);
-    yield* sql`UPDATE assistants SET archived_at = NULL WHERE id = ${id}`.pipe(
-      Effect.mapError(dbFailed),
-    );
-    yield* applyReach(id);
-    return toAssistant({ ...row, archived_at: null });
-  });
+  const restore = (id: string) =>
+    lifecycleStep(
+      Effect.gen(function* () {
+        const row = yield* requireRow(id);
+        if (row.archived_at === null) return toAssistant(row);
+        yield* setThreadArchived(row, false);
+        yield* sql`UPDATE assistants SET archived_at = NULL WHERE id = ${id}`.pipe(
+          Effect.mapError(dbFailed),
+        );
+        yield* applyReach(id);
+        return toAssistant({ ...row, archived_at: null });
+      }),
+    ).pipe(Effect.withSpan("Assistants.restore"));
 
   /**
    * Removes an assistant's folder: a real directory directly inside the assistants folder is
@@ -706,21 +815,23 @@ export const make = Effect.gen(function* () {
     yield* fs.remove(folder, { recursive: true });
   });
 
-  const remove = Effect.fn("Assistants.remove")(function* (id: string) {
-    const row = yield* requireRow(id);
-    yield* refuseDefault(row, "deleted");
-    yield* setThreadArchived(row, true);
-    // Rows first: a crash before the folder goes leaves a folder without a row, which the repair
-    // leaves alone rather than reviving the assistant.
-    yield* lifecycleStep(
-      sql`DELETE FROM assistants WHERE id = ${id}`.pipe(Effect.mapError(dbFailed)),
-    );
-    contexts.delete(id);
-    yield* publish;
-    yield* removeFolder(id).pipe(
-      Effect.mapError(failed("The assistant's folder could not be removed")),
-    );
-  });
+  const remove = (id: string) =>
+    lifecycleStep(
+      Effect.gen(function* () {
+        const row = yield* requireRow(id);
+        yield* refuseDefault(row, "deleted");
+        yield* setThreadArchived(row, true);
+        // Rows first: a crash before the folder goes leaves a folder without a row, which the
+        // repair leaves alone rather than reviving the assistant.
+        yield* sql`DELETE FROM assistants WHERE id = ${id}`.pipe(Effect.mapError(dbFailed));
+        contexts.delete(id);
+        problems.delete(id);
+        yield* publish;
+        yield* removeFolder(id).pipe(
+          Effect.mapError(failed("The assistant's folder could not be removed")),
+        );
+      }),
+    ).pipe(Effect.withSpan("Assistants.remove"));
 
   const editableFile = (id: string, file: AssistantFileName) =>
     withFiles(assistantFile(root, id, file)).pipe(
@@ -886,21 +997,46 @@ export const make = Effect.gen(function* () {
     yield* ensureDefault;
     const all = yield* rows;
     yield* logStrayFolders(new Set(all.map((row) => row.id)));
-    yield* Effect.forEach(
-      all,
-      (row) =>
-        repairOne(row).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("An assistant could not be repaired", { assistantId: row.id, cause }),
-          ),
-        ),
-      { discard: true },
-    );
+    yield* Effect.forEach(all, (row) => repairOne(row.id), { discard: true });
     yield* publish;
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("Assistants were not repaired", cause)),
     Effect.withSpan("Assistants.repair"),
   );
+
+  /**
+   * Settles an assistant's change lines that earlier runs carried: a run whose prompt reached the
+   * agent marks its files as told; one that never did (failed, cancelled) leaves them to be told
+   * again; one still starting stays pending. Returns what its conversation was last told.
+   */
+  const settleAnnouncements = Effect.fn("Assistants.settleAnnouncements")(function* (
+    row: AssistantRow,
+  ) {
+    const pending = [...pendingAnnouncements.entries()].filter(
+      ([, announcement]) => announcement.assistantId === row.id,
+    );
+    if (pending.length === 0 || row.thread_id === null) {
+      return { identity: row.announced_identity, memory: row.announced_memory };
+    }
+    const { runs } = yield* projections
+      .getThreadRecords(ThreadId.make(row.thread_id), ["runs"], {
+        runIds: pending.map(([runId]) => RunId.make(runId)),
+      })
+      .pipe(Effect.mapError(failed("The conversation's runs could not be read")));
+    let told = { identity: row.announced_identity, memory: row.announced_memory };
+    for (const run of runs.toSorted((left, right) => left.ordinal - right.ordinal)) {
+      const announcement = pendingAnnouncements.get(run.id);
+      if (announcement === undefined) continue;
+      if (ACCEPTED_RUN.has(run.status)) told = announcement.keys;
+      if (ACCEPTED_RUN.has(run.status) || REFUSED_RUN.has(run.status)) {
+        pendingAnnouncements.delete(run.id);
+      }
+    }
+    if (told.identity !== row.announced_identity || told.memory !== row.announced_memory) {
+      yield* markAnnounced(row.id, told);
+    }
+    return told;
+  });
 
   // A record that waited for a busy conversation, or for a server that just appeared in settings.
   const applyFor = (threadId: string | undefined) =>
@@ -931,18 +1067,23 @@ export const make = Effect.gen(function* () {
       if (row === undefined) return prompt.text;
       const read = yield* refreshContext(row);
       if (prompt.text.trim() === "" || prompt.text.trimStart().startsWith("/")) return prompt.text;
+      // Only agents that keep the instructions they started with are told, and only they consume
+      // the change: it counts as told once the agent accepted this run's prompt (the run follower).
       const pinned = PINNED_INSTRUCTIONS.has(prompt.driver);
+      const told = pinned ? yield* settleAnnouncements(row) : undefined;
       const changed = Option.match(read, {
         onNone: () => [],
         onSome: ({ keys }) =>
-          !pinned || row.announced_identity === "" || row.announced_memory === ""
+          told === undefined
             ? []
             : [
-                ...(keys.identity === row.announced_identity ? [] : [IDENTITY_FILE]),
-                ...(keys.memory === row.announced_memory ? [] : [MEMORY_FILE]),
+                ...(keys.identity === told.identity ? [] : [IDENTITY_FILE]),
+                ...(keys.memory === told.memory ? [] : [MEMORY_FILE]),
               ],
       });
-      if (Option.isSome(read)) yield* markAnnounced(row.id, read.value.keys);
+      if (Option.isSome(read) && changed.length > 0) {
+        pendingAnnouncements.set(prompt.runId, { assistantId: row.id, keys: read.value.keys });
+      }
       const trigger = triggerOf(prompt.message);
       const header = renderTurnHeader({
         now: wallClock(),
@@ -971,7 +1112,7 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       Patchy.setAssistantSource(undefined);
       setPromptHook(undefined);
-      setAssistants([]);
+      clearAssistants();
     }),
   );
   setPromptHook(headedPrompt);
@@ -1022,4 +1163,6 @@ export const make = Effect.gen(function* () {
 });
 
 /** The server's assistants, with the base projections they read. */
-export const layer = Layer.effect(Assistants, make).pipe(Layer.provide(ProjectionStore.layer));
+export const layer = Layer.effect(Assistants, make).pipe(
+  Layer.provide(Layer.merge(ProjectionStore.layer, IdAllocator.layer)),
+);

@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off - the tests edit an assistant's files on disk, as its agent would.
 // The assistants service over a real database and real folders, with the base's services it calls
 // (projects, thread launch, orchestration, projections, settings) as small in-memory stand-ins.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -15,7 +16,9 @@ import {
   ThreadId,
   type ThreadToolOverrides,
 } from "@patchy-desktop/contracts";
+import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
+import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -43,10 +46,18 @@ import {
   renderTurnHeader,
   SKILLS_SHOWN,
 } from "./AssistantContext.ts";
-import { assistantPrompt } from "./AssistantRegistry.ts";
+import {
+  assistantForThread,
+  assistantPrompt,
+  clearAssistants,
+  overridesForReach,
+  setAssistants,
+} from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
-import { listAgentTools, resolveAgentTools } from "./PatchyAgentTools.ts";
+import { testConnection } from "./Patchy.testkit.ts";
+import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
+import { patchySession } from "./PatchyConnection.ts";
 
 interface FakeThread {
   readonly id: ThreadId;
@@ -87,7 +98,10 @@ const makeWorld = Effect.gen(function* () {
       mcpServers: { github: server(), notes: server(false) },
     } as ServerSettings,
   };
-  const failLaunch = { next: false };
+  const failLaunch = { next: false, always: false };
+  // While set, a launch waits for it, after naming its thread on `launchStarted`.
+  const launchGate: { current: Deferred.Deferred<void> | undefined } = { current: undefined };
+  const launchStarted = yield* Queue.unbounded<string>();
   const events = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
   const settingsChanges = yield* PubSub.unbounded<ServerSettings>();
   // Every command the stand-in orchestration took, as `<type> <thread>`, and each launch.
@@ -128,18 +142,23 @@ const makeWorld = Effect.gen(function* () {
   const threadLaunch = {
     launch: (input: {
       commandId: string;
+      threadId?: ThreadId;
       projectId: ProjectId;
       title: string;
       toolOverrides?: ThreadToolOverrides;
     }) =>
-      Effect.suspend(() => {
-        if (failLaunch.next) {
+      Effect.gen(function* () {
+        if (failLaunch.always || failLaunch.next) {
           failLaunch.next = false;
-          return Effect.fail("The provider is switched off.");
+          return yield* Effect.fail("The provider is switched off.");
         }
         const known = launches.get(input.commandId);
-        if (known !== undefined) return Effect.succeed({ threadId: known });
-        const id = ThreadId.make(`thread-${threads.size + 1}`);
+        if (known !== undefined) return { threadId: known };
+        const id = input.threadId ?? ThreadId.make(`thread-${threads.size + 1}`);
+        if (launchGate.current !== undefined) {
+          Queue.offerUnsafe(launchStarted, id);
+          yield* Deferred.await(launchGate.current);
+        }
         threads.set(id, {
           id,
           projectId: input.projectId,
@@ -152,7 +171,7 @@ const makeWorld = Effect.gen(function* () {
         });
         launches.set(input.commandId, id);
         Queue.offerUnsafe(commands, `launch ${id}`);
-        return Effect.succeed({ threadId: id });
+        return { threadId: id };
       }),
   } as unknown as ThreadLaunch.ThreadLaunchService["Service"];
 
@@ -183,8 +202,17 @@ const makeWorld = Effect.gen(function* () {
     streamDomainEvents: Stream.fromPubSub(events),
   } as unknown as Orchestrator.OrchestratorV2["Service"];
 
+  // Each run's status, as the orchestration records it.
+  const runs = new Map<string, string>();
   const projections = {
     findThread: (id: ThreadId) => Effect.succeed(threads.get(id) ?? null),
+    getThreadRecords: (_threadId: ThreadId, _fields: unknown, filter: { runIds: string[] }) =>
+      Effect.succeed({
+        runs: filter.runIds.flatMap((id, ordinal) => {
+          const status = runs.get(id);
+          return status === undefined ? [] : [{ id, ordinal, status }];
+        }),
+      }),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
 
   const settings = {
@@ -206,6 +234,7 @@ const makeWorld = Effect.gen(function* () {
         Layer.succeed(ServerSettingsService.ServerSettingsService, settings),
         Layer.succeed(ProviderRegistry.ProviderRegistry, providers),
         AssistantsDatabase.layerFromPath(NodePath.join(home, "assistants.sqlite")),
+        IdAllocator.layer,
         ServerConfig.layerTest(home, home),
       ),
     ),
@@ -219,12 +248,16 @@ const makeWorld = Effect.gen(function* () {
     settingsRef,
     failLaunch,
     reachGate,
+    launchGate,
+    /** Waits until a launch is held at the gate, and names its thread. */
+    launchHeld: Queue.take(launchStarted),
     layer,
-    /** Waits for the stand-in orchestration to take this command, e.g. `thread.unarchive thread-1`. */
-    took: (command: string): Effect.Effect<void> =>
+    /** Waits for the stand-in to take a command starting so, e.g. `thread.unarchive <thread>`. */
+    took: (command: string): Effect.Effect<string> =>
       Effect.gen(function* () {
-        while ((yield* Queue.take(commands)) !== command) {
-          // An earlier command; keep waiting for this one.
+        while (true) {
+          const taken = yield* Queue.take(commands);
+          if (taken.startsWith(command)) return taken;
         }
       }),
     /** Waits until a tool change has reached the stand-in and is held at the gate. */
@@ -234,8 +267,12 @@ const makeWorld = Effect.gen(function* () {
       PubSub.publish(events, {
         type: "run.updated",
         threadId,
-        payload: { status: "completed" },
+        payload: { id: "run-settled", status: "completed" },
       } as unknown as OrchestrationV2DomainEvent),
+    /** A run's status as the orchestration records it: "running" once the agent took its prompt. */
+    runIs: (runId: string, status: string) => {
+      runs.set(runId, status);
+    },
     changeSettings: (next: ServerSettings) =>
       Effect.sync(() => {
         settingsRef.current = next;
@@ -262,8 +299,14 @@ const failureReason = (error: PatchyAssistantError) => error.reason;
 const read = (file: string) => NodeFS.readFileSync(file, "utf8");
 const told = (threadId: string | null) => Patchy.instructions({ threadId: threadId ?? undefined });
 /** A run's prompt on a thread, as the turn start sends it to the agent. */
-const prompt = (threadId: string, text: string, driver = "claudeAgent", createdBy = "user") =>
-  assistantPrompt({ threadId }, { driver }, { createdBy }, text);
+let runs = 0;
+const prompt = (
+  threadId: string,
+  text: string,
+  driver = "claudeAgent",
+  createdBy = "user",
+  runId = `run-${(runs += 1)}`,
+) => assistantPrompt({ id: runId, threadId }, { driver }, { createdBy }, text);
 
 describe("the default assistant", () => {
   it.effect("is the first one made, renamed only, never archived or deleted", () =>
@@ -369,6 +412,38 @@ describe("repair", () => {
     ),
   );
 
+  it.effect("never makes two conversations from two repairs at once", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const made = yield* assistants.create({ name: "Fermy" });
+        world.threads.get(made.threadId!)!.deletedAt = "2026-11-29T00:00:00.000Z";
+        const before = world.threads.size;
+        yield* Effect.all([assistants.repair, assistants.repair, assistants.get(made.id)], {
+          concurrency: "unbounded",
+        });
+        yield* assistants.repair;
+        assert.equal(world.threads.size, before + 1);
+      }),
+    ),
+  );
+
+  it.effect("says what is wrong when the repair keeps failing", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const made = yield* assistants.create({ name: "Fermy" });
+        world.threads.get(made.threadId!)!.deletedAt = "2026-11-29T00:00:00.000Z";
+        world.failLaunch.always = true;
+        yield* assistants.repair;
+        const broken = yield* assistants.get(made.id);
+        assert.isNull(broken.threadId);
+        assert.include(broken.problem ?? "", "conversation could not be made");
+        world.failLaunch.always = false;
+        yield* assistants.repair;
+        assert.isNull((yield* assistants.get(made.id)).problem);
+      }),
+    ),
+  );
+
   it.effect("starts from a read that finds the conversation gone or archived behind its back", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
@@ -382,8 +457,8 @@ describe("repair", () => {
         assert.isNull(world.threads.get(fermy.threadId!)?.archivedAt);
 
         assert.isNull((yield* assistants.get(scout.id)).threadId);
-        yield* world.took("launch thread-3");
-        assert.equal((yield* assistants.get(scout.id)).threadId, "thread-3");
+        const launched = yield* world.took("launch ");
+        assert.equal((yield* assistants.get(scout.id)).threadId, launched.slice("launch ".length));
       }),
     ),
   );
@@ -491,37 +566,114 @@ describe("a turn's header", () => {
     assert.isBelow(sneaky.length, 220);
   });
 
-  it.effect(
-    "tells a pinned agent once about a file changed outside it, and never a slash command",
-    () =>
-      withAssistants((assistants) =>
-        Effect.gen(function* () {
-          const { folder, threadId } = yield* assistants.create({ name: "Fermy" });
-          const first = yield* prompt(threadId!, "hello");
-          assert.match(first, /^\[Now: .+\. From: .+\]\n\nhello$/);
+  it.effect("tells a pinned agent about a changed file until a prompt carrying it reached it", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const { folder, threadId } = yield* assistants.create({ name: "Fermy" });
+        assert.match(yield* prompt(threadId!, "hello"), /^\[Now: .+\. From: .+\]\n\nhello$/);
 
-          NodeFS.writeFileSync(NodePath.join(folder, "IDENTITY.md"), "Sign every reply.");
-          assert.equal(yield* prompt(threadId!, "/compact"), "/compact");
-          const changed = yield* prompt(threadId!, "hello");
-          assert.include(changed, `[IDENTITY.md changed since your instructions were written.`);
-          assert.include(changed, NodePath.join(folder, "IDENTITY.md"));
-          assert.notInclude(changed, "MEMORY.md changed");
-          assert.notInclude(yield* prompt(threadId!, "hello"), "changed since");
+        NodeFS.writeFileSync(NodePath.join(folder, "IDENTITY.md"), "Sign every reply.");
+        assert.equal(yield* prompt(threadId!, "/compact"), "/compact");
+        // A send that failed doesn't count as told.
+        const failed = yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-failed");
+        assert.include(failed, "IDENTITY.md changed since your instructions were written");
+        assert.include(
+          failed,
+          `[Before you answer, read ${NodePath.join(folder, "IDENTITY.md")} again`,
+        );
+        assert.notInclude(failed, "MEMORY.md changed");
+        world.runIs("run-failed", "failed");
+        // Nor does a turn on an agent that resends its instructions itself, which isn't told.
+        assert.notInclude(yield* prompt(threadId!, "hello", "codex"), "changed since");
+        const delivered = yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-ok");
+        assert.include(delivered, "IDENTITY.md changed");
+        world.runIs("run-ok", "running");
+        assert.notInclude(yield* prompt(threadId!, "hello"), "changed since");
 
-          // An agent that resends its instructions itself is never told.
-          NodeFS.writeFileSync(NodePath.join(folder, "MEMORY.md"), "- New.");
-          assert.notInclude(yield* prompt(threadId!, "hello", "codex"), "changed since");
-          assert.notInclude(yield* prompt(threadId!, "hello"), "changed since");
+        // An edit outside the part of MEMORY.md that is shown still counts.
+        const memory = NodePath.join(folder, "MEMORY.md");
+        NodeFS.writeFileSync(memory, `old head\n${"m".repeat(MEMORY_CAP_BYTES * 2)}\ntail`);
+        world.runIs("run-memory", "completed");
+        yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-memory");
+        NodeFS.writeFileSync(memory, `new head\n${"m".repeat(MEMORY_CAP_BYTES * 2)}\ntail`);
+        assert.include(yield* prompt(threadId!, "hello"), "MEMORY.md changed");
 
-          // A message an agent sent says no "From".
-          assert.match(
-            yield* prompt(threadId!, "hello", "claudeAgent", "agent"),
-            /^\[Now: [^\]]+\.\]\n\nhello$/,
-          );
-          // Another thread's prompt is left as it is.
-          assert.equal(yield* prompt("thread-elsewhere", "hello"), "hello");
-        }),
-      ),
+        // A message an agent sent says no "From".
+        assert.match(
+          yield* prompt(threadId!, "hello", "codex", "agent"),
+          /^\[Now: [^\]]+\.\]\n\nhello$/,
+        );
+        // Another thread's prompt is left as it is.
+        assert.equal(yield* prompt("thread-elsewhere", "hello"), "hello");
+      }),
+    ),
+  );
+});
+
+describe("the registry", () => {
+  it("never steps back to an older snapshot", () => {
+    const entry = (enabled: boolean) => ({
+      id: "a",
+      isDefault: false,
+      threadId: "thread-registry",
+      scopes: [{ kind: "mcp" as const, name: "github", enabled }],
+      context: "",
+    });
+    clearAssistants();
+    setAssistants(2, [entry(false)]);
+    setAssistants(1, [entry(true)]);
+    assert.isFalse(assistantForThread("thread-registry")?.scopes[0]?.enabled);
+    clearAssistants();
+  });
+
+  it("drops a thread's switch that spells an owned name differently, either way round", () => {
+    const owned = overridesForReach({
+      current: { mcpServers: { GITHUB: true }, skills: { review: true, Other: true } },
+      scopes: [
+        { kind: "mcp", name: "github", enabled: false },
+        { kind: "skill", name: "Review", enabled: false },
+      ],
+      knownServers: ["github"],
+      isDefault: true,
+    });
+    assert.deepEqual(owned, {
+      mcpServers: { github: false },
+      skills: { Other: true, Review: false },
+    });
+    const lower = overridesForReach({
+      current: { skills: { REVIEW: true } },
+      scopes: [{ kind: "skill", name: "review", enabled: false }],
+      knownServers: [],
+      isDefault: true,
+    });
+    assert.deepEqual(lower, { skills: { review: false } });
+  });
+
+  it.effect("knows a new conversation before its launch returns", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        world.launchGate.current = gate;
+        const creating = yield* Effect.forkChild(assistants.create({ name: "Fermy" }));
+        const threadId = yield* world.launchHeld;
+        // A session that resolves now already gets the record: notes stays off.
+        const tools = resolveAgentTools(
+          world.settingsRef.current,
+          {
+            id: ThreadId.make(threadId),
+            projectId: null,
+            toolOverrides: { mcpServers: { notes: true } },
+          },
+          undefined,
+        );
+        assert.deepEqual(
+          tools.servers.map((server) => server.name),
+          ["github"],
+        );
+        yield* Deferred.succeed(gate, undefined);
+        assert.equal((yield* Fiber.join(creating)).threadId, threadId);
+      }),
+    ),
   );
 });
 
@@ -624,6 +776,56 @@ describe("reach", () => {
     ),
   );
 
+  it.effect("holds for threads launched from the conversation, and for their terminals", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const scout = yield* assistants
+          .create({ name: "Fermy" })
+          .pipe(Effect.andThen(assistants.create({ name: "Scout" })));
+        const parent = world.threads.get(scout.threadId!)!;
+        parent.busy = true;
+        yield* assistants.setReach({ id: scout.id, mcpServers: { github: false, patchy: false } });
+        // A worker copies its parent's overrides at launch, before the mirror could run.
+        const child = (id: string, parentThreadId: string) => ({
+          id: ThreadId.make(id),
+          projectId: parent.projectId,
+          toolOverrides: { mcpServers: { github: true, patchy: true } },
+          lineage: { parentThreadId: ThreadId.make(parentThreadId), rootThreadId: parent.id },
+        });
+        const worker = child("thread-worker", parent.id);
+        const names = (thread: ReturnType<typeof child>) =>
+          resolveAgentTools(world.settingsRef.current, thread, undefined).servers.map(
+            (s) => s.name,
+          );
+        assert.deepEqual(names(worker), []);
+        assert.deepEqual(names(child("thread-grandchild", "thread-worker")), []);
+        // A thread in the same folder but of its own family is not the assistant's.
+        assert.deepEqual(
+          names({
+            ...child("thread-other", "thread-x"),
+            lineage: {
+              parentThreadId: ThreadId.make("thread-x"),
+              rootThreadId: ThreadId.make("thread-x"),
+            },
+          }),
+          ["github"],
+        );
+
+        // Its terminals open without the CLI, as its sessions resolve it.
+        Patchy.setPatchySession(patchySession(testConnection));
+        const launch = {
+          input: { threadId: worker.id, env: { FOO: "1" } as Record<string, string> },
+        };
+        const opened = yield* patchyTerminalLaunch(
+          () => Effect.succeed({ thread: worker }),
+          testConnection,
+        )(launch).pipe(Effect.provideService(HostProcess.Environment, { PATH: "/usr/bin" }));
+        Patchy.setPatchySession(undefined);
+        assert.equal(opened.input.env.PATCHY_API_URL, "");
+      }),
+    ),
+  );
+
   it.effect("never lets an older change land last", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
@@ -672,6 +874,30 @@ describe("files", () => {
           expectedHash: current.hash,
         });
         assert.equal(read(NodePath.join(folder, "MEMORY.md")), saved.content);
+      }),
+    ),
+  );
+
+  it.effect("are read only when they are plain files, never opening anything else", () =>
+    withAssistants((assistants) =>
+      Effect.gen(function* () {
+        const { id, folder, threadId } = yield* assistants.create({ name: "Fermy" });
+        NodeFS.writeFileSync(NodePath.join(folder, "IDENTITY.md"), "Plain and readable.");
+        const memory = NodePath.join(folder, "MEMORY.md");
+        NodeFS.rmSync(memory);
+        NodeChildProcess.execFileSync("mkfifo", [memory]);
+        // Opening a FIFO would wait for a writer forever.
+        yield* prompt(threadId!, "hello");
+        assert.include(told(threadId), "Plain and readable.");
+        assert.include(told(threadId), "MEMORY.md couldn't be read.");
+        assert.equal(
+          failureReason(yield* Effect.flip(assistants.readFile(id, "MEMORY.md"))),
+          "failed",
+        );
+        // A symlinked skills folder isn't listed.
+        NodeFS.rmSync(NodePath.join(folder, "skills"), { recursive: true });
+        NodeFS.symlinkSync("/etc", NodePath.join(folder, "skills"));
+        assert.deepEqual(yield* assistants.listSkills(id), []);
       }),
     ),
   );

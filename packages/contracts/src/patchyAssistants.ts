@@ -29,7 +29,13 @@ export const AssistantId = Schema.String.check(
 );
 export type AssistantId = typeof AssistantId.Type;
 
-export const AssistantName = TrimmedNonEmptyString.check(Schema.isMaxLength(48));
+/** 1 to 60 characters on one line: it goes into every session's instructions. */
+export const AssistantName = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(60),
+  Schema.makeFilter((name: string) =>
+    /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) ? "A name is one line, without control characters." : true,
+  ),
+);
 /** Whatever the UI shows as the assistant's picture: an emoji, a colour, an asset key. */
 export const AssistantAvatar = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
 
@@ -48,6 +54,8 @@ export const Assistant = Schema.Struct({
   folder: Schema.String,
   createdAt: Schema.String,
   archivedAt: Schema.NullOr(Schema.String),
+  /** Why its folder or conversation couldn't be repaired, in a few plain words; null when fine. */
+  problem: Schema.NullOr(Schema.String),
 });
 export type Assistant = typeof Assistant.Type;
 
