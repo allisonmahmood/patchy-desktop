@@ -448,15 +448,10 @@ export const make = Effect.gen(function* () {
     return { ...current, thread_id: launched.threadId };
   });
 
-  /**
-   * Mirrors an assistant's record onto its conversation's overrides, merging only the switches the
-   * record owns. The record is enforced at tool resolution either way; the mirror detaches an idle
-   * session so a change takes effect, and is what the base's own listing and workers see. A busy
-   * thread refuses it: the next settled run, settings change or start-up tries again. One applier
-   * per assistant, reading the latest record and overrides inside it, so an older write never lands
-   * last. A base override edit between its read and its write can still be replaced; the record
-   * still holds at resolution.
-   */
+  // Mirrors the record onto the thread's overrides, only the switches it owns (enforcement is at
+  // resolution; the mirror detaches an idle session and is what workers inherit). A busy thread
+  // refuses it until a run settles. One applier per assistant reads the latest record inside it, so
+  // an older write never lands last; a base override edit between its read and write can be lost.
   const applyReach = Effect.fn("Assistants.applyReach")(function* (id: string) {
     const applier = yield* applierOf(id);
     return yield* applier.withPermits(1)(
@@ -740,7 +735,7 @@ export const make = Effect.gen(function* () {
   ) {
     yield* requireRow(id);
     const content = yield* readEditable(yield* editableFile(id, file)).pipe(
-      Effect.catchTag("PlatformError", failed(`${file} could not be read`)),
+      Effect.catchTags({ PlatformError: failed(`${file} could not be read`) }),
     );
     return { content, hash: yield* hashOf(content) };
   });
@@ -772,7 +767,7 @@ export const make = Effect.gen(function* () {
           const row = yield* findRow(input.id);
           if (row !== undefined) yield* refreshContext(row);
           return { content: input.content, hash: yield* hashOf(input.content) };
-        }).pipe(Effect.catchTag("PlatformError", failed(`${input.file} could not be saved`))),
+        }).pipe(Effect.catchTags({ PlatformError: failed(`${input.file} could not be saved`) })),
       );
     },
   );
@@ -928,8 +923,8 @@ export const make = Effect.gen(function* () {
    * the instructions it started with also gets one line per file that changed since it was last
    * told, once; any other agent resends the changed instructions itself.
    */
-  const headedPrompt = (prompt: AssistantPrompt) =>
-    Effect.gen(function* () {
+  const headedPrompt = Effect.fn("Assistants.headedPrompt")(
+    function* (prompt: AssistantPrompt) {
       const row = (yield* sql<AssistantRow>`
         SELECT * FROM assistants WHERE thread_id = ${prompt.threadId}
       `.pipe(Effect.mapError(dbFailed)))[0];
@@ -959,14 +954,16 @@ export const make = Effect.gen(function* () {
         changed: changed.map((file) => ({ file, path: path.join(folderOf(row.id), file) })),
       });
       return `${header}\n\n${prompt.text}`;
-    }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("An assistant's prompt went without its header", cause).pipe(
-          Effect.as(prompt.text),
+    },
+    (effect, prompt) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("An assistant's prompt went without its header", cause).pipe(
+            Effect.as(prompt.text),
+          ),
         ),
       ),
-      Effect.withSpan("Assistants.headedPrompt"),
-    );
+  );
 
   yield* publish;
   Patchy.setAssistantSource(contextForThread);

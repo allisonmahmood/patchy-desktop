@@ -1,8 +1,7 @@
 // Patchy prototype: while connected, Patchy MCP is the built-in `patchy` server in every session's
-// tools, whatever the adapter, and a `builtin` entry in tools.list. On by default; a conversation
-// turns it off with the base app's tool overrides (`mcpServers: { patchy: false }`), which also takes
-// away the CLI and the instructions. An assistant's conversation resolves its tools with the
-// assistant's record laid over its overrides. Hooks: ProviderSessionManager, ws.ts (tools.list, terminals).
+// tools and a `builtin` entry in tools.list; a thread's overrides (`mcpServers: { patchy: false }`)
+// turn it, the CLI and the instructions off. An assistant's conversation resolves its tools with its
+// record laid over those overrides. Hooks: ProviderSessionManager, ws.ts (tools.list, terminals).
 import {
   type AgentToolsList,
   type McpServerConfig,
