@@ -2758,6 +2758,8 @@ export function makeClaudeQueryOptions(input: {
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
+      // Patchy: an assistant's memory changes mid-conversation, so its prompt is never pinned.
+      ...(Patchy.assistantInstructions(input.cwd) === "" ? {} : { snapshot: false }),
       append: [
         buildRuntimeInstructions({
           harness: "Claude Code",
@@ -4204,9 +4206,11 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"],
+  assistant?: string, // Patchy: an assistant's identity and memory sit in the system prompt
 ): string {
   return JSON.stringify({
     workspace,
+    assistant,
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -14215,6 +14219,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             queryPolicy,
             mcpOverrides,
             turnInput.runtimePolicy.workspace,
+            Patchy.assistantInstructions(turnInput.runtimePolicy.cwd), // Patchy: an edit reopens it
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);

@@ -1,7 +1,7 @@
-// Patchy prototype: what a session gets from Patchy, registered by the server at startup while it is
-// connected (setPatchySession); a no-op otherwise. A session has Patchy on when its tools carry the
-// `patchy` server (apps/server/src/patchy/PatchyAgentTools.ts adds it unless the thread turns it
-// off), and its standing instructions and the `patchy` CLI follow that one switch.
+// Patchy prototype: what a session gets from Patchy. The server registers its session while connected
+// (setPatchySession) and the assistants' context (setAssistantSource); each is a no-op unregistered.
+// Patchy is on while a session's tools carry the `patchy` server; its instructions and CLI follow that
+// switch. An assistant's identity and memory follow the session's working folder, connected or not.
 import {
   type McpServerVariable,
   PATCHY_MCP_SERVER_NAME,
@@ -55,16 +55,96 @@ export function mode(
   return on(servers) ? "mcp" : "off";
 }
 
-/** The standing instructions for a session; empty while not connected or while Patchy is off. */
+/**
+ * A session's standing instructions from Patchy: the assistant whose folder the session works in,
+ * whether or not Patchy is connected or on, then Patchy's own (empty while not connected or off).
+ * Codex caps each context entry at 4,000 bytes, so it carries the assistant in entries of its own
+ * (assistantContextEntries) and its runtime entry leaves it out.
+ */
 export function instructions(runtime: {
+  readonly harness?: string | undefined;
   readonly runtimePolicy?: { readonly cwd: string | null } | undefined;
   readonly cwd?: string | null | undefined;
   readonly patchy?: PatchyInstructionsMode | undefined;
 }): string {
   const patchy = runtime.patchy ?? "cli";
-  if (registered === undefined || patchy === "off") return "";
   const cwd = runtime.runtimePolicy?.cwd ?? runtime.cwd ?? null;
-  return registered.instructions(cwd, patchy === "mcp").trim();
+  const own =
+    registered === undefined || patchy === "off"
+      ? ""
+      : registered.instructions(cwd, patchy === "mcp").trim();
+  const assistant = runtime.harness === "Codex" ? "" : assistantInstructions(cwd);
+  return [assistant, own].filter((part) => part !== "").join("\n\n");
+}
+
+/**
+ * Renders an assistant's standing context for a working folder: who it is, what it remembers and
+ * where its files are, or "" for a folder that isn't an assistant's. Registered by the server's
+ * assistants service (apps/server/src/patchy/Assistants.ts), which reads the files on each call,
+ * so an edit made outside the session reaches its next turn.
+ */
+export type AssistantSource = (cwd: string) => string;
+
+let assistantSource: AssistantSource | undefined;
+
+export function setAssistantSource(source: AssistantSource | undefined): void {
+  assistantSource = source;
+}
+
+/** The assistant's standing context for a session's working folder; "" for any other folder. */
+export function assistantInstructions(cwd: string | null | undefined): string {
+  if (assistantSource === undefined || cwd === null || cwd === undefined) return "";
+  return assistantSource(cwd);
+}
+
+// Codex silently truncates a context entry over 4,000 bytes; leave room for the tags it adds.
+const CODEX_ENTRY_MAX_BYTES = 3_600;
+const encoder = new TextEncoder();
+
+/**
+ * Codex's additional context entries for an assistant's standing context, split on line breaks
+ * into numbered entries under Codex's per-entry cap. Undefined for any other folder.
+ */
+export function assistantContextEntries(
+  cwd: string | null | undefined,
+): Record<string, { readonly kind: "application"; readonly value: string }> | undefined {
+  const text = assistantInstructions(cwd);
+  if (text === "") return undefined;
+  const chunks: Array<string> = [];
+  let current = "";
+  for (const line of text.split("\n")) {
+    // A single line over the cap is cut by characters, never mid-character.
+    for (const piece of splitByBytes(line, CODEX_ENTRY_MAX_BYTES)) {
+      const next = current === "" ? piece : `${current}\n${piece}`;
+      if (encoder.encode(next).length > CODEX_ENTRY_MAX_BYTES && current !== "") {
+        chunks.push(current);
+        current = piece;
+      } else {
+        current = next;
+      }
+    }
+  }
+  if (current !== "") chunks.push(current);
+  return Object.fromEntries(
+    chunks.map((value, index) => [
+      `patchy_assistant_${String(index + 1).padStart(2, "0")}`,
+      { kind: "application" as const, value },
+    ]),
+  );
+}
+
+function splitByBytes(line: string, maxBytes: number): ReadonlyArray<string> {
+  if (encoder.encode(line).length <= maxBytes) return [line];
+  const pieces: Array<string> = [];
+  let piece = "";
+  for (const character of line) {
+    if (encoder.encode(piece + character).length > maxBytes) {
+      pieces.push(piece);
+      piece = "";
+    }
+    piece += character;
+  }
+  return piece === "" ? pieces : [...pieces, piece];
 }
 
 /** The CLI's own variables for a session's switch (no PATH); none while not connected. */

@@ -1015,12 +1015,14 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               value: workspaceInstructions,
             },
           };
+    const assistantContext = Patchy.assistantContextEntries(input.runtimePolicy.cwd); // Patchy
     const additionalContext =
       patchyDesktopContext === undefined &&
       workspaceContext === undefined &&
+      assistantContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...patchyDesktopContext, ...workspaceContext, ...appContext };
+        : { ...patchyDesktopContext, ...workspaceContext, ...assistantContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
