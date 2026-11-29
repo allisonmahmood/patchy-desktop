@@ -7,7 +7,6 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { PATCHY_MCP_SERVER_NAME } from "./patchy.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 /**
@@ -31,7 +30,6 @@ const PATCHY_DESKTOP_MCP_SERVER_NAME = "patchy-desktop";
 const RESERVED_MCP_SERVER_NAMES: ReadonlySet<string> = new Set([
   PATCHY_DESKTOP_MCP_SERVER_NAME,
   "patchy-desktop-direct",
-  PATCHY_MCP_SERVER_NAME, // Patchy MCP, which every session of a connected app gets
 ]);
 
 export const McpServerName = TrimmedNonEmptyString.check(
@@ -165,7 +163,7 @@ export const AgentToolsListInput = Schema.Struct({
 export type AgentToolsListInput = typeof AgentToolsListInput.Type;
 
 export const AgentToolsMcpServer = Schema.Struct({
-  name: TrimmedNonEmptyString, // Patchy: a built-in server's name is a reserved one
+  name: McpServerName,
   /** Its command line or URL, never a secret. */
   summary: Schema.String,
   definedBy: Schema.Literals(["settings", "project", "builtin"]), // Patchy: builtin is Patchy MCP

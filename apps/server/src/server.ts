@@ -47,6 +47,7 @@ import {
 import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import { applyPatchyEnvironment, patchySession } from "./patchy/PatchyConnection.ts";
+import * as PatchySettings from "./patchy/PatchySettings.ts";
 import * as AssistantsDatabase from "./patchy/AssistantsDatabase.ts";
 import { setPatchySession } from "@patchy-desktop/provider-core/server/patchy";
 import * as Ws from "./ws.ts";
@@ -299,7 +300,8 @@ const layerProviderEventLoggers = Layer.effect(
 
 const layerPtyAdapter = NodePtyAdapter.layer;
 
-const layerServerSettings = ServerSettings.layer.pipe(
+// Patchy: settings refuse a new server named "patchy" (Patchy MCP's name).
+const layerServerSettings = PatchySettings.guarded(ServerSettings.layer).pipe(
   Layer.provide(ServerSecretStore.layer),
   Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(SqlitePersistence.layerConfig),
