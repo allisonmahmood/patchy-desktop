@@ -19,7 +19,10 @@ const cleanups: Array<() => void> = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
 // A repo whose `base` branch stands in for the base snapshot; the working tree is the product.
-function fixture({ persistence = true } = {}) {
+function fixture({
+  persistence = true,
+  extraBase = {},
+}: { persistence?: boolean; extraBase?: Record<string, string> } = {}) {
   const cwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "patchy-guard-"));
   cleanups.push(() => NodeFS.rmSync(cwd, { recursive: true, force: true }));
   const path = (file: string) => NodePath.join(cwd, file);
@@ -49,6 +52,7 @@ function fixture({ persistence = true } = {}) {
   write("src/legacy.ts", `export const old = "~/.${UPSTREAM}";\nexport const kept = true;\n`);
   write("assets/icon.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
   write("pnpm-lock.yaml", "lockfileVersion: 1\n");
+  for (const [file, content] of Object.entries(extraBase)) write(file, content);
   git("init", "-q", "-b", "base");
   git("add", "-A");
   git("commit", "-qm", "base");
@@ -158,6 +162,46 @@ it("refuses a base ref that doesn't resolve or that this branch hasn't merged", 
   });
   expect(cli.status).toBe(2);
   expect(cli.stderr).toMatch(/hasn't merged that base yet/);
+});
+
+it("reads paths with tabs and newlines whole, and counts a dangling symlink as a new file", () => {
+  const { path, write, guard } = fixture({ extraBase: { "src/tab\there.ts": "a\nb\nc\n" } });
+  write("src/tab\there.ts", "x\ny\nz\n");
+  write("src/new\nline.ts", `export const home = "~/.${UPSTREAM}";\n`);
+  NodeFS.symlinkSync("missing-target", path("src/dangling"));
+  const result = guard();
+  expect(result.hooks).toContainEqual({
+    file: "src/tab\there.ts",
+    added: 3,
+    removed: 3,
+    binary: false,
+  });
+  expect(result.newFiles).toEqual(["src/dangling", "src/new\nline.ts"]);
+  expect(result.violations).toEqual([`naming: src/new\nline.ts:1: carries an ${SHORT_NAME}`]);
+});
+
+it("fails when a file in a patchy folder imports a database client or the base's persistence", () => {
+  const { write, guard } = fixture();
+  write(
+    "apps/server/src/patchy/AssistantsDatabase.ts",
+    'import * as NodeSqliteClient from "@patchy-desktop/shared/nodeSqliteClient";\nimport * as SqlClient from "effect/sql/SqlClient";\n',
+  );
+  write("apps/server/src/patchy/Leak.test.ts", 'import * as NodeSqlite from "node:sqlite";\n');
+  write(
+    "apps/server/src/patchy/Leak.ts",
+    'import * as SqlClient from "effect/sql/SqlClient";\nimport { runMigrations } from "../persistence/Migrations.ts";\nexport const x = 1;\n',
+  );
+  write(
+    "apps/web/src/patchy/state.ts",
+    'export { layer } from "@patchy-desktop/shared/nodeSqliteClient";\n',
+  );
+  const reason =
+    "the layer reads base state through the base's services, and its own through AssistantsDatabase";
+  expect(guard().violations).toEqual([
+    `imports: apps/server/src/patchy/Leak.ts:1 imports effect/sql/SqlClient; ${reason}`,
+    `imports: apps/server/src/patchy/Leak.ts:2 imports ../persistence/Migrations.ts; ${reason}`,
+    `imports: apps/web/src/patchy/state.ts:1 imports @patchy-desktop/shared/nodeSqliteClient; ${reason}`,
+  ]);
 });
 
 const repo = NodePath.resolve(import.meta.dirname, "..");

@@ -4,7 +4,8 @@
 // Measures the working tree, staged, unstaged and untracked changes together, against the base
 // branch, which holds only renamed snapshots of the base app. It is not a commit hook. Exits 1 with
 // one line per violation when:
-//   - anything under the base app's persistence folder differs from the base;
+//   - anything under the base app's persistence folder differs from the base, or a file in a
+//     `patchy/` folder imports the base's database client or persistence;
 //   - our edits to base files, or our new files outside our own paths, grow past HOOK_BUDGET;
 //   - a line or file name we added names upstream: its names, hosts, home folder or URL schemes.
 // Exits 2 when the base ref doesn't resolve or this branch hasn't merged it.
@@ -39,6 +40,17 @@ const GENERATED = new Set([
 
 // The layer has no business here at all. If the base moves this folder, update the path.
 const BASE_PERSISTENCE_DIR = "apps/server/src/persistence/";
+
+// The layer reads base state through the base's services, never its tables: no file in a `patchy/`
+// folder imports a database client or the base's persistence. AssistantsDatabase.ts builds our own
+// client from them; tests don't ship, so they may build fixture files.
+const DATABASE_CLIENTS = [
+  "@patchy-desktop/shared/nodeSqliteClient",
+  "effect/sql/SqlClient",
+  "node:sqlite",
+];
+const OWN_CLIENT = "apps/server/src/patchy/AssistantsDatabase.ts";
+const IMPORT = /\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g;
 
 // New files that are ours: `patchy/` folders, PATCHY.md, and files named `patchy…`.
 const isOurs = (file: string) =>
@@ -125,9 +137,12 @@ const git = (cwd: string, args: ReadonlyArray<string>, input?: string) => {
   }
   return result.stdout.toString("utf8");
 };
-// NUL-separated, so paths git would quote come through as they are.
+// Every listing is NUL-separated, so tabs, newlines and paths git would quote come through as they are.
 const records = (output: string) => output.split("\0").filter(Boolean);
 const isText = (bytes: Buffer) => !bytes.subarray(0, 8000).includes(0);
+// lstat, so a symlink counts as itself, dangling or not.
+const entry = (cwd: string, file: string) =>
+  NodeFS.lstatSync(NodePath.join(cwd, file), { throwIfNoEntry: false });
 
 function persistenceViolations(
   cwd: string,
@@ -142,11 +157,41 @@ function persistenceViolations(
     .map((file) => {
       const state = !baseFiles.has(file)
         ? "was added"
-        : NodeFS.existsSync(NodePath.join(cwd, file))
+        : entry(cwd, file)
           ? "was changed"
           : "was removed";
       return `persistence: ${file} ${state}; the base's persistence stays as the base has it, and our state goes in assistants.sqlite`;
     });
+}
+
+function importViolations(cwd: string, files: ReadonlyArray<string>) {
+  return files
+    .filter(
+      (file) =>
+        /(?:^|\/)patchy\//.test(file) &&
+        /\.[cm]?[jt]sx?$/.test(file) &&
+        !/\.test\.[cm]?[jt]sx?$/.test(file) &&
+        entry(cwd, file)?.isFile() === true,
+    )
+    .flatMap((file) =>
+      NodeFS.readFileSync(NodePath.join(cwd, file), "utf8")
+        .split("\n")
+        .flatMap((line, index) =>
+          [...line.matchAll(IMPORT)].flatMap(([, specifier = ""]) => {
+            const resolved = specifier.startsWith(".")
+              ? NodePath.posix.join(NodePath.posix.dirname(file), specifier)
+              : specifier;
+            const forbidden = resolved.startsWith(BASE_PERSISTENCE_DIR)
+              ? true
+              : DATABASE_CLIENTS.includes(specifier) && file !== OWN_CLIENT;
+            return forbidden
+              ? [
+                  `imports: ${file}:${index + 1} imports ${specifier}; the layer reads base state through the base's services, and its own through AssistantsDatabase`,
+                ]
+              : [];
+          }),
+        ),
+    );
 }
 
 // A base file is one that exists on the base branch. Renames are off, so a moved base file counts
@@ -179,15 +224,16 @@ function namingViolations(
   baseBlobs: ReadonlySet<string>,
 ) {
   const checked = changed.filter((file) => !NAMING_EXEMPT.test(file));
-  const present = checked.filter((file) => {
-    const path = NodePath.join(cwd, file);
-    return NodeFS.existsSync(path) && NodeFS.statSync(path).isFile();
-  });
+  const present = checked.filter((file) => entry(cwd, file)?.isFile() === true);
+  const links = checked.filter((file) => entry(cwd, file)?.isSymbolicLink() === true);
   const added = present.filter((file) => !baseFiles.has(file));
+  // As arguments: `--stdin-paths` has no NUL-separated form.
   const blobs =
     added.length === 0
       ? []
-      : git(cwd, ["hash-object", "--stdin-paths"], added.join("\n")).split("\n");
+      : git(cwd, ["hash-object", "--", ...added])
+          .trim()
+          .split("\n");
   const fromBase = new Set(added.filter((_, index) => baseBlobs.has(blobs[index] ?? "")));
 
   return [
@@ -196,6 +242,11 @@ function namingViolations(
       .flatMap((file) =>
         upstreamNaming(file).map((label) => `naming: ${file}: file name carries an ${label}`),
       ),
+    ...links.flatMap((file) =>
+      upstreamNaming(NodeFS.readlinkSync(NodePath.join(cwd, file))).map(
+        (label) => `naming: ${file}: link target carries an ${label}`,
+      ),
+    ),
     ...present
       .filter((file) => !fromBase.has(file))
       .flatMap((file) => {
@@ -246,9 +297,10 @@ export function runGuard(options: {
     );
   }
 
+  // "<mode> <type> <blob>\t<path>": the path is everything after the first tab.
   const baseTree = records(git(cwd, ["ls-tree", "-r", "-z", sha])).map((record) => {
-    const [meta = "", file = ""] = record.split("\t");
-    return { file, blob: meta.split(" ")[2] ?? "" };
+    const tab = record.indexOf("\t");
+    return { file: record.slice(tab + 1), blob: record.slice(0, tab).split(" ")[2] ?? "" };
   });
   const baseFiles = new Set(baseTree.map(({ file }) => file));
   const baseBlobs = new Set(baseTree.map(({ blob }) => blob));
@@ -258,9 +310,7 @@ export function runGuard(options: {
       ...records(git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"])),
     ]),
   ].sort();
-  const added = changed.filter(
-    (file) => !baseFiles.has(file) && NodeFS.existsSync(NodePath.join(cwd, file)),
-  );
+  const added = changed.filter((file) => !baseFiles.has(file) && entry(cwd, file) !== undefined);
   const newFiles = added.filter((file) => !isOurs(file));
 
   const hooks = measureHooks(cwd, sha, baseFiles);
@@ -287,6 +337,10 @@ export function runGuard(options: {
     baseSha,
     violations: [
       ...persistenceViolations(cwd, changed, baseFiles),
+      ...importViolations(
+        cwd,
+        records(git(cwd, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])),
+      ),
       ...overBudget,
       ...namingViolations(cwd, sha, changed, baseFiles, baseBlobs),
     ],
