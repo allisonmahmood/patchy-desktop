@@ -6,9 +6,8 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 
 /**
- * The name every agent session sees Patchy MCP under. Settings refuse a new server of that name
- * (apps/server/src/patchy/PatchySettings.ts), and ours outranks a stored one; a thread switches it
- * like any other server.
+ * The name every agent session sees Patchy MCP under. While connected, ours outranks a server of
+ * that name stored in settings; a thread switches it like any other server.
  */
 export const PATCHY_MCP_SERVER_NAME = "patchy";
 
