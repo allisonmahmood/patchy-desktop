@@ -61,7 +61,7 @@ import {
   type McpProviderSessionTools,
 } from "@patchy-desktop/provider-core/server/mcpSession";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
-// Patchy: the shared resolution, plus Patchy MCP for an agent that may take it, unless switched off.
+// Patchy: shared resolution plus Patchy MCP, decided on the session's own agent, not the thread's.
 import { agentTools, resolveAgentTools } from "../patchy/PatchyAgentTools.ts";
 import {
   environmentReferenceNames,
@@ -545,7 +545,7 @@ export const layerWithOptions = (
             Effect.orElseSucceed(() => "off" as const),
           );
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
-        function* (threadId: ThreadId) {
+        function* (threadId: ThreadId, providerInstanceId: ProviderInstanceId) {
           if (Option.isNone(serverSettings))
             return {
               browser: true,
@@ -576,7 +576,7 @@ export const layerWithOptions = (
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
-                    resolveAgentTools(settings, thread),
+                    resolveAgentTools(settings, { ...thread, providerInstanceId }),
                   ),
                 };
             }
@@ -586,7 +586,7 @@ export const layerWithOptions = (
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
                 threadId,
-                resolveAgentTools(settings, thread),
+                resolveAgentTools(settings, { ...thread, providerInstanceId }),
               ),
             };
           }).pipe(
@@ -701,7 +701,7 @@ export const layerWithOptions = (
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
                   tools,
-                } = yield* agentAccessSettings(threadId);
+                } = yield* agentAccessSettings(threadId, providerInstanceId);
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests", "issues"]);
