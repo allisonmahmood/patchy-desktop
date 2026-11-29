@@ -31,6 +31,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { runThreadFor } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import { patchyProjectsFolder, readPatchyConnection } from "./PatchyConnection.ts";
@@ -240,3 +241,26 @@ export const patchyRpcHandlers = {
     Effect.map(s.runThreads, (threads) => ({ threads })),
   ),
 };
+
+/** A message a person typed into a schedule's run thread: refused, with why, before it is accepted. */
+export class RunThreadMessageRefused extends Schema.TaggedError<RunThreadMessageRefused>()(
+  "RunThreadMessageRefused",
+  { threadId: Schema.String },
+) {
+  override get message(): string {
+    return "This is a scheduled run's thread: only its schedule and Run now start turns here. Talk to the assistant in its own conversation.";
+  }
+}
+
+/**
+ * Refuses a message a client sends to a schedule's run thread; every other command dispatches as it
+ * would. Hook: ws.ts, around the dispatch of each command a client sends.
+ */
+export const refuseInRunThread =
+  (command: { readonly type: string; readonly threadId?: string }) =>
+  <A, E, R>(dispatch: Effect.Effect<A, E, R>): Effect.Effect<A, E | RunThreadMessageRefused, R> =>
+    command.type === "message.dispatch" &&
+    command.threadId !== undefined &&
+    runThreadFor(command.threadId) !== undefined
+      ? Effect.fail(new RunThreadMessageRefused({ threadId: command.threadId }))
+      : dispatch;
