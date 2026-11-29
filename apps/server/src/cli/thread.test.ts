@@ -66,7 +66,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
       path: path.join(baseDir, "userdata", "server-runtime.json"),
       state: yield* makePersistedServerRuntimeState({
         config: { host: "127.0.0.1", devUrl: undefined },
-        port: 3_773,
+        port: 4_773,
       }),
     });
     const projectId = ProjectId.make("project-1");
@@ -148,7 +148,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "4773" } })),
       ),
     ),
   ),
@@ -209,7 +209,7 @@ it.effect(
         path: path.join(baseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
           config: { host: "127.0.0.1", devUrl: undefined },
-          port: 3_773,
+          port: 4_773,
         }),
       });
       using _session = vi.spyOn(McpBridge, "mcpToolSession").mockReturnValue(
@@ -287,7 +287,7 @@ it.effect(
           NodeServices.layer,
           NodeCrypto.layer,
           NetService.layer,
-          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "3773" } })),
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "4773" } })),
         ),
       ),
     ),
@@ -302,7 +302,7 @@ it.effect("does not sign in to whatever took over a dead server's port", () =>
     });
     const state = yield* makePersistedServerRuntimeState({
       config: { host: "127.0.0.1", devUrl: undefined },
-      port: 3_773,
+      port: 4_773,
     });
     yield* persistServerRuntimeState({
       path: path.join(baseDir, "userdata", "server-runtime.json"),
@@ -328,7 +328,7 @@ it.effect("does not sign in to whatever took over a dead server's port", () =>
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "4773" } })),
       ),
     ),
   ),
@@ -764,7 +764,7 @@ it.effect("show rejects a negative --messages before reaching the server", () =>
         NodeServices.layer,
         NodeCrypto.layer,
         NetService.layer,
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "3773" } })),
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATCHY_DESKTOP_PORT: "4773" } })),
       ),
     ),
   ),

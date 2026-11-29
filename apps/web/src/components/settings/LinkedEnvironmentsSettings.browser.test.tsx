@@ -13,7 +13,7 @@ const hostId = EnvironmentId.make("mac");
 const vmLink: PeerLinkSummary = {
   environmentId: EnvironmentId.make("vm"),
   label: "boat-task",
-  urls: ["http://boat-task.example.ts.net:3773"],
+  urls: ["http://boat-task.example.ts.net:4773"],
   access: "full-access",
   linkedAt: DateTime.makeUnsafe("2026-11-01T00:00:00.000Z"),
   expiresAt: DateTime.makeUnsafe("2099-01-01T00:00:00.000Z"),

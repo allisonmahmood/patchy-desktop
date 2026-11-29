@@ -530,8 +530,8 @@ const makeTestRuntime = Effect.fn("makeTestRuntime")(function* (
   const originTarget = localOrigin
     ? new PrimaryConnectionTarget({
         ...TARGET,
-        httpBaseUrl: "http://localhost:3774",
-        wsBaseUrl: "ws://localhost:3774",
+        httpBaseUrl: "http://localhost:4774",
+        wsBaseUrl: "ws://localhost:4774",
       })
     : TARGET;
   const connectionState: SupervisorConnectionState = {
@@ -554,8 +554,8 @@ const makeTestRuntime = Effect.fn("makeTestRuntime")(function* (
   const localTarget = new PrimaryConnectionTarget({
     environmentId: EnvironmentId.make("local-environment"),
     label: "Local environment",
-    httpBaseUrl: "http://localhost:3773",
-    wsBaseUrl: "ws://localhost:3773",
+    httpBaseUrl: "http://localhost:4773",
+    wsBaseUrl: "ws://localhost:4773",
   });
   const localSupervisor = {
     ...supervisor,

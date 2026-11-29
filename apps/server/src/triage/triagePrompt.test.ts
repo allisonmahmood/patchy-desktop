@@ -34,7 +34,7 @@ it("context file labels the CLI version as the CLI's, not the user's build", () 
   const context = buildTriageContext({
     ...contextInput,
     entry: { kind: "cli", cliVersion: "0.0.42", launchedAs: "npx patchy-desktop triage" },
-    server: "running (pid 42, http://127.0.0.1:3773, version 0.0.43-nightly.20260923.2173)",
+    server: "running (pid 42, http://127.0.0.1:4773, version 0.0.43-nightly.20260923.2173)",
   });
   assert.notInclude(context, "Installed version");
   assert.notInclude(context, "Release tag");

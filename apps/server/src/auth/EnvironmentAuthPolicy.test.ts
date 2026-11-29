@@ -37,12 +37,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
         const descriptor = yield* policy.getDescriptor();
 
-        expect(descriptor.sessionCookieName).toBe("pd_session_3774");
+        expect(descriptor.sessionCookieName).toBe("pd_session_4774");
       }).pipe(
         Effect.provide(
           layerEnvironmentAuthPolicy({
             mode: "desktop",
-            port: 3774,
+            port: 4774,
           }),
         ),
       ),
@@ -73,13 +73,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         expect(descriptor.policy).toBe("loopback-browser");
         expect(descriptor.bootstrapMethods).toEqual(["one-time-token"]);
         expect(descriptor.serverUpdateScope).toBe("environment:maintain");
-        expect(descriptor.sessionCookieName).toMatch(/^pd_session_3773_[a-f0-9]{12}$/);
+        expect(descriptor.sessionCookieName).toMatch(/^pd_session_4773_[a-f0-9]{12}$/);
       }).pipe(
         Effect.provide(
           layerEnvironmentAuthPolicy({
             mode: "web",
             host: "127.0.0.1",
-            port: 3773,
+            port: 4773,
           }),
         ),
       ),

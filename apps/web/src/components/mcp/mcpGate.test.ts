@@ -105,7 +105,7 @@ describe("resolveMcpGate", () => {
           status: "listed",
           endpoint: {
             ...savedTunnel,
-            httpBaseUrl: "http://127.0.0.1:3773",
+            httpBaseUrl: "http://127.0.0.1:4773",
             providerKind: "manual",
           },
         },

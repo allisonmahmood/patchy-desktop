@@ -360,15 +360,16 @@ yet), and 1 with one line per violation when:
   it. The four files a base merge regenerates (lockfile, route tree, English catalogues) are
   exempt, hand edits included. It prints the totals and the ten largest hooks. Raising the budget
   is a decision, not a fix;
-- upstream naming (its names, hosts, home folder and URL schemes) appears in a line or a file name
-  we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
+- upstream naming (its names, hosts, home folder, URL schemes and ports) appears in a line or a
+  file name we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
   compares salted digests of every token and every pair of neighbouring tokens; `--digest <token>`
   makes a new entry. Every git listing is read NUL-separated, so tabs, newlines and quoted paths
   come through whole. A line that also appears in the file's base version is the base's, and a new
   file whose content matches a base blob is a moved or copied base file, so only its new name is
   checked; a moved base file that was also edited is scanned whole. A symlink's name and target
-  are checked. Upstream's default port is not checked: the base still carries it, and a bare
-  number matches too much.
+  are checked. The renaming moves the base off upstream's ports, so the app and upstream's own can
+  run side by side: the app listens on 4773, dev servers from 14773 and dev web servers from 6733.
+  The guard flags upstream's default port and its dev servers' first ports.
 
 What the guard can miss:
 
@@ -386,19 +387,32 @@ commit it came from and the date of the renaming rules. This branch, and every b
 takes a newer base by merging `main`: nothing is rebased or force-pushed, so any checkout can pull.
 
 1. **Make the base commit.** In the clone that fetches upstream, fetch and pick the commit, then run
-   `sync-base.sh <upstream commit>`. It lives beside `scrub.mjs`, the renaming script, outside this
-   repo, because both name upstream. It exports the commit to a throwaway folder, renames it, checks
-   that no upstream naming is left, typechecks it, and commits the result on local `main` on top of
-   the last snapshot, without a checkout. If it stops, extend the renaming rules (their notes say
-   how) and run it again.
-2. **Push `main`.** `git push origin main`, a fast-forward.
-3. **Merge.** On a ticket branch cut from this branch, `git merge main`. Conflicts land only in
+   `sync-base.sh <upstream commit>`. It lives beside `scrub.mjs`, the renaming script, in the scrub
+   folder the build plan's working rules name: outside this repo, because both name upstream. It
+   exports the commit to a throwaway folder, renames it, checks that no upstream naming is left,
+   typechecks it, and commits the result on local `main` on top of the last snapshot, without a
+   checkout or a push (`COMMIT_TRAILERS` appends lines, such as a co-author). If it stops, extend
+   the renaming rules (their notes say how) and run it again.
+2. **Merge.** On a ticket branch cut from this branch, `git merge main`. Conflicts land only in
    files listed under "Base files edited" below. Keep upstream's change and put the hook back in its
-   smallest form; when upstream rewrote a hooked file, update its line in that list.
-4. **Regenerate and check.** `node scrub.mjs <checkout> --regenerate-only` rebuilds the lockfile,
-   the route tree and the English catalogue and runs the naming check. Then format the files you
-   touched, typecheck, run `pnpm patchy:guard`, run the app (Try it above) and open a pull request
-   into this branch.
+   smallest form; when upstream rewrote a hooked file, update its line in that list. The clone
+   records resolutions (`rerere`), so a conflict settled once settles itself next time. Commit the
+   merge as `chore(desktop): merge the base app at upstream <sha10>`, saying how each conflict was
+   settled.
+3. **Regenerate and check.** `node <scrub folder>/scrub.mjs <checkout> --regenerate-only` rebuilds
+   the lockfile, the route tree and the English catalogue and runs the naming check. Then format the
+   files you touched, typecheck, and run `pnpm patchy:guard --base main`: until step 4 only local
+   `main` has the new snapshot, and against `origin/main` the guard would count upstream's changes
+   as ours. Run the tests the snapshot changed and the ones the layer adds or edits,
+   `vp test run $(git diff --name-only <previous snapshot> main -- '*.test.*')` and
+   `vp test run $(git diff --name-only main -- '*.test.*')`, then the app (Try it above). Some base
+   tests already fail from the renaming (its notes list them): a failure that the previous snapshot
+   or this branch before the merge also had isn't the sync's. The guard's test of this checkout
+   measures against `origin/main`, so it passes only after step 4.
+4. **Push.** Once the checks pass, `git push origin main` (a fast-forward), push the ticket branch
+   and open a pull request into this branch. If a check sends you back to the rules instead, nothing
+   is pushed yet: `git branch -f main origin/main`, cut the ticket branch again and start over at
+   step 1; recorded resolutions replay in the merge.
 
 ## Base files edited (the hooks)
 
