@@ -260,16 +260,19 @@ describe("DesktopLifecycle", () => {
         return yield* Deferred.await(relaunched);
       }).pipe(
         Effect.provide(layer),
-        Effect.provideService(HostProcess.ExecutablePath, "/opt/Patchy/patchy-desktop"),
+        Effect.provideService(HostProcess.ExecutablePath, "/opt/Patchy Desktop/patchy-desktop"),
         Effect.provideService(HostProcess.Arguments, [
-          "/opt/Patchy/patchy-desktop",
+          "/opt/Patchy Desktop/patchy-desktop",
           "--no-sandbox",
-          "PATCHY_DESKTOP://pair?token=spent",
+          "PATCHY-DESKTOP://pair?token=spent",
           "patchy-desktop://new?prompt=hello",
         ]),
       );
 
-      assert.deepEqual(options, { execPath: "/opt/Patchy/patchy-desktop", args: ["--no-sandbox"] });
+      assert.deepEqual(options, {
+        execPath: "/opt/Patchy Desktop/patchy-desktop",
+        args: ["--no-sandbox"],
+      });
     }),
   );
 

@@ -622,7 +622,7 @@ describe("hosted thread links", () => {
     );
     expect(parseThreadLinkHref(link)).toEqual({ ...thread, hosted: true });
     expect(hostedThreadLink(thread, "https://preview.hosted.invalid/")).toMatch(
-      /^https:\/\/preview\.patchy-desktop\.codes\/threads\//,
+      /^https:\/\/preview\.hosted\.invalid\/threads\//,
     );
 
     const literal = ref("local", "task%3A1");

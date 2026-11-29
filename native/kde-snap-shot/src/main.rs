@@ -71,7 +71,7 @@ struct Bounds {
     height: u32,
 }
 
-const REPLY: &str = "/com/patchy-desktop/KdeCapture";
+const REPLY: &str = "/com/patchyhq/KdeCapture";
 
 /// KWin's bus name and the channel of the script call in flight. `None` between calls.
 #[derive(Default)]
@@ -128,7 +128,7 @@ fn script(connection: &Connection, directory: &Path, body: &str) -> Result<Strin
             .as_str(),
     )?;
     let source = format!(
-        "function reply(value) {{ callDBus({destination}, '/com/patchy-desktop/KdeCapture', 'com.patchyhq.KdeCapture', 'Reply', JSON.stringify(value)); }}\ntry {{ {body} }} catch (error) {{ reply({{error: String(error)}}); }}"
+        "function reply(value) {{ callDBus({destination}, '/com/patchyhq/KdeCapture', 'com.patchyhq.KdeCapture', 'Reply', JSON.stringify(value)); }}\ntry {{ {body} }} catch (error) {{ reply({{error: String(error)}}); }}"
     );
     std::fs::write(&path, source)?;
     let scripting = Proxy::new(

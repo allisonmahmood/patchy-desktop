@@ -34,7 +34,7 @@ const hold = `PatchyDesktop.workflow("hold", { version: 1, payload: Schema.Struc
   Effect.map(PatchyDesktop.wait("go", { returns: Schema.String }), (said) => Option.getOrElse(said, () => "nobody")),
 );
 `;
-const greet = (says: string) => `const { workflow } = Patchy;
+const greet = (says: string) => `const { workflow } = PatchyDesktop;
 workflow("greet", { version: 1, payload: Schema.Struct({}), returns: Schema.String }, () =>
   Effect.succeed(${JSON.stringify(says)}),
 );
@@ -353,7 +353,7 @@ it.effect("a file that never finishes loading is given up on, and later files st
 it.effect("a file loads whatever kinds its asks name, and only a malformed `asks` is refused", () =>
   Effect.gen(function* () {
     const { at, fileSystem } = yield* setup();
-    const sorter = (asks: string) => `const { workflow, ask } = Patchy;
+    const sorter = (asks: string) => `const { workflow, ask } = PatchyDesktop;
 workflow("sorter", { version: 1, payload: Schema.Struct({})${asks} }, () =>
   ask("sort", { kind: "feture", title: "Which way?", choices: ["Yes", "No"] }),
 );

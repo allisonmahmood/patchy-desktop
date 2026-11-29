@@ -254,9 +254,9 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       commands.push(command);
       const marker = path.join(baseDir, "runtime", DESKTOP_UPDATE_RESTART_MARKER_FILE);
       if (
-        command === "systemctl --user stop patchyDesktop.service" ||
-        command === "systemctl --user disable --now patchyDesktop.service" ||
-        command === "systemctl --user restart --no-block patchyDesktop.service" ||
+        command === "systemctl --user stop patchy-desktop.service" ||
+        command === "systemctl --user disable --now patchy-desktop.service" ||
+        command === "systemctl --user restart --no-block patchy-desktop.service" ||
         command.startsWith("launchctl bootout --wait ") ||
         (input.command === SCHTASKS && input.args[0] === "/End")
       ) {
@@ -271,20 +271,20 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       if (command === control.interruptCommand) return yield* Effect.interrupt;
       invocations.push(input);
       timeouts.set(command, input.timeout);
-      if (command === "systemctl --user reset-failed patchyDesktop.service")
+      if (command === "systemctl --user reset-failed patchy-desktop.service")
         control.startLimitHit = false;
       const refusedStart = control.startLimitHit && command.startsWith("systemctl --user restart ");
       // `--no-block` only queues the job, so systemd reports success even when it refuses it.
       const failed =
         command === control.failCommand ||
-        (refusedStart && command === "systemctl --user restart patchyDesktop.service");
+        (refusedStart && command === "systemctl --user restart patchy-desktop.service");
       if (!failed && command.startsWith("loginctl enable-linger --no-ask-password ")) {
         control.linger = "yes";
         control.managerReachable ||= control.lingerStartsManager;
       }
       if (
         !failed &&
-        (command === "systemctl --user enable patchyDesktop.service" ||
+        (command === "systemctl --user enable patchy-desktop.service" ||
           command.startsWith("launchctl enable "))
       ) {
         control.enabled = true;
@@ -312,18 +312,18 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       }
       // The manager loads units only from its own unit directory.
       const unitOutsideManager =
-        command === "systemctl --user enable patchyDesktop.service" &&
+        command === "systemctl --user enable patchy-desktop.service" &&
         !(yield* fs.exists(path.join(managerUnitDir, "patchy-desktop.service")));
       // A timed-out stop may still stop the service.
       if (
-        command === "systemctl --user stop patchyDesktop.service" ||
+        command === "systemctl --user stop patchy-desktop.service" ||
         command.startsWith("launchctl bootout --wait ")
       ) {
         control.active = false;
       }
       if (
         control.stateAfterStop !== undefined &&
-        (command === "systemctl --user stop patchyDesktop.service" ||
+        (command === "systemctl --user stop patchy-desktop.service" ||
           command.startsWith("launchctl bootout --wait "))
       ) {
         yield* fs.writeFileString(statePath, control.stateAfterStop);
@@ -486,7 +486,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         expect(markersAtStop).toEqual([true, true]);
         expect(yield* fs.exists(marker)).toBe(false);
 
-        control.failCommand = "systemctl --user stop patchyDesktop.service";
+        control.failCommand = "systemctl --user stop patchy-desktop.service";
         const error = yield* next.restart.pipe(Effect.flip);
         expect(error._tag).toBe("BootServiceCommandError");
         expect(markersAtStop).toEqual([true, true, true]);
@@ -550,7 +550,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         );
         expect(yield* fs.readFileString(statePath)).toBe(before);
         expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
-        expect(commands).not.toContain("systemctl --user stop patchyDesktop.service");
+        expect(commands).not.toContain("systemctl --user stop patchy-desktop.service");
       }),
   );
 
@@ -604,7 +604,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         _tag: "BootServicePrerequisiteError",
         problem: "user-manager-unavailable",
       });
-      expect(commands).not.toContain("systemctl --user enable patchyDesktop.service");
+      expect(commands).not.toContain("systemctl --user enable patchy-desktop.service");
     }),
   );
 
@@ -876,7 +876,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(yield* fs.exists(unitPath)).toBe(false);
       expect((yield* discoveredService.status).installed).toBe(false);
       // systemd can take 90s to stop, exceeding the runner's 60s default.
-      expect(timeouts.get("systemctl --user disable --now patchyDesktop.service")).toEqual(
+      expect(timeouts.get("systemctl --user disable --now patchy-desktop.service")).toEqual(
         Duration.seconds(120),
       );
     }),
@@ -955,9 +955,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
         ).toEqual(
           platform === "linux"
             ? [
-                "systemctl --user stop patchyDesktop.service",
-                "systemctl --user reset-failed patchyDesktop.service",
-                "systemctl --user restart patchyDesktop.service",
+                "systemctl --user stop patchy-desktop.service",
+                "systemctl --user reset-failed patchy-desktop.service",
+                "systemctl --user restart patchy-desktop.service",
               ]
             : [
                 "launchctl bootout --wait gui/501/com.patchyhq.patchydesktop.service",
@@ -1263,7 +1263,7 @@ process.disconnect();
       expect(markersAtStop).toEqual([false]);
       expect(control.active).toBe(true);
 
-      control.failCommand = "systemctl --user stop patchyDesktop.service";
+      control.failCommand = "systemctl --user stop patchy-desktop.service";
       let ran = false;
       const stopFailure = yield* service
         .withStopped(
@@ -1284,12 +1284,12 @@ process.disconnect();
       commands.length = 0;
       yield* service.withStopped(Effect.sync(() => commands.push("repair")));
       expect(commands).toEqual([
-        "systemctl --user is-enabled patchyDesktop.service",
-        "systemctl --user is-active patchyDesktop.service",
-        "systemctl --user stop patchyDesktop.service",
+        "systemctl --user is-enabled patchy-desktop.service",
+        "systemctl --user is-active patchy-desktop.service",
+        "systemctl --user stop patchy-desktop.service",
         "repair",
-        "systemctl --user reset-failed patchyDesktop.service",
-        "systemctl --user restart patchyDesktop.service",
+        "systemctl --user reset-failed patchy-desktop.service",
+        "systemctl --user restart patchy-desktop.service",
       ]);
       expect(control.active).toBe(true);
       control.enabled = false;
@@ -1299,8 +1299,8 @@ process.disconnect();
       control.enabled = false;
       commands.length = 0;
       yield* service.withStopped(Effect.sync(() => commands.push("repair")));
-      expect(commands).toContain("systemctl --user stop patchyDesktop.service");
-      expect(commands).not.toContain("systemctl --user restart patchyDesktop.service");
+      expect(commands).toContain("systemctl --user stop patchy-desktop.service");
+      expect(commands).not.toContain("systemctl --user restart patchy-desktop.service");
       expect(control.active).toBe(false);
       control.enabled = true;
       control.active = true;
@@ -1360,7 +1360,7 @@ process.disconnect();
       expect(yield* alias.restart).toBe("restarted");
       commands.length = 0;
       yield* alias.withStopped(Effect.void);
-      expect(commands).toContain("systemctl --user stop patchyDesktop.service");
+      expect(commands).toContain("systemctl --user stop patchy-desktop.service");
       expect((yield* alias.install()).baseDir).toBe(aliasDir);
       expect(yield* service.status).toMatchObject({ current: true });
       expect((yield* service.status).otherBaseDir).toBeUndefined();
@@ -1386,7 +1386,7 @@ process.disconnect();
 
       expect(yield* fs.readFileString(statePath)).toBe(state);
       expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
-      expect(commands).not.toContain("systemctl --user stop patchyDesktop.service");
+      expect(commands).not.toContain("systemctl --user stop patchy-desktop.service");
       expect(result).toMatchObject({ handedOff: true, logPath: plan.logPath });
       const handoffs = invocations.filter(({ command }) => command === "systemd-run");
       expect(handoffs).toHaveLength(1);
@@ -1412,7 +1412,7 @@ process.disconnect();
       expect(yield* fs.readFileString(statePath)).toBe(state);
       expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
       expect(control.active).toBe(true);
-      expect(commands).not.toContain("systemctl --user stop patchyDesktop.service");
+      expect(commands).not.toContain("systemctl --user stop patchy-desktop.service");
     }),
   );
 
@@ -1447,7 +1447,7 @@ process.disconnect();
         expect(markersAtPreparation.at(-1)).toBe(false);
         expect(markersAtStop).toEqual([]);
 
-        const queueCommand = "systemctl --user restart --no-block patchyDesktop.service";
+        const queueCommand = "systemctl --user restart --no-block patchy-desktop.service";
         control.failCommand = queueCommand;
         expect((yield* inside.restart.pipe(Effect.flip))._tag).toBe("BootServiceCommandError");
         expect(markersAtStop).toEqual([true]);
@@ -1467,9 +1467,9 @@ process.disconnect();
         expect(commands).toEqual([
           "systemctl --user daemon-reload",
           `/bin/sh -c ${RESTORE_OOMD_WATCH_SCRIPT}`,
-          "systemctl --user enable patchyDesktop.service",
-          "systemctl --user reset-failed patchyDesktop.service",
-          "systemctl --user restart --no-block patchyDesktop.service",
+          "systemctl --user enable patchy-desktop.service",
+          "systemctl --user reset-failed patchy-desktop.service",
+          "systemctl --user restart --no-block patchy-desktop.service",
         ]);
         expect(outcome).toBe("queued");
         expect(markersAtStop).toEqual([true, true, true]);
@@ -1513,10 +1513,10 @@ process.disconnect();
           (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
         ),
       ).toEqual([
-        "systemctl --user stop patchyDesktop.service",
+        "systemctl --user stop patchy-desktop.service",
         "systemctl --user daemon-reload",
-        "systemctl --user reset-failed patchyDesktop.service",
-        "systemctl --user restart patchyDesktop.service",
+        "systemctl --user reset-failed patchy-desktop.service",
+        "systemctl --user restart patchy-desktop.service",
       ]);
     }),
   );
@@ -1548,9 +1548,9 @@ process.disconnect();
             (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
           ),
         ).toEqual([
-          "systemctl --user stop patchyDesktop.service",
-          "systemctl --user reset-failed patchyDesktop.service",
-          "systemctl --user restart patchyDesktop.service",
+          "systemctl --user stop patchy-desktop.service",
+          "systemctl --user reset-failed patchy-desktop.service",
+          "systemctl --user restart patchy-desktop.service",
         ]);
       }
     }),

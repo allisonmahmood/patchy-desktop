@@ -327,7 +327,7 @@ function Surface({
   );
 }
 
-const NEW_FILE = `const { workflow, step, agent, ask, stop } = Patchy;
+const NEW_FILE = `const { workflow, step, agent, ask, stop } = PatchyDesktop;
 
 workflow(
   "my-workflow",

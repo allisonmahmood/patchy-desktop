@@ -10,14 +10,14 @@ const parse = (url: string) => definition.parseChangeRequestUrl(new URL(url));
 
 describe("GitLab change request URLs", () => {
   it("reads a merge request on any host, nested groups and all", () => {
-    expect(
-      parse("https://gitlab.com/patchy-desktop/platform/patchy-desktop/-/merge_requests/42"),
-    ).toEqual({
-      host: "gitlab.com",
-      repository: "patchy-desktop/platform/patchy-desktop",
-      number: 42,
-      repositoryUrl: "https://gitlab.com/patchy-desktop/platform/patchy-desktop",
-    });
+    expect(parse("https://gitlab.com/example/platform/patchy-desktop/-/merge_requests/42")).toEqual(
+      {
+        host: "gitlab.com",
+        repository: "example/platform/patchy-desktop",
+        number: 42,
+        repositoryUrl: "https://gitlab.com/example/platform/patchy-desktop",
+      },
+    );
     expect(parse("https://code.acme.test/team/project/-/merge_requests/9")).toMatchObject({
       host: "code.acme.test",
       repository: "team/project",

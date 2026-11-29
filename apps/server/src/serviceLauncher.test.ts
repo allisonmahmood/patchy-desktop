@@ -453,9 +453,9 @@ setInterval(() => {}, 1_000);
             "PATCHY_DESKTOP_HOME=/bad",
             "patchy_desktop_home=/bad",
             "PATCHY_DESKTOP_BOOT_SERVICE_UNIT=bad",
-            "pd_boot_service_unit=bad",
+            "patchy_desktop_boot_service_unit=bad",
             "PATCHY_DESKTOP_SERVICE_LAUNCHER_CONTEXT=bad",
-            "pd_service_launcher_context=bad",
+            "patchy_desktop_service_launcher_context=bad",
           ].join("\n"),
         );
         assert.deepEqual(yield* Effect.promise(() => readServiceEnvironment(root, inherited)), {

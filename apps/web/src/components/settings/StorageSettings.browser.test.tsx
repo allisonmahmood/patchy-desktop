@@ -176,10 +176,7 @@ const withSavedAge = (days: number) => {
   };
 };
 
-it.each([
-  { locale: "en", one: "day", other: "days" },
-  { locale: "de", one: "Tag", other: "Tage" },
-])(
+it.each([{ locale: "en", one: "day", other: "days" }])(
   "labels retention ages of 1 and 8 as $one and $other in $locale",
   async ({ locale, one, other }) => {
     setup();

@@ -845,9 +845,9 @@ it.live("resolves a path inside a git worktree of the project's repository to th
       prefix: "patchy-desktop-thread-worktree-",
     });
     const repo = path.join(root, "sample");
-    const worktree = path.join(root, "worktrees", "sample", "patchy-desktop-8ff64c24");
+    const worktree = path.join(root, "worktrees", "sample", "patchy-8ff64c24");
     const feature = path.join(root, "wt", "feature");
-    const featureWorktree = path.join(root, "worktrees", "feature", "patchy-desktop-1a2b3c4d");
+    const featureWorktree = path.join(root, "worktrees", "feature", "patchy-1a2b3c4d");
     yield* fileSystem.makeDirectory(path.join(repo, "pkg"), { recursive: true });
     yield* fileSystem.writeFileString(path.join(repo, "pkg", "index.ts"), "export {};\n");
     yield* git(repo, ["init", "--quiet", "-b", "main"]);

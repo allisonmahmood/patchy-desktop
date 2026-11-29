@@ -709,7 +709,7 @@ describe("OtlpHeadersFromString", () => {
     },
     {
       name: "ignores whitespace around separators",
-      input: "authorization=Basic%20abc%3D%3D, x-tenant = patchyDesktop ,",
+      input: "authorization=Basic%20abc%3D%3D, x-tenant = patchy-desktop ,",
       expected: { authorization: "Basic abc==", "x-tenant": "patchy-desktop" },
     },
     {

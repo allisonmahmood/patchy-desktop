@@ -110,7 +110,7 @@ function tool(
 const PATCHY_DESKTOP_MCP_SERVER_ALIASES = new Set([
   "patchy-desktop",
   "patchy_desktop",
-  "patchy-desktop",
+  "patchydesktop",
   "patchy-desktop-direct",
   "patchy_desktop_direct",
 ]);
@@ -484,7 +484,7 @@ function parsePatchyDesktopMcpToolName(value: string): string | null {
   }
 
   const namespaceMatch =
-    /^(?<server>patchy[-_]desktop[-_]direct|patchy-desktop|patchy_desktop|patchyDesktop)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
+    /^(?<server>patchy[-_]desktop[-_]direct|patchy-desktop|patchy_desktop|patchydesktop)(?:[.:/]|\s*·\s*)(?<tool>.+)$/i.exec(
       label,
     );
   if (namespaceMatch?.groups) {

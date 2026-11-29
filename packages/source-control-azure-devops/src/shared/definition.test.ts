@@ -142,12 +142,12 @@ describe("Azure DevOps repository keys", () => {
 
   it("gives a repository the same key over SSH as over HTTPS", () => {
     for (const remote of [
-      "git@ssh.dev.azure.com:v3/PatchyDesktopTools/Platform/PatchyDesktop",
-      "ssh://git@ssh.dev.azure.com:22/v3/PatchyDesktopTools/Platform/PatchyDesktop",
-      "https://PatchyDesktopTools@dev.azure.com/PatchyDesktopTools/Platform/_git/PatchyDesktop",
+      "git@ssh.dev.azure.com:v3/Example/Platform/Patchy-Desktop",
+      "ssh://git@ssh.dev.azure.com:22/v3/Example/Platform/Patchy-Desktop",
+      "https://Example@dev.azure.com/Example/Platform/_git/Patchy-Desktop",
     ]) {
       expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
-        "dev.azure.com/patchy-desktop/platform/_git/patchy-desktop",
+        "dev.azure.com/example/platform/_git/patchy-desktop",
       );
     }
   });
@@ -225,11 +225,11 @@ describe("Azure DevOps repository keys", () => {
 
   it("keeps the organization in the host for the legacy visualstudio.com remotes", () => {
     for (const remote of [
-      "PatchyDesktopTools@vs-ssh.visualstudio.com:v3/PatchyDesktopTools/Platform/PatchyDesktop",
-      "https://PatchyDesktopTools.visualstudio.com/Platform/_git/PatchyDesktop",
+      "Example@vs-ssh.visualstudio.com:v3/Example/Platform/Patchy-Desktop",
+      "https://Example.visualstudio.com/Platform/_git/Patchy-Desktop",
     ]) {
       expect(registry.repositoryKeyFromRemote(remote), remote).toBe(
-        "patchy-desktop.visualstudio.com/platform/_git/patchy-desktop",
+        "example.visualstudio.com/platform/_git/patchy-desktop",
       );
     }
   });

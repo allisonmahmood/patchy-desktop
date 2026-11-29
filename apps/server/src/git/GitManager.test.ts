@@ -3355,7 +3355,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         yield* runGit(repoDir, ["checkout", "-b", "feature/from-dev", "origin/dev"]);
         yield* runGit(repoDir, [
           "config",
-          "branch.feature/from-dev.patchyDesktop-merge-base",
+          "branch.feature/from-dev.patchy-desktop-merge-base",
           "dev",
         ]);
 
@@ -6986,7 +6986,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           "keep me\n",
         );
         expect(
-          (yield* runGit(repoDir, ["config", "branch.feature/pr-safe.patchyDesktop-pull-request"]))
+          (yield* runGit(repoDir, ["config", "branch.feature/pr-safe.patchy-desktop-pull-request"]))
             .stdout,
         ).toBe("https://github.com/example/codething-mvp/pull/91\n");
       }),

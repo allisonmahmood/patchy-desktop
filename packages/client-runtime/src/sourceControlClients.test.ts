@@ -14,7 +14,7 @@ const kindOf = (url: string) => sourceControlClients.parseChangeRequestUrl(url)?
 
 describe("sourceControlClients.parseChangeRequestUrl", () => {
   it("reads a GitHub pull request, lower-casing the repository", () => {
-    expect(parse("https://github.com/example/patchy-desktop/pull/123")).toEqual({
+    expect(parse("https://github.com/Example/Patchy-Desktop/pull/123")).toEqual({
       host: "github.com",
       repository: "example/patchy-desktop",
       number: 123,
@@ -23,7 +23,7 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
 
   it("reads a GitCafe pull request at its canonical /pull/ path and the older /pulls/ path", () => {
     for (const path of ["pull", "pulls"]) {
-      const url = `https://git.cafe/Example/PatchyDesktop/${path}/23897`;
+      const url = `https://git.cafe/Example/Patchy-Desktop/${path}/23897`;
       expect(parse(url), path).toEqual({
         host: "git.cafe",
         repository: "example/patchy-desktop",
@@ -96,13 +96,13 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
   });
 
   it("reads a GitLab merge request on any host, nested groups and all", () => {
-    expect(
-      parse("https://gitlab.com/patchy-desktop/platform/patchy-desktop/-/merge_requests/42"),
-    ).toEqual({
-      host: "gitlab.com",
-      repository: "patchy-desktop/platform/patchy-desktop",
-      number: 42,
-    });
+    expect(parse("https://gitlab.com/example/platform/patchy-desktop/-/merge_requests/42")).toEqual(
+      {
+        host: "gitlab.com",
+        repository: "example/platform/patchy-desktop",
+        number: 42,
+      },
+    );
     expect(parse("https://code.acme.test/team/project/-/merge_requests/9")).toEqual({
       host: "code.acme.test",
       repository: "team/project",
@@ -215,7 +215,7 @@ describe("sourceControlClients.isSameChangeRequest", () => {
     expect(
       sourceControlClients.isSameChangeRequest(
         linked,
-        "https://github.com/Example/PatchyDesktop/pull/42/files",
+        "https://github.com/Example/Patchy-Desktop/pull/42/files",
       ),
     ).toBe(true);
   });
@@ -322,19 +322,19 @@ describe("sourceControlClients.recognizeRemote", () => {
 describe("sourceControlClients repository keys", () => {
   // Persisted as `repositoryIdentity.canonicalKey` and in thread pull request keys.
   it.each([
-    ["git@github.com:example/patchy-desktop.git", "github.com/example/patchy-desktop"],
+    ["git@github.com:Example/Patchy-Desktop.git", "github.com/example/patchy-desktop"],
     ["ssh://git@gitlab.company.com:2222/team/project.git", "gitlab.company.com/team/project"],
     [
-      "git@ssh.dev.azure.com:v3/PatchyDesktopTools/Platform/PatchyDesktop",
-      "dev.azure.com/patchy-desktop/platform/_git/patchy-desktop",
+      "git@ssh.dev.azure.com:v3/Example/Platform/Patchy-Desktop",
+      "dev.azure.com/example/platform/_git/patchy-desktop",
     ],
     [
-      "PatchyDesktopTools@vs-ssh.visualstudio.com:v3/PatchyDesktopTools/Platform/PatchyDesktop",
-      "patchy-desktop.visualstudio.com/platform/_git/patchy-desktop",
+      "Example@vs-ssh.visualstudio.com:v3/Example/Platform/Patchy-Desktop",
+      "example.visualstudio.com/platform/_git/patchy-desktop",
     ],
     [
-      "https://PatchyDesktopTools.visualstudio.com/DefaultCollection/Platform/_git/PatchyDesktop",
-      "patchy-desktop.visualstudio.com/defaultcollection/platform/_git/patchy-desktop",
+      "https://Example.visualstudio.com/DefaultCollection/Platform/_git/Patchy-Desktop",
+      "example.visualstudio.com/defaultcollection/platform/_git/patchy-desktop",
     ],
     ["git@ssh.dev.azure.com:v3/o/p", "ssh.dev.azure.com/v3/o/p"],
     ["ssh.dev.azure.com/v3/o/p/r", "ssh.dev.azure.com/v3/o/p/r"],

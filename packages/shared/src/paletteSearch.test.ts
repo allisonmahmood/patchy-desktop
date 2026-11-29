@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { WORKTREE_BRANCH_PREFIX } from "./git.ts";
-
 import {
   findSearchTokenRanges,
   foldSearchQuery,
@@ -205,42 +203,42 @@ describe("scoreThreadSearch", () => {
   it("finds a branch pasted with the app's worktree prefix", () => {
     const subject = thread("Cmd+K search", { branch: "patchy/cmdk-search-v2" });
     expect(
-      scoreThreadSearch(foldSearchQuery("patchy-desktop/cmdk-search-v2"), subject, NOW),
+      scoreThreadSearch(foldSearchQuery("patchy/cmdk-search-v2"), subject, NOW),
     ).not.toBeNull();
-    expect(scoreThreadSearch(foldSearchQuery("patchy-desktop/cmdk"), subject, NOW)).not.toBeNull();
+    expect(scoreThreadSearch(foldSearchQuery("patchy/cmdk"), subject, NOW)).not.toBeNull();
   });
 
   it("ranks a title holding the words above the app's own branch prefix and project name", () => {
     const busy = { activityAt: NOW, opens: { openedAt: NOW, score: 6, picks: [] } };
     expect(
-      rankTitles("patchy-desktop connect", [
+      rankTitles("patchy connect", [
         thread("Diagnose Connect provisioning failures", {
           ...busy,
-          branch: `${WORKTREE_BRANCH_PREFIX}/diagnose-connect`,
-          projectTitle: "patchy-desktop",
+          branch: "patchy/diagnose-connect",
+          projectTitle: "patchydesktop",
         }),
-        thread("Remote access Tunnel Lifecycle Review", { projectTitle: "patchy-desktop" }),
+        thread("Patchy Connect Tunnel Lifecycle Review", { projectTitle: "patchydesktop" }),
       ])[0],
-    ).toBe("Remote access Tunnel Lifecycle Review");
+    ).toBe("Patchy Connect Tunnel Lifecycle Review");
     expect(
-      rankTitles("patchy-desktop", [
+      rankTitles("patchydesktop", [
         thread("Fix sidebar lag", {
           ...busy,
-          projectTitle: "patchy-desktop",
-          branch: "patchy-desktop/sidebar",
+          projectTitle: "patchydesktop",
+          branch: "patchydesktop/sidebar",
         }),
-        thread("Patchy vs Gemini Token Volume", { projectTitle: "slophouse" }),
+        thread("Patchy Desktop vs Gemini Token Volume", { projectTitle: "slophouse" }),
       ])[0],
-    ).toBe("Patchy vs Gemini Token Volume");
+    ).toBe("Patchy Desktop vs Gemini Token Volume");
   });
 
   it("matches pull request numbers, branches, and projects with every token somewhere", () => {
     const subject = thread("Trim model lists", {
       branch: "patchy/trim-mcp-models",
-      projectTitle: "patchy-desktop",
+      projectTitle: "patchydesktop",
       pullRequests: [{ number: 22889, title: "Smaller MCP payloads" }],
     });
-    for (const query of ["#22889", "22889", "trim mcp", "payloads patchy-desktop", "models trim"]) {
+    for (const query of ["#22889", "22889", "trim mcp", "payloads patchydesktop", "models trim"]) {
       expect(scoreThreadSearch(foldSearchQuery(query), subject, NOW), query).not.toBeNull();
     }
     expect(scoreThreadSearch("trim lakebed", subject, NOW)).toBeNull();
@@ -257,9 +255,9 @@ describe("scoreThreadSearch", () => {
       [],
     );
     // Words with digits still forgive one.
-    expect(
-      rankTitles("patchy-desktpo", [thread("patchy-desktop perf audit"), thread("Other")]),
-    ).toEqual(["patchy-desktop perf audit"]);
+    expect(rankTitles("pd3coed", [thread("pd3code perf audit"), thread("Other")])).toEqual([
+      "pd3code perf audit",
+    ]);
     expect(rankTitles("oath2", [thread("Fix oauth2 redirect")])).toEqual(["Fix oauth2 redirect"]);
     // A typo beats a mid-word accident: "ilde" is "idle", not the middle of "Builder".
     expect(
@@ -331,7 +329,7 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
 
   it("says which field matched when the title does not", () => {
     const subject = thread("Trim model lists", {
-      branch: `${WORKTREE_BRANCH_PREFIX}/cleanup-payloads`,
+      branch: "patchy/cleanup-payloads",
       pullRequests: [{ number: 22889, title: "Smaller MCP payloads" }],
     });
     for (const query of ["#22889", "pr 22889", "pr22889", "pull request #22889"]) {
@@ -350,16 +348,12 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
       ranges: [{ start: 0, end: 7 }],
     });
     expect(scoreThreadSearch("trim", subject, NOW)?.explain?.()).toBeUndefined();
-    // Nor is it in the flat patchy-desktop-<hex> form used when a `patchy-desktop` branch blocks nested refs.
-    const flat = thread("Add search", { branch: `${WORKTREE_BRANCH_PREFIX}-abcd1234` });
-    expect(scoreThreadSearch(WORKTREE_BRANCH_PREFIX, flat, NOW)).toBeNull();
-    expect(scoreThreadSearch(`${WORKTREE_BRANCH_PREFIX} connect`, flat, NOW)).toBeNull();
+    // Nor is it in the flat patchy-<hex> form used when a `patchy` branch blocks nested refs.
+    const flat = thread("Add search", { branch: "patchy-abcd1234" });
+    expect(scoreThreadSearch("patchy", flat, NOW)).toBeNull();
+    expect(scoreThreadSearch("patchy connect", flat, NOW)).toBeNull();
     expect(scoreThreadSearch("abcd1234", flat, NOW)).not.toBeNull();
-    for (const query of [
-      `${WORKTREE_BRANCH_PREFIX}-abcd`,
-      `${WORKTREE_BRANCH_PREFIX}-abcd1234 connect`,
-      `connect ${WORKTREE_BRANCH_PREFIX}-abcd1234`,
-    ]) {
+    for (const query of ["patchy-abcd", "patchy-abcd1234 connect", "connect patchy-abcd1234"]) {
       expect(scoreThreadSearch(query, { ...flat, projectTitle: "connect" }, NOW)).not.toBeNull();
     }
   });
@@ -389,7 +383,9 @@ describe("scoreThreadSearch beyond Latin text and titles", () => {
     // Short words before a mere prefix are a coincidence.
     expect(rankTitles("inth", [thread("Show skill names in thread overview")])).toEqual([]);
     expect(rankTitles("tos", [thread("Move Client State to Server")])).toEqual([]);
-    expect(rankTitles("patc", [thread("Patchy vs Gemini")])).toEqual(["Patchy vs Gemini"]);
+    expect(rankTitles("patc", [thread("Patchy Desktop vs Gemini")])).toEqual([
+      "Patchy Desktop vs Gemini",
+    ]);
     expect(rankTitles('"sidebar lag"', [thread("Fix sidebar lag")])).toEqual(["Fix sidebar lag"]);
     // A pasted query with a separate accent mark matches the composed title.
     expect(rankTitles("cafe\u0301", [thread("Café menu")])).toEqual(["Café menu"]);
@@ -526,16 +522,16 @@ describe("scoreThreadSearch with heavy use and loose input", () => {
         {
           number: 22889,
           references: [
-            "example/patchy-desktop#22889",
-            "https://github.com/example/patchy-desktop/pull/22889",
+            "example/patchydesktop#22889",
+            "https://github.com/example/patchydesktop/pull/22889",
           ],
         },
       ],
     });
     for (const query of [
-      "patchy-desktop#22889",
-      "github.com/example/patchy-desktop/pull/22889",
-      "https://github.com/example/patchy-desktop/pull/22889/files",
+      "patchydesktop#22889",
+      "github.com/example/patchydesktop/pull/22889",
+      "https://github.com/example/patchydesktop/pull/22889/files",
       "5fe6f59c",
       "beebox",
     ]) {
@@ -543,7 +539,7 @@ describe("scoreThreadSearch with heavy use and loose input", () => {
     }
     expect(scoreThreadSearch("github.com", subject, NOW)).toBeNull();
     // A number is never cut short.
-    for (const query of ["github.com/example/patchy-desktop/pull/2288", "patchy-desktop#2288"]) {
+    for (const query of ["github.com/example/patchydesktop/pull/2288", "patchydesktop#2288"]) {
       expect(scoreThreadSearch(foldSearchQuery(query), subject, NOW), query).toBeNull();
     }
   });

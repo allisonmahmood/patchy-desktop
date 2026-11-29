@@ -460,7 +460,7 @@ describe("chain selection and badge state", () => {
 describe("threadSearchPullRequests", () => {
   const branchPullRequest = {
     projectId: ProjectId.make("project"),
-    repository: "Example/PatchyDesktop",
+    repository: "Example/Patchy-Desktop",
     number: 42,
     url: "https://github.com/example/patchy-desktop/pull/42",
   };

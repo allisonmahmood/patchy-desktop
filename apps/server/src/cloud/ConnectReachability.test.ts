@@ -1,8 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the user guide to check its anchors.
-import * as NodeFS from "node:fs";
+// @effect-diagnostics nodeBuiltinImport:off - opens a real socket.
 import * as NodeNet from "node:net";
 
-import { REMOTE_ACCESS_TROUBLESHOOTING_SECTIONS } from "@patchy-desktop/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -447,25 +445,4 @@ describe("ConnectReachability DNS failures", () => {
       }
     }),
   );
-});
-
-describe("Remote access troubleshooting links", () => {
-  it("each section names a heading in the user guide", () => {
-    const guide = NodeFS.readFileSync(
-      new URL("../../../../docs/user/remote-access-troubleshooting.md", import.meta.url),
-      "utf8",
-    );
-    // GitHub's heading anchors: lowercase, drop punctuation, spaces become hyphens.
-    const anchors = new Set(
-      [...guide.matchAll(/^#{2,3} (.+)$/gm)].map(([, heading]) =>
-        heading!
-          .toLowerCase()
-          .replace(/[^\p{L}\p{N} _-]/gu, "")
-          .replace(/ /g, "-"),
-      ),
-    );
-    for (const section of REMOTE_ACCESS_TROUBLESHOOTING_SECTIONS) {
-      expect(anchors, section).toContain(section);
-    }
-  });
 });

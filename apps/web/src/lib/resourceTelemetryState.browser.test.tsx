@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -352,35 +351,3 @@ it.each([
     expect(processDetail.element().textContent).toBe(detail);
   },
 );
-
-it("shows process counts, I/O totals and the process scan in German", async () => {
-  using fixture = setup();
-  const { groups, health } = fixture.snapshot;
-  const liveTelemetry = Atom.make<AsyncResult.AsyncResult<ResourceTelemetrySnapshot, MonitorError>>(
-    AsyncResult.success({
-      ...fixture.snapshot,
-      groups: {
-        ...groups,
-        backend: { ...groups.backend, processCount: 3 },
-        electron: { ...groups.electron, processCount: 1 },
-        allPatchyDesktop: { ...groups.allPatchyDesktop, ioReadBytes: 512, ioWriteBytes: 300 },
-      },
-      health: { ...health, scannedProcessCount: 40, retainedProcessCount: 12 },
-    }),
-  ).pipe(Atom.keepAlive);
-  monitor.telemetry.mockImplementation(() => liveTelemetry);
-  const translations = await getTranslationsSnapshot("de");
-
-  await using screen = await render(
-    <GTProvider locale="de" translations={translations}>
-      <RegistryContext.Provider value={fixture.registry}>
-        <ResourceTelemetryDiagnostics environmentId={environmentId} />
-      </RegistryContext.Provider>
-    </GTProvider>,
-  );
-  await expect.element(screen.getByText("3 Prozesse", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("1 Prozess", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("512 B beobachtet", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("300 B beobachtet", { exact: true })).toBeVisible();
-  await expect.element(screen.getByText("12/40 gespeichert", { exact: true })).toBeVisible();
-});

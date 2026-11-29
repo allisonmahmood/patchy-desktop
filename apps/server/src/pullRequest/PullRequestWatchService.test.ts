@@ -35,11 +35,11 @@ function makeProject(
     locator: {
       source: "git-remote",
       remoteName: "origin",
-      remoteUrl: "git@github.com:example/patchy-desktop.git",
+      remoteUrl: "git@github.com:Example/Patchy-Desktop.git",
     },
     provider: SourceControlProviderKind.make("github"),
-    displayName: "example/patchy-desktop",
-    owner: "PatchyDesktopTools",
+    displayName: "Example/Patchy-Desktop",
+    owner: "Example",
     name: "PatchyDesktop",
   },
 ): OrchestrationProjectShell {

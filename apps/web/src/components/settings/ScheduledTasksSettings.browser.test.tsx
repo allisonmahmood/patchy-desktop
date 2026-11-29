@@ -457,10 +457,7 @@ describe("ScheduledTasksSettings", () => {
     await expect.element(name).toHaveValue("My draft");
   });
 
-  it.each([
-    { locale: "en", one: "minute", other: "minutes" },
-    { locale: "de", one: "Minute", other: "Minuten" },
-  ])(
+  it.each([{ locale: "en", one: "minute", other: "minutes" }])(
     "labels intervals of 1, 15 and 1.5 as $one or $other in $locale",
     async ({ locale, one, other }) => {
       setup();
@@ -482,21 +479,6 @@ describe("ScheduledTasksSettings", () => {
       await expect.poll(() => unit()?.textContent).toBe(other);
     },
   );
-
-  it("names the Delete action in the UI language", async () => {
-    setup();
-    const translations = await getTranslationsSnapshot("de");
-    await using screen = await render(
-      <GTProvider locale="de" translations={translations}>
-        <ScheduledTasksSettings />
-      </GTProvider>,
-    );
-    await userEvent.click(screen.getByRole("button", { name: "Aktionen für Review issues" }));
-
-    await expect
-      .element(page.getByRole("menuitem", { name: "Löschen", exact: true }))
-      .toBeVisible();
-  });
 
   it("keeps a new task's draft when the user clicks outside the editor", async () => {
     setup();

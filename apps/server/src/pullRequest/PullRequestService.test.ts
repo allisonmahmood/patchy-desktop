@@ -1268,7 +1268,7 @@ it.effect("reads a repository once when several worktrees share it", () =>
           id: "p2",
           title: "patchy-desktop worktree",
           workspaceRoot: "/b",
-          repository: "Example/PatchyDesktop",
+          repository: "Example/Patchy-Desktop",
         }),
       ],
       providers: [
