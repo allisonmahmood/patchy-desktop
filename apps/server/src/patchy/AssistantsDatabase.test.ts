@@ -1,11 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off - builds and inspects real database files on disk.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeSqlite from "node:sqlite";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 
@@ -33,7 +36,33 @@ const open = (filename: string) =>
       userVersion: header?.user_version,
       tables: tables.map(({ name }) => name),
     };
-  }).pipe(Effect.provide(AssistantsDatabase.layerFromPath(filename)));
+  }).pipe(
+    Effect.provide(
+      AssistantsDatabase.layerFromPath(filename).pipe(Layer.provide(NodeServices.layer)),
+    ),
+  );
+
+// The database file and its sidecars, byte for byte.
+const snapshot = (filename: string) =>
+  ["", "-wal", "-shm"].map((suffix) =>
+    NodeFS.existsSync(filename + suffix)
+      ? NodeCrypto.createHash("sha256")
+          .update(NodeFS.readFileSync(filename + suffix))
+          .digest("hex")
+      : "absent",
+  );
+
+// Another process writes in WAL mode and dies before it closes, leaving its WAL behind.
+const writeAndCrash = (filename: string, statements: string) => {
+  const script = `
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;");
+    db.exec(process.argv[2]);
+    process.kill(process.pid, "SIGKILL");
+  `;
+  NodeChildProcess.spawnSync(process.execPath, ["-e", script, filename, statements]);
+};
 
 it.effect("creates the database on a fresh home with its own ledger and nothing else", () =>
   withTempDatabase((filename) =>
@@ -58,25 +87,60 @@ it.effect("reopens an existing database without running anything again", () =>
   ),
 );
 
-it.effect("refuses a database a newer build migrated, and leaves it as it was", () =>
+it.effect("refuses a newer build's ledger without touching the file or a leftover WAL", () =>
   withTempDatabase((filename) =>
     Effect.gen(function* () {
       yield* open(filename);
-      const db = new NodeSqlite.DatabaseSync(filename);
-      db.exec(
-        "INSERT INTO assistants_migrations (migration_id, name) VALUES (2, 'FromANewerBuild')",
+      writeAndCrash(
+        filename,
+        "INSERT INTO assistants_migrations (migration_id, name) VALUES (2, 'FromANewerBuild'); PRAGMA user_version = 2;",
       );
-      db.close();
+      const before = snapshot(filename);
+      assert.notEqual(before[1], "absent");
 
       const failure = yield* Effect.flip(open(filename));
       assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseTooNewError);
       assert.deepEqual(failure.unknownMigrations, ["2_FromANewerBuild"]);
+      assert.equal(failure.schemaVersion, 2);
       assert.include(failure.message, filename);
+      assert.deepEqual(snapshot(filename), before);
+    }),
+  ),
+);
 
-      const after = new NodeSqlite.DatabaseSync(filename, { readOnly: true });
-      const rows = after.prepare("SELECT migration_id FROM assistants_migrations").all();
-      after.close();
-      assert.equal(rows.length, 2);
+it.effect("refuses a newer schema version even when the ledger is missing or empty", () =>
+  Effect.forEach(
+    [
+      "PRAGMA user_version = 3; CREATE TABLE newer (id INTEGER);",
+      "CREATE TABLE assistants_migrations (migration_id integer PRIMARY KEY NOT NULL, created_at datetime NOT NULL DEFAULT current_timestamp, name VARCHAR(255) NOT NULL); PRAGMA user_version = 3;",
+    ],
+    (statements) =>
+      withTempDatabase((filename) =>
+        Effect.gen(function* () {
+          writeAndCrash(filename, statements);
+          const before = snapshot(filename);
+
+          const failure = yield* Effect.flip(open(filename));
+          assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseTooNewError);
+          assert.equal(failure.schemaVersion, 3);
+          assert.deepEqual(failure.unknownMigrations, []);
+          assert.deepEqual(snapshot(filename), before);
+        }),
+      ),
+  ),
+);
+
+it.effect("names the file and the way out when it isn't a database", () =>
+  withTempDatabase((filename) =>
+    Effect.gen(function* () {
+      NodeFS.writeFileSync(filename, "not a database\n".repeat(400));
+      const before = snapshot(filename);
+
+      const failure = yield* Effect.flip(open(filename));
+      assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseUnreadableError);
+      assert.include(failure.message, filename);
+      assert.include(failure.message, "move that file");
+      assert.deepEqual(snapshot(filename), before);
     }),
   ),
 );
