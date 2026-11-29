@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -20,6 +21,9 @@ export const ASSISTANTS_DATABASE_FILE = "assistants.sqlite";
 // Named apart from the base's ledger so nothing mistakes one file for the other.
 const LEDGER_TABLE = "assistants_migrations";
 
+// A private folder beside the database, for the copy the check reads; it never outlives a start.
+export const CHECK_DIR = "assistants-check";
+
 // Append only: a shipped migration's id and name never change. Each migration ends by setting
 // `user_version` to its own id, so the file states its schema version to anyone without the ledger.
 const migrations = [
@@ -35,8 +39,7 @@ const migrations = [
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));
 
-const startFresh =
-  "To start fresh, quit Patchy, move that file and any -wal and -shm files next to it out of the folder, and start Patchy again.";
+const startFresh = `To start fresh, quit Patchy, then move ${ASSISTANTS_DATABASE_FILE} and any ${ASSISTANTS_DATABASE_FILE}-wal and ${ASSISTANTS_DATABASE_FILE}-shm beside it out of the folder, and start Patchy again.`;
 
 export class AssistantsDatabaseTooNewError extends Schema.TaggedError<AssistantsDatabaseTooNewError>()(
   "AssistantsDatabaseTooNewError",
@@ -45,6 +48,7 @@ export class AssistantsDatabaseTooNewError extends Schema.TaggedError<Assistants
     schemaVersion: Schema.Number,
     unknownMigrations: Schema.Array(Schema.String),
     latestKnown: Schema.Number,
+    untouched: Schema.Boolean,
   },
 ) {
   override get message(): string {
@@ -52,7 +56,7 @@ export class AssistantsDatabaseTooNewError extends Schema.TaggedError<Assistants
       this.unknownMigrations.length === 0
         ? ""
         : `, migrations ${this.unknownMigrations.join(", ")}`;
-    return `A newer version of Patchy wrote the database at ${this.path} (schema version ${this.schemaVersion}${migrations}; this version knows up to ${this.latestKnown}), so Patchy cannot start. Start the newer version again. ${startFresh} The file was not changed.`;
+    return `A newer version of Patchy wrote the database at ${this.path} (schema version ${this.schemaVersion}${migrations}; this version knows up to ${this.latestKnown}), so Patchy cannot start. Start the newer version again. ${startFresh}${this.untouched ? " The file was not changed." : ""}`;
   }
 }
 
@@ -62,6 +66,25 @@ export class AssistantsDatabaseUnreadableError extends Schema.TaggedError<Assist
 ) {
   override get message(): string {
     return `Patchy cannot read its database at ${this.path}: it is damaged or is not a SQLite database, so Patchy cannot start. ${startFresh}`;
+  }
+}
+
+export class AssistantsDatabaseOrphanedWalError extends Schema.TaggedError<AssistantsDatabaseOrphanedWalError>()(
+  "AssistantsDatabaseOrphanedWalError",
+  { path: Schema.String, walPath: Schema.String },
+) {
+  override get message(): string {
+    return `Patchy found ${this.walPath} but not the database it belongs to, ${this.path}, so Patchy cannot start: starting would discard that file, which can hold saved data. If you moved ${ASSISTANTS_DATABASE_FILE} aside, quit Patchy and put it back beside the -wal file. To start fresh instead, quit Patchy, then move ${ASSISTANTS_DATABASE_FILE}-wal and any ${ASSISTANTS_DATABASE_FILE}-shm beside it out of the folder, and start Patchy again.`;
+  }
+}
+
+export class AssistantsDatabaseCheckFailedError extends Schema.TaggedError<AssistantsDatabaseCheckFailedError>()(
+  "AssistantsDatabaseCheckFailedError",
+  { path: Schema.String, checkDir: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    const reason = Predicate.isError(this.cause) ? this.cause.message : String(this.cause);
+    return `Patchy could not check its database at ${this.path} before opening it, because it could not make or read a copy of it in ${this.checkDir} (${reason}), so Patchy cannot start. The database itself may be fine: don't move it. Free some disk space, or make sure Patchy can write to that folder, then start Patchy again.`;
   }
 }
 
@@ -82,61 +105,111 @@ const openClient = (filename: string, readonly: boolean) =>
     }),
   ).pipe(Effect.map((context) => Context.get(context, SqlClient.SqlClient)));
 
-// What an existing file says about its schema. SQLite writes the -shm index even on a read-only
-// open, and a read-write close checkpoints a leftover WAL into the file, so this reads a copy.
-const inspect = Effect.fn("AssistantsDatabase.inspect")(
-  function* (filename: string) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const copy = path.join(yield* fs.makeTempDirectoryScoped(), ASSISTANTS_DATABASE_FILE);
-    yield* fs.copyFile(filename, copy);
-    if (yield* fs.exists(`${filename}-wal`)) yield* fs.copyFile(`${filename}-wal`, `${copy}-wal`);
-    const sql = yield* openClient(copy, true);
-    const [header] = yield* sql<{ readonly user_version: number }>`PRAGMA user_version`;
-    const ledger = yield* sql`
-      SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ${LEDGER_TABLE}
-    `;
-    const recorded =
-      ledger.length === 0
-        ? []
-        : yield* sql<{
-            readonly migration_id: number;
-            readonly name: string;
-          }>`SELECT migration_id, name FROM ${sql(LEDGER_TABLE)} ORDER BY migration_id`;
-    return {
-      schemaVersion: header?.user_version ?? 0,
-      recorded: recorded.map(({ migration_id, name }) => `${migration_id}_${name}`),
-    };
-  },
-  Effect.scoped,
-  (effect, filename) =>
-    Effect.mapError(
-      effect,
-      (cause) => new AssistantsDatabaseUnreadableError({ path: filename, cause }),
-    ),
-);
-
-// Refuses a file a newer build wrote (by its header or its ledger) before anything opens it for writing.
-const refuseNewer = Effect.fn("AssistantsDatabase.refuseNewer")(function* (filename: string) {
-  const fs = yield* FileSystem.FileSystem;
-  if (!(yield* fs.exists(filename))) return;
-  const { schemaVersion, recorded } = yield* inspect(filename);
-  const known = new Set(migrations.map(([id, name]) => `${id}_${name}`));
-  const unknownMigrations = recorded.filter((migration) => !known.has(migration));
-  if (schemaVersion > LATEST_MIGRATION_ID || unknownMigrations.length > 0) {
-    return yield* new AssistantsDatabaseTooNewError({
-      path: filename,
-      schemaVersion,
-      unknownMigrations,
-      latestKnown: LATEST_MIGRATION_ID,
-    });
+// SQLITE_CORRUPT and SQLITE_NOTADB; node:sqlite reports extended codes whose low byte is the primary code.
+const isDamaged = (error: unknown) => {
+  const seen = new Set<unknown>();
+  let cause = error;
+  while (Predicate.isObject(cause) && !seen.has(cause)) {
+    seen.add(cause);
+    if (typeof cause.errcode === "number" && [11, 26].includes(cause.errcode & 0xff)) return true;
+    cause = cause.cause;
   }
+  return false;
+};
+
+// The schema version a file states: its header, and the migrations its ledger records.
+const readSchema = Effect.fn("AssistantsDatabase.readSchema")(function* (sql: SqlClient.SqlClient) {
+  const [header] = yield* sql<{ readonly user_version: number }>`PRAGMA user_version`;
+  const ledger = yield* sql`
+    SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ${LEDGER_TABLE}
+  `;
+  const recorded =
+    ledger.length === 0
+      ? []
+      : yield* sql<{
+          readonly migration_id: number;
+          readonly name: string;
+        }>`SELECT migration_id, name FROM ${sql(LEDGER_TABLE)} ORDER BY migration_id`;
+  return {
+    schemaVersion: header?.user_version ?? 0,
+    recorded: recorded.map(({ migration_id, name }) => `${migration_id}_${name}`),
+  };
 });
 
-/** Opens and migrates the database at `filename`; the connection closes with the scope. */
-export const make = Effect.fn("AssistantsDatabase.make")(function* (filename: string) {
-  yield* refuseNewer(filename);
+const refuseIfAhead = (
+  filename: string,
+  untouched: boolean,
+  { schemaVersion, recorded }: { readonly schemaVersion: number; readonly recorded: string[] },
+) => {
+  const known = new Set(migrations.map(([id, name]) => `${id}_${name}`));
+  const unknownMigrations = recorded.filter((migration) => !known.has(migration));
+  return schemaVersion > LATEST_MIGRATION_ID || unknownMigrations.length > 0
+    ? Effect.fail(
+        new AssistantsDatabaseTooNewError({
+          path: filename,
+          schemaVersion,
+          unknownMigrations,
+          latestKnown: LATEST_MIGRATION_ID,
+          untouched,
+        }),
+      )
+    : Effect.void;
+};
+
+// Checks an existing file on a copy, so nothing is written to it: SQLite rewrites the -shm index
+// even on a read-only open, and a read-write close folds a leftover WAL into the file.
+const checkCopy = Effect.fn("AssistantsDatabase.checkCopy")(function* (filename: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const checkDir = path.join(path.dirname(filename), CHECK_DIR);
+  const copy = path.join(checkDir, ASSISTANTS_DATABASE_FILE);
+  const cannotCheck = (cause: unknown) =>
+    new AssistantsDatabaseCheckFailedError({ path: filename, checkDir, cause });
+  const removeCheckDir = fs.remove(checkDir, { recursive: true, force: true });
+
+  // A killed start can leave the folder behind; only one server runs per home.
+  yield* removeCheckDir.pipe(Effect.mapError(cannotCheck));
+  yield* fs.makeDirectory(checkDir, { mode: 0o700 }).pipe(Effect.mapError(cannotCheck));
+  yield* Effect.addFinalizer(() => Effect.ignore(removeCheckDir));
+  yield* Effect.gen(function* () {
+    yield* fs.copyFile(filename, copy);
+    if (yield* fs.exists(`${filename}-wal`)) yield* fs.copyFile(`${filename}-wal`, `${copy}-wal`);
+  }).pipe(Effect.mapError(cannotCheck));
+  const schema = yield* Effect.flatMap(openClient(copy, true), readSchema).pipe(
+    Effect.mapError((cause) =>
+      isDamaged(cause)
+        ? new AssistantsDatabaseUnreadableError({ path: filename, cause })
+        : cannotCheck(cause),
+    ),
+  );
+  yield* refuseIfAhead(filename, true, schema);
+}, Effect.scoped);
+
+/**
+ * Opens and migrates the database at `filename`; the connection closes with the scope.
+ * `betweenCheckAndOpen` runs in the gap the second look covers; tests use it to swap the file.
+ */
+export const make = Effect.fn("AssistantsDatabase.make")(function* (
+  filename: string,
+  betweenCheckAndOpen: Effect.Effect<void> = Effect.void,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  if (yield* fs.exists(filename)) {
+    yield* checkCopy(filename);
+  } else if (yield* fs.exists(`${filename}-wal`)) {
+    // Opening would make an empty database and discard the WAL, which can hold committed data.
+    return yield* new AssistantsDatabaseOrphanedWalError({
+      path: filename,
+      walPath: `${filename}-wal`,
+    });
+  }
+  // A -shm left alone only indexes a WAL that is gone and holds no data; SQLite rebuilds it.
+  yield* betweenCheckAndOpen;
+
   const sql = yield* openClient(filename, false);
+  // Second look: another process can swap the file after the check. This stops a version reset,
+  // but a refusal here may already have recovered a leftover WAL into the file.
+  yield* refuseIfAhead(filename, false, yield* readSchema(sql));
   // The base database's connection settings, minus what only its size or its CLI writers need.
   yield* sql`PRAGMA foreign_keys = ON`;
   yield* sql`PRAGMA journal_mode = WAL`;

@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -18,6 +19,9 @@ const withTempDatabase = <A, E>(use: (filename: string) => Effect.Effect<A, E>) 
     (dir) => use(NodePath.join(dir, AssistantsDatabase.ASSISTANTS_DATABASE_FILE)),
     (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
   );
+
+const checkDirOf = (filename: string) =>
+  NodePath.join(NodePath.dirname(filename), AssistantsDatabase.CHECK_DIR);
 
 // Opens the database the way the server does, and closes it again.
 const open = (filename: string) =>
@@ -64,6 +68,17 @@ const writeAndCrash = (filename: string, statements: string) => {
   NodeChildProcess.spawnSync(process.execPath, ["-e", script, filename, statements]);
 };
 
+const readLedger = (filename: string) => {
+  const db = new NodeSqlite.DatabaseSync(filename, { readOnly: true });
+  const ledger = db
+    .prepare("SELECT migration_id, name FROM assistants_migrations ORDER BY migration_id")
+    .all()
+    .map((row) => `${String(row.migration_id)}_${String(row.name)}`);
+  const header = db.prepare("PRAGMA user_version").get();
+  db.close();
+  return { ledger, userVersion: Number(header?.user_version) };
+};
+
 it.effect("creates the database on a fresh home with its own ledger and nothing else", () =>
   withTempDatabase((filename) =>
     Effect.gen(function* () {
@@ -77,12 +92,15 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
   ),
 );
 
-it.effect("reopens an existing database without running anything again", () =>
+it.effect("reopens an existing database, clearing a killed start's check folder", () =>
   withTempDatabase((filename) =>
     Effect.gen(function* () {
       const first = yield* open(filename);
+      NodeFS.mkdirSync(checkDirOf(filename));
+      NodeFS.writeFileSync(NodePath.join(checkDirOf(filename), "leftover"), "x");
       const second = yield* open(filename);
       assert.deepEqual(second, first);
+      assert.isFalse(NodeFS.existsSync(checkDirOf(filename)));
     }),
   ),
 );
@@ -102,8 +120,11 @@ it.effect("refuses a newer build's ledger without touching the file or a leftove
       assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseTooNewError);
       assert.deepEqual(failure.unknownMigrations, ["2_FromANewerBuild"]);
       assert.equal(failure.schemaVersion, 2);
+      assert.isTrue(failure.untouched);
       assert.include(failure.message, filename);
+      assert.include(failure.message, "assistants.sqlite-wal and assistants.sqlite-shm beside it");
       assert.deepEqual(snapshot(filename), before);
+      assert.isFalse(NodeFS.existsSync(checkDirOf(filename)));
     }),
   ),
 );
@@ -130,6 +151,69 @@ it.effect("refuses a newer schema version even when the ledger is missing or emp
   ),
 );
 
+it.effect("refuses a WAL whose database was moved away, and leaves it as it was", () =>
+  withTempDatabase((filename) =>
+    Effect.gen(function* () {
+      writeAndCrash(
+        filename,
+        "CREATE TABLE assistants_migrations (migration_id integer PRIMARY KEY NOT NULL, created_at datetime NOT NULL DEFAULT current_timestamp, name VARCHAR(255) NOT NULL); INSERT INTO assistants_migrations (migration_id, name) VALUES (1, 'SchemaVersion');",
+      );
+      NodeFS.renameSync(filename, `${filename}.moved`);
+      const before = snapshot(filename);
+      assert.deepEqual(
+        before.map((hash) => hash === "absent"),
+        [true, false, false],
+      );
+
+      const failure = yield* Effect.flip(open(filename));
+      assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseOrphanedWalError);
+      assert.include(failure.message, filename);
+      assert.include(failure.message, `${filename}-wal`);
+      assert.deepEqual(snapshot(filename), before);
+    }),
+  ),
+);
+
+it.effect("starts fresh beside a -shm left alone, which holds no data", () =>
+  withTempDatabase((filename) =>
+    Effect.gen(function* () {
+      NodeFS.writeFileSync(`${filename}-shm`, Buffer.alloc(32768, 0xab));
+      const opened = yield* open(filename);
+      assert.deepEqual(opened.ledger, ["1_SchemaVersion"]);
+    }),
+  ),
+);
+
+it.effect("looks again after opening, and refuses a newer file swapped in after the check", () =>
+  withTempDatabase((filename) =>
+    Effect.gen(function* () {
+      yield* open(filename);
+      const newer = `${filename}.newer`;
+      NodeFS.copyFileSync(filename, newer);
+      const db = new NodeSqlite.DatabaseSync(newer);
+      db.exec(
+        "INSERT INTO assistants_migrations (migration_id, name) VALUES (2, 'FromANewerBuild'); PRAGMA user_version = 2;",
+      );
+      db.close();
+      const swap = Effect.sync(() => NodeFS.renameSync(newer, filename));
+
+      const failure = yield* Effect.flip(
+        Effect.scoped(AssistantsDatabase.make(filename, swap)).pipe(
+          Effect.provide(NodeServices.layer),
+        ),
+      );
+      assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseTooNewError);
+      assert.isFalse(failure.untouched);
+      assert.notInclude(failure.message, "was not changed");
+      // Nothing migrated: the newer build's version and ledger are still there.
+      assert.deepEqual(readLedger(filename), {
+        ledger: ["1_SchemaVersion", "2_FromANewerBuild"],
+        userVersion: 2,
+      });
+    }),
+  ),
+);
+
 it.effect("names the file and the way out when it isn't a database", () =>
   withTempDatabase((filename) =>
     Effect.gen(function* () {
@@ -139,8 +223,31 @@ it.effect("names the file and the way out when it isn't a database", () =>
       const failure = yield* Effect.flip(open(filename));
       assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseUnreadableError);
       assert.include(failure.message, filename);
-      assert.include(failure.message, "move that file");
+      assert.include(failure.message, "quit Patchy, then move assistants.sqlite");
       assert.deepEqual(snapshot(filename), before);
+      assert.isFalse(NodeFS.existsSync(checkDirOf(filename)));
     }),
   ),
+);
+
+it.effect.skipIf(process.getuid?.() === 0)(
+  "says the check couldn't run, not that a healthy file is damaged, when it can't make the copy",
+  () =>
+    withTempDatabase((filename) =>
+      Effect.gen(function* () {
+        yield* open(filename);
+        const before = snapshot(filename);
+        const dir = NodePath.dirname(filename);
+        NodeFS.chmodSync(dir, 0o500);
+
+        const failure = yield* Effect.flip(open(filename)).pipe(
+          Effect.ensuring(Effect.sync(() => NodeFS.chmodSync(dir, 0o700))),
+        );
+        assert.instanceOf(failure, AssistantsDatabase.AssistantsDatabaseCheckFailedError);
+        assert.include(failure.message, filename);
+        assert.include(failure.message, checkDirOf(filename));
+        assert.include(failure.message, "don't move it");
+        assert.deepEqual(snapshot(filename), before);
+      }),
+    ),
 );
