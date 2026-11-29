@@ -198,6 +198,26 @@ setup is done, so the welcome page opens on a fresh home. Outside developer mode
 listed from the projects folder don't count as signs the home was used before; only conversations
 do.
 
+## Updating the base app
+
+`main` holds only renamed snapshots of the base app, one commit per update, each naming the upstream
+commit it came from and the date of the renaming rules. This branch, and every branch cut from it,
+takes a newer base by merging `main`: nothing is rebased or force-pushed, so any checkout can pull.
+
+1. **Make the base commit.** In the clone that fetches upstream, fetch and pick the commit, then run
+   `sync-base.sh <upstream commit>`. It lives beside `scrub.mjs`, the renaming script, outside this
+   repo, because both name upstream. It exports the commit to a throwaway folder, renames it, checks
+   that no upstream naming is left, typechecks it, and commits the result on local `main` on top of
+   the last snapshot, without a checkout. If it stops, extend the renaming rules (their notes say
+   how) and run it again.
+2. **Push `main`.** `git push origin main`, a fast-forward.
+3. **Merge.** On a ticket branch cut from this branch, `git merge main`. Conflicts land only in
+   files listed under "Base files edited" below. Keep upstream's change and put the hook back in its
+   smallest form; when upstream rewrote a hooked file, update its line in that list.
+4. **Regenerate and check.** `node scrub.mjs <checkout> --regenerate-only` rebuilds the lockfile,
+   the route tree and the English catalogue and runs the naming check. Then format the files you
+   touched, typecheck, run the app (Try it above) and open a pull request into this branch.
+
 ## Base files edited (the hooks)
 
 Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
@@ -237,7 +257,9 @@ Connection (stage 2)
 
 - `apps/server/src/server.ts` applies the environment and instructions after `fixPath`
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` `claudeMcpQueryOverrides` adds `patchy`
-- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` `codexThreadRuntimeParams` adds `patchy`
+  after the user's own servers, so ours wins
+- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` `codexThreadRuntimeParams` adds `patchy`,
+  likewise
 - `packages/provider-core/src/server/runtimeInstructions.ts` appends the Patchy instructions
 - `packages/provider-core/package.json` export for `patchyInstructions`
 - `packages/contracts/src/rpc.ts`, `packages/contracts/src/index.ts` the two Patchy RPCs
@@ -250,7 +272,6 @@ Shell (stage 3)
 - `packages/contracts/src/settings.ts` `patchyDeveloperMode`
 - `apps/web/src/components/Sidebar.tsx` Tools section, slim rows
 - `apps/web/src/components/sidebar/SidebarThreadHeader.tsx` New chat, project picker
-- `apps/web/src/components/sidebar/SidebarThreadRow.tsx` row details
 - `apps/web/src/components/sidebar/SidebarChrome.tsx` Pull requests, Issues
 - `apps/web/src/components/ChatView.tsx` branch toolbar, terminal drawers, thread panel controls
 - `apps/web/src/components/chat/PanelLayoutControls.tsx` terminal toggle
