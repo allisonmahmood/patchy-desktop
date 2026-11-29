@@ -70,6 +70,7 @@ import {
 import { mergeProviderInstanceEnvironment } from "@patchy-desktop/provider-core/server/instanceEnvironment";
 import { patchyDesktopOrchestrationSystemPrompt } from "@patchy-desktop/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
+import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
@@ -1093,6 +1094,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const scope = yield* Effect.scope;
         const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
+        const mcpSession = yield* mcpSessions.read(input.threadId);
         const connection = yield* runtime.connectToOpenCodeServer({
           binaryPath: options.settings.binaryPath,
           directory: cwd,
@@ -1100,7 +1102,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           ...(settingsSecretLiteral(options.settings.serverPassword)
             ? { serverPassword: settingsSecretLiteral(options.settings.serverPassword) }
             : {}),
-          environment: options.environment,
+          // Patchy: a server started for this session gets the CLI for its switch.
+          environment: {
+            ...options.environment,
+            ...Patchy.sessionVariables(Patchy.on(mcpSession?.tools?.servers), options.environment),
+          },
         });
         const broken = brokenVersionDetail({
           name: "OpenCode",
@@ -1122,7 +1128,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             : {}),
         });
 
-        const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasPatchyDesktopMcp = mcpSession !== undefined && !connection.external;
         const orchestrationSystemPrompt = patchyDesktopOrchestrationSystemPrompt(
           hasPatchyDesktopMcp,
@@ -3597,6 +3602,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 model: turn.modelSelection.model,
                 agentFeedback: hasPatchyDesktopMcp ? turn.agentFeedback : "off",
                 runtimePolicy: turn.runtimePolicy,
+                patchy: connection.external ? "off" : Patchy.mode(mcpSession?.tools?.servers),
               }),
             ]
               .filter(Boolean)

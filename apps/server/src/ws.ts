@@ -2922,6 +2922,7 @@ export const layerWsRpc = (
             overrides: thread?.toolOverrides,
             providers: yield* providerRegistry.getProviders,
             cwd,
+            providerInstanceId: thread?.providerInstanceId, // Patchy: whether its agent takes ours
           });
         }),
         [WS_METHODS.serverGetSettings]: (_input) =>
@@ -3523,9 +3524,7 @@ export const layerWsRpc = (
         [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
         [WS_METHODS.terminalOpen]: (input) =>
           prepareTerminalLaunch(input).pipe(
-            Effect.flatMap((launch) =>
-              patchyTerminalLaunch(launch, threadManagement.getThreadRecords),
-            ),
+            Effect.flatMap(patchyTerminalLaunch(threadManagement.getThreadRecords)),
             Effect.flatMap((launch) =>
               terminalManager
                 .open(launch.input)
@@ -3535,9 +3534,7 @@ export const layerWsRpc = (
         [WS_METHODS.terminalAttach]: (input, metadata) =>
           Stream.unwrap(
             prepareTerminalLaunch(input).pipe(
-              Effect.flatMap((launch) =>
-                patchyTerminalLaunch(launch, threadManagement.getThreadRecords),
-              ),
+              Effect.flatMap(patchyTerminalLaunch(threadManagement.getThreadRecords)),
               Effect.map((launch) =>
                 terminalManager
                   .attachOutputStream(launch.input, terminalViewerId(metadata))

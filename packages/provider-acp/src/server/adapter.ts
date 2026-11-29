@@ -1223,7 +1223,7 @@ function acpUserMcpServers(
   );
 }
 
-function acpMcpContext(
+export function acpMcpContext(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
   self: SelfInvocation,
   mcpOverHttp: boolean | undefined,
@@ -1295,7 +1295,7 @@ function acpMcpContext(
         ? {}
         : { PATCHY_DESKTOP_ACP_MCP_ENTRYPOINT: self.entrypoint }),
       ...(callLauncher === undefined ? {} : { PATCHY_DESKTOP_ACP_MCP_CALL: callLauncher }),
-      ...Patchy.sessionVariables(Patchy.on(session.tools?.servers)), // Patchy: the CLI's switch
+      ...Patchy.cliVariables(Patchy.on(session.tools?.servers)), // Patchy: the CLI's switch
     },
   };
 }
@@ -10445,7 +10445,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             harness: flavor.runtimeHarness ?? driver,
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
-            patchy: Patchy.on(mcpSession?.tools?.servers),
+            patchy: Patchy.mode(mcpSession?.tools?.servers),
             pullRequestLinking:
               sessionSetup === null ||
               flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,

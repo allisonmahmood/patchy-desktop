@@ -29,7 +29,7 @@ export function buildRuntimeInstructions(runtime: {
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
   /** Patchy: the working folder, for harnesses that pass it without a runtime policy. */
   readonly cwd?: string | null | undefined;
-  readonly patchy?: boolean | undefined; // Patchy: false while Patchy is off for the session
+  readonly patchy?: Patchy.PatchyInstructionsMode | undefined; // Patchy: what its instructions say
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");

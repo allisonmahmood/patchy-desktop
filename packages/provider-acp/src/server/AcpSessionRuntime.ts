@@ -38,6 +38,7 @@ import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { windowsSystem32Path } from "@patchy-desktop/shared/windowsSystem";
 
 import { signalProcessGroup } from "@patchy-desktop/provider-core/server/processGroup";
+import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { appendAcpStderrTail, sanitizeAcpStderrExcerpt } from "./stderr.ts";
 import {
   collectSessionConfigOptionValues,
@@ -166,6 +167,7 @@ export interface AcpSessionRuntimeOptions {
   ) => Effect.Effect<void, never>;
   readonly acpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
   readonly httpMcpServers?: ReadonlyArray<EffectAcpSchema.McpServer>;
+  readonly processEnvironment?: NodeJS.ProcessEnv; // Patchy: the thread's own, if not merged in spawn
   readonly requestLogger?: (event: AcpSessionRequestLogEvent) => Effect.Effect<void, never>;
   readonly protocolLogging?: {
     readonly logIncoming?: boolean;
@@ -3040,7 +3042,7 @@ export const layer = (
   AcpSessionRuntime,
   EffectAcpErrors.AcpError,
   ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom
-> => Layer.effect(AcpSessionRuntime, make(options));
+> => Layer.effect(AcpSessionRuntime, make(Patchy.acpRuntimeOptions(options))); // Patchy: the CLI's PATH
 
 function sessionConfigOptionsFromSetup(
   response:

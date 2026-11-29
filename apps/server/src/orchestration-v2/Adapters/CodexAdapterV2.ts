@@ -931,7 +931,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
     readonly modelSelection: ModelSelection;
     readonly hasPatchyDesktopMcp?: boolean;
-    readonly patchy?: boolean; // Patchy: false while Patchy is off for the session
+    readonly patchy?: Patchy.PatchyInstructionsMode; // Patchy: what its instructions say
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
@@ -986,15 +986,16 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         { kind: "untrusted" as const, value: entry.text },
       ]),
     );
+    // Patchy: the folder and the switch ride along to the runtime instructions.
+    const patchyRuntime = { cwd: input.runtimePolicy.cwd, patchy: input.patchy };
     const patchyDesktopContext =
       input.hasPatchyDesktopMcp === true
         ? buildCodexAdditionalContext(
             {
+              ...patchyRuntime,
               model: input.modelSelection.model,
               reasoningEffort: effort ?? undefined,
               agentFeedback: input.agentFeedback ?? "off",
-              cwd: input.runtimePolicy.cwd,
-              patchy: input.patchy,
             },
             {
               browser: input.browserToolsAvailable ?? true,
@@ -1732,7 +1733,7 @@ function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
     .map(([name]) => name);
 }
 
-function codexThreadRuntimeParams(input: {
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly stdioMcpServers?: ReadonlyArray<string>;
@@ -8282,7 +8283,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               runtimePolicy: turnInput.runtimePolicy,
               modelSelection: turnInput.modelSelection,
               hasPatchyDesktopMcp: mcpSession !== undefined,
-              patchy: Patchy.on(mcpSession?.tools?.servers),
+              patchy: Patchy.mode(mcpSession?.tools?.servers),
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,

@@ -2763,7 +2763,7 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
-          patchy: Patchy.on(input.mcpServers), // Patchy: its instructions follow its switch
+          patchy: Patchy.mode(input.mcpServers), // Patchy: its instructions follow its switch
         }) +
           (input.mcpServers?.[CLAUDE_PATCHY_DESKTOP_MCP_SERVER] === undefined
             ? ""
