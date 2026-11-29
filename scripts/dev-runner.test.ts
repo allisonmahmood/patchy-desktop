@@ -991,7 +991,9 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             });
 
           assert.deepStrictEqual(yield* spawnedArgs(false), []);
-          const [seedArgs] = yield* spawnedArgs(undefined);
+          // Patchy: seeding is opt-in (dev-runner.ts), so it takes seed: true.
+          assert.deepStrictEqual(yield* spawnedArgs(undefined), []);
+          const [seedArgs] = yield* spawnedArgs(true);
           assert.includeMembers(
             [...(seedArgs ?? [])],
             ["--base-dir", path.join(root, ".patchy-desktop")],
@@ -1002,7 +1004,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             const file = path.join(root, ".patchy-desktop", "userdata", name);
             NodeFS.mkdirSync(path.dirname(file), { recursive: true });
             NodeFS.writeFileSync(file, "");
-            assert.deepStrictEqual(yield* spawnedArgs(undefined), []);
+            assert.deepStrictEqual(yield* spawnedArgs(true), []);
             NodeFS.rmSync(file);
           }
         }).pipe(Effect.scoped),
@@ -1033,7 +1035,12 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
               }),
             );
 
-            yield* runDevRunnerWithInput({ ...devServerInput, patchyDesktopHome: undefined }).pipe(
+            // Patchy: seeding is opt-in (dev-runner.ts).
+            yield* runDevRunnerWithInput({
+              ...devServerInput,
+              patchyDesktopHome: undefined,
+              seed: true,
+            }).pipe(
               Effect.provide([
                 emptyConfigLayer,
                 netServiceLayer,

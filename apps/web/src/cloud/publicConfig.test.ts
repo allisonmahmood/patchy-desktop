@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { hasCloudPublicConfig } from "./publicConfig.ts";
 
+// Patchy: Remote access is off unless re-enabled (publicConfig.ts); these check it once it is.
+beforeEach(() => vi.stubEnv("VITE_PATCHY_ALLOW_REMOTE_ACCESS", "1"));
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
