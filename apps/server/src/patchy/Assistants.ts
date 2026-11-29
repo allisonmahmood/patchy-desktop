@@ -1,7 +1,7 @@
-// Patchy prototype: assistants. Each is a row in `assistants.sqlite`, a folder of plain files keyed by
-// its id (`<home>/assistants/<id>/`), and one conversation: a base thread in a base project rooted at
-// that folder, made through the base's services. What it reaches is the app's own record, enforced
-// where sessions resolve their tools (AssistantRegistry.ts) and mirrored onto the thread's overrides.
+// Patchy prototype: assistants. Each is a row in `assistants.sqlite`, a folder keyed by its id
+// (`<home>/assistants/<id>/`), and one conversation: a base thread in a project rooted there. Its reach
+// is the app's own record, enforced where tools resolve (AssistantRegistry.ts) and mirrored onto the
+// thread; its schedules (AssistantSchedules.ts) pause when it is archived and go when it is deleted.
 import {
   type AgentToolsList,
   type Assistant,
@@ -53,6 +53,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  ASSISTANTS_DIR,
   type AssistantContextRead,
   assistantFile,
   assistantFolder,
@@ -71,17 +72,20 @@ import {
 import {
   type AssistantPrompt,
   type AssistantScope,
+  assistantForThread,
   clearAssistants,
   contextForThread,
   overridesForReach,
+  runThreadFor,
   setAssistants,
   setPromptHook,
 } from "./AssistantRegistry.ts";
+import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { listAgentTools } from "./PatchyAgentTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
 
-export const ASSISTANTS_DIR = "assistants";
+export { ASSISTANTS_DIR };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** What the editor may read or write; the files the agent keeps are far smaller. */
 const EDITABLE_MAX_BYTES = 256 * 1024;
@@ -194,6 +198,11 @@ export const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const ids = yield* IdAllocator.IdAllocatorV2;
+  // Optional, so the assistants run without schedules where none are provided (their own tests).
+  const schedules = yield* Effect.serviceOption(AssistantSchedules.AssistantSchedules);
+  const withSchedules = <E>(
+    use: (service: AssistantSchedules.AssistantSchedules["Service"]) => Effect.Effect<void, E>,
+  ) => Option.match(schedules, { onNone: () => Effect.void, onSome: use });
 
   const root = path.join(config.baseDir, ASSISTANTS_DIR);
   const folderOf = (id: string) => path.join(root, id);
@@ -764,12 +773,18 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const row = yield* requireRow(id);
         yield* refuseDefault(row, "archived");
-        if (row.archived_at !== null) return toAssistant(row);
+        // Its schedules pause after the row says archived, so none can be resumed in between; an
+        // archive that failed there pauses them when asked again.
+        if (row.archived_at !== null) {
+          yield* withSchedules((service) => service.pauseAll(id));
+          return toAssistant(row);
+        }
         yield* setThreadArchived(row, true);
         const archivedAt = yield* now;
         yield* sql`UPDATE assistants SET archived_at = ${archivedAt} WHERE id = ${id}`.pipe(
           Effect.mapError(dbFailed),
         );
+        yield* withSchedules((service) => service.pauseAll(id));
         return toAssistant({ ...row, archived_at: archivedAt });
       }),
     ).pipe(Effect.withSpan("Assistants.archive"));
@@ -821,6 +836,8 @@ export const make = Effect.gen(function* () {
         const row = yield* requireRow(id);
         yield* refuseDefault(row, "deleted");
         yield* setThreadArchived(row, true);
+        // Its schedules go first, their runs stopped and tasks deleted, so nothing fires for it.
+        yield* withSchedules((service) => service.removeAll(id));
         // Rows first: a crash before the folder goes leaves a folder without a row, which the
         // repair leaves alone rather than reviving the assistant.
         yield* sql`DELETE FROM assistants WHERE id = ${id}`.pipe(Effect.mapError(dbFailed));
@@ -1061,15 +1078,17 @@ export const make = Effect.gen(function* () {
    */
   const headedPrompt = Effect.fn("Assistants.headedPrompt")(
     function* (prompt: AssistantPrompt) {
-      const row = (yield* sql<AssistantRow>`
-        SELECT * FROM assistants WHERE thread_id = ${prompt.threadId}
-      `.pipe(Effect.mapError(dbFailed)))[0];
+      // Its conversation or one of its run threads.
+      const registered = assistantForThread(prompt.threadId);
+      const row = registered === undefined ? undefined : yield* findRow(registered.id);
       if (row === undefined) return prompt.text;
       const read = yield* refreshContext(row);
       if (prompt.text.trim() === "" || prompt.text.trimStart().startsWith("/")) return prompt.text;
       // Only agents that keep the instructions they started with are told, and only they consume
       // the change: it counts as told once the agent accepted this run's prompt (the run follower).
-      const pinned = PINNED_INSTRUCTIONS.has(prompt.driver);
+      // Each scheduled run starts a fresh session, built from the files as they are.
+      const pinned =
+        PINNED_INSTRUCTIONS.has(prompt.driver) && runThreadFor(prompt.threadId) === undefined;
       const told = pinned ? yield* settleAnnouncements(row) : undefined;
       const changed = Option.match(read, {
         onNone: () => [],
@@ -1162,7 +1181,8 @@ export const make = Effect.gen(function* () {
   });
 });
 
-/** The server's assistants, with the base projections they read. */
+/** The server's assistants and their schedules, with the base projections they read. */
 export const layer = Layer.effect(Assistants, make).pipe(
+  Layer.provideMerge(AssistantSchedules.layer),
   Layer.provide(Layer.merge(ProjectionStore.layer, IdAllocator.layer)),
 );

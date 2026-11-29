@@ -1,7 +1,7 @@
-// Patchy prototype: what the synchronous seams know about assistants (an agent's standing
-// instructions, a session's tools, the tools listing, terminals), kept by the assistants service.
-// Keyed by each assistant's conversation thread: another thread in its folder is not the assistant,
-// though threads launched from its conversation resolve their tools under its record.
+// Patchy prototype: what the synchronous seams (standing instructions, session tools, tools.list,
+// terminals, `report`) know about assistants, kept by the assistants and schedules services. Keyed by
+// thread: its conversation and its schedules' run threads are the assistant; another thread in its
+// folder is not, though threads launched from one of them resolve their tools under its record.
 import type { ThreadToolOverrides } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 
@@ -23,7 +23,20 @@ export interface RegisteredAssistant {
 }
 
 let byThread = new Map<string, RegisteredAssistant>();
+let byId = new Map<string, RegisteredAssistant>();
 let publishedVersion = 0;
+
+/** A schedule's run thread: each run on it is a quiet session that is the assistant. */
+export interface RegisteredRunThread {
+  readonly threadId: string;
+  readonly assistantId: string;
+  readonly scheduleId: string;
+  /** What a run is for and how it ends, added to the assistant's standing context. */
+  readonly instructions: string;
+}
+
+let runThreads = new Map<string, RegisteredRunThread>();
+let runThreadsVersion = 0;
 
 /**
  * Replaces what the seams know with one consistent snapshot. A snapshot older than the one already
@@ -36,19 +49,44 @@ export function setAssistants(
   if (version <= publishedVersion) return;
   publishedVersion = version;
   byThread = new Map(assistants.map((assistant) => [assistant.threadId, assistant]));
+  byId = new Map(assistants.map((assistant) => [assistant.id, assistant]));
+}
+
+/** Replaces the run threads the seams know, by the same rule as `setAssistants`. */
+export function setRunThreads(version: number, threads: ReadonlyArray<RegisteredRunThread>): void {
+  if (version <= runThreadsVersion) return;
+  runThreadsVersion = version;
+  runThreads = new Map(threads.map((thread) => [thread.threadId, thread]));
 }
 
 /** Forgets everything, for a service that stops (and tests). */
 export function clearAssistants(): void {
   publishedVersion = 0;
   byThread = new Map();
+  byId = new Map();
 }
 
-/** The assistant whose conversation this thread is; only it gets the assistant's identity. */
+/** Forgets the run threads, for a service that stops (and tests). */
+export function clearRunThreads(): void {
+  runThreadsVersion = 0;
+  runThreads = new Map();
+}
+
+/** The schedule's run thread this thread is, if it is one. */
+export function runThreadFor(threadId: string | null | undefined): RegisteredRunThread | undefined {
+  return threadId === null || threadId === undefined ? undefined : runThreads.get(threadId);
+}
+
+/**
+ * The assistant this thread is: its conversation, or one of its schedules' run threads. Only these
+ * get the assistant's identity.
+ */
 export function assistantForThread(
   threadId: string | null | undefined,
 ): RegisteredAssistant | undefined {
-  return threadId === null || threadId === undefined ? undefined : byThread.get(threadId);
+  if (threadId === null || threadId === undefined) return undefined;
+  const run = runThreads.get(threadId);
+  return byThread.get(threadId) ?? (run === undefined ? undefined : byId.get(run.assistantId));
 }
 
 /** A thread as the base records it: enough to tell which family it belongs to. */
@@ -75,9 +113,15 @@ export function assistantForTools(
   );
 }
 
-/** The standing context for a session of this thread; "" unless it is an assistant's conversation. */
+/**
+ * The standing context for a session of this thread: the assistant's, and on a run thread what the
+ * run is for and how it ends; "" for any other thread.
+ */
 export function contextForThread(threadId: string | null | undefined): string {
-  return assistantForThread(threadId)?.context ?? "";
+  const assistant = assistantForThread(threadId);
+  if (assistant === undefined) return "";
+  const run = runThreadFor(threadId);
+  return run === undefined ? assistant.context : `${assistant.context}\n\n${run.instructions}`;
 }
 
 /**
@@ -146,6 +190,33 @@ export function overridesWithReach(
     isDefault: assistant.isDefault,
   });
 }
+
+/** What a scheduled run reports at its end, from the `report` tool. */
+export interface RunReport {
+  readonly summary: string;
+  readonly needsAttention: boolean;
+}
+
+let reportHook:
+  | ((threadId: string, report: RunReport) => Effect.Effect<string, string>)
+  | undefined;
+
+/** Registered by the schedules service: records a run thread's report. */
+export function setReportHook(hook: typeof reportHook): void {
+  reportHook = hook;
+}
+
+/**
+ * Records a report from a session of this thread; refused (with a sentence for the agent) unless the
+ * thread is a schedule's run thread. Hook: the `report` tool (PatchyReportTool.ts).
+ */
+export const reportForThread = (
+  threadId: string,
+  report: RunReport,
+): Effect.Effect<string, string> =>
+  reportHook === undefined || runThreadFor(threadId) === undefined
+    ? Effect.fail("report only works in a scheduled run. Here, just answer in the conversation.")
+    : reportHook(threadId, report);
 
 /** A run's prompt about to be sent on a thread, and the agent it goes to. */
 export interface AssistantPrompt {

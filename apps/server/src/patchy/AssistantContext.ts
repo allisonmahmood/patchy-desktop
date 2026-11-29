@@ -12,6 +12,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { parse as parseYaml } from "yaml";
 
+/** `<home>/assistants/<id>/`: every assistant's folder is in it. */
+export const ASSISTANTS_DIR = "assistants";
 export const IDENTITY_FILE = "IDENTITY.md";
 export const MEMORY_FILE = "MEMORY.md";
 export const SKILLS_DIR = "skills";

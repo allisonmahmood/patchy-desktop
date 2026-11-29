@@ -1,5 +1,6 @@
-// Patchy prototype: answers the UI's Patchy calls: patchy.status, patchy.listPatches and the
-// assistants' calls (Assistants.ts). ws.ts spreads patchyRpcHandlers into the base's handlers.
+// Patchy prototype: answers the UI's Patchy calls: patchy.status, patchy.listPatches, the
+// assistants' calls (Assistants.ts) and their schedules' (AssistantSchedules.ts). ws.ts spreads
+// patchyRpcHandlers into the base's handlers.
 // The list comes from the signed-in `patchy` CLI, run with the environment applyPatchyEnvironment set.
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off effectFnOpportunity:off -- one short CLI call with a wall-clock cache
 import * as NodeChildProcess from "node:child_process";
@@ -8,7 +9,13 @@ import * as NodePath from "node:path";
 import {
   type AssistantFileRef,
   type AssistantRef,
+  type AssistantRunRef,
+  type AssistantScheduleRef,
   type CreateAssistantInput,
+  type CreateAssistantScheduleInput,
+  type ListAssistantCardsInput,
+  type ListAssistantRunsInput,
+  type UpdateAssistantScheduleInput,
   PATCHY_WS_METHODS,
   PatchyAssistantError,
   type SetAssistantReachInput,
@@ -25,6 +32,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as Assistants from "./Assistants.ts";
+import * as AssistantSchedules from "./AssistantSchedules.ts";
 import { patchyProjectsFolder, readPatchyConnection } from "./PatchyConnection.ts";
 import { readablePatchName } from "./PatchyProjects.ts";
 
@@ -124,11 +132,21 @@ type AssistantFileRefInput = typeof AssistantFileRef.Type;
  * without them (the base's own ws tests) still serves everything else.
  */
 export const patchyRpcServices = Effect.map(
-  Effect.serviceOption(Assistants.Assistants),
-  Option.match({
-    onNone: () => Layer.empty,
-    onSome: (assistants) => Layer.succeed(Assistants.Assistants, assistants),
-  }),
+  Effect.all([
+    Effect.serviceOption(Assistants.Assistants),
+    Effect.serviceOption(AssistantSchedules.AssistantSchedules),
+  ]),
+  ([assistants, schedules]) =>
+    Layer.mergeAll(
+      Option.match(assistants, {
+        onNone: () => Layer.empty,
+        onSome: (service) => Layer.succeed(Assistants.Assistants, service),
+      }),
+      Option.match(schedules, {
+        onNone: () => Layer.empty,
+        onSome: (service) => Layer.succeed(AssistantSchedules.AssistantSchedules, service),
+      }),
+    ),
 );
 
 const unavailable = new PatchyAssistantError({
@@ -156,6 +174,25 @@ const use =
       }),
     );
 
+const useSchedules =
+  <I, A>(
+    f: (
+      schedules: AssistantSchedules.AssistantSchedules["Service"],
+      input: I,
+    ) => Effect.Effect<A, PatchyAssistantError>,
+  ) =>
+  (input: I) =>
+    Effect.flatMap(
+      Effect.serviceOption(AssistantSchedules.AssistantSchedules),
+      Option.match({
+        onNone: () => Effect.fail(unavailable),
+        onSome: (schedules) => f(schedules, input),
+      }),
+    );
+
+type ScheduleRefInput = typeof AssistantScheduleRef.Type;
+type RunRefInput = typeof AssistantRunRef.Type;
+
 export const patchyRpcHandlers = {
   [M.patchyStatus]: (_input: {}) => patchyStatus,
   [M.patchyListPatches]: (input: PatchyListPatchesInput) => patchyListPatches(input),
@@ -173,4 +210,33 @@ export const patchyRpcHandlers = {
   ),
   [M.getAssistantReach]: use((a, input: AssistantRefInput) => a.getReach(input.id)),
   [M.setAssistantReach]: use((a, input: SetAssistantReachInput) => a.setReach(input)),
+  [M.listAssistantSchedules]: useSchedules((s, input: { readonly assistantId: string }) =>
+    s.list(input.assistantId),
+  ),
+  [M.createAssistantSchedule]: useSchedules((s, input: CreateAssistantScheduleInput) =>
+    s.create(input),
+  ),
+  [M.updateAssistantSchedule]: useSchedules((s, input: UpdateAssistantScheduleInput) =>
+    s.update(input),
+  ),
+  [M.pauseAssistantSchedule]: useSchedules((s, input: ScheduleRefInput) => s.pause(input.id)),
+  [M.resumeAssistantSchedule]: useSchedules((s, input: ScheduleRefInput) => s.resume(input.id)),
+  [M.deleteAssistantSchedule]: useSchedules((s, input: ScheduleRefInput) =>
+    Effect.as(s.remove(input.id), {}),
+  ),
+  [M.runAssistantScheduleNow]: useSchedules((s, input: ScheduleRefInput) => s.runNow(input.id)),
+  [M.listAssistantRuns]: useSchedules((s, input: ListAssistantRunsInput) => s.listRuns(input)),
+  [M.cancelAssistantRun]: useSchedules((s, input: RunRefInput) => s.cancelRun(input.id)),
+  [M.listAssistantCards]: useSchedules((s, input: ListAssistantCardsInput) =>
+    Effect.map(s.listCards(input), (cards) => ({ cards })),
+  ),
+  [M.acknowledgeAssistantCard]: useSchedules((s, input: RunRefInput) =>
+    s.acknowledgeCard(input.id),
+  ),
+  [M.getAssistantCardReplyContext]: useSchedules((s, input: RunRefInput) =>
+    Effect.map(s.cardReplyContext(input.id), (text) => ({ text })),
+  ),
+  [M.listRunThreads]: useSchedules((s, _input: {}) =>
+    Effect.map(s.runThreads, (threads) => ({ threads })),
+  ),
 };
