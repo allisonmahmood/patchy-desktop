@@ -312,7 +312,7 @@ describe("the default assistant", () => {
   it.effect("is the first one made, renamed only, never archived or deleted", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const first = yield* assistants.create({ name: "Fermy" });
+        const first = yield* assistants.create({ name: "Wren" });
         const second = yield* assistants.create({ name: "Scout" });
         assert.isTrue(first.isDefault);
         assert.isFalse(second.isDefault);
@@ -351,12 +351,12 @@ describe("the default assistant", () => {
       Effect.gen(function* () {
         world.failLaunch.next = true;
         assert.equal(
-          failureReason(yield* Effect.flip(assistants.create({ name: "Fermy" }))),
+          failureReason(yield* Effect.flip(assistants.create({ name: "Wren" }))),
           "failed",
         );
         assert.deepEqual(yield* assistants.list, []);
         assert.deepEqual(NodeFS.readdirSync(NodePath.join(world.home, "assistants")), []);
-        assert.isTrue((yield* assistants.create({ name: "Fermy" })).isDefault);
+        assert.isTrue((yield* assistants.create({ name: "Wren" })).isDefault);
       }),
     ),
   );
@@ -366,7 +366,7 @@ describe("repair", () => {
   it.effect("makes what a crash left missing, and leaves a folder no row owns where it is", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const made = yield* assistants.create({ name: "Fermy" });
+        const made = yield* assistants.create({ name: "Wren" });
         assert.equal(made.folder, NodePath.join(world.home, "assistants", made.id));
         assert.equal(read(NodePath.join(made.folder, "IDENTITY.md")), "");
         assert.equal(read(NodePath.join(made.folder, "MEMORY.md")), "");
@@ -397,7 +397,7 @@ describe("repair", () => {
   it.effect("makes a project the base deleted again, with a new conversation", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const made = yield* assistants.create({ name: "Fermy" });
+        const made = yield* assistants.create({ name: "Wren" });
         const project = world.threads.get(made.threadId!)!.projectId;
         // The base's own project delete takes its threads with it.
         world.projects.get(project)!.deletedAt = "2026-11-29T00:00:00.000Z";
@@ -415,7 +415,7 @@ describe("repair", () => {
   it.effect("never makes two conversations from two repairs at once", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const made = yield* assistants.create({ name: "Fermy" });
+        const made = yield* assistants.create({ name: "Wren" });
         world.threads.get(made.threadId!)!.deletedAt = "2026-11-29T00:00:00.000Z";
         const before = world.threads.size;
         yield* Effect.all([assistants.repair, assistants.repair, assistants.get(made.id)], {
@@ -430,7 +430,7 @@ describe("repair", () => {
   it.effect("says what is wrong when the repair keeps failing", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const made = yield* assistants.create({ name: "Fermy" });
+        const made = yield* assistants.create({ name: "Wren" });
         world.threads.get(made.threadId!)!.deletedAt = "2026-11-29T00:00:00.000Z";
         world.failLaunch.always = true;
         yield* assistants.repair;
@@ -447,14 +447,14 @@ describe("repair", () => {
   it.effect("starts from a read that finds the conversation gone or archived behind its back", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const fermy = yield* assistants.create({ name: "Fermy" });
+        const wren = yield* assistants.create({ name: "Wren" });
         const scout = yield* assistants.create({ name: "Scout" });
-        world.threads.get(fermy.threadId!)!.archivedAt = "2026-11-29T00:00:00.000Z";
+        world.threads.get(wren.threadId!)!.archivedAt = "2026-11-29T00:00:00.000Z";
         world.threads.get(scout.threadId!)!.deletedAt = "2026-11-29T00:00:00.000Z";
 
-        assert.equal((yield* assistants.get(fermy.id)).threadId, fermy.threadId);
-        yield* world.took(`thread.unarchive ${fermy.threadId}`);
-        assert.isNull(world.threads.get(fermy.threadId!)?.archivedAt);
+        assert.equal((yield* assistants.get(wren.id)).threadId, wren.threadId);
+        yield* world.took(`thread.unarchive ${wren.threadId}`);
+        assert.isNull(world.threads.get(wren.threadId!)?.archivedAt);
 
         assert.isNull((yield* assistants.get(scout.id)).threadId);
         const launched = yield* world.took("launch ");
@@ -468,7 +468,7 @@ describe("what a session is told", () => {
   it.effect("its conversation, and only it, gets identity and memory, capped and fresh", () =>
     withAssistants((assistants) =>
       Effect.gen(function* () {
-        const { folder, name, threadId } = yield* assistants.create({ name: "Fermy" });
+        const { folder, name, threadId } = yield* assistants.create({ name: "Wren" });
         const memory = NodePath.join(folder, "MEMORY.md");
 
         // An agent's own file edits, between turns; the next turn's start reads them again.
@@ -569,7 +569,7 @@ describe("a turn's header", () => {
   it.effect("tells a pinned agent about a changed file until a prompt carrying it reached it", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const { folder, threadId } = yield* assistants.create({ name: "Fermy" });
+        const { folder, threadId } = yield* assistants.create({ name: "Wren" });
         assert.match(yield* prompt(threadId!, "hello"), /^\[Now: .+\. From: .+\]\n\nhello$/);
 
         NodeFS.writeFileSync(NodePath.join(folder, "IDENTITY.md"), "Sign every reply.");
@@ -654,7 +654,7 @@ describe("the registry", () => {
       Effect.gen(function* () {
         const gate = yield* Deferred.make<void>();
         world.launchGate.current = gate;
-        const creating = yield* Effect.forkChild(assistants.create({ name: "Fermy" }));
+        const creating = yield* Effect.forkChild(assistants.create({ name: "Wren" }));
         const threadId = yield* world.launchHeld;
         // A session that resolves now already gets the record: notes stays off.
         const tools = resolveAgentTools(
@@ -684,7 +684,7 @@ describe("reach", () => {
   it.effect("a server added later is off for an assistant but the default", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const fermy = yield* assistants.create({ name: "Fermy" });
+        const wren = yield* assistants.create({ name: "Wren" });
         const scout = yield* assistants.create({ name: "Scout" });
         const reachOf = (id: string, name: string) =>
           Effect.map(
@@ -700,11 +700,11 @@ describe("reach", () => {
           mcpServers: { ...world.settingsRef.current.mcpServers, calendar: server() },
         });
         yield* world.took(`thread.tool-overrides.set ${scout.threadId}`);
-        assert.isTrue(yield* reachOf(fermy.id, "calendar"));
+        assert.isTrue(yield* reachOf(wren.id, "calendar"));
         assert.isFalse(yield* reachOf(scout.id, "calendar"));
         assert.isFalse(world.threads.get(scout.threadId!)?.toolOverrides?.mcpServers?.calendar);
         assert.deepEqual(sessionServers(world, world.threads.get(scout.threadId!)!), ["github"]);
-        assert.deepEqual(sessionServers(world, world.threads.get(fermy.threadId!)!), [
+        assert.deepEqual(sessionServers(world, world.threads.get(wren.threadId!)!), [
           "calendar",
           "github",
         ]);
@@ -717,7 +717,7 @@ describe("reach", () => {
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
         const scout = yield* assistants
-          .create({ name: "Fermy" })
+          .create({ name: "Wren" })
           .pipe(Effect.andThen(assistants.create({ name: "Scout" })));
         const thread = world.threads.get(scout.threadId!)!;
         thread.busy = true;
@@ -753,21 +753,21 @@ describe("reach", () => {
   it.effect("waits while the conversation is busy, then mirrors only the switches it owns", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const fermy = yield* assistants.create({ name: "Fermy" });
-        const thread = world.threads.get(fermy.threadId!)!;
+        const wren = yield* assistants.create({ name: "Wren" });
+        const thread = world.threads.get(wren.threadId!)!;
         thread.toolOverrides = {
           ...thread.toolOverrides,
           mcpServers: { ...thread.toolOverrides?.mcpServers, unknown: true },
           skills: { review: false },
         };
         thread.busy = true;
-        yield* assistants.setReach({ id: fermy.id, mcpServers: { github: false } });
+        yield* assistants.setReach({ id: wren.id, mcpServers: { github: false } });
         assert.isTrue(thread.toolOverrides?.mcpServers?.github);
 
         thread.busy = false;
         yield* world.settle(thread.id);
         yield* world.took(`thread.tool-overrides.set ${thread.id}`);
-        assert.isTrue((yield* assistants.getReach(fermy.id)).applied);
+        assert.isTrue((yield* assistants.getReach(wren.id)).applied);
         assert.deepEqual(thread.toolOverrides, {
           mcpServers: { github: false, notes: false, unknown: true },
           skills: { review: false },
@@ -780,7 +780,7 @@ describe("reach", () => {
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
         const scout = yield* assistants
-          .create({ name: "Fermy" })
+          .create({ name: "Wren" })
           .pipe(Effect.andThen(assistants.create({ name: "Scout" })));
         const parent = world.threads.get(scout.threadId!)!;
         parent.busy = true;
@@ -829,17 +829,17 @@ describe("reach", () => {
   it.effect("never lets an older change land last", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        const fermy = yield* assistants.create({ name: "Fermy" });
-        const thread = world.threads.get(fermy.threadId!)!;
+        const wren = yield* assistants.create({ name: "Wren" });
+        const thread = world.threads.get(wren.threadId!)!;
         const gate = yield* Deferred.make<void>();
         world.reachGate.current = gate;
         const off = yield* Effect.forkChild(
-          assistants.setReach({ id: fermy.id, mcpServers: { github: false } }),
+          assistants.setReach({ id: wren.id, mcpServers: { github: false } }),
         );
         assert.include(yield* world.reachHeld, '"github":false');
         // Started at once, so it reaches its applier while the first change is still held.
         const on = yield* Effect.forkChild(
-          assistants.setReach({ id: fermy.id, mcpServers: { github: true } }),
+          assistants.setReach({ id: wren.id, mcpServers: { github: true } }),
           { startImmediately: true },
         );
         yield* Deferred.succeed(gate, undefined);
@@ -855,7 +855,7 @@ describe("files", () => {
   it.effect("refuses a write over an edit the editor hasn't seen", () =>
     withAssistants((assistants) =>
       Effect.gen(function* () {
-        const { id, folder } = yield* assistants.create({ name: "Fermy" });
+        const { id, folder } = yield* assistants.create({ name: "Wren" });
         const seen = yield* assistants.readFile(id, "MEMORY.md");
         NodeFS.writeFileSync(NodePath.join(folder, "MEMORY.md"), "- The agent remembered this.");
 
@@ -881,7 +881,7 @@ describe("files", () => {
   it.effect("are read only when they are plain files, never opening anything else", () =>
     withAssistants((assistants) =>
       Effect.gen(function* () {
-        const { id, folder, threadId } = yield* assistants.create({ name: "Fermy" });
+        const { id, folder, threadId } = yield* assistants.create({ name: "Wren" });
         NodeFS.writeFileSync(NodePath.join(folder, "IDENTITY.md"), "Plain and readable.");
         const memory = NodePath.join(folder, "MEMORY.md");
         NodeFS.rmSync(memory);
@@ -905,7 +905,7 @@ describe("files", () => {
   it.effect("stay inside the assistant's folder, and delete never follows a symlink", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
-        yield* assistants.create({ name: "Fermy" });
+        yield* assistants.create({ name: "Wren" });
         const scout = yield* assistants.create({ name: "Scout" });
         const outside = NodePath.join(world.home, "outside");
         NodeFS.mkdirSync(outside);
