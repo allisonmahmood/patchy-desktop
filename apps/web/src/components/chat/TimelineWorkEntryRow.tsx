@@ -21,10 +21,7 @@ import {
   workEntryViewedImagePath,
 } from "@patchy-desktop/client-runtime/work-log/presentation";
 import { patchyDesktopToolResultIndicatesFailure } from "@patchy-desktop/client-runtime/patchyDesktopToolSummary";
-import {
-  turnItemHasDetail,
-  turnItemNeedsDetailFetch,
-} from "@patchy-desktop/client-runtime/work-log/item-detail";
+import { turnItemNeedsDetailFetch } from "@patchy-desktop/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@patchy-desktop/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -82,6 +79,7 @@ import {
   sliceThoughtPreviewSource,
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
+import { inspectorHasDetail } from "./V2ItemInspector.logic";
 
 export function useThreadReadTarget(entry: TimelineWorkEntry, environmentId: EnvironmentId) {
   const rawThreadId = threadReadTargetId(entry);
@@ -527,7 +525,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           : Boolean(
               viewedImage ||
               workEntry.questionAnswer ||
-              turnItemHasDetail(workEntry.projectedItem.item),
+              inspectorHasDetail(workEntry.projectedItem.item),
             ));
   const iconWrapperClass = cn(
     "flex size-4 items-center justify-center",

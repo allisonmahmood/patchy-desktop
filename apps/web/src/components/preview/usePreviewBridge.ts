@@ -5,6 +5,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
 } from "@patchy-desktop/contracts";
+import { truncatePreviewTitle } from "@patchy-desktop/contracts";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { recordFaviconForThread } from "~/browserFaviconStore";
@@ -192,7 +193,7 @@ export function buildReportInput(args: {
   return {
     input: {
       ...base,
-      navStatus: projectDesktopNavStatus(status),
+      navStatus: projectDesktopNavStatus({ ...status, title: truncatePreviewTitle(status.title) }),
     },
     lastReportedUrl: status.url,
     lastReportedKind: status.kind,

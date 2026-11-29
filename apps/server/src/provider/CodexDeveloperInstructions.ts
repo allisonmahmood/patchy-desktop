@@ -5,7 +5,7 @@ import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/r
 import {
   PATCHY_DESKTOP_BROWSER_TOOL_INSTRUCTIONS,
   PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS,
-  PATCHY_DESKTOP_ORCHESTRATION_SECTIONS,
+  patchyDesktopOrchestrationSections,
 } from "@patchy-desktop/provider-core/server/orchestrationInstructions";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
@@ -14,6 +14,7 @@ export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
 export interface PatchyDesktopToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
+  readonly nativeSubagents?: boolean;
 }
 
 const normalizeAvailability = (
@@ -22,15 +23,13 @@ const normalizeAvailability = (
   typeof availability === "boolean" ? { browser: availability, device: false } : availability;
 
 /** Instructions for unavailable tools would steer the model away from its remaining automation. */
-const toolInstructions = (availability: boolean | PatchyDesktopToolAvailability): string => {
-  const tools = normalizeAvailability(availability);
-  return [
+const toolInstructions = (tools: PatchyDesktopToolAvailability): string =>
+  [
     tools.browser ? PATCHY_DESKTOP_BROWSER_TOOL_INSTRUCTIONS : "",
     tools.device ? PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS : "",
   ]
     .filter(Boolean)
     .join("\n\n");
-};
 
 export interface CodexRuntimeInfo {
   readonly agentFeedback?: AgentFeedbackMode;
@@ -46,11 +45,12 @@ export function buildCodexAdditionalContext(
   runtime: CodexRuntimeInfo,
   toolsAvailable: boolean | PatchyDesktopToolAvailability = true,
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
-  const tools = toolInstructions(toolsAvailable);
+  const availability = normalizeAvailability(toolsAvailable);
+  const tools = toolInstructions(availability);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
-      PATCHY_DESKTOP_ORCHESTRATION_SECTIONS.map((section, index) => [
+      patchyDesktopOrchestrationSections(availability.nativeSubagents).map((section, index) => [
         `patchy_desktop_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },
       ]),

@@ -1147,6 +1147,41 @@ const PATCHY_DESKTOP_MCP_BARE_TITLE_CALL = /^(?<tool>[A-Za-z0-9_]+)(?::\s*\{|$)/
 // Antigravity titles calls "Running <tool>" or, from agy 1.5.8, "Run mcp_<server>_<tool>"; prompts end in "?".
 const ANTIGRAVITY_TOOL_TITLE = /^Run(?:ning)? (?<name>[^\s?]+)\??$/;
 
+const PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY = "tool_call";
+
+function unwrapPatchyDesktopToolCallProxy(
+  identity: AcpMcpToolCallIdentity,
+  rawInput: Record<string, unknown> | undefined,
+): AcpMcpToolCallIdentity {
+  if (
+    !/^patchy[-_ ]?desktop$/i.test(identity.server) ||
+    identity.tool !== PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY
+  ) {
+    return identity;
+  }
+  // Native MCP wrappers pass `{ name, arguments }` directly; `is_mcp_tool_call` nests them under `arguments`.
+  const innerRaw =
+    typeof rawInput?.name === "string"
+      ? rawInput
+      : isRecord(rawInput?.arguments)
+        ? rawInput.arguments
+        : undefined;
+  const delegated = typeof innerRaw?.name === "string" ? innerRaw.name.trim() : "";
+  if (
+    delegated.length === 0 ||
+    delegated === PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY ||
+    delegated === "tool_search"
+  ) {
+    return identity;
+  }
+  const delegatedInput = isRecord(innerRaw?.arguments) ? innerRaw.arguments : {};
+  return {
+    server: "patchy-desktop",
+    tool: delegated,
+    input: delegatedInput,
+  };
+}
+
 /** ACP lacks typed MCP calls; recognize provider metadata and terminal fallback commands. */
 export function extractMcpToolCallIdentity(
   toolCall: AcpToolCallState,
@@ -1159,7 +1194,7 @@ export function extractMcpToolCallIdentity(
   const server = typeof rawInput?.server === "string" ? rawInput.server.trim() : "";
   const tool = typeof rawInput?.tool === "string" ? rawInput.tool.trim() : "";
   if (meta?.is_mcp_tool_call === true && server.length > 0 && tool.length > 0) {
-    return { server, tool };
+    return unwrapPatchyDesktopToolCallProxy({ server, tool }, rawInput);
   }
   // Antigravity reaches MCP tools its context budget left out through call_mcp_tool, an execute
   // call titled "MCP Tool <tool>" whose rawInput names the server, tool, and arguments.
@@ -1167,7 +1202,10 @@ export function extractMcpToolCallIdentity(
   const proxiedTool = typeof rawInput?.ToolName === "string" ? rawInput.ToolName.trim() : "";
   if (proxiedServer.length > 0 && proxiedTool.length > 0) {
     const input = isRecord(rawInput?.Arguments) ? rawInput.Arguments : undefined;
-    return { server: proxiedServer, tool: proxiedTool, ...(input === undefined ? {} : { input }) };
+    return unwrapPatchyDesktopToolCallProxy(
+      { server: proxiedServer, tool: proxiedTool, ...(input === undefined ? {} : { input }) },
+      input,
+    );
   }
   // Kiro names the server in `_meta.kiro.serverName` and the call in `rawInput.tool_id`
   // ("<server>::<tool>"), with the tool's own input under `rawInput.arguments`.
@@ -1190,6 +1228,16 @@ export function extractMcpToolCallIdentity(
   const metaServerId = typeof meta?.serverId === "string" ? meta.serverId.trim() : "";
   const metaToolName = typeof meta?.toolName === "string" ? meta.toolName.trim() : "";
   if (/^patchy[-_ ]?desktop$/i.test(metaServerId) && metaToolName.length > 0) {
+    if (
+      metaToolName === PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY ||
+      metaToolName.endsWith(`_${PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY}`) ||
+      metaToolName.endsWith(`.${PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY}`)
+    ) {
+      return unwrapPatchyDesktopToolCallProxy(
+        { server: "patchy-desktop", tool: PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY },
+        rawInput,
+      );
+    }
     for (const knownTool of PATCHY_DESKTOP_MCP_TOOL_NAMES) {
       const boundary = metaToolName.length - knownTool.length - 1;
       if (
@@ -1252,10 +1300,15 @@ export function extractMcpToolCallIdentity(
     if (qualified?.[1] && qualified[2] && !/^patchy[-_ ]?desktop$/i.test(qualified[1]))
       return { server: qualified[1], tool: qualified[2] };
     const name = ANTIGRAVITY_TOOL_TITLE.exec(trimmed)?.groups?.name ?? trimmed;
-    const match =
-      PATCHY_DESKTOP_MCP_TITLE_CALL.exec(name) ??
-      PATCHY_DESKTOP_MCP_TITLE_SUFFIX_CALL.exec(name) ??
-      PATCHY_DESKTOP_MCP_BARE_TITLE_CALL.exec(name);
+    const qualifiedMatch =
+      PATCHY_DESKTOP_MCP_TITLE_CALL.exec(name) ?? PATCHY_DESKTOP_MCP_TITLE_SUFFIX_CALL.exec(name);
+    if (qualifiedMatch?.groups?.tool === PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY) {
+      return unwrapPatchyDesktopToolCallProxy(
+        { server: "patchy-desktop", tool: PATCHY_DESKTOP_MCP_TOOL_CALL_PROXY },
+        rawInput,
+      );
+    }
+    const match = qualifiedMatch ?? PATCHY_DESKTOP_MCP_BARE_TITLE_CALL.exec(name);
     const candidateTool = match?.groups?.tool;
     if (candidateTool !== undefined && PATCHY_DESKTOP_MCP_TOOL_NAMES.has(candidateTool)) {
       return { server: "patchy-desktop", tool: candidateTool };
@@ -1271,11 +1324,10 @@ export function extractMcpToolCallIdentity(
     const match = ACP_MCP_FALLBACK_CALL.exec(command);
     if (match?.[1] !== undefined) {
       const input = acpMcpFallbackInput(match[2]);
-      return {
-        server: "patchy-desktop",
-        tool: match[1],
-        ...(input === undefined ? {} : { input }),
-      };
+      return unwrapPatchyDesktopToolCallProxy(
+        { server: "patchy-desktop", tool: match[1], ...(input === undefined ? {} : { input }) },
+        input,
+      );
     }
   }
   return undefined;

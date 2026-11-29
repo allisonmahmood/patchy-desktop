@@ -1145,10 +1145,13 @@ function ResourceTelemetryDiagnosticsBody({
               value={allPatchyDesktop ? String(allPatchyDesktop.processCount) : "..."}
               detail={
                 allPatchyDesktop
-                  ? gt("{processStarts} starts · {processExits} exits", {
-                      processStarts: allPatchyDesktop.processStarts,
-                      processExits: allPatchyDesktop.processExits,
-                    })
+                  ? gt(
+                      "{processStarts, plural, one {{processStarts} start} other {{processStarts} starts}} · {processExits, plural, one {{processExits} exit} other {{processExits} exits}}",
+                      {
+                        processStarts: allPatchyDesktop.processStarts,
+                        processExits: allPatchyDesktop.processExits,
+                      },
+                    )
                   : undefined
               }
             />
@@ -1158,7 +1161,7 @@ function ResourceTelemetryDiagnosticsBody({
               value={allPatchyDesktop ? formatRate(allPatchyDesktop.ioReadBytesPerSecond) : "..."}
               detail={
                 allPatchyDesktop
-                  ? `${formatBytes(allPatchyDesktop.ioReadBytes)} observed`
+                  ? gt("{bytes} observed", { bytes: formatBytes(allPatchyDesktop.ioReadBytes) })
                   : undefined
               }
             />
@@ -1168,7 +1171,7 @@ function ResourceTelemetryDiagnosticsBody({
               value={allPatchyDesktop ? formatRate(allPatchyDesktop.ioWriteBytesPerSecond) : "..."}
               detail={
                 allPatchyDesktop
-                  ? `${formatBytes(allPatchyDesktop.ioWriteBytes)} observed`
+                  ? gt("{bytes} observed", { bytes: formatBytes(allPatchyDesktop.ioWriteBytes) })
                   : undefined
               }
               tone={
@@ -1340,7 +1343,10 @@ function ResourceTelemetryDiagnosticsBody({
                 />
                 <DetailRow
                   label={gt("Process scan")}
-                  value={`${snapshot.health.retainedProcessCount}/${snapshot.health.scannedProcessCount} retained`}
+                  value={gt("{retained}/{scanned} retained", {
+                    retained: snapshot.health.retainedProcessCount,
+                    scanned: snapshot.health.scannedProcessCount,
+                  })}
                 />
                 <DetailRow
                   label={gt("Inaccessible")}
