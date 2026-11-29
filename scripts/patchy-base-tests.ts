@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot check; synchronous Node APIs keep it small.
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off - A one-shot check; synchronous Node APIs keep it small.
 // Runs the base app's own tests and fails when a test file fails that isn't on the known list, so a
 // base sync, or a hook of ours in a base file, can't hide a new failure (PATCHY.md, "Updating the
 // base app"). The known list, patchy-base-tests-known.txt beside this file, holds only test files
@@ -8,6 +8,8 @@
 //   node scripts/patchy-base-tests.ts                  (pnpm patchy:base-tests: every test file)
 //   node scripts/patchy-base-tests.ts --changed <ref>  (only test files whose imports changed since <ref>)
 //   node scripts/patchy-base-tests.ts <files...>       (only these)
+//   --base <ref>  the base the guard's own test measures against (default origin/main), as for
+//                 `pnpm patchy:guard --base main` while a newer base is merged but not pushed
 //
 // The test runner's own output goes to a log file; the report names it. Exits 1 on a failure that
 // isn't on the list, or when the run fails outside any test file.
@@ -92,7 +94,11 @@ export function formatResult(result: BaseTestsResult, log: string): string {
 }
 
 if (import.meta.main) {
-  const args = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  const baseAt = argv.indexOf("--base");
+  const base = baseAt === -1 ? undefined : argv[baseAt + 1];
+  const args =
+    baseAt === -1 ? argv : argv.filter((_, index) => index !== baseAt && index !== baseAt + 1);
   const root = NodeChildProcess.execFileSync("git", ["rev-parse", "--show-toplevel"], {
     encoding: "utf8",
   }).trim();
@@ -101,7 +107,7 @@ if (import.meta.main) {
   const log = NodePath.join(dir, "run.log");
   const logFd = NodeFS.openSync(log, "w");
   console.log(
-    `Running the base app's tests${args.length > 0 ? ` (${args.join(" ")})` : ""}; log: ${log}`,
+    `Running the base app's tests${argv.length > 0 ? ` (${argv.join(" ")})` : ""}; log: ${log}`,
   );
   const started = Date.now();
   const run = NodeChildProcess.spawnSync(
@@ -114,7 +120,11 @@ if (import.meta.main) {
       `--outputFile.json=${reportPath}`,
       ...args,
     ],
-    { cwd: root, stdio: ["ignore", logFd, logFd] },
+    {
+      cwd: root,
+      stdio: ["ignore", logFd, logFd],
+      env: base === undefined ? process.env : { ...process.env, PATCHY_GUARD_BASE: base },
+    },
   );
   NodeFS.closeSync(logFd);
   const report = NodeFS.existsSync(reportPath)

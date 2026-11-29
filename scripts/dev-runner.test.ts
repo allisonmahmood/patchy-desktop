@@ -1036,11 +1036,8 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             );
 
             // Patchy: seeding is opt-in (dev-runner.ts).
-            yield* runDevRunnerWithInput({
-              ...devServerInput,
-              patchyDesktopHome: undefined,
-              seed: true,
-            }).pipe(
+            const input = { ...devServerInput, patchyDesktopHome: undefined, seed: true };
+            yield* runDevRunnerWithInput(input).pipe(
               Effect.provide([
                 emptyConfigLayer,
                 netServiceLayer,

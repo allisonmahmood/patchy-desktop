@@ -221,11 +221,13 @@ it("fails when a file in a patchy folder imports a database client or the base's
 });
 
 const repo = NodePath.resolve(import.meta.dirname, "..");
+// `pnpm patchy:base-tests --base <ref>` sets this while a newer base is merged but not pushed.
+const base = process.env.PATCHY_GUARD_BASE ?? "origin/main";
 const hasBase =
-  NodeChildProcess.spawnSync("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], {
+  NodeChildProcess.spawnSync("git", ["merge-base", "--is-ancestor", base, "HEAD"], {
     cwd: repo,
   }).status === 0;
 
 it.skipIf(!hasBase)("passes on this checkout", () => {
-  expect(runGuard({ cwd: repo, base: "origin/main" }).violations).toEqual([]);
+  expect(runGuard({ cwd: repo, base }).violations).toEqual([]);
 });
