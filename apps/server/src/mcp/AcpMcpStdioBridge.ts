@@ -359,7 +359,10 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
       Stream.runForEach(dispatch),
       Effect.ignoreCause,
     );
-    yield* Fiber.awaitAll(running);
+    // stdin closed: the client is leaving. Answers on their way get a moment, then whatever is still
+    // open (an SSE stream, a slow call) is aborted so the bridge exits instead of outliving it.
+    yield* Fiber.awaitAll(running).pipe(Effect.timeoutOption("2 seconds"));
+    yield* Fiber.interruptAll(running);
   });
 }
 
