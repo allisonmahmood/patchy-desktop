@@ -2920,7 +2920,7 @@ export const layerWsRpc = (
             overrides: thread?.toolOverrides,
             providers: yield* providerRegistry.getProviders,
             cwd,
-            providerInstanceId: thread?.providerInstanceId, // Patchy: whether its agent takes ours
+            thread, // Patchy: whether its agent takes ours, and an assistant's record
           });
         }),
         [WS_METHODS.serverGetSettings]: (_input) =>

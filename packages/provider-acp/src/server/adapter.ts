@@ -10448,6 +10448,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
             patchy: Patchy.mode(mcpSession?.tools?.servers),
+            threadId: turnInput.threadId,
             pullRequestLinking:
               sessionSetup === null ||
               flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,

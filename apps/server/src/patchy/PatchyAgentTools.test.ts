@@ -4,6 +4,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ServerSettings,
+  ThreadId,
 } from "@patchy-desktop/contracts";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
@@ -136,7 +137,13 @@ describe("tools.list says what is true", () => {
         projectId: null,
         overrides: undefined,
         providers: [],
-        providerInstanceId: instance === undefined ? undefined : ProviderInstanceId.make(instance),
+        thread:
+          instance === undefined
+            ? undefined
+            : {
+                id: ThreadId.make("thread-list"),
+                providerInstanceId: ProviderInstanceId.make(instance),
+              },
       },
       conn,
     ).mcpServers.filter((server) => server.name === "patchy");

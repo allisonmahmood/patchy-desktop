@@ -30,6 +30,7 @@ export function buildRuntimeInstructions(runtime: {
   /** Patchy: the working folder, for harnesses that pass it without a runtime policy. */
   readonly cwd?: string | null | undefined;
   readonly patchy?: Patchy.PatchyInstructionsMode | undefined; // Patchy: what its instructions say
+  readonly threadId?: string | undefined; // Patchy: an assistant's conversation gets its context
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");

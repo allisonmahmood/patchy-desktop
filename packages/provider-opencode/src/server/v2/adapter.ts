@@ -4706,6 +4706,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           runtimePolicy: turnInput.runtimePolicy,
           // Patchy: its shared server keeps the CLI, and names ours with a prefix; none while off.
           patchy: mcpAvailable && Patchy.on(mcpSession?.tools?.servers) ? "cli" : "off",
+          threadId: turnInput.threadId,
         }),
         patchyDesktopOrchestrationSystemPrompt(
           mcpAvailable,

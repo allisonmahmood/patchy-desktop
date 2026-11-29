@@ -1,7 +1,7 @@
 // Patchy prototype: what a session gets from Patchy. The server registers its session while connected
 // (setPatchySession) and the assistants' context (setAssistantSource); each is a no-op unregistered.
 // Patchy is on while a session's tools carry the `patchy` server; its instructions and CLI follow that
-// switch. An assistant's identity and memory follow the session's working folder, connected or not.
+// switch. An assistant's identity and memory go to its conversation thread, connected or not.
 import {
   type McpServerVariable,
   PATCHY_MCP_SERVER_NAME,
@@ -56,13 +56,14 @@ export function mode(
 }
 
 /**
- * A session's standing instructions from Patchy: the assistant whose folder the session works in,
- * whether or not Patchy is connected or on, then Patchy's own (empty while not connected or off).
- * Codex caps each context entry at 4,000 bytes, so it carries the assistant in entries of its own
- * (assistantContextEntries) and its runtime entry leaves it out.
+ * A session's standing instructions from Patchy: the assistant whose conversation the session's
+ * thread is, whether or not Patchy is connected or on, then Patchy's own (empty while not connected
+ * or off). Codex caps each context entry at 4,000 bytes, so it carries the assistant in entries of
+ * its own (assistantContextEntries) and its runtime entry leaves it out.
  */
 export function instructions(runtime: {
   readonly harness?: string | undefined;
+  readonly threadId?: string | undefined;
   readonly runtimePolicy?: { readonly cwd: string | null } | undefined;
   readonly cwd?: string | null | undefined;
   readonly patchy?: PatchyInstructionsMode | undefined;
@@ -73,17 +74,16 @@ export function instructions(runtime: {
     registered === undefined || patchy === "off"
       ? ""
       : registered.instructions(cwd, patchy === "mcp").trim();
-  const assistant = runtime.harness === "Codex" ? "" : assistantInstructions(cwd);
+  const assistant = runtime.harness === "Codex" ? "" : assistantInstructions(runtime.threadId);
   return [assistant, own].filter((part) => part !== "").join("\n\n");
 }
 
 /**
- * Renders an assistant's standing context for a working folder: who it is, what it remembers and
- * where its files are, or "" for a folder that isn't an assistant's. Registered by the server's
- * assistants service (apps/server/src/patchy/Assistants.ts), which reads the files on each call,
- * so an edit made outside the session reaches its next turn.
+ * An assistant's standing context for its conversation thread: who it is, what it remembers and
+ * where its files are, or "" for any other thread. Registered by the server's assistants service
+ * (apps/server/src/patchy/Assistants.ts), which refreshes it from the files before each turn.
  */
-export type AssistantSource = (cwd: string) => string;
+export type AssistantSource = (threadId: string) => string;
 
 let assistantSource: AssistantSource | undefined;
 
@@ -91,30 +91,38 @@ export function setAssistantSource(source: AssistantSource | undefined): void {
   assistantSource = source;
 }
 
-/** The assistant's standing context for a session's working folder; "" for any other folder. */
-export function assistantInstructions(cwd: string | null | undefined): string {
-  if (assistantSource === undefined || cwd === null || cwd === undefined) return "";
-  return assistantSource(cwd);
+/** The assistant's standing context for a session's thread; "" for any other thread. */
+export function assistantInstructions(threadId: string | null | undefined): string {
+  if (assistantSource === undefined || threadId === null || threadId === undefined) return "";
+  return assistantSource(threadId);
 }
 
 // Codex silently truncates a context entry over 4,000 bytes; leave room for the tags it adds.
 const CODEX_ENTRY_MAX_BYTES = 3_600;
+/**
+ * The most an assistant's context can be (its files at their caps, its skill list at its caps,
+ * the fixed wording); the server's tests hold its rendering to this. Past it, the rest is dropped.
+ */
+export const ASSISTANT_CONTEXT_MAX_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
 
 /**
- * Codex's additional context entries for an assistant's standing context, split on line breaks
- * into numbered entries under Codex's per-entry cap. Undefined for any other folder.
+ * Codex's additional context entries for an assistant's conversation: numbered entries under
+ * Codex's per-entry cap, split between lines; only a single line longer than an entry is split,
+ * between characters. Undefined for any other thread.
  */
 export function assistantContextEntries(
-  cwd: string | null | undefined,
+  threadId: string | null | undefined,
 ): Record<string, { readonly kind: "application"; readonly value: string }> | undefined {
-  const text = assistantInstructions(cwd);
+  const text = assistantInstructions(threadId);
   if (text === "") return undefined;
   const chunks: Array<string> = [];
   let current = "";
+  let total = 0;
   for (const line of text.split("\n")) {
-    // A single line over the cap is cut by characters, never mid-character.
     for (const piece of splitByBytes(line, CODEX_ENTRY_MAX_BYTES)) {
+      total += encoder.encode(piece).length + 1;
+      if (total > ASSISTANT_CONTEXT_MAX_BYTES) break;
       const next = current === "" ? piece : `${current}\n${piece}`;
       if (encoder.encode(next).length > CODEX_ENTRY_MAX_BYTES && current !== "") {
         chunks.push(current);

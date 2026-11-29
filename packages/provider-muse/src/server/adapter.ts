@@ -2219,6 +2219,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                       model: session.model ?? undefined,
                       reasoningEffort: effort,
                       runtimePolicy: turnInput.runtimePolicy,
+                      threadId: turnInput.threadId, // Patchy: an assistant's conversation
                     }),
                   },
                   ...parts,

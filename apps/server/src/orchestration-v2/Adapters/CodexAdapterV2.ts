@@ -932,6 +932,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly modelSelection: ModelSelection;
     readonly hasPatchyDesktopMcp?: boolean;
     readonly patchy?: Patchy.PatchyInstructionsMode; // Patchy: what its instructions say
+    readonly threadId?: string; // Patchy: an assistant's conversation gets its context
     readonly agentFeedback?: AgentFeedbackMode;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
@@ -1015,7 +1016,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               value: workspaceInstructions,
             },
           };
-    const assistantContext = Patchy.assistantContextEntries(input.runtimePolicy.cwd); // Patchy
+    const assistantContext = Patchy.assistantContextEntries(input.threadId); // Patchy
     const additionalContext =
       patchyDesktopContext === undefined &&
       workspaceContext === undefined &&
@@ -8287,6 +8288,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               modelSelection: turnInput.modelSelection,
               hasPatchyDesktopMcp: mcpSession !== undefined,
               patchy: Patchy.mode(mcpSession?.tools?.servers),
+              threadId: turnInput.threadId,
               agentFeedback: turnInput.agentFeedback ?? "off",
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,

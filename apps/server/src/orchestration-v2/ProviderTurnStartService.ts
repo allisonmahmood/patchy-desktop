@@ -38,7 +38,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerConfig from "../config.ts";
-import { withTurnHeader } from "../patchy/AssistantContext.ts";
+import { assistantPrompt } from "../patchy/AssistantRegistry.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -1340,6 +1340,7 @@ export const layer: Layer.Layer<
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
           ? messageText
           : `${messageText}\n\n${outputInstructions(run.outputSchema)}`;
+      const headedText = yield* assistantPrompt(run, session, providerMessage, userText); // Patchy
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
       const noteContinuation = isRestartNoteContinuation(
         run,
@@ -2509,9 +2510,8 @@ export const layer: Layer.Layer<
           const prompted = context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
-            turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
-          const prompt = withTurnHeader(resolvedRuntimePolicy.cwd, message, requestText); // Patchy
-          const text = slashCommand ? userText : withInlineContext(context, prompt);
+            turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : headedText;
+          const text = slashCommand ? userText : withInlineContext(context, requestText);
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
@@ -2757,7 +2757,7 @@ export const layer: Layer.Layer<
         loadUnsettledWork: runControls.loadUnsettledWork,
         message: {
           messageId: message.id,
-          text: withTurnHeader(resolvedRuntimePolicy.cwd, message, userText), // Patchy: time, sender
+          text: headedText, // Patchy: an assistant's prompt opens with its header
           attachments: providerMessage.attachments,
           createdBy: message.createdBy,
           creationSource: message.creationSource,

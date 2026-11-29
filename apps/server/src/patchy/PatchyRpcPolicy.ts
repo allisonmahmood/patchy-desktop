@@ -2,6 +2,8 @@
 // and aggregate tables spread these (RpcAuthorization.ts, RpcInstrumentation.ts), so a new Patchy
 // call needs a line here and none there.
 import {
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   PATCHY_WS_METHODS,
@@ -11,23 +13,29 @@ import {
 const M = PATCHY_WS_METHODS;
 const read = AuthOrchestrationReadScope;
 const operate = AuthOrchestrationOperateScope;
+// An assistant's files are read and written under the scopes the base asks for a project's files.
+const readFiles = AuthFilesystemReadScope;
+const writeFiles = AuthFilesystemWriteScope;
 
 export const PATCHY_RPC_SCOPES = {
   [M.patchyStatus]: read,
   [M.patchyListPatches]: read,
   [M.listAssistants]: read,
   [M.getAssistant]: read,
-  [M.readAssistantFile]: read,
-  [M.listAssistantSkills]: read,
+  [M.readAssistantFile]: readFiles,
+  [M.listAssistantSkills]: readFiles,
   [M.getAssistantReach]: read,
   [M.createAssistant]: operate,
   [M.updateAssistant]: operate,
   [M.archiveAssistant]: operate,
   [M.restoreAssistant]: operate,
   [M.deleteAssistant]: operate,
-  [M.writeAssistantFile]: operate,
+  [M.writeAssistantFile]: writeFiles,
   [M.setAssistantReach]: operate,
-} as const satisfies Record<PatchyWsMethod, typeof read | typeof operate>;
+} as const satisfies Record<
+  PatchyWsMethod,
+  typeof read | typeof operate | typeof readFiles | typeof writeFiles
+>;
 
 export const PATCHY_RPC_AGGREGATES = Object.fromEntries(
   Object.keys(PATCHY_RPC_SCOPES).map((method) => [method, "server"]),

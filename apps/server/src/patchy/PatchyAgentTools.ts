@@ -1,7 +1,8 @@
 // Patchy prototype: while connected, Patchy MCP is the built-in `patchy` server in every session's
 // tools, whatever the adapter, and a `builtin` entry in tools.list. On by default; a conversation
 // turns it off with the base app's tool overrides (`mcpServers: { patchy: false }`), which also takes
-// away the CLI and the instructions. Hooks: ProviderSessionManager, ws.ts (tools.list, terminals).
+// away the CLI and the instructions. An assistant's conversation resolves its tools with the
+// assistant's record laid over its overrides. Hooks: ProviderSessionManager, ws.ts (tools.list, terminals).
 import {
   type AgentToolsList,
   type McpServerConfig,
@@ -15,9 +16,11 @@ import {
 import type { McpProviderSessionTools } from "@patchy-desktop/provider-core/server/mcpSession";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
+import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";
 import * as Effect from "effect/Effect";
 
 import * as Shared from "../mcp/resolveAgentTools.ts";
+import { overridesWithReach } from "./AssistantRegistry.ts";
 import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
 
 export { agentTools } from "../mcp/resolveAgentTools.ts";
@@ -87,13 +90,19 @@ export function agentTakesPatchyMcp(
   return driver !== "opencode" || typeof serverUrl !== "string" || serverUrl.trim() === "";
 }
 
+/** The server names a thread's sessions could get, before any switch: settings and its project's. */
+const knownServers = (settings: ServerSettings, projectId: ProjectId | null) =>
+  Object.keys(resolveProjectSettings(settings, projectId).settings.mcpServers);
+
 /**
  * A thread's session tools: the shared resolution, with Patchy MCP while connected, on for the
- * thread and receivable by its agent. `connection` defaults to the app's own.
+ * thread and receivable by its agent. An assistant's conversation gets no more than its record
+ * allows, whatever the thread's own overrides say. `connection` defaults to the app's own.
  */
 export function resolveAgentTools(
   settings: ServerSettings,
   thread: {
+    readonly id?: ThreadId | undefined;
     readonly projectId: ProjectId | null;
     readonly toolOverrides?: ThreadToolOverrides | undefined;
     readonly providerInstanceId?: ProviderInstanceId | undefined;
@@ -102,27 +111,41 @@ export function resolveAgentTools(
 ): McpProviderSessionTools {
   const ours = agentTakesPatchyMcp(settings, thread.providerInstanceId) ? connection : undefined;
   const effective = withPatchyServer(settings, ours);
-  return Shared.resolveAgentTools(effective, thread.projectId, thread.toolOverrides);
+  const overrides = overridesWithReach(
+    thread.id,
+    thread.toolOverrides,
+    knownServers(effective, thread.projectId),
+  );
+  return Shared.resolveAgentTools(effective, thread.projectId, overrides);
 }
 
 /**
  * What `tools.list` shows, by the same rule: while Patchy MCP reaches the thread's agent, one
  * built-in `patchy` row (a stored `patchy` of the person's is folded into it); otherwise exactly
- * the base's listing, where a stored `patchy` is the person's own server.
+ * the base's listing, where a stored `patchy` is the person's own server. An assistant's
+ * conversation shows what its sessions resolve: its record laid over the thread's overrides.
  */
 export function listAgentTools(
   input: Parameters<typeof Shared.listAgentTools>[0] & {
-    readonly providerInstanceId?: ProviderInstanceId | undefined;
+    readonly thread?:
+      | { readonly id: ThreadId; readonly providerInstanceId?: ProviderInstanceId | undefined }
+      | undefined;
   },
   connection: PatchyConnection | undefined = readPatchyConnection(),
 ): AgentToolsList {
-  if (connection === undefined || !agentTakesPatchyMcp(input.settings, input.providerInstanceId)) {
-    return Shared.listAgentTools(input);
-  }
-  const listed = Shared.listAgentTools({
-    ...input,
-    settings: withPatchyServer(input.settings, connection),
-  });
+  const ours =
+    connection !== undefined &&
+    agentTakesPatchyMcp(input.settings, input.thread?.providerInstanceId)
+      ? connection
+      : undefined;
+  const settings = withPatchyServer(input.settings, ours);
+  const overrides = overridesWithReach(
+    input.thread?.id,
+    input.overrides,
+    knownServers(settings, input.projectId),
+  );
+  const listed = Shared.listAgentTools({ ...input, settings, overrides });
+  if (ours === undefined) return listed;
   return {
     ...listed,
     mcpServers: listed.mcpServers.map((server) =>

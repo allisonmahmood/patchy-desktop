@@ -2587,6 +2587,7 @@ export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
   readonly nativeThreadId: string;
+  readonly threadId?: string; // Patchy: the conversation, which an assistant's context follows
   readonly title?: string;
   readonly resume: boolean;
   readonly resumeSessionAt?: string;
@@ -2758,14 +2759,13 @@ export function makeClaudeQueryOptions(input: {
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
-      // Patchy: an assistant's memory changes mid-conversation, so its prompt is never pinned.
-      ...(Patchy.assistantInstructions(input.cwd) === "" ? {} : { snapshot: false }),
       append: [
         buildRuntimeInstructions({
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
           patchy: Patchy.mode(input.mcpServers), // Patchy: its instructions follow its switch
+          threadId: input.threadId, // Patchy: an assistant's conversation gets its context
         }) +
           (input.mcpServers?.[CLAUDE_PATCHY_DESKTOP_MCP_SERVER] === undefined
             ? ""
@@ -4206,11 +4206,9 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"],
-  assistant?: string, // Patchy: an assistant's identity and memory sit in the system prompt
 ): string {
   return JSON.stringify({
     workspace,
-    assistant,
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -14219,7 +14217,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             queryPolicy,
             mcpOverrides,
             turnInput.runtimePolicy.workspace,
-            Patchy.assistantInstructions(turnInput.runtimePolicy.cwd), // Patchy: an edit reopens it
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
@@ -14401,6 +14398,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,
+            threadId: turnInput.threadId,
             title: turnInput.appThread.title,
             resume: shouldResume,
             ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),

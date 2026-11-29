@@ -3601,6 +3601,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 agentFeedback: hasPatchyDesktopMcp ? turn.agentFeedback : "off",
                 runtimePolicy: turn.runtimePolicy,
                 patchy: connection.external ? "off" : Patchy.mode(mcpSession?.tools?.servers),
+                threadId: turn.threadId,
               }),
             ]
               .filter(Boolean)

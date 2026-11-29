@@ -52,7 +52,10 @@ const migrations = [
           project_id TEXT,
           thread_id TEXT,
           created_at TEXT NOT NULL,
-          archived_at TEXT
+          archived_at TEXT,
+          -- What of IDENTITY.md and MEMORY.md its conversation was last told about.
+          announced_identity TEXT NOT NULL DEFAULT '',
+          announced_memory TEXT NOT NULL DEFAULT ''
         )
       `;
       yield* sql`CREATE UNIQUE INDEX assistants_one_default ON assistants (is_default) WHERE is_default = 1`;
