@@ -5,112 +5,164 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it } from "vite-plus/test";
 
-import { runGuard } from "./patchy-guard.ts";
+import { formatReport, runGuard } from "./patchy-guard.ts";
 
-// Upstream's short name and default port, built so this file never spells them.
-const UPSTREAM_SHORT_NAME = String.fromCharCode(116, 51);
-const UPSTREAM_PORT = String(3000 + 773);
+// Upstream's short name, built so this file never spells it.
+const UPSTREAM = String.fromCharCode(116, 51);
+const SHORT_NAME = "upstream short name (its home folder, env prefix, CLI or branches)";
+const PERSISTENCE = "apps/server/src/persistence";
+const KEEP_OUT =
+  "the base's persistence stays as the base has it, and our state goes in assistants.sqlite";
+const roomy = { files: 10, added: 100, removed: 100, newFiles: 10 };
 
-const MANIFEST = "apps/server/src/persistence/Migrations.ts";
-const roomy = { files: 10, added: 100, removed: 100 };
 const cleanups: Array<() => void> = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
 // A repo whose `base` branch stands in for the base snapshot; the working tree is the product.
-function fixture() {
+function fixture({ persistence = true } = {}) {
   const cwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "patchy-guard-"));
   cleanups.push(() => NodeFS.rmSync(cwd, { recursive: true, force: true }));
-  const write = (file: string, content: string) => {
-    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(cwd, file)), { recursive: true });
-    NodeFS.writeFileSync(NodePath.join(cwd, file), content);
+  const path = (file: string) => NodePath.join(cwd, file);
+  const write = (file: string, content: string | Buffer) => {
+    NodeFS.mkdirSync(NodePath.dirname(path(file)), { recursive: true });
+    NodeFS.writeFileSync(path(file), content);
   };
   const git = (...args: ReadonlyArray<string>) => {
+    const identity = ["-c", "user.name=Guard", "-c", "user.email=guard@example.invalid"];
     const result = NodeChildProcess.spawnSync(
       "git",
-      [
-        "-c",
-        "user.name=Guard",
-        "-c",
-        "user.email=guard@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
+      [...identity, "-c", "commit.gpgsign=false", ...args],
       { cwd, encoding: "utf8" },
     );
     if (result.status !== 0) throw new Error(result.stderr);
   };
-  write(MANIFEST, 'const migrationEntries = [\n  [1, "First", Migration0001],\n] as const;\n');
-  write("apps/server/src/persistence/Migrations/001_First.ts", "export default 1;\n");
-  write("src/base.ts", `export const port = ${UPSTREAM_PORT};\nexport const a = 1;\n`);
+  if (persistence) {
+    write(
+      `${PERSISTENCE}/Migrations.ts`,
+      'const migrationEntries = [[1, "First", Migration0001]];\n',
+    );
+    write(`${PERSISTENCE}/Migrations/001_First.ts`, "export default 1;\n");
+  }
+  // A base line that carries upstream's name is the base's, not the layer's.
+  write("src/base.ts", `export const legacy = "${UPSTREAM}";\nexport const a = 1;\n`);
   write("src/other.ts", "export const b = 2;\n");
+  write("src/legacy.ts", `export const old = "~/.${UPSTREAM}";\nexport const kept = true;\n`);
+  write("assets/icon.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]));
   write("pnpm-lock.yaml", "lockfileVersion: 1\n");
   git("init", "-q", "-b", "base");
   git("add", "-A");
   git("commit", "-qm", "base");
   git("checkout", "-qb", "product");
-  return { cwd, write, guard: (budget = roomy) => runGuard({ cwd, base: "base", budget }) };
+  return {
+    cwd,
+    path,
+    write,
+    git,
+    guard: (budget = roomy) => runGuard({ cwd, base: "base", budget }),
+  };
 }
 
 it("passes when the layer keeps to its own files and a small hook", () => {
   const { write, guard } = fixture();
   write("apps/server/src/patchy/Thing.ts", "export const thing = 1;\n");
   write("PATCHY.md", "# Ours\n");
+  write("scripts/patchy-sync.sh", "echo sync\n");
   write(
     "src/base.ts",
-    `export const port = ${UPSTREAM_PORT};\nexport const a = 1;\n// Patchy: a hook\n`,
+    `export const legacy = "${UPSTREAM}";\nexport const a = 1;\n// Patchy: a hook\n`,
   );
-  const result = guard({ files: 1, added: 1, removed: 0 });
+  const result = guard({ files: 1, added: 1, removed: 0, newFiles: 0 });
   expect(result.violations).toEqual([]);
-  expect(result.hooks).toEqual([{ file: "src/base.ts", added: 1, removed: 0 }]);
-  expect(result.ownFiles).toBe(2);
+  expect(result.hooks).toEqual([{ file: "src/base.ts", added: 1, removed: 0, binary: false }]);
+  expect(result.newFiles).toEqual([]);
+  expect(result.ownFiles).toBe(3);
+  expect(formatReport("base", result)).toContain(`Against base (${result.baseSha}):`);
 });
 
-it("fails on a migration added to the base app's database", () => {
-  const { write, guard } = fixture();
-  write("apps/server/src/persistence/Migrations/002_Second.ts", "export default 2;\n");
+it("fails on any change to the base app's persistence, however it is made", () => {
+  const { path, write, guard } = fixture();
+  write(`${PERSISTENCE}/Migrations/002_Second.ts`, "export default 2;\n");
   write(
-    MANIFEST,
-    'const migrationEntries = [\n  [1, "First", Migration0001],\n  [2, "Second", Migration0002],\n] as const;\n',
+    `${PERSISTENCE}/Migrations.ts`,
+    'const migrationEntries = [\n  [\n    1,\n    "First",\n    Migration0001,\n  ],\n];\n',
+  );
+  NodeFS.renameSync(
+    path(`${PERSISTENCE}/Migrations/001_First.ts`),
+    path(`${PERSISTENCE}/Migrations/001_Renamed.ts`),
   );
   expect(guard().violations).toEqual([
-    "migration: apps/server/src/persistence/Migrations/002_Second.ts is not in the base snapshot; the app's own state goes in assistants.sqlite",
-    `migration: ${MANIFEST}:3 lists 2_Second, which the base snapshot doesn't have`,
+    `persistence: ${PERSISTENCE}/Migrations.ts was changed; ${KEEP_OUT}`,
+    `persistence: ${PERSISTENCE}/Migrations/001_First.ts was removed; ${KEEP_OUT}`,
+    `persistence: ${PERSISTENCE}/Migrations/001_Renamed.ts was added; ${KEEP_OUT}`,
+    `persistence: ${PERSISTENCE}/Migrations/002_Second.ts was added; ${KEEP_OUT}`,
   ]);
 });
 
-it("fails when edits to base files pass the budget, leaving generated files out", () => {
-  const { write, guard } = fixture();
-  write("src/base.ts", "export const a = 2;\n");
+it("fails when the base has no persistence folder where the rule looks", () => {
+  const { guard } = fixture({ persistence: false });
+  expect(guard().violations).toEqual([
+    `persistence: the base has no ${PERSISTENCE}/; update BASE_PERSISTENCE_DIR`,
+  ]);
+});
+
+it("fails when the layer's reach into the base passes the budget", () => {
+  const { path, write, guard } = fixture();
+  write("src/base.ts", `export const legacy = "${UPSTREAM}";\nexport const a = 2;\n`);
   write("src/other.ts", "export const b = 3;\nexport const c = 4;\n");
-  write("pnpm-lock.yaml", "lockfileVersion: 2\nmore: lines\n");
-  const result = guard({ files: 1, added: 2, removed: 1 });
+  write("assets/icon.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 9, 9, 9]));
+  write("pnpm-lock.yaml", "lockfileVersion: 2\nhand: edit\n");
+  NodeFS.mkdirSync(path("src/lib"));
+  NodeFS.renameSync(path("src/legacy.ts"), path("src/lib/legacy.ts"));
+  write("src/extra.ts", "export const extra = 1;\n");
+  const result = guard({ files: 3, added: 2, removed: 3, newFiles: 1 });
   expect(result.violations).toEqual([
-    "budget: 2 base files edited, budget 1",
+    "budget: 4 base files edited, budget 3",
     "budget: 3 lines added to base files, budget 2",
-    "budget: 3 lines removed from base files, budget 1",
+    "budget: 4 lines removed from base files, budget 3",
+    "budget: 2 new files outside our own paths, budget 1: src/extra.ts, src/lib/legacy.ts",
+    "budget: assets/icon.png is a binary base file the layer changed; lines can't measure it",
   ]);
-  expect(result.hooks.map((hook) => hook.file)).toEqual(["src/base.ts", "src/other.ts"]);
 });
 
-it("fails on upstream naming the layer adds, but not on the base's own lines", () => {
-  const { write, guard } = fixture();
+it("fails on upstream naming the layer writes, but not on the base's own lines or moved files", () => {
+  const { path, write, guard } = fixture();
   write(
     "apps/web/src/patchy/links.ts",
-    `export const home = "~/.${UPSTREAM_SHORT_NAME}";\nexport const ok = 1;\nexport const url = "http://localhost:${UPSTREAM_PORT}/";\n`,
+    `export const home = "~/.${UPSTREAM}";\nexport const ok = 1;\nexport const open = "${UPSTREAM}code://open";\n`,
   );
-  write(`scripts/${UPSTREAM_SHORT_NAME}-sync.sh`, "echo sync\n");
-  write("third-party-licenses/NOTICE.txt", `${UPSTREAM_SHORT_NAME.toUpperCase()} authors\n`);
+  // git quotes this path unless it lists paths NUL-separated.
+  write(`apps/web/src/patchy/naïve ${UPSTREAM}.ts`, "export const x = 1;\n");
+  write("third-party-licenses/NOTICE.txt", `${UPSTREAM.toUpperCase()} authors\n`);
+  NodeFS.mkdirSync(path("src/lib"));
+  NodeFS.renameSync(path("src/legacy.ts"), path("src/lib/legacy.ts"));
   expect(guard().violations).toEqual([
-    "naming: apps/web/src/patchy/links.ts:1: carries an upstream short name (its home folder, env prefix, CLI or branches)",
-    "naming: apps/web/src/patchy/links.ts:3: carries an upstream default port",
-    `naming: scripts/${UPSTREAM_SHORT_NAME}-sync.sh: file name carries an upstream short name (its home folder, env prefix, CLI or branches)`,
+    `naming: apps/web/src/patchy/naïve ${UPSTREAM}.ts: file name carries an ${SHORT_NAME}`,
+    `naming: apps/web/src/patchy/links.ts:1: carries an ${SHORT_NAME}`,
+    "naming: apps/web/src/patchy/links.ts:3: carries an upstream product name or URL scheme",
   ]);
+});
+
+it("refuses a base ref that doesn't resolve or that this branch hasn't merged", () => {
+  const { cwd, write, git } = fixture();
+  expect(() => runGuard({ cwd, base: "nowhere" })).toThrow(/doesn't resolve/);
+  git("checkout", "-qb", "newer-base", "base");
+  write("src/other.ts", "export const b = 5;\n");
+  git("commit", "-qam", "a newer base");
+  git("checkout", "-q", "product");
+  expect(() => runGuard({ cwd, base: "newer-base" })).toThrow(/not an ancestor of HEAD/);
+
+  const script = NodePath.join(import.meta.dirname, "patchy-guard.ts");
+  const cli = NodeChildProcess.spawnSync(process.execPath, [script, "--base", "newer-base"], {
+    cwd,
+    encoding: "utf8",
+  });
+  expect(cli.status).toBe(2);
+  expect(cli.stderr).toMatch(/hasn't merged that base yet/);
 });
 
 const repo = NodePath.resolve(import.meta.dirname, "..");
 const hasBase =
-  NodeChildProcess.spawnSync("git", ["rev-parse", "--verify", "origin/main^{commit}"], {
+  NodeChildProcess.spawnSync("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"], {
     cwd: repo,
   }).status === 0;
 

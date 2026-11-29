@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot check; synchronous Node APIs keep it small.
-// Guards what keeps a newer base easy to merge (PATCHY.md, "The guard"). Compares this checkout's
-// working tree with the base branch, which holds only renamed snapshots of the base app, and
-// exits 1 with one line per violation when:
-//   - the base app's database gains a migration the base snapshot doesn't have;
-//   - our edits to base files grow past HOOK_BUDGET;
-//   - a line or file name we added names upstream: its names, hosts, home path, URL schemes or port.
+// Guards what keeps a newer base easy to merge (PATCHY.md, "Its own database, and the guard").
+// Measures the working tree, staged, unstaged and untracked changes together, against the base
+// branch, which holds only renamed snapshots of the base app. It is not a commit hook. Exits 1 with
+// one line per violation when:
+//   - anything under the base app's persistence folder differs from the base;
+//   - our edits to base files, or our new files outside our own paths, grow past HOOK_BUDGET;
+//   - a line or file name we added names upstream: its names, hosts, home folder or URL schemes.
+// Exits 2 when the base ref doesn't resolve or this branch hasn't merged it.
 //
 //   node scripts/patchy-guard.ts [--base <ref>]     (pnpm patchy:guard; the base defaults to origin/main)
 //   node scripts/patchy-guard.ts --digest <token>   (prints a token's digest for UPSTREAM_TOKENS)
@@ -14,18 +16,20 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-// Our edits to base files, today plus a little room. Raising this is a decision, not a fix: every
-// line here is one a base merge can conflict on. Prefer moving code into a `patchy/` folder.
-export const HOOK_BUDGET: HookBudget = { files: 58, added: 470, removed: 150 };
+// Our reach into the base, today plus a little room. Raising this is a decision, not a fix: every
+// edited line is one a base merge can conflict on, and every new file outside our own paths is
+// one more place the layer lives. Prefer moving code into a `patchy/` folder.
+export const HOOK_BUDGET: HookBudget = { files: 58, added: 470, removed: 150, newFiles: 1 };
 
 export interface HookBudget {
   readonly files: number;
   readonly added: number;
   readonly removed: number;
+  readonly newFiles: number;
 }
 
-// Rebuilt by the renaming script's regenerate step on every base merge, so they cost no
-// conflict pass and don't count against the budget.
+// Rebuilt by the renaming script's regenerate step on every base merge, so they cost no conflict
+// pass. Hand edits here are exempt too: the guard can't tell them from a regeneration.
 const GENERATED = new Set([
   "pnpm-lock.yaml",
   "apps/web/src/routeTree.gen.ts",
@@ -33,9 +37,12 @@ const GENERATED = new Set([
   "apps/desktop/src/i18n/translations/en.json",
 ]);
 
-const BASE_MIGRATIONS_DIR = "apps/server/src/persistence/Migrations/";
-const BASE_MIGRATION_MANIFEST = "apps/server/src/persistence/Migrations.ts";
-const MANIFEST_ENTRY = /\[(\d+),\s*"(\w+)",\s*Migration\d+\]/g;
+// The layer has no business here at all. If the base moves this folder, update the path.
+const BASE_PERSISTENCE_DIR = "apps/server/src/persistence/";
+
+// New files that are ours: `patchy/` folders, PATCHY.md, and files named `patchy…`.
+const isOurs = (file: string) =>
+  /(?:^|\/)patchy\//.test(file) || file === "PATCHY.md" || /^patchy/i.test(NodePath.basename(file));
 
 // The repo never spells upstream's naming, so the check compares salted digests of the tokens it
 // reads instead (`--digest` makes one). Tokens split on punctuation and camelCase, and each pair of
@@ -53,7 +60,6 @@ const UPSTREAM_TOKENS = new Map([
   ["f7036dfb73715a6d", "upstream host"],
   ["12089caf8597ea3b", "upstream host"],
   ["fb42ce808dcecc17", "upstream host"],
-  ["3fa4fd292bcb61e3", "upstream default port"],
 ]);
 const NAMING_EXEMPT = /^third-party-licenses\//;
 
@@ -98,160 +104,195 @@ interface Hook {
   readonly file: string;
   readonly added: number;
   readonly removed: number;
+  readonly binary: boolean;
 }
 
 export interface GuardResult {
+  readonly baseSha: string;
   readonly violations: ReadonlyArray<string>;
   readonly hooks: ReadonlyArray<Hook>;
+  readonly newFiles: ReadonlyArray<string>;
   readonly ownFiles: number;
   readonly budget: HookBudget;
 }
 
-const git = (cwd: string, args: ReadonlyArray<string>) => {
-  const result = NodeChildProcess.spawnSync("git", args, { cwd, maxBuffer: 1 << 28 });
+const run = (cwd: string, args: ReadonlyArray<string>, input?: string) =>
+  NodeChildProcess.spawnSync("git", args, { cwd, input, maxBuffer: 1 << 28 });
+const git = (cwd: string, args: ReadonlyArray<string>, input?: string) => {
+  const result = run(cwd, args, input);
   if (result.status !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString().trim()}`);
   }
-  return result.stdout;
+  return result.stdout.toString("utf8");
 };
-const lines = (output: Buffer) => output.toString("utf8").split("\n").filter(Boolean);
+// NUL-separated, so paths git would quote come through as they are.
+const records = (output: string) => output.split("\0").filter(Boolean);
 const isText = (bytes: Buffer) => !bytes.subarray(0, 8000).includes(0);
 
-function migrationViolations(
+function persistenceViolations(
   cwd: string,
-  base: string,
   changed: ReadonlyArray<string>,
   baseFiles: ReadonlySet<string>,
 ) {
-  const violations = changed
-    .filter((file) => file.startsWith(BASE_MIGRATIONS_DIR))
+  if (![...baseFiles].some((file) => file.startsWith(BASE_PERSISTENCE_DIR))) {
+    return [`persistence: the base has no ${BASE_PERSISTENCE_DIR}; update BASE_PERSISTENCE_DIR`];
+  }
+  return changed
+    .filter((file) => file.startsWith(BASE_PERSISTENCE_DIR))
     .map((file) => {
       const state = !baseFiles.has(file)
-        ? "is not in the base snapshot"
+        ? "was added"
         : NodeFS.existsSync(NodePath.join(cwd, file))
-          ? "differs from the base snapshot"
+          ? "was changed"
           : "was removed";
-      return `migration: ${file} ${state}; the app's own state goes in assistants.sqlite`;
+      return `persistence: ${file} ${state}; the base's persistence stays as the base has it, and our state goes in assistants.sqlite`;
     });
-  const manifestPath = NodePath.join(cwd, BASE_MIGRATION_MANIFEST);
-  if (!baseFiles.has(BASE_MIGRATION_MANIFEST) || !NodeFS.existsSync(manifestPath)) {
-    return violations;
-  }
-  const baseEntries = new Set(
-    [
-      ...git(cwd, ["show", `${base}:${BASE_MIGRATION_MANIFEST}`])
-        .toString("utf8")
-        .matchAll(MANIFEST_ENTRY),
-    ].map(([, id, name]) => `${id}_${name}`),
-  );
-  NodeFS.readFileSync(manifestPath, "utf8")
-    .split("\n")
-    .forEach((line, index) => {
-      for (const [, id, name] of line.matchAll(MANIFEST_ENTRY)) {
-        if (baseEntries.has(`${id}_${name}`)) continue;
-        violations.push(
-          `migration: ${BASE_MIGRATION_MANIFEST}:${index + 1} lists ${id}_${name}, which the base snapshot doesn't have`,
-        );
-      }
-    });
-  return violations;
 }
 
-// A base file is one that exists on the base branch. Everything else the layer added (`patchy/`
-// folders, PATCHY.md, `patchy*` files and scripts) is ours and costs a merge nothing.
+// A base file is one that exists on the base branch. Renames are off, so a moved base file counts
+// as removed here and as a new file in the caller.
 function measureHooks(cwd: string, base: string, baseFiles: ReadonlySet<string>) {
-  return lines(git(cwd, ["diff", "--numstat", "--no-renames", base]))
-    .map((row) => row.split("\t"))
-    .flatMap(([added = "", removed = "", file = ""]) =>
-      baseFiles.has(file) && !GENERATED.has(file)
-        ? [{ file, added: Number(added) || 0, removed: Number(removed) || 0 }]
-        : [],
-    )
+  return records(git(cwd, ["diff", "--numstat", "--no-renames", "-z", base]))
+    .flatMap((record) => {
+      const [, added = "", removed = "", file = ""] = /^(\S+)\t(\S+)\t(.*)$/s.exec(record) ?? [];
+      return baseFiles.has(file) && !GENERATED.has(file)
+        ? [
+            {
+              file,
+              added: Number(added) || 0,
+              removed: Number(removed) || 0,
+              binary: added === "-",
+            },
+          ]
+        : [];
+    })
     .sort((a, b) => b.added + b.removed - (a.added + a.removed));
 }
 
-// Only what the layer added: a line that also appears in the file's base version is the base's.
+// Only what the layer wrote: a line that also appears in the file's base version is the base's,
+// and a new file identical to a base blob is a moved or copied base file.
 function namingViolations(
   cwd: string,
   base: string,
   changed: ReadonlyArray<string>,
   baseFiles: ReadonlySet<string>,
+  baseBlobs: ReadonlySet<string>,
 ) {
-  return changed
-    .filter((file) => !NAMING_EXEMPT.test(file))
-    .flatMap((file) => {
-      const violations = baseFiles.has(file)
-        ? []
-        : upstreamNaming(file).map((label) => `naming: ${file}: file name carries an ${label}`);
-      const path = NodePath.join(cwd, file);
-      if (!NodeFS.existsSync(path) || !NodeFS.statSync(path).isFile()) return violations;
-      const bytes = NodeFS.readFileSync(path);
-      if (!isText(bytes)) return violations;
-      const baseLines = new Map<string, number>();
-      if (baseFiles.has(file)) {
-        for (const line of git(cwd, ["show", `${base}:${file}`])
-          .toString("utf8")
-          .split("\n")) {
-          baseLines.set(line, (baseLines.get(line) ?? 0) + 1);
+  const checked = changed.filter((file) => !NAMING_EXEMPT.test(file));
+  const present = checked.filter((file) => {
+    const path = NodePath.join(cwd, file);
+    return NodeFS.existsSync(path) && NodeFS.statSync(path).isFile();
+  });
+  const added = present.filter((file) => !baseFiles.has(file));
+  const blobs =
+    added.length === 0
+      ? []
+      : git(cwd, ["hash-object", "--stdin-paths"], added.join("\n")).split("\n");
+  const fromBase = new Set(added.filter((_, index) => baseBlobs.has(blobs[index] ?? "")));
+
+  return [
+    ...checked
+      .filter((file) => !baseFiles.has(file))
+      .flatMap((file) =>
+        upstreamNaming(file).map((label) => `naming: ${file}: file name carries an ${label}`),
+      ),
+    ...present
+      .filter((file) => !fromBase.has(file))
+      .flatMap((file) => {
+        const bytes = NodeFS.readFileSync(NodePath.join(cwd, file));
+        if (!isText(bytes)) return [];
+        const baseLines = new Map<string, number>();
+        if (baseFiles.has(file)) {
+          for (const line of git(cwd, ["show", `${base}:${file}`]).split("\n")) {
+            baseLines.set(line, (baseLines.get(line) ?? 0) + 1);
+          }
         }
-      }
-      bytes
-        .toString("utf8")
-        .split("\n")
-        .forEach((line, index) => {
-          const inBase = baseLines.get(line) ?? 0;
-          if (inBase > 0) {
-            baseLines.set(line, inBase - 1);
-            return;
-          }
-          for (const label of upstreamNaming(line)) {
-            violations.push(`naming: ${file}:${index + 1}: carries an ${label}`);
-          }
-        });
-      return violations;
-    });
+        return bytes
+          .toString("utf8")
+          .split("\n")
+          .flatMap((line, index) => {
+            const inBase = baseLines.get(line) ?? 0;
+            if (inBase > 0) {
+              baseLines.set(line, inBase - 1);
+              return [];
+            }
+            return upstreamNaming(line).map(
+              (label) => `naming: ${file}:${index + 1}: carries an ${label}`,
+            );
+          });
+      }),
+  ];
 }
 
-/** Runs every rule on the working tree at `cwd` against the base branch `base`. */
+/** Runs every rule on the working tree at `cwd` against the base branch `base`. Throws when the
+ * base ref doesn't resolve or isn't an ancestor of HEAD; the command then exits 2. */
 export function runGuard(options: {
   readonly cwd: string;
   readonly base: string;
   readonly budget?: HookBudget;
 }): GuardResult {
   const { cwd, base, budget = HOOK_BUDGET } = options;
-  if (
-    NodeChildProcess.spawnSync("git", ["rev-parse", "--verify", `${base}^{commit}`], { cwd })
-      .status !== 0
-  ) {
-    throw new Error(`The base branch ${base} is not here; fetch it first (git fetch origin main).`);
+  const resolved = run(cwd, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  if (resolved.status !== 0) {
+    throw new Error(
+      `The base ref ${base} doesn't resolve here; fetch it first (git fetch origin main).`,
+    );
   }
-  const baseFiles = new Set(lines(git(cwd, ["ls-tree", "-r", "--name-only", base])));
+  const sha = resolved.stdout.toString("utf8").trim();
+  const baseSha = sha.slice(0, 10);
+  if (run(cwd, ["merge-base", "--is-ancestor", sha, "HEAD"]).status !== 0) {
+    throw new Error(
+      `The base ref ${base} (${baseSha}) is not an ancestor of HEAD: this branch hasn't merged that base yet. Merge it first (PATCHY.md, "Updating the base app"), or pass the base this branch has merged with --base.`,
+    );
+  }
+
+  const baseTree = records(git(cwd, ["ls-tree", "-r", "-z", sha])).map((record) => {
+    const [meta = "", file = ""] = record.split("\t");
+    return { file, blob: meta.split(" ")[2] ?? "" };
+  });
+  const baseFiles = new Set(baseTree.map(({ file }) => file));
+  const baseBlobs = new Set(baseTree.map(({ blob }) => blob));
   const changed = [
     ...new Set([
-      ...lines(git(cwd, ["diff", "--name-only", "--no-renames", base])),
-      ...lines(git(cwd, ["ls-files", "--others", "--exclude-standard"])),
+      ...records(git(cwd, ["diff", "--name-only", "--no-renames", "-z", sha])),
+      ...records(git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"])),
     ]),
   ].sort();
+  const added = changed.filter(
+    (file) => !baseFiles.has(file) && NodeFS.existsSync(NodePath.join(cwd, file)),
+  );
+  const newFiles = added.filter((file) => !isOurs(file));
 
-  const hooks = measureHooks(cwd, base, baseFiles);
-  const added = hooks.reduce((sum, hook) => sum + hook.added, 0);
-  const removed = hooks.reduce((sum, hook) => sum + hook.removed, 0);
+  const hooks = measureHooks(cwd, sha, baseFiles);
+  const linesAdded = hooks.reduce((sum, hook) => sum + hook.added, 0);
+  const linesRemoved = hooks.reduce((sum, hook) => sum + hook.removed, 0);
   const overBudget = [
     hooks.length > budget.files &&
       `budget: ${hooks.length} base files edited, budget ${budget.files}`,
-    added > budget.added && `budget: ${added} lines added to base files, budget ${budget.added}`,
-    removed > budget.removed &&
-      `budget: ${removed} lines removed from base files, budget ${budget.removed}`,
+    linesAdded > budget.added &&
+      `budget: ${linesAdded} lines added to base files, budget ${budget.added}`,
+    linesRemoved > budget.removed &&
+      `budget: ${linesRemoved} lines removed from base files, budget ${budget.removed}`,
+    newFiles.length > budget.newFiles &&
+      `budget: ${newFiles.length} new files outside our own paths, budget ${budget.newFiles}: ${newFiles.join(", ")}`,
+    ...hooks
+      .filter((hook) => hook.binary)
+      .map(
+        (hook) =>
+          `budget: ${hook.file} is a binary base file the layer changed; lines can't measure it`,
+      ),
   ].filter((violation) => typeof violation === "string");
 
   return {
+    baseSha,
     violations: [
-      ...migrationViolations(cwd, base, changed, baseFiles),
+      ...persistenceViolations(cwd, changed, baseFiles),
       ...overBudget,
-      ...namingViolations(cwd, base, changed, baseFiles),
+      ...namingViolations(cwd, sha, changed, baseFiles, baseBlobs),
     ],
     hooks,
-    ownFiles: changed.filter((file) => !baseFiles.has(file)).length,
+    newFiles,
+    ownFiles: added.length - newFiles.length,
     budget,
   };
 }
@@ -259,19 +300,21 @@ export function runGuard(options: {
 export function formatReport(base: string, result: GuardResult): string {
   const added = result.hooks.reduce((sum, hook) => sum + hook.added, 0);
   const removed = result.hooks.reduce((sum, hook) => sum + hook.removed, 0);
-  const width = Math.max(
-    ...result.hooks.slice(0, 10).map((h) => `+${h.added} -${h.removed}`.length),
-  );
+  const largest = result.hooks.slice(0, 10).map((hook) => ({
+    file: hook.file,
+    size: hook.binary ? "binary" : `+${hook.added} -${hook.removed}`,
+  }));
+  const width = Math.max(0, ...largest.map(({ size }) => size.length));
   return [
-    `Against ${base}:`,
-    `  base files edited  ${result.hooks.length} (budget ${result.budget.files})`,
-    `  lines added        ${added} (budget ${result.budget.added})`,
-    `  lines removed      ${removed} (budget ${result.budget.removed})`,
-    `  files of our own   ${result.ownFiles} (not counted)`,
+    `Against ${base} (${result.baseSha}):`,
+    `  base files edited     ${result.hooks.length} (budget ${result.budget.files})`,
+    `  lines added           ${added} (budget ${result.budget.added})`,
+    `  lines removed         ${removed} (budget ${result.budget.removed})`,
+    `  new files elsewhere   ${result.newFiles.length} (budget ${result.budget.newFiles})`,
+    ...result.newFiles.map((file) => `    ${file}`),
+    `  new files of our own  ${result.ownFiles} (not counted)`,
     "Largest hooks:",
-    ...result.hooks
-      .slice(0, 10)
-      .map((hook) => `  ${`+${hook.added} -${hook.removed}`.padEnd(width)}  ${hook.file}`),
+    ...largest.map(({ size, file }) => `  ${size.padEnd(width)}  ${file}`),
     ...(result.violations.length === 0
       ? ["No violations."]
       : [`${result.violations.length} violations:`, ...result.violations]),
@@ -289,8 +332,8 @@ if (import.meta.main) {
     console.log(digest(token));
   } else {
     const base = flag("--base") ?? "origin/main";
-    const cwd = git(process.cwd(), ["rev-parse", "--show-toplevel"]).toString("utf8").trim();
     try {
+      const cwd = git(process.cwd(), ["rev-parse", "--show-toplevel"]).trim();
       const result = runGuard({ cwd, base });
       console.log(formatReport(base, result));
       process.exitCode = result.violations.length === 0 ? 0 : 1;
