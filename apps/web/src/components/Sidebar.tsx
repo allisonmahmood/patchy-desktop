@@ -3585,7 +3585,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         patchyDeveloperMode &&
                         (section === "active" || section === "pinned" || section === "working");
                       const rowVariant = folderRow
-                        ? folderRowsMultiline
+                        ? folderRowsMultiline && patchyDeveloperMode
                           ? "folder-multiline"
                           : "folder"
                         : isCard

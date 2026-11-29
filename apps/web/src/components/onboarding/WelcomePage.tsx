@@ -266,8 +266,8 @@ export function WelcomePage({
     onDone: finish,
   });
   // Without import permission, starting simply skips the projects.
-  // Patchy: the welcome page never imports projects from agent history.
-  const selected: typeof projectImport.selected = [];
+  // Patchy: outside developer mode the welcome page never imports projects from agent history.
+  const selected = patchyDeveloperMode && projectImport.canWrite ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
     keepChoicesRef.current = scans.some((scan) => scan.data === null);
@@ -313,7 +313,26 @@ export function WelcomePage({
                 isPrimary={isPrimary}
                 onImportSourceEnabled={() => scans[0]?.refresh()}
               />
-              {/* Patchy: no project import or phone sections; the Patchy sign-in row instead. */}
+              {/* Patchy: project import only in developer mode, no phone section, and Patchy's row. */}
+              {patchyDeveloperMode ? (
+                <div id={`projects:${environmentId}`}>
+                  {scanRequested ? (
+                    <ProjectsSection
+                      environmentId={environmentId}
+                      scan={scans[0]}
+                      projectImport={projectImport}
+                      isImporting={isImporting}
+                      initiallyReviewing={reviewProjects}
+                    />
+                  ) : (
+                    <FindProjectsSection
+                      environmentId={environmentId}
+                      disabled={isImporting}
+                      onFind={() => setScanRequested(true)}
+                    />
+                  )}
+                </div>
+              ) : null}
               <PatchyWelcomeSection />
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">

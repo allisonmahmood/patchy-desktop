@@ -284,7 +284,10 @@ Shell (stage 3)
 - `apps/web/src/components/preview/PreviewView.tsx`, `PreviewChromeRow.tsx` reduced Patchy header
 - `apps/web/src/components/preview/agentOpenedPreviews.ts` agent-opened Patchy pages beside the chat
 - `apps/web/src/rightPanelStore.ts` `openBrowser(..., automatic)` (no focus move)
-- `apps/web/src/components/onboarding/WelcomePage.tsx` title, sections, Patchy row
+- `apps/web/src/components/onboarding/WelcomePage.tsx` title, sections, Patchy row (project import
+  only in developer mode)
+- `apps/web/src/i18n/translations/en.json` one line the generator drops with the welcome page's
+  old subtitle
 - `apps/web/src/routeTree.gen.ts` generated for the `/patchy` route
 - `package.json` `patchy:desktop`, `patchy:web`
 
