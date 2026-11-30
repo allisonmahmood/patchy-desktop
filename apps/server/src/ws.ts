@@ -1,4 +1,4 @@
-import { patchyRpcHandlers, patchyRpcServices, refuseInRunThread } from "./patchy/PatchyRpc.ts";
+import { patchyDispatch, patchyRpcHandlers, patchyRpcServices } from "./patchy/PatchyRpc.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -2098,7 +2098,7 @@ export const layerWsRpc = (
                             currentSession.scopes.includes(AuthProvidersManageScope),
                         },
                       )
-                  ).pipe(refuseInRunThread(command), Effect.provide(intakeContext)), // Patchy
+                  ).pipe(patchyDispatch(command), Effect.provide(intakeContext)), // Patchy
                 )
                 .pipe(
                   Effect.tap((result) =>

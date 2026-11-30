@@ -69,7 +69,11 @@ export const Assistant = Schema.Struct({
    * the same conversation; null never does.
    */
   idleResetMinutes: Schema.NullOr(Schema.Int),
-  /** The person asked to start fresh: their next message does (`startAssistantFresh`). */
+  /**
+   * The person asked to start fresh (`startAssistantFresh`) and no message has used it yet. Their
+   * next message that can start fresh claims it; a claim whose run never reaches the agent gives it
+   * back. Cancelling reaches only an unused ask: a message already sent fresh stays fresh.
+   */
   freshStartArmed: Schema.Boolean,
 });
 export type Assistant = typeof Assistant.Type;
@@ -158,8 +162,9 @@ export type SetAssistantReachInput = typeof SetAssistantReachInput.Type;
 
 /**
  * A point where the conversation started a fresh session: before the message `messageId`, the first
- * of run `runId`. `idle`: it had sat idle since `idleSince` past the assistant's limit; `asked`: the
- * person asked (`startAssistantFresh`, or the composer's own fresh start).
+ * of run `runId`, listed once that run reached the agent. `idle`: it had sat idle since `idleSince`
+ * past the assistant's limit; `asked`: the person asked (`startAssistantFresh`, or the composer's own
+ * fresh start). The newest 200 are kept.
  */
 export const AssistantReset = Schema.Struct({
   messageId: Schema.String,
@@ -167,6 +172,7 @@ export const AssistantReset = Schema.Struct({
   reason: Schema.Literals(["idle", "asked"]),
   /** When the fresh run started. */
   at: Schema.String,
+  /** The conversation's last activity before it, when the reset claimed that quiet interval. */
   idleSince: Schema.NullOr(Schema.String),
 });
 export type AssistantReset = typeof AssistantReset.Type;

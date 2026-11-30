@@ -31,7 +31,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { runThreadFor } from "./AssistantRegistry.ts";
+import { runThreadFor, withFreshFallback } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import { patchyProjectsFolder, readPatchyConnection } from "./PatchyConnection.ts";
@@ -261,14 +261,15 @@ export class RunThreadMessageRefused extends Schema.TaggedError<RunThreadMessage
 }
 
 /**
- * Refuses a message a client sends to a schedule's run thread; every other command dispatches as it
- * would. Hook: ws.ts, around the dispatch of each command a client sends.
+ * Each command a client sends: a message to a schedule's run thread is refused; a message to an
+ * assistant's conversation goes through `withFreshFallback` (AssistantRegistry.ts); everything else
+ * dispatches as it would. Hook: ws.ts, around the dispatch of each command a client sends.
  */
-export const refuseInRunThread =
-  (command: { readonly type: string; readonly threadId?: string }) =>
+export const patchyDispatch =
+  (command: { readonly type: string; readonly threadId?: string; readonly messageId?: string }) =>
   <A, E, R>(dispatch: Effect.Effect<A, E, R>): Effect.Effect<A, E | RunThreadMessageRefused, R> =>
     command.type === "message.dispatch" &&
     command.threadId !== undefined &&
     runThreadFor(command.threadId) !== undefined
       ? Effect.fail(new RunThreadMessageRefused({ threadId: command.threadId }))
-      : dispatch;
+      : withFreshFallback(command)(dispatch);

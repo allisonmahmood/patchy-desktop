@@ -65,7 +65,7 @@ import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { resolveAgentTools } from "./PatchyAgentTools.ts";
-import { refuseInRunThread } from "./PatchyRpc.ts";
+import { patchyDispatch } from "./PatchyRpc.ts";
 
 interface FakeThread {
   readonly id: ThreadId;
@@ -1479,7 +1479,7 @@ describe("a run thread", () => {
         });
         const sent = Effect.succeed("sent");
         const refusal = yield* Effect.flip(
-          refuseInRunThread({ type: "message.dispatch", threadId: schedule.runThreadId! })(sent),
+          patchyDispatch({ type: "message.dispatch", threadId: schedule.runThreadId! })(sent),
         );
         assert.equal(refusal._tag, "RunThreadMessageRefused");
         assert.include(refusal.message, "a scheduled run's own conversation");
@@ -1488,13 +1488,11 @@ describe("a run thread", () => {
           "Answer its question or approval where it asks, or cancel the run",
         );
         assert.equal(
-          yield* refuseInRunThread({ type: "message.dispatch", threadId: wren.threadId! })(sent),
+          yield* patchyDispatch({ type: "message.dispatch", threadId: wren.threadId! })(sent),
           "sent",
         );
         assert.equal(
-          yield* refuseInRunThread({ type: "thread.archive", threadId: schedule.runThreadId! })(
-            sent,
-          ),
+          yield* patchyDispatch({ type: "thread.archive", threadId: schedule.runThreadId! })(sent),
           "sent",
         );
       }),

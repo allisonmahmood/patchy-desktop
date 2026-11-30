@@ -14,8 +14,10 @@ import {
   type CreateAssistantInput,
   DEFAULT_MODEL,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  MessageId,
   type ModelSelection,
   type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
   PatchyAssistantError,
   ProjectId,
   ProviderInstanceId,
@@ -70,7 +72,7 @@ import {
   triggerOf,
   wallClock,
 } from "./AssistantContext.ts";
-import { freshStartFor, type FreshStartReason } from "./AssistantFreshStart.ts";
+import { freshStartFor, type FreshStartReason, idleSince } from "./AssistantFreshStart.ts";
 import {
   type AssistantMessage,
   type AssistantPrompt,
@@ -81,7 +83,7 @@ import {
   overridesForReach,
   runThreadFor,
   setAssistants,
-  setIntakeHook,
+  setIntakeHooks,
   setPromptHook,
 } from "./AssistantRegistry.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
@@ -136,6 +138,8 @@ const isAssistantError = Schema.is(PatchyAssistantError);
 /** A run in one of these got its prompt to the agent; one in REFUSED_RUN may never have. */
 const ACCEPTED_RUN = new Set(["running", "waiting", "completed", "interrupted"]);
 const REFUSED_RUN = new Set(["failed", "cancelled", "rolled_back"]);
+/** Reset points kept per assistant, newest first. */
+const RESETS_KEPT = 200;
 
 const sameSwitches = (
   left: Readonly<Record<string, boolean>> | undefined,
@@ -1098,6 +1102,8 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  // The person's ask to start fresh. Taking it back reaches only an ask no message has claimed: a
+  // message already sent fresh stays fresh, since the base has no way to change a queued message.
   const setFreshStart = Effect.fn("Assistants.setFreshStart")(function* (
     id: string,
     armed: boolean,
@@ -1133,37 +1139,76 @@ export const make = Effect.gen(function* () {
   });
 
   /**
+   * Claims a fresh start for a message, in one transaction against everything other messages claimed:
+   * a quiet interval (the conversation's last activity before it) is claimed once, by an idle reset or
+   * an ask, and the ask is moved onto the claim. The composer's own fresh start is recorded whatever
+   * was claimed, since the base starts it fresh anyway.
+   */
+  const claimFreshStart = (
+    row: AssistantRow,
+    message: AssistantMessage,
+    thread: Parameters<typeof freshStartFor>[0]["thread"],
+  ) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const [state] = yield* sql<{ readonly fresh_start_armed_at: string | null }>`
+          SELECT fresh_start_armed_at FROM assistants WHERE id = ${row.id}
+        `;
+        const armedAt = state?.fresh_start_armed_at ?? null;
+        const quiet = thread === null ? null : idleSince(thread);
+        const quietIso = quiet === null ? null : DateTime.formatIso(quiet);
+        const quietTaken =
+          quietIso !== null &&
+          (yield* sql`
+            SELECT 1 FROM assistant_resets
+            WHERE assistant_id = ${row.id} AND idle_since = ${quietIso}
+          `).length > 0;
+        const fresh = freshStartFor({
+          message,
+          thread,
+          idleResetMinutes: row.idle_reset_minutes,
+          armed: armedAt !== null,
+          now: yield* DateTime.now,
+        });
+        const composer = message.freshContext === true;
+        if (fresh === null || (quietTaken && !composer)) return false;
+        const usesAsk = fresh.reason === "asked" && armedAt !== null;
+        if (usesAsk) {
+          yield* sql`UPDATE assistants SET fresh_start_armed_at = NULL WHERE id = ${row.id}`;
+        }
+        yield* sql`
+          INSERT INTO assistant_resets
+            (message_id, assistant_id, thread_id, reason, idle_since, armed_at, sent_at)
+          VALUES (
+            ${message.messageId}, ${row.id}, ${message.threadId}, ${fresh.reason},
+            ${quietTaken ? null : quietIso}, ${usesAsk ? armedAt : null}, ${yield* now}
+          )
+        `;
+        return true;
+      }),
+    );
+
+  /**
    * As the base takes in a person's message to an assistant's conversation: whether its turn starts
-   * a fresh session (AssistantFreshStart.ts), recorded by the message's id when it does. A retried
-   * send gets the answer its first attempt got. Never fails: a message is never held up by this.
+   * a fresh session (AssistantFreshStart.ts), claimed when it does. A message the base already holds
+   * keeps what it got: fresh exactly when it has a claim. Never fails: a message is never held up.
    */
   const freshIntake = Effect.fn("Assistants.freshIntake")(
     function* (message: AssistantMessage) {
+      if (message.createdBy !== "user" || message.scheduledTaskId !== undefined) return false;
       const registered = assistantForThread(message.threadId);
       const row = registered === undefined ? undefined : yield* findRow(registered.id);
       if (row === undefined || row.thread_id !== message.threadId) return false;
-      const recorded = yield* sql<{ readonly reason: string }>`
-        SELECT reason FROM assistant_resets WHERE message_id = ${message.messageId}
+      const claimed = yield* sql`
+        SELECT 1 FROM assistant_resets WHERE message_id = ${message.messageId}
       `;
-      if (recorded.length > 0) return true;
-      const thread = yield* projections.getThreadShell(ThreadId.make(message.threadId));
-      const fresh = freshStartFor({
-        message,
-        thread,
-        idleResetMinutes: row.idle_reset_minutes,
-        armed: row.fresh_start_armed_at !== null,
-        now: yield* DateTime.now,
-      });
-      if (fresh === null) return false;
-      yield* sql`
-        INSERT INTO assistant_resets (message_id, assistant_id, thread_id, reason, idle_since, sent_at)
-        VALUES (
-          ${message.messageId}, ${row.id}, ${message.threadId}, ${fresh.reason},
-          ${fresh.idleSince === null ? null : DateTime.formatIso(fresh.idleSince)}, ${yield* now}
-        )
-        ON CONFLICT (message_id) DO NOTHING
-      `;
-      return true;
+      if (claimed.length > 0) return true;
+      const threadId = ThreadId.make(message.threadId);
+      const known = yield* projections.getMessagesById(threadId, [
+        MessageId.make(message.messageId),
+      ]);
+      if (known.size > 0) return false;
+      return yield* claimFreshStart(row, message, yield* projections.getThreadShell(threadId));
     },
     (effect) =>
       effect.pipe(
@@ -1175,44 +1220,110 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  /**
-   * A fresh run of an assistant's conversation has started: its reset gets the run (one the intake
-   * didn't see, such as a queued fresh start, is recorded as asked), and the person's ask, if made
-   * before the message, is used up. Returns why it started fresh, for the header.
-   */
-  const startedFresh = Effect.fn("Assistants.startedFresh")(function* (
-    row: AssistantRow,
-    prompt: AssistantPrompt,
-  ) {
-    const startedAt = yield* now;
-    const messageId = prompt.messageId ?? `run:${prompt.runId}`;
-    yield* sql`
-      INSERT INTO assistant_resets
-        (message_id, assistant_id, thread_id, reason, sent_at, run_id, started_at)
-      VALUES (
-        ${messageId}, ${row.id}, ${prompt.threadId}, 'asked', ${startedAt}, ${prompt.runId},
-        ${startedAt}
-      )
-      ON CONFLICT (message_id) DO UPDATE SET
-        run_id = excluded.run_id,
-        started_at = COALESCE(assistant_resets.started_at, excluded.started_at)
-    `.pipe(Effect.mapError(dbFailed));
-    const [reset] = yield* sql<{
-      readonly reason: FreshStartReason;
-      readonly idle_since: string | null;
-      readonly sent_at: string;
-    }>`SELECT reason, idle_since, sent_at FROM assistant_resets WHERE message_id = ${messageId}`.pipe(
-      Effect.mapError(dbFailed),
+  /** Takes back a claim whose run never started: its row goes and its ask, if it used one, returns. */
+  const unclaim = (messageId: string) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const [claim] = yield* sql<{
+          readonly assistant_id: string;
+          readonly armed_at: string | null;
+        }>`
+          SELECT assistant_id, armed_at FROM assistant_resets
+          WHERE message_id = ${messageId} AND run_id IS NULL
+        `;
+        if (claim === undefined) return;
+        if (claim.armed_at !== null) {
+          yield* sql`
+            UPDATE assistants SET fresh_start_armed_at = COALESCE(fresh_start_armed_at, ${claim.armed_at})
+            WHERE id = ${claim.assistant_id}
+          `;
+        }
+        yield* sql`DELETE FROM assistant_resets WHERE message_id = ${messageId}`;
+      }),
     );
+
+  /**
+   * The base refused a fresh start this layer added: the claim is taken back, and the message may go
+   * again as written unless the base holds it after all.
+   */
+  const freshRefused = Effect.fn("Assistants.freshRefused")(
+    function* (message: { readonly threadId: string; readonly messageId: string }) {
+      const known = yield* projections.getMessagesById(ThreadId.make(message.threadId), [
+        MessageId.make(message.messageId),
+      ]);
+      if (known.size > 0) return false;
+      yield* unclaim(message.messageId);
+      return true;
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A refused fresh start was not taken back", { cause }).pipe(
+            Effect.as(false),
+          ),
+        ),
+      ),
+  );
+
+  /**
+   * A claimed fresh start's run moved on: once it reached the agent (the rule the change lines use)
+   * the claim is a reset point, the newest 200 an assistant has kept; a run that never did gives the
+   * claim back. A fresh run without a claim (a schedule bound to the conversation) is left alone.
+   */
+  const settleFreshRun = Effect.fn("Assistants.settleFreshRun")(function* (
+    run: Pick<OrchestrationV2Run, "id" | "status" | "userMessageId" | "requestedAt" | "startedAt">,
+  ) {
+    if (REFUSED_RUN.has(run.status)) return yield* unclaim(run.userMessageId);
+    if (!ACCEPTED_RUN.has(run.status)) return;
+    const startedAt = DateTime.formatIso(run.startedAt ?? run.requestedAt);
+    const [confirmed] = yield* sql<{ readonly assistant_id: string }>`
+      UPDATE assistant_resets SET run_id = ${run.id}, started_at = ${startedAt}
+      WHERE message_id = ${run.userMessageId} AND run_id IS NULL
+      RETURNING assistant_id
+    `;
+    if (confirmed === undefined) return;
     yield* sql`
-      UPDATE assistants SET fresh_start_armed_at = NULL
-      WHERE id = ${row.id} AND fresh_start_armed_at <= ${reset!.sent_at}
-    `.pipe(Effect.mapError(dbFailed));
-    return {
-      reason: reset!.reason,
-      idleSince: reset!.idle_since,
-    };
+      DELETE FROM assistant_resets
+      WHERE assistant_id = ${confirmed.assistant_id} AND run_id IS NOT NULL AND message_id NOT IN (
+        SELECT message_id FROM assistant_resets
+        WHERE assistant_id = ${confirmed.assistant_id} AND run_id IS NOT NULL
+        ORDER BY started_at DESC, message_id DESC
+        LIMIT ${RESETS_KEPT}
+      )
+    `;
   });
+
+  /**
+   * Claims a run moved on while nothing followed (Patchy closed): settled from the conversation's
+   * recent runs; one whose message the base never took, older than a minute, is given back.
+   */
+  const settleOpenClaims = Effect.gen(function* () {
+    const open = yield* sql<{
+      readonly message_id: string;
+      readonly thread_id: string;
+      readonly sent_at: string;
+    }>`SELECT message_id, thread_id, sent_at FROM assistant_resets WHERE run_id IS NULL`;
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    for (const claim of open) {
+      const threadId = ThreadId.make(claim.thread_id);
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+        latestRunLimit: 20,
+      });
+      const run = runs.find((candidate) => candidate.userMessageId === claim.message_id);
+      if (run !== undefined) {
+        yield* settleFreshRun(run);
+        continue;
+      }
+      const known = yield* projections.getMessagesById(threadId, [
+        MessageId.make(claim.message_id),
+      ]);
+      if (known.size === 0 && nowMs - Date.parse(claim.sent_at) > 60_000) {
+        yield* unclaim(claim.message_id);
+      }
+    }
+  }).pipe(
+    Effect.catchCause((cause) => Effect.logWarning("Open fresh starts were not settled", cause)),
+  );
 
   /**
    * Before a prompt goes to an assistant's conversation: its context is read again (the agent
@@ -1228,7 +1339,15 @@ export const make = Effect.gen(function* () {
       if (row === undefined) return prompt.text;
       const read = yield* refreshContext(row);
       const conversation = runThreadFor(prompt.threadId) === undefined;
-      const fresh = prompt.fresh && conversation ? yield* startedFresh(row, prompt) : undefined;
+      // A claimed fresh start says why in the header; the claim settles once the run reaches the agent.
+      const [claim] =
+        prompt.fresh && conversation && prompt.messageId !== undefined
+          ? yield* sql<{ readonly reason: FreshStartReason; readonly idle_since: string | null }>`
+              SELECT reason, idle_since FROM assistant_resets WHERE message_id = ${prompt.messageId}
+            `
+          : [];
+      const fresh =
+        claim === undefined ? undefined : { reason: claim.reason, idleSince: claim.idle_since };
       if (prompt.text.trim() === "" || prompt.text.trimStart().startsWith("/")) return prompt.text;
       // Only agents that keep the instructions they started with are told, and only they consume
       // the change: it counts as told once the agent accepted this run's prompt (the run follower).
@@ -1238,14 +1357,14 @@ export const make = Effect.gen(function* () {
       const changed = Option.match(read, {
         onNone: () => [],
         onSome: ({ keys }) =>
-          told === undefined || fresh !== undefined
+          told === undefined || prompt.fresh
             ? []
             : [
                 ...(keys.identity === told.identity ? [] : [IDENTITY_FILE]),
                 ...(keys.memory === told.memory ? [] : [MEMORY_FILE]),
               ],
       });
-      if (Option.isSome(read) && pinned && (changed.length > 0 || fresh !== undefined)) {
+      if (Option.isSome(read) && pinned && (changed.length > 0 || prompt.fresh)) {
         pendingAnnouncements.set(prompt.runId, { assistantId: row.id, keys: read.value.keys });
       }
       const trigger = triggerOf(prompt.message);
@@ -1277,12 +1396,12 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       Patchy.setAssistantSource(undefined);
       setPromptHook(undefined);
-      setIntakeHook(undefined);
+      setIntakeHooks(undefined);
       clearAssistants();
     }),
   );
   setPromptHook(headedPrompt);
-  setIntakeHook(freshIntake);
+  setIntakeHooks({ intake: freshIntake, refused: freshRefused });
   // After the orchestration activates: the repair and the appliers dispatch to it. A run that
   // settles, or a settings change, applies records that waited.
   const started = yield* Deferred.make<void>();
@@ -1292,6 +1411,7 @@ export const make = Effect.gen(function* () {
       yield* setRecentWindowOnce().pipe(
         Effect.catchCause((cause) => Effect.logWarning("Recent's window was not set", cause)),
       );
+      yield* settleOpenClaims;
       const follow = <A, E>(
         changes: Stream.Stream<A, E>,
         apply: (change: A) => Effect.Effect<void>,
@@ -1304,11 +1424,22 @@ export const make = Effect.gen(function* () {
           ),
           { startImmediately: true },
         );
-      yield* follow(orchestrator.streamDomainEvents, (event) =>
-        event.type === "run.updated" && TERMINAL_RUN.has(event.payload.status)
-          ? applyFor(event.threadId)
-          : Effect.void,
-      );
+      yield* follow(orchestrator.streamDomainEvents, (event) => {
+        if (event.type !== "run.created" && event.type !== "run.updated") return Effect.void;
+        const freshClaim =
+          event.payload.freshContext === true &&
+          assistantForThread(event.threadId) !== undefined &&
+          runThreadFor(event.threadId) === undefined
+            ? settleFreshRun(event.payload).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("A fresh start's run was not settled", cause),
+                ),
+              )
+            : Effect.void;
+        return event.type === "run.updated" && TERMINAL_RUN.has(event.payload.status)
+          ? Effect.andThen(freshClaim, applyFor(event.threadId))
+          : freshClaim;
+      });
       yield* follow(settingsService.streamChanges, () => applyFor(undefined));
       yield* Deferred.succeed(started, undefined);
     }),

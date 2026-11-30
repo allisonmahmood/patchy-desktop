@@ -238,18 +238,23 @@ do.
 Chats in the sidebar are one-offs and patch builds. One that is done and has been quiet for a day
 leaves the list by itself, through the base app's own settling (`apps/server/src/patchy/PatchyRecent.ts`):
 
-- **The window** is the base's server setting `sidebarAutoSettleAfterDays`: 1 (24 hours) by default,
-  2 for 48 hours, `null` for never. Quiet means no message, run start or run end on the thread for
-  that long. A window as short as a minute (`1/1440`) is accepted, to try it; the base's own Settings
-  › Threads › Auto-settle offers whole days and off. The base sweeps every minute and when a run
-  ends.
-- **Never settled**, whatever the window: a conversation that is running, waiting on an approval or a
-  question, has a queued run, or has background work the base holds a turn for (a subagent or
-  background task; a command or monitor, such as a dev server, holds nothing unless the agent marks
-  it awaited), is pinned or snoozed; and an assistant's conversation or run thread, or a thread one
-  of the base's own scheduled tasks is bound to (`continue` or `fresh_session`). The base checks the
-  first group; `keptInRecent`, asked by its sweep, adds a queued run and the rest, from the
-  assistants' registry and the task list the schedules service follows from before the first sweep.
+- **The window** is the base's server setting `sidebarAutoSettleAfterDays`, in days; `null` is never.
+  The base's default stays a week; Patchy sets a day once on each home, at start-up, through the
+  base's settings service, and marks that in `assistants.sqlite` (`PatchyRecentWindow.ts`), so a
+  person's later choice is never overridden. A home whose window already differed from the base's
+  default keeps it. The base's own Settings › Threads › Auto-settle offers whole days and off, and
+  its "reset to default" gives a week, which then stays. Quiet means no message, run start or run
+  end on the thread for that long. The base sweeps every minute and when a run ends.
+- **Never settled**, whatever the window. The base already keeps a conversation that is running,
+  waiting on a modelled request, holding work it awaits, pinned or snoozed. Just before it settles
+  one, `keptInRecent` (in place of its terminal check) also keeps: an assistant's conversation or
+  run thread; a thread one of the base's scheduled tasks is bound to (`continue` or
+  `fresh_session`, from the task list the schedules service follows from before the first sweep);
+  one the thread shell says waits on the person (its own summary, secret and link cards included);
+  one with any queued run, whatever its newest run did; one with a provider command or monitor
+  still running, such as a patch's preview; and one with a terminal whose process is live, a
+  terminal the base would stop on settling included. So a chat with a running preview stays until
+  the preview stops.
 - **Out of the list, not gone.** Outside Developer mode the sidebar leaves settled conversations out,
   except the one open. Cmd+K finds them by typing: the palette's thread rows include settled ones,
   and for older ones the base's search returns their rows. One action brings one back: Un-settle in
@@ -304,24 +309,38 @@ It has no screens yet; a client drives it over the calls below.
   null for never) starts its turn with a fresh session, through the base's own fresh start
   (`freshContext`): the earlier messages stay in the conversation for the person and aren't sent to
   the agent. Idle means no message, run start or run end on the thread. Never while an approval or
-  a question waits, a run is going or queued, or any background work runs (the base would refuse
-  it), nor for a command (`/…`) or a steer, nor on a conversation with no turn yet. Asked for
-  (`startAssistantFresh`), the person's next message that can start fresh does, whatever the gap;
-  the ask holds until that message's run starts, so a send the base refused doesn't lose it, and
-  `cancelAssistantFreshStart` takes it back. The composer's own fresh start counts as asked. The
-  decision is made as the base takes the message in (`assistantIntake`, hooked in
-  `ThreadMessageIntake.ts`) and recorded by the message's id, so a retried send gets the same
-  answer. The fresh turn's header adds one line: the session is fresh because the conversation sat
-  idle since a given time, or because the person asked, so rely on `MEMORY.md`, not on recall.
-  Identity, memory and skills are read again as at any session start. Each fresh start is a reset
-  point (`assistant_resets`) once its run starts: the message and run it precedes, when, and why.
-  The base already marks a fresh-context message in the conversation; drawing why is the client's.
-  Scheduled runs are fresh sessions of their own on their run threads: they never start one here and
-  are never a reset point. The fresh start is the orchestrator's, the same for every agent: a new
-  provider thread with no native session to resume and none of the earlier items handed over. Tried
-  on Claude and Codex: each fresh run went to a new provider thread (Claude wrote a new session file
-  without the earlier messages), and both answered from `IDENTITY.md` and `MEMORY.md` without
-  recalling what was said before; the other agents weren't tried.
+  a question waits, a run is going or queued, or any background work runs, nor for a command (`/…`)
+  or a steer, nor on a conversation with no turn yet. Asked for (`startAssistantFresh`), the
+  person's next message that can start fresh does, whatever the gap. The composer's own fresh start
+  counts as asked. Only a person's message decides one: a schedule's message, even one bound to the
+  conversation itself, never uses an ask or an idle gap.
+  - **One per quiet spell, in the order the base takes messages.** Messages to an assistant's
+    conversation are taken one at a time (`withFreshFallback`, inside the `patchyDispatch` hook in
+    `ws.ts`): the decision (`assistantIntake`, hooked in `ThreadMessageIntake.ts`) and the base's
+    acceptance happen together, so the next message is decided against the conversation as the last
+    left it. The claim itself is one transaction in `assistants.sqlite`: the quiet interval it ends
+    (the conversation's last activity) can be claimed once, and an ask is moved onto the claim.
+  - **Spent only when it really started.** A claim is provisional until its run reaches the agent
+    (running, waiting, completed or interrupted: the rule the change lines use); a run that fails,
+    is cancelled or rolled back first gives the ask back and leaves no reset. Claims a run settled
+    while Patchy was closed are settled at start from the conversation's recent runs. A fresh start
+    the base refuses (after a fork was merged back, say) is taken back, and the message goes again
+    as written. Cancelling reaches only an unused ask: a message already sent fresh stays fresh,
+    since the base has no way to change a queued message.
+  - **Stable.** A message the base already holds keeps what it got: fresh exactly when it has a
+    claim. The newest 200 reset points are kept per assistant.
+
+  The fresh turn's header adds one line: the session is fresh because the conversation sat idle
+  since a given time, or because the person asked, so rely on `MEMORY.md`, not on recall. Identity,
+  memory and skills are read again as at any session start. Each reset point is listed with the
+  message and run it precedes, when, and why. The base already marks a fresh-context message in the
+  conversation; drawing why is the client's. Scheduled runs are fresh sessions of their own on their
+  run threads, and never a reset point. The fresh start is the orchestrator's, the same for every
+  agent: a new provider thread with no native session to resume and none of the earlier items handed
+  over. Tried on Claude and Codex: each fresh run went to a new provider thread (Claude wrote a new
+  session file without the earlier messages), and both answered from `IDENTITY.md` and `MEMORY.md`
+  without recalling what was said before; the other agents weren't tried.
+
 - **What it reaches** is `assistant_scopes`: on or off per server or skill name the base's tools
   layer knows (Patchy's is `patchy`). Servers known when the assistant is made keep their settings;
   a server added later is off for every assistant but the default, which follows settings. The
@@ -400,7 +419,7 @@ instruction the person wrote. Nothing else comes through our calls: no webhook o
 - **Only schedules start turns there.** Outside Developer mode the sidebar and the command palette
   leave run threads out (`apps/web/src/patchy/patchyRunThreads.ts`, from `patchy.listRunThreads`,
   asked again whenever a thread is added); a card opens one. A message a person sends to a run thread
-  is refused before it is accepted (`refuseInRunThread`, hooked where `ws.ts` dispatches a client's
+  is refused before it is accepted (`patchyDispatch`, hooked where `ws.ts` dispatches a client's
   command), a new turn or a steer, in any mode, with why: it is a scheduled run's own conversation;
   answer its question or approval where it asks, or cancel it; talk to the assistant in its own.
 - **`report({ summary, needsAttention })`** is a tool of the app's own MCP server
@@ -495,7 +514,8 @@ services use; the server opens it at startup, before anything that could use it.
 migration only sets `PRAGMA user_version = 1`; each later one ends by setting `user_version` to its
 own id, and tables arrive with the tickets that use them: the second adds `assistants` and
 `assistant_scopes`, the third `assistant_schedule_links` and `assistant_runs`, the fourth each
-assistant's idle limit and fresh-start ask and `assistant_resets`. The base app's
+assistant's idle limit and fresh-start ask, `assistant_resets` and `applied_defaults` (the defaults
+Patchy sets once on a home). The base app's
 database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
@@ -763,19 +783,20 @@ Schedules (stage 1B)
 
 - `apps/server/src/mcp/McpHttpServer.ts` registers `report` (`patchy/PatchyReportTool.ts`) beside the
   server's tools, outside the set the agent-context budget measures
-- `apps/server/src/ws.ts` a client's message to a run thread is refused (`refuseInRunThread`)
+- `apps/server/src/ws.ts` a client's message to a run thread is refused (`patchyDispatch`)
 - `apps/web/src/components/Sidebar.tsx`, `CommandPalette.tsx` run threads left out outside developer
   mode (`patchy/patchyRunThreads.ts`)
 
 Recent and fresh starts (stage 1C)
 
-- `packages/contracts/src/settings.ts` Recent's window: a day by default, and as short as a minute
-- `apps/server/src/orchestration-v2/ThreadSettlementService.ts` the sweep skips what `keptInRecent`
-  keeps; its test harness keeps the week-long window its cases assume
+- `apps/server/src/orchestration-v2/ThreadSettlementService.ts` the sweep's terminal check is
+  `keptInRecent`, which includes it
 - `apps/web/src/components/Sidebar.tsx` settled conversations out of the plain list (the shell's
   hook, changed)
 - `apps/server/src/orchestration-v2/ThreadMessageIntake.ts` a client's message goes through
   `assistantIntake`, which may start it fresh
+- `apps/server/src/ws.ts` the run-thread refusal hook is now `patchyDispatch`, which also takes
+  messages to an assistant's conversation one at a time and sends a refused fresh start as written
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
@@ -850,9 +871,8 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - A file checked as plain and then swapped before it is opened, or a parent folder swapped under a
   check, isn't guarded against: the agent already has the person's own file access.
 - A deleted assistant's base project stays.
-- A fresh start the base can't make fails the send: after a fork of the assistant's conversation
-  was merged back and before a message applied it. The intake doesn't check for that.
-- Recent's "done" is the base's "quiet and nothing pending": a chat whose agent left a dev server
-  running settles after the window like any other, and settling closes its terminals.
+- Recent keeps a chat for what the base records: a question asked only in the reply's text, an
+  unsent draft, or someone just reading it doesn't. A schedule bound during a sweep, and the base's
+  settling of a finished subagent, aren't checked by `keptInRecent`.
 - The base app's lint, knip and i18n gates are skipped for prototype code (commits use `--no-verify`);
   touched packages typecheck and every web file compiles under the React Compiler.
