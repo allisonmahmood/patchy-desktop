@@ -16,12 +16,14 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
   type ModelSelection,
+  type ProviderInteractionMode,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
   PatchyAssistantError,
   ProjectId,
   ProviderInstanceId,
   RunId,
+  type RuntimeMode,
   type SetAssistantReachInput,
   ThreadId,
   type ThreadToolOverrides,
@@ -74,7 +76,8 @@ import {
 } from "./AssistantContext.ts";
 import { freshStartFor, type FreshStartReason, idleSince } from "./AssistantFreshStart.ts";
 import {
-  type Proposal,
+  type Launch,
+  type Plan,
   type ProposalFacts,
   refusalFor,
   renderIdentity,
@@ -110,6 +113,13 @@ const EDITABLE_MAX_BYTES = 256 * 1024;
 const PINNED_INSTRUCTIONS = new Set(["claudeAgent"]);
 /** A new assistant's idle limit, 18 hours; migration 4 gave the same to those made before. */
 const DEFAULT_IDLE_RESET_MINUTES = 18 * 60;
+
+/** What a conversation is asked to launch with; the app's defaults fill in the rest. */
+interface RequestedLaunch {
+  readonly modelSelection?: ModelSelection;
+  readonly runtimeMode?: RuntimeMode;
+  readonly interactionMode?: ProviderInteractionMode;
+}
 
 interface AssistantRow {
   readonly id: string;
@@ -172,17 +182,16 @@ export class Assistants extends Context.Service<
     readonly create: (
       input: CreateAssistantInput,
     ) => Effect.Effect<Assistant, PatchyAssistantError>;
-    /** What a proposal is checked against now: how many assistants, which servers and skills. */
+    /** What a proposal is checked against now: how many assistants, which servers Patchy adds. */
     readonly proposalFacts: Effect.Effect<Omit<ProposalFacts, "now">, PatchyAssistantError>;
+    /** The agent, model and modes an assistant proposed from this conversation would start with. */
+    readonly launchFor: (threadId: ThreadId) => Effect.Effect<Launch, PatchyAssistantError>;
     /**
-     * A proposal's assistant (AssistantMaker.ts), never the default: its IDENTITY.md, every server
-     * and skill known now recorded on only if switched on, on `modelFrom`'s model. Checked again
-     * under the lifecycle lock, whatever happened meanwhile; a refusal is `invalid`, with the reason.
+     * A plan's assistant (AssistantMaker.ts), never the default: its IDENTITY.md, a row for every
+     * server Patchy adds (on only if switched on), on the plan's agent, model and modes. Checked
+     * again under the lifecycle lock; a refusal is `invalid`, with the reason.
      */
-    readonly createProposed: (
-      proposal: Proposal,
-      modelFrom: ThreadId,
-    ) => Effect.Effect<Assistant, PatchyAssistantError>;
+    readonly createProposed: (plan: Plan) => Effect.Effect<Assistant, PatchyAssistantError>;
     readonly update: (
       input: UpdateAssistantInput,
     ) => Effect.Effect<Assistant, PatchyAssistantError>;
@@ -421,9 +430,9 @@ export const make = Effect.gen(function* () {
 
   /**
    * Writes the default assistant's bundled skills (AssistantSkillSeeds.ts) once, and marks that in
-   * `applied_defaults`: one the person later edits or deletes stays so. A skill folder already there
-   * is theirs and is never written over. Run at its creation, and by the start-up repair for a
-   * default made before the skills existed or by a creation a crash cut short.
+   * `applied_defaults` when all are in place: one the person later edits or deletes stays so. Run at
+   * its creation and by the start-up repair, so a default made before them, or seeding a stop cut
+   * short, gets them. A skill already there (its SKILL.md, or a symlink) is never written over.
    */
   const seedSkillsOnce = Effect.fn("Assistants.seedSkillsOnce")(function* (id: string) {
     const mark = `assistant_skills:${id}`;
@@ -435,15 +444,18 @@ export const make = Effect.gen(function* () {
       const skills = path.join(yield* withFiles(assistantFolder(root, id)), SKILLS_DIR);
       for (const seed of DEFAULT_ASSISTANT_SKILLS) {
         const target = path.join(skills, seed.slug);
-        const taken =
-          (yield* fs.exists(target)) ||
-          (yield* fs.readLink(target).pipe(
+        const file = path.join(target, SKILL_FILE);
+        const isLink = (candidate: string) =>
+          fs.readLink(candidate).pipe(
             Effect.as(true),
             Effect.orElseSucceed(() => false),
-          ));
-        if (taken) continue;
-        yield* fs.makeDirectory(target);
-        yield* fs.writeFileString(path.join(target, SKILL_FILE), seed.text);
+          );
+        if ((yield* isLink(target)) || (yield* fs.exists(file)) || (yield* isLink(file))) continue;
+        yield* fs.makeDirectory(target, { recursive: true });
+        // Written beside it and renamed into place, so a stop never leaves half a skill.
+        const temporary = `${file}.${yield* random.uuidV4()}.tmp`;
+        yield* fs.writeFileString(temporary, seed.text);
+        yield* fs.rename(temporary, file);
       }
     }).pipe(Effect.mapError(failed("The default assistant's skills could not be written")));
     yield* sql`INSERT INTO applied_defaults (name, applied_at) VALUES (${mark}, ${yield* now})`.pipe(
@@ -520,17 +532,19 @@ export const make = Effect.gen(function* () {
           Effect.map((thread) => (thread === null || thread.deletedAt !== null ? null : thread)),
         );
 
-  const modelSelectionFor = Effect.fn("Assistants.modelSelectionFor")(function* (
-    projectId: ProjectId,
-    requested: ModelSelection | undefined,
+  /** What a conversation launches with: what was asked for, else the app's defaults. */
+  const launchSettingsFor = Effect.fn("Assistants.launchSettingsFor")(function* (
+    projectId: ProjectId | null,
+    requested: RequestedLaunch | undefined,
   ) {
     const resolved = resolveProjectSettings(yield* settings, projectId).settings;
     return {
       modelSelection:
-        requested ??
+        requested?.modelSelection ??
         resolved.defaultModelSelection ??
         ({ instanceId: ProviderInstanceId.make("codex"), model: DEFAULT_MODEL } as const),
-      runtimeMode: resolved.defaultRuntimeMode,
+      runtimeMode: requested?.runtimeMode ?? resolved.defaultRuntimeMode,
+      interactionMode: requested?.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
     };
   });
 
@@ -541,7 +555,7 @@ export const make = Effect.gen(function* () {
    */
   const ensureConversation = Effect.fn("Assistants.ensureConversation")(function* (
     row: AssistantRow,
-    requested?: ModelSelection,
+    requested?: RequestedLaunch,
   ) {
     let current = row;
     const project =
@@ -597,7 +611,10 @@ export const make = Effect.gen(function* () {
       current = { ...current, thread_id: threadId };
     }
     yield* publish;
-    const { modelSelection, runtimeMode } = yield* modelSelectionFor(projectId, requested);
+    const { modelSelection, runtimeMode, interactionMode } = yield* launchSettingsFor(
+      projectId,
+      requested,
+    );
     yield* threadLaunch
       .launch({
         commandId: CommandId.make(`patchy-assistant:${row.id}:thread:${threadId}`),
@@ -607,7 +624,7 @@ export const make = Effect.gen(function* () {
         titleRenamed: true,
         modelSelection,
         runtimeMode,
-        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        interactionMode,
         toolOverrides: yield* desiredOverrides(current, null),
         workspaceStrategy: { type: "root" },
         createdBy: "user",
@@ -740,7 +757,7 @@ export const make = Effect.gen(function* () {
   const makeAssistant = Effect.fn("Assistants.makeAssistant")(function* (input: {
     readonly name: string;
     readonly avatar: string | null;
-    readonly modelSelection: ModelSelection | undefined;
+    readonly launch: RequestedLaunch | undefined;
     /** Never the default, even while none is marked. */
     readonly neverDefault?: boolean;
     readonly refuse?: (facts: ProposalFacts) => string | undefined;
@@ -773,7 +790,6 @@ export const make = Effect.gen(function* () {
         const refusal = input.refuse?.({
           assistants: all.length,
           servers: known.mcpServers.map((server) => server.name),
-          skills: known.skills.map((skill) => skill.name),
           now: DateTime.toEpochMillis(yield* DateTime.now),
         });
         if (refusal !== undefined) {
@@ -820,7 +836,7 @@ export const make = Effect.gen(function* () {
               Effect.mapError(failed("The assistant's IDENTITY.md could not be written")),
             );
           }
-          return yield* ensureConversation(row, input.modelSelection);
+          return yield* ensureConversation(row, input.launch);
         }).pipe(
           Effect.tapError(() =>
             Effect.gen(function* () {
@@ -842,7 +858,8 @@ export const make = Effect.gen(function* () {
     makeAssistant({
       name: input.name,
       avatar: input.avatar ?? null,
-      modelSelection: input.modelSelection,
+      launch:
+        input.modelSelection === undefined ? undefined : { modelSelection: input.modelSelection },
     }),
   );
 
@@ -853,34 +870,47 @@ export const make = Effect.gen(function* () {
     return {
       assistants: all.length,
       servers: known.mcpServers.map((server) => server.name),
-      skills: known.skills.map((skill) => skill.name),
     };
   }).pipe(Effect.withSpan("Assistants.proposalFacts"));
 
-  const createProposed = Effect.fn("Assistants.createProposed")(function* (
-    proposal: Proposal,
-    modelFrom: ThreadId,
-  ) {
-    const caller = yield* findThread(modelFrom);
+  const launchFor = Effect.fn("Assistants.launchFor")(function* (threadId: ThreadId) {
+    const caller = yield* findThread(threadId);
+    const launch = yield* launchSettingsFor(
+      null,
+      caller === null ? undefined : { modelSelection: caller.modelSelection },
+    );
+    const provider = (yield* providers.getProviders).find(
+      (candidate) => candidate.instanceId === launch.modelSelection.instanceId,
+    );
+    return {
+      ...launch,
+      agentName: provider?.displayName ?? launch.modelSelection.instanceId,
+      modelName:
+        provider?.models.find((model) => model.slug === launch.modelSelection.model)?.name ??
+        launch.modelSelection.model,
+    } satisfies Launch;
+  });
+
+  const createProposed = Effect.fn("Assistants.createProposed")(function* (plan: Plan) {
+    const { proposal, launch } = plan;
     return yield* makeAssistant({
       name: proposal.name,
       avatar: null,
-      modelSelection: caller?.modelSelection,
+      launch: {
+        modelSelection: launch.modelSelection,
+        runtimeMode: launch.runtimeMode,
+        interactionMode: launch.interactionMode,
+      },
       neverDefault: true,
       refuse: (facts) => refusalFor(proposal, facts),
-      // Everything known now gets a row, so anything the proposal didn't switch on is off.
-      scopes: (known) => [
-        ...known.mcpServers.map((server): AssistantScope => ({
+      // Every server Patchy adds gets a row, on only where the proposal switched it on. Skills are
+      // the person's own agent's and are left as for any other assistant.
+      scopes: (known) =>
+        known.mcpServers.map((server): AssistantScope => ({
           kind: "mcp",
           name: server.name,
           enabled: proposal.mcpServers.includes(server.name),
         })),
-        ...known.skills.map((skill): AssistantScope => ({
-          kind: "skill",
-          name: skill.name,
-          enabled: proposal.skills.includes(skill.name),
-        })),
-      ],
       identity: renderIdentity(proposal),
     });
   });
@@ -1583,6 +1613,7 @@ export const make = Effect.gen(function* () {
     get,
     create,
     proposalFacts,
+    launchFor,
     createProposed,
     update,
     archive,

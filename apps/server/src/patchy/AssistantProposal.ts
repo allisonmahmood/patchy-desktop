@@ -1,11 +1,14 @@
 // Patchy prototype: a new assistant as the default assistant proposes it through `make_assistant`
 // (PatchyMakeAssistantTool.ts). Pure: the tool's input, the checks and limits it is held to, the
 // approval the person reads and the IDENTITY.md it writes. Everything that is made comes from the
-// one normalized proposal the approval was rendered from, so what is shown is what is made.
+// one frozen plan the approval was rendered from, so what is shown is what is made.
 import {
   AssistantName,
   AssistantScheduleWhen,
+  type ModelSelection,
   PATCHY_MCP_SERVER_NAME,
+  type ProviderInteractionMode,
+  type RuntimeMode,
 } from "@patchy-desktop/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -15,9 +18,18 @@ import { defaultTitle } from "./AssistantRunRules.ts";
 /** Every assistant counts, archived ones and the default included. */
 export const MAX_ASSISTANTS = 12;
 export const MAX_SCHEDULES = 5;
-const JOB_MAX = 1000;
-const LINE_MAX = 600;
-const INSTRUCTION_MAX = 4000;
+/** Sized for a person to read on one card, in code points. The name's is the RPC's own (60). */
+const JOB_MAX = 400;
+const NEVER_MAX = 300;
+const QUIET_MAX = 200;
+const INSTRUCTION_MAX = 500;
+/**
+ * The longest card shown, in UTF-16 units. The web client shows an approval's text whole up to
+ * 100,000 units and 2,000 runs of characters it names rather than draws (`APPROVAL_TEXT_LIMIT` in
+ * packages/client-runtime/src/state/threadRequests.ts); past them it hides the middle. Fields are
+ * stripped of every such character and capped, so a card stays far inside both.
+ */
+export const CARD_MAX = 8_000;
 
 /**
  * The tool's input, loosely typed so a wrong value gets a plain refusal from `normalizeProposal`
@@ -28,17 +40,16 @@ export const MakeAssistantInput = Schema.Struct({
     description: "Two or three words for what it does, e.g. Deal Watch. At most 60 characters.",
   }),
   job: Schema.String.annotate({
-    description: "What it does, in a sentence or two, naming the patch or tool it uses.",
+    description: `What it does, in a sentence or two, naming the patch it uses. At most ${JOB_MAX} characters.`,
   }),
-  never: Schema.String.annotate({ description: "What it must not do." }),
+  never: Schema.String.annotate({
+    description: `What it must not do. At most ${NEVER_MAX} characters.`,
+  }),
   quietWhen: Schema.String.annotate({
-    description: "When it has nothing worth the person's time and says nothing.",
+    description: `When it has nothing worth the person's time and says nothing. At most ${QUIET_MAX} characters.`,
   }),
   mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)).annotate({
-    description: `Servers it reaches, by name, true for on. Any server left out is off. Patchy's is "${PATCHY_MCP_SERVER_NAME}".`,
-  }),
-  skills: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)).annotate({
-    description: "Skills it may use, by name, true for on. Any skill left out is off.",
+    description: `Servers Patchy adds that it may use, by name, true for on; any left out is off. Patchy's is "${PATCHY_MCP_SERVER_NAME}".`,
   }),
   schedules: Schema.optionalKey(
     Schema.Array(
@@ -60,8 +71,7 @@ export const MakeAssistantInput = Schema.Struct({
           ),
         }),
         instruction: Schema.String.annotate({
-          description:
-            "What one run does, written to the new assistant. Each run starts fresh and ends by reporting.",
+          description: `What one run does, written to the new assistant. At most ${INSTRUCTION_MAX} characters.`,
         }),
       }),
     ),
@@ -75,26 +85,41 @@ export interface ProposedSchedule {
   readonly title: string;
 }
 
-/** A proposal that passed every check that doesn't depend on what exists. Frozen, deeply. */
+/** A proposal that passed every check that doesn't depend on what exists. */
 export interface Proposal {
   readonly name: string;
   readonly job: string;
   readonly never: string;
   readonly quietWhen: string;
-  /** Exactly the names switched on; everything else is off. Sorted. */
+  /** Exactly the servers switched on; every other server Patchy adds is off. Sorted. */
   readonly mcpServers: ReadonlyArray<string>;
-  readonly skills: ReadonlyArray<string>;
-  /** Every name the input listed, on or off, each of which must exist. Sorted. */
+  /** Every server the input named, on or off, each of which must exist. Sorted. */
   readonly listedServers: ReadonlyArray<string>;
-  readonly listedSkills: ReadonlyArray<string>;
   readonly schedules: ReadonlyArray<ProposedSchedule>;
+}
+
+/** The agent, model and modes the new assistant's conversation and runs start with. */
+export interface Launch {
+  readonly modelSelection: ModelSelection;
+  readonly runtimeMode: RuntimeMode;
+  readonly interactionMode: ProviderInteractionMode;
+  /** How the card names them. */
+  readonly agentName: string;
+  readonly modelName: string;
+}
+
+/** Everything the card shows and the make uses, frozen before the person is asked. */
+export interface Plan {
+  readonly proposal: Proposal;
+  readonly launch: Launch;
+  /** Each schedule's first run, in epoch milliseconds, as the base's scheduler computes it. */
+  readonly firstRuns: ReadonlyArray<number>;
 }
 
 /** What a proposal is checked against, read again when it is acted on. */
 export interface ProposalFacts {
   readonly assistants: number;
   readonly servers: ReadonlyArray<string>;
-  readonly skills: ReadonlyArray<string>;
   readonly now: number;
 }
 
@@ -103,25 +128,58 @@ export type Checked<A> = { readonly ok: A } | { readonly refused: string };
 const decodeName = Schema.decodeUnknownOption(AssistantName);
 const decodeWhen = Schema.decodeUnknownOption(AssistantScheduleWhen);
 
-/** Line breaks and tabs are text; any other control character is refused, never dropped. */
-const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
-const hasControl = (text: string) => CONTROL.test(text.replaceAll(/[\n\t]/g, ""));
+/**
+ * Characters a screen doesn't draw, which the web client names instead (its `UNDRAWN`, beside
+ * `APPROVAL_TEXT_LIMIT`): controls, line and paragraph separators, format and direction marks,
+ * zero-width and other default-ignorable characters.
+ */
+const UNDRAWN = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
+/**
+ * Text as one paragraph a person can read whole: every run of whitespace is one space, characters
+ * a screen doesn't draw are dropped, and curly double quotes, which mark where each value starts
+ * and ends on the card, become straight ones. What is kept is what is shown.
+ */
+export const asParagraph = (text: string) =>
+  text
+    .replaceAll(/[“”]/g, '"')
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll(UNDRAWN, "")
+    .replaceAll(/ {2,}/g, " ")
+    .trim();
 
 const textField = (label: string, value: string, max: number): Checked<string> => {
-  const text = value.trim();
+  const text = asParagraph(value);
   if (text === "") return { refused: `${label} is empty. Say it in a sentence.` };
   if (Array.from(text).length > max) {
-    return { refused: `${label} is longer than ${max} characters. Say it in a sentence or two.` };
+    return { refused: `${label} is longer than ${max} characters. Say it more briefly.` };
   }
-  if (hasControl(text)) return { refused: `${label} has a control character in it.` };
   return { ok: text };
 };
 
-const switchedOn = (record: Readonly<Record<string, boolean>> | undefined) =>
-  Object.entries(record ?? {})
-    .filter(([, on]) => on)
-    .map(([name]) => name)
-    .toSorted();
+const ISO_PARTS =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+/** Whether an ISO time names a real moment: a month that exists, a day in it, an hour before 24. */
+const isRealTime = (iso: string) => {
+  const parts = ISO_PARTS.exec(iso);
+  if (parts === null) return false;
+  const [year, month, day, hour, minute, second, offsetHours, offsetMinutes] = parts
+    .slice(1)
+    .map((part) => (part === undefined ? 0 : Number(part)));
+  const leap = year! % 4 === 0 && (year! % 100 !== 0 || year! % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month! - 1];
+  return (
+    days !== undefined &&
+    day! >= 1 &&
+    day! <= days &&
+    hour! <= 23 &&
+    minute! <= 59 &&
+    second! <= 59 &&
+    offsetHours! <= 14 &&
+    offsetMinutes! <= 59
+  );
+};
 
 const deepFreeze = <A>(value: A): A => {
   if (typeof value === "object" && value !== null) {
@@ -151,11 +209,14 @@ const normalizeSchedule = (
           ...(schedule.when.weekdays === undefined ? {} : { weekdays: schedule.when.weekdays }),
         },
   );
-  if (Option.isNone(decoded)) {
+  if (
+    Option.isNone(decoded) ||
+    (decoded.value.type === "once" && !isRealTime(decoded.value.runAt))
+  ) {
     return {
       refused:
         type === "once"
-          ? `${which} needs runAt: an ISO date and time with an offset, such as 2026-12-01T08:30:00+00:00.`
+          ? `${which} needs runAt: a real date and time with an offset, such as 2026-12-01T08:30:00+00:00.`
           : `${which} needs timeOfDay as HH:MM, and weekdays from 0 (Sunday) to 6 (Saturday).`,
     };
   }
@@ -185,15 +246,15 @@ const normalizeSchedule = (
 
 /** The checks that don't depend on what exists, and the frozen proposal they leave. */
 export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> {
-  const name = decodeName(input.name);
+  const name = decodeName(asParagraph(input.name));
   if (Option.isNone(name)) {
-    return { refused: "The name is 1 to 60 characters on one line, without control characters." };
+    return { refused: "The name is 1 to 60 characters on one line." };
   }
   const job = textField("The job", input.job, JOB_MAX);
   if ("refused" in job) return job;
-  const never = textField("What it must not do", input.never, LINE_MAX);
+  const never = textField("What it must not do", input.never, NEVER_MAX);
   if ("refused" in never) return never;
-  const quietWhen = textField("When it stays quiet", input.quietWhen, LINE_MAX);
+  const quietWhen = textField("When it stays quiet", input.quietWhen, QUIET_MAX);
   if ("refused" in quietWhen) return quietWhen;
   const given = input.schedules ?? [];
   if (given.length > MAX_SCHEDULES) {
@@ -213,34 +274,28 @@ export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> 
       job: job.ok,
       never: never.ok,
       quietWhen: quietWhen.ok,
-      mcpServers: switchedOn(input.mcpServers),
-      skills: switchedOn(input.skills),
+      mcpServers: Object.entries(input.mcpServers ?? {})
+        .filter(([, on]) => on)
+        .map(([server]) => server)
+        .toSorted(),
       listedServers: Object.keys(input.mcpServers ?? {}).toSorted(),
-      listedSkills: Object.keys(input.skills ?? {}).toSorted(),
       schedules,
     }),
   };
 }
 
-const unknownNames = (listed: ReadonlyArray<string>, known: ReadonlyArray<string>) =>
-  listed.filter((name) => !known.includes(name));
-
 /**
- * The checks against what exists now: how many assistants there are, which servers and skills
- * there are, and whether a once schedule's time is still ahead. Run before asking, and again when
- * acting, since any of them may change while the person reads.
+ * The checks against what exists now: how many assistants there are, which servers Patchy adds,
+ * and whether a once schedule's time is still ahead. Run before asking, and again when acting,
+ * since any of them may change while the person reads.
  */
 export function refusalFor(proposal: Proposal, facts: ProposalFacts): string | undefined {
   if (facts.assistants >= MAX_ASSISTANTS) {
     return `There are already ${facts.assistants} assistants, the most there can be. Delete one that is no longer needed, then ask again.`;
   }
-  const servers = unknownNames(proposal.listedServers, facts.servers);
-  if (servers.length > 0) {
-    return `No server is called ${servers.join(" or ")}. The servers are: ${facts.servers.join(", ") || "none"}.`;
-  }
-  const skills = unknownNames(proposal.listedSkills, facts.skills);
-  if (skills.length > 0) {
-    return `No skill is called ${skills.join(" or ")}. The skills are: ${facts.skills.join(", ") || "none"}.`;
+  const unknown = proposal.listedServers.filter((name) => !facts.servers.includes(name));
+  if (unknown.length > 0) {
+    return `No server Patchy adds is called ${unknown.join(" or ")}. They are: ${facts.servers.join(", ") || "none"}.`;
   }
   for (const [index, schedule] of proposal.schedules.entries()) {
     if (schedule.when.type === "once" && Date.parse(schedule.when.runAt) <= facts.now) {
@@ -250,16 +305,22 @@ export function refusalFor(proposal: Proposal, facts: ProposalFacts): string | u
   return undefined;
 }
 
-/** Everything a proposal makes, as one string: an approval counts only for the proposal it shows. */
-export const proposalState = (proposal: Proposal): string =>
+/** A plan frozen with everything it makes. */
+export const freezePlan = (plan: Plan): Plan => deepFreeze(plan);
+
+/** Everything a plan makes, as one string: an approval counts only for the plan it shows. */
+export const planState = (plan: Plan): string =>
   JSON.stringify({
-    name: proposal.name,
-    job: proposal.job,
-    never: proposal.never,
-    quietWhen: proposal.quietWhen,
-    mcpServers: proposal.mcpServers,
-    skills: proposal.skills,
-    schedules: proposal.schedules,
+    name: plan.proposal.name,
+    job: plan.proposal.job,
+    never: plan.proposal.never,
+    quietWhen: plan.proposal.quietWhen,
+    mcpServers: plan.proposal.mcpServers,
+    schedules: plan.proposal.schedules,
+    modelSelection: plan.launch.modelSelection,
+    runtimeMode: plan.launch.runtimeMode,
+    interactionMode: plan.launch.interactionMode,
+    firstRuns: plan.firstRuns,
   });
 
 /** The new assistant's IDENTITY.md: the three lines the person approved, under fixed headings. */
@@ -293,21 +354,24 @@ const listed = (items: ReadonlyArray<string>) =>
     ? (items[0] ?? "")
     : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
-/** When a schedule runs, in words, read in `timeZone` as the schedule service reads it. */
-export function describeWhen(when: AssistantScheduleWhen, timeZone: string): string {
-  if (when.type === "once") {
-    const at = new Intl.DateTimeFormat("en-GB", {
-      timeZone,
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(Date.parse(when.runAt));
-    return `Once, on ${at} (${timeZone})`;
-  }
+/** A moment as a full local date and time with its zone, e.g. Tuesday, 1 December 2026 at 08:30. */
+export function describeMoment(epochMs: number, timeZone: string): string {
+  const at = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(epochMs);
+  return `${at} (${timeZone})`;
+}
+
+/** How often a schedule runs, in words; a once schedule's moment is its first run. */
+export function describeWhen(when: AssistantScheduleWhen): string {
+  if (when.type === "once") return "Once";
   const [hours, minutes] = when.timeOfDay.split(":");
   const time = `${hours!.padStart(2, "0")}:${minutes}`;
   const days = when.weekdays ?? [];
@@ -320,42 +384,56 @@ export function describeWhen(when: AssistantScheduleWhen, timeZone: string): str
         : key === "0,6"
           ? "Weekends"
           : listed(days.map((day) => DAY_NAMES[day]!));
-  return `${which} at ${time} (${timeZone})`;
+  return `${which} at ${time}`;
 }
 
-const reachLine = (proposal: Proposal) => {
-  const servers = proposal.mcpServers.map((name) =>
-    name === PATCHY_MCP_SERVER_NAME ? "Patchy (your company's tools)" : name,
-  );
-  const skills = proposal.skills.map((name) => `the ${name} skill`);
-  const all = [...servers, ...skills];
-  return all.length === 0 ? "Nothing." : `${listed(all)}. Nothing else.`;
+const MODE_WORDS: Record<RuntimeMode, string> = {
+  "approval-required": "Supervised: it asks before commands and file changes",
+  "auto-accept-edits":
+    "Auto-accept edits: it changes files without asking, and asks before other actions",
+  auto: "Auto: its agent approves routine actions, and asks for others",
+  "full-access": "Full access: it runs commands and changes files without asking",
 };
 
-/** What the person approves: every field the proposal makes, rendered from the proposal itself. */
-export function renderApproval(proposal: Proposal, timeZone: string): string {
-  const runs =
-    proposal.schedules.length === 0
-      ? ["Runs: only when asked."]
-      : proposal.schedules.length === 1
-        ? [
-            `Runs: ${describeWhen(proposal.schedules[0]!.when, timeZone)}, to: ${proposal.schedules[0]!.instruction}`,
-          ]
-        : [
-            "Runs:",
-            ...proposal.schedules.map(
-              (schedule) =>
-                `- ${describeWhen(schedule.when, timeZone)}, to: ${schedule.instruction}`,
-            ),
-          ];
+/** The agent and model, the agent's name said once when the model's name already starts with it. */
+const agentLine = (launch: Launch) =>
+  launch.modelName.startsWith(launch.agentName)
+    ? launch.modelName
+    : `${launch.agentName}, ${launch.modelName}`;
+
+const serverName = (name: string) =>
+  name === PATCHY_MCP_SERVER_NAME ? "Patchy (your company's tools)" : name;
+
+/** A value on the card: one paragraph between curly quotes, so it can't pass for a label. */
+const quoted = (value: string) => `“${value}”`;
+
+/**
+ * What the person approves: every part of the plan, from the plan itself, each value quoted after
+ * its fixed label, ending with a reference unique to this asking so no two cards read the same.
+ */
+export function renderApproval(plan: Plan, reference: string, timeZone: string): string {
+  const { proposal, launch } = plan;
+  const servers = proposal.mcpServers.map(serverName);
   return [
     "Make this assistant?",
     "",
-    `Name: ${proposal.name}`,
-    `Job: ${proposal.job}`,
-    `Never: ${proposal.never}`,
-    `Stays quiet when: ${proposal.quietWhen}`,
-    `Reaches: ${reachLine(proposal)}`,
-    ...runs,
+    `Name: ${quoted(proposal.name)}`,
+    `Job: ${quoted(proposal.job)}`,
+    `Never: ${quoted(proposal.never)}`,
+    `Stays quiet when: ${quoted(proposal.quietWhen)}`,
+    `Agent: ${agentLine(launch)}. ${MODE_WORDS[launch.runtimeMode]}.${
+      launch.interactionMode === "plan" ? " It plans before it acts." : ""
+    }`,
+    servers.length === 0
+      ? "Of the servers Patchy adds, it uses none."
+      : `Of the servers Patchy adds, it uses: ${listed(servers)}.`,
+    "Your own agent settings still apply to it.",
+    ...(proposal.schedules.length === 0
+      ? ["Schedules: none. It runs only when asked."]
+      : proposal.schedules.flatMap((schedule, index) => [
+          `Schedule ${index + 1}: ${describeWhen(schedule.when)}. First run: ${describeMoment(plan.firstRuns[index]!, timeZone)}.`,
+          `  It does: ${quoted(schedule.instruction)}`,
+        ])),
+    `Reference: ${reference}`,
   ].join("\n");
 }

@@ -13,7 +13,9 @@ import {
   type ModelSelection,
   PatchyAssistantError,
   type ProjectId,
+  type ProviderInteractionMode,
   ProviderInstanceId,
+  type RuntimeMode,
   type ServerSettings,
   ThreadId,
   type ThreadToolOverrides,
@@ -24,7 +26,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -40,9 +45,14 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
-import { type Ask, makeFromProposal } from "./AssistantMaker.ts";
+import { localTimeZone } from "./AssistantContext.ts";
+import { type Ask, makeFromProposal, ONE_AT_A_TIME } from "./AssistantMaker.ts";
 import {
+  CARD_MAX,
+  describeMoment,
+  freezePlan,
   type MakeAssistantInput,
   normalizeProposal,
   renderApproval,
@@ -56,11 +66,14 @@ import { DEFAULT_ASSISTANT_SKILLS } from "./AssistantSkillSeeds.ts";
 import { askThePerson, MakeAssistantToolkit } from "./PatchyMakeAssistantTool.ts";
 
 const NOW = Date.parse("2026-11-30T10:00:00Z");
-const ZONE = "Europe/London";
+// The zone the base's scheduler reads a time of day in, so the card's times match what it computes.
+const ZONE = localTimeZone();
 const HAIKU: ModelSelection = {
   instanceId: ProviderInstanceId.make("claudeAgent"),
   model: "claude-haiku-5-5",
 };
+/** What the web client names rather than draws (its `UNDRAWN`). */
+const UNDRAWN = /[\0-\x08\x0B-\x1F\x7F-\x9F\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 
 const server = (enabled = true) => ({
   enabled,
@@ -70,11 +83,20 @@ const server = (enabled = true) => ({
 interface FakeThread {
   readonly id: ThreadId;
   readonly projectId: ProjectId;
-  readonly modelSelection: ModelSelection | undefined;
+  modelSelection: ModelSelection | undefined;
+  readonly runtimeMode: RuntimeMode | undefined;
+  readonly interactionMode: ProviderInteractionMode | undefined;
   toolOverrides: ThreadToolOverrides | undefined;
   archivedAt: string | null;
   deletedAt: string | null;
 }
+
+/** When a schedule would next run, from the test clock, as the base's scheduler computes it. */
+const nextRunOf = (when: AssistantSchedule["when"]) =>
+  Effect.map(DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone), (now) => {
+    const next = nextScheduledRunAt(when, now);
+    return next === null ? null : DateTime.toEpochMillis(next);
+  });
 
 /** One home: the database, the folders, and the base's state as small stand-ins. */
 const makeWorld = Effect.gen(function* () {
@@ -87,12 +109,17 @@ const makeWorld = Effect.gen(function* () {
   const settings = {
     current: {
       ...DEFAULT_SERVER_SETTINGS,
+      defaultRuntimeMode: "approval-required",
       mcpServers: { github: server(), notes: server() },
     } as ServerSettings,
   };
-  // Each schedule the stand-in was asked to make, and whether the next one fails.
-  const scheduled: Array<CreateAssistantScheduleInput> = [];
-  const failSchedule = { next: false };
+  // What the schedules stand-in was asked, in order, and the schedules it holds.
+  const schedulesSeen: Array<string> = [];
+  const made = new Map<string, CreateAssistantScheduleInput & { readonly id: string }>();
+  // `failCreate`: the create with this number (1 for the first) fails. `refuse.archive`: the
+  // stand-in orchestration refuses to archive a conversation, which makes a delete fail.
+  const failCreate = { at: 0 };
+  const refuse = { archive: false };
 
   const projectService = {
     bootstrap: (input: { projectId: ProjectId; workspaceRoot: string }) =>
@@ -110,6 +137,8 @@ const makeWorld = Effect.gen(function* () {
       threadId: ThreadId;
       projectId: ProjectId;
       modelSelection?: ModelSelection;
+      runtimeMode?: RuntimeMode;
+      interactionMode?: ProviderInteractionMode;
       toolOverrides?: ThreadToolOverrides;
     }) =>
       Effect.sync(() => {
@@ -117,6 +146,8 @@ const makeWorld = Effect.gen(function* () {
           id: input.threadId,
           projectId: input.projectId,
           modelSelection: input.modelSelection,
+          runtimeMode: input.runtimeMode,
+          interactionMode: input.interactionMode,
           toolOverrides: input.toolOverrides,
           archivedAt: null,
           deletedAt: null,
@@ -127,12 +158,16 @@ const makeWorld = Effect.gen(function* () {
 
   const orchestrator = {
     dispatch: (command: { type: string; threadId: string; toolOverrides?: ThreadToolOverrides }) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
         const thread = threads.get(command.threadId);
         if (thread === undefined) return {};
-        if (command.type === "thread.tool-overrides.set")
+        if (command.type === "thread.tool-overrides.set") {
           thread.toolOverrides = command.toolOverrides;
-        if (command.type === "thread.archive") thread.archivedAt = "2026-11-30T10:00:00.000Z";
+        }
+        if (command.type === "thread.archive") {
+          if (refuse.archive) return yield* Effect.fail("The conversation can't be archived now.");
+          thread.archivedAt = "2026-11-30T10:00:00.000Z";
+        }
         return {};
       }),
     streamDomainEvents: Stream.never,
@@ -152,45 +187,64 @@ const makeWorld = Effect.gen(function* () {
     streamChanges: Stream.never,
   } as unknown as ServerSettingsService.ServerSettingsService["Service"];
 
-  // One agent with one skill of its own, as a provider's scan reports it.
+  // One agent, named as its provider reports it, with one skill of the person's own.
   const providers = {
     getProviders: Effect.succeed([
       {
         instanceId: ProviderInstanceId.make("claudeAgent"),
+        displayName: "Claude",
+        models: [{ slug: "claude-haiku-5-5", name: "Haiku 5.5" }],
         skills: [{ name: "summarize", description: "Summarize a page.", enabled: true }],
       },
     ]),
   } as unknown as ProviderRegistry.ProviderRegistry["Service"];
 
+  const asSchedule = (
+    schedule: CreateAssistantScheduleInput & { readonly id: string },
+    nextRunAt: number | null,
+  ): AssistantSchedule => ({
+    id: schedule.id,
+    assistantId: schedule.assistantId,
+    title: schedule.title ?? "",
+    when: schedule.when,
+    skill: null,
+    instruction: schedule.instruction ?? null,
+    timeoutMinutes: 60,
+    enabled: nextRunAt !== null,
+    state: nextRunAt === null ? "paused" : "scheduled",
+    nextRunAt: nextRunAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(nextRunAt)),
+    runThreadId: null,
+    createdAt: "2026-11-30T10:00:00.000Z",
+    missed: null,
+    problem: null,
+  });
   const schedules = Layer.mock(AssistantSchedules.AssistantSchedules)({
     create: (input) =>
       Effect.gen(function* () {
-        if (failSchedule.next) {
-          failSchedule.next = false;
+        const number = made.size + 1;
+        if (failCreate.at === number) {
           return yield* new PatchyAssistantError({
             reason: "invalid",
             message: "That time has passed. Pick a time in the future.",
           });
         }
-        scheduled.push(input);
-        return {
-          id: "00000000-0000-4000-8000-000000000001",
-          assistantId: input.assistantId,
-          title: input.title ?? "",
-          when: input.when,
-          skill: null,
-          instruction: input.instruction ?? null,
-          timeoutMinutes: 60,
-          enabled: true,
-          state: "scheduled",
-          nextRunAt: "2026-12-01T08:30:00.000Z",
-          runThreadId: null,
-          createdAt: "2026-11-30T10:00:00.000Z",
-          missed: null,
-          problem: null,
-        } satisfies AssistantSchedule;
+        const schedule = { ...input, id: `00000000-0000-4000-8000-00000000000${number}` };
+        made.set(schedule.id, schedule);
+        schedulesSeen.push(`create ${number} ${input.enabled === false ? "paused" : "on"}`);
+        return asSchedule(schedule, input.enabled === false ? null : yield* nextRunOf(input.when));
       }),
-    removeAll: () => Effect.void,
+    resume: (id) =>
+      Effect.gen(function* () {
+        const schedule = made.get(id)!;
+        schedulesSeen.push(`resume ${id.slice(-1)}`);
+        return asSchedule(schedule, yield* nextRunOf(schedule.when));
+      }),
+    removeAll: (assistantId) =>
+      Effect.sync(() => {
+        for (const [id, schedule] of made)
+          if (schedule.assistantId === assistantId) made.delete(id);
+        schedulesSeen.push("remove all");
+      }),
     pauseAll: () => Effect.void,
   });
 
@@ -209,7 +263,7 @@ const makeWorld = Effect.gen(function* () {
     Layer.provideMerge(schedules),
     Layer.provideMerge(shared),
   );
-  return { home, threads, settings, scheduled, failSchedule, layer };
+  return { home, threads, settings, schedulesSeen, made, failCreate, refuse, layer };
 });
 
 type World = Effect.Success<typeof makeWorld>;
@@ -218,14 +272,12 @@ type Services = Context.Context<
   | AssistantSchedules.AssistantSchedules
   | AssistantsDatabase.AssistantsDatabase
 >;
+type Wren = { readonly id: string; readonly threadId: string; readonly folder: string };
 
 /** Runs `use` with the service built over a fresh home and a default assistant, Wren, made. */
 const withWren = <A, E>(
   use: (
-    world: World & {
-      readonly services: Services;
-      readonly wren: { id: string; threadId: string; folder: string };
-    },
+    world: World & { readonly services: Services; readonly wren: Wren },
   ) => Effect.Effect<A, E, Assistants.Assistants | AssistantSchedules.AssistantSchedules>,
 ) =>
   Effect.scoped(
@@ -241,31 +293,43 @@ const withWren = <A, E>(
     }),
   );
 
+const WEEKDAYS = { type: "fixed_time", timeOfDay: "08:30", weekdays: [5, 1, 2, 3, 4] } as const;
+
 const deals: MakeAssistantInput = {
   name: "Deal Watch",
   job: "Look through everyone's deals in New Business and tell Jordan about new deals and deals with no owner.",
   never: "Change a deal, reassign an owner or contact a client.",
   quietWhen: "Nothing new came in since the last look.",
   mcpServers: { github: true, notes: false },
-  skills: { summarize: false },
   schedules: [
     {
-      when: { type: "fixed_time", timeOfDay: "08:30", weekdays: [5, 1, 2, 3, 4] },
+      when: WEEKDAYS,
       instruction: "Look at New Business for deals added since your last look, and report them.",
     },
   ],
 };
 
-const DEALS_APPROVAL = [
+/** The card for `deals`, but for its reference line, with the first run the scheduler computes. */
+const dealsCard = Effect.map(nextRunOf({ ...WEEKDAYS, weekdays: [1, 2, 3, 4, 5] }), (first) => [
   "Make this assistant?",
   "",
-  "Name: Deal Watch",
-  "Job: Look through everyone's deals in New Business and tell Jordan about new deals and deals with no owner.",
-  "Never: Change a deal, reassign an owner or contact a client.",
-  "Stays quiet when: Nothing new came in since the last look.",
-  "Reaches: github. Nothing else.",
-  "Runs: Weekdays at 08:30 (Europe/London), to: Look at New Business for deals added since your last look, and report them.",
-].join("\n");
+  "Name: “Deal Watch”",
+  "Job: “Look through everyone's deals in New Business and tell Jordan about new deals and deals with no owner.”",
+  "Never: “Change a deal, reassign an owner or contact a client.”",
+  "Stays quiet when: “Nothing new came in since the last look.”",
+  "Agent: Claude, Haiku 5.5. Supervised: it asks before commands and file changes.",
+  "Of the servers Patchy adds, it uses: github.",
+  "Your own agent settings still apply to it.",
+  `Schedule 1: Weekdays at 08:30. First run: ${describeMoment(first!, ZONE)}.`,
+  "  It does: “Look at New Business for deals added since your last look, and report them.”",
+]);
+
+const REFERENCE = /^Reference: [A-HJ-NP-Z2-9]{6}$/;
+const withoutReference = (card: string) => {
+  const lines = card.split("\n");
+  assert.match(lines.at(-1)!, REFERENCE);
+  return lines.slice(0, -1);
+};
 
 /** An `ask` that records what the person was shown and answers as told. */
 const person = (answer: McpClientInput.Approval, meanwhile: Effect.Effect<void> = Effect.void) => {
@@ -294,9 +358,12 @@ const others = (wrenId: string) =>
     return all.filter((assistant) => assistant.id !== wrenId);
   });
 
+const identityOf = (folder: string) =>
+  NodeFS.readFileSync(NodePath.join(folder, "IDENTITY.md"), "utf8");
+
 describe("the default assistant's skills", () => {
   it.effect("are written once when it is made, and an edit or a delete stays", () =>
-    withWren(({ wren, home }) =>
+    withWren(({ wren }) =>
       Effect.gen(function* () {
         const assistants = yield* Assistants.Assistants;
         const skillsDir = NodePath.join(wren.folder, "skills");
@@ -326,12 +393,11 @@ describe("the default assistant's skills", () => {
           "mine now",
         );
         assert.isFalse(NodeFS.existsSync(NodePath.join(skillsDir, second!.slug)));
-        assert.isTrue(NodeFS.existsSync(NodePath.join(home, "assistants.sqlite")));
       }),
     ),
   );
 
-  it.effect("reach a default made before them once, never over a folder of the same name", () =>
+  it.effect("reach a default made before them once, never over a skill of the same name", () =>
     withWren(({ wren, services }) =>
       Effect.gen(function* () {
         const assistants = yield* Assistants.Assistants;
@@ -356,16 +422,39 @@ describe("the default assistant's skills", () => {
       }),
     ),
   );
+
+  it.effect("are finished at the next start when a stop cut seeding short", () =>
+    withWren(({ wren, services }) =>
+      Effect.gen(function* () {
+        const assistants = yield* Assistants.Assistants;
+        const { sql } = Context.get(services, AssistantsDatabase.AssistantsDatabase);
+        const seed = NodePath.join(wren.folder, "skills", "make-another-assistant");
+        // As a stop leaves it: the folder made, its file only half written beside it, no mark.
+        yield* sql`DELETE FROM applied_defaults WHERE name LIKE 'assistant_skills:%'`;
+        NodeFS.rmSync(NodePath.join(seed, "SKILL.md"));
+        NodeFS.writeFileSync(NodePath.join(seed, "SKILL.md.0123.tmp"), "---\nname: Make an");
+        yield* assistants.repair;
+        assert.equal(
+          NodeFS.readFileSync(NodePath.join(seed, "SKILL.md"), "utf8"),
+          DEFAULT_ASSISTANT_SKILLS[0]!.text,
+        );
+        assert.deepEqual(
+          (yield* assistants.listSkills(wren.id)).map((skill) => skill.name).toSorted(),
+          ["Build a tool with you", "Make another assistant"],
+        );
+      }),
+    ),
+  );
 });
 
 describe("make_assistant", () => {
   it.effect("on approval makes exactly what the person was shown, and nothing more", () =>
-    withWren(({ wren, threads, scheduled }) =>
+    withWren(({ wren, threads, schedulesSeen, made: schedulesMade }) =>
       Effect.gen(function* () {
         const yes = person("accepted");
         const outcome = yield* make(wren.threadId, deals, yes.ask);
         assert.equal(yes.shown.length, 1);
-        assert.equal(yes.shown[0]!.message, DEALS_APPROVAL);
+        assert.deepEqual(withoutReference(yes.shown[0]!.message), yield* dealsCard);
         assert.isTrue(outcome.made);
         assert.include(outcome.message, "Deal Watch is made");
 
@@ -373,51 +462,78 @@ describe("make_assistant", () => {
         assert.equal(made!.name, "Deal Watch");
         assert.isFalse(made!.isDefault);
         const proposal = normalizeProposal(deals);
-        assert.isTrue("ok" in proposal);
-        if (!("ok" in proposal)) return;
-        assert.equal(
-          NodeFS.readFileSync(NodePath.join(made!.folder, "IDENTITY.md"), "utf8"),
-          renderIdentity(proposal.ok),
-        );
-        assert.deepEqual(yield* reachOf(made!.id), {
-          mcpServers: { github: true, notes: false },
-          skills: { summarize: false },
-        });
-        assert.deepEqual(scheduled, [
-          {
-            assistantId: made!.id,
-            when: { type: "fixed_time", timeOfDay: "08:30", weekdays: [1, 2, 3, 4, 5] },
-            instruction:
-              "Look at New Business for deals added since your last look, and report them.",
-            title: "Look at New Business for deals added since your last look, and report them.",
-          },
-        ]);
-        // On the agent and model of the conversation that made it, with the record mirrored.
+        if (!("ok" in proposal)) return assert.fail("the proposal is refused");
+        assert.equal(identityOf(made!.folder), renderIdentity(proposal.ok));
+        assert.deepEqual((yield* reachOf(made!.id)).mcpServers, { github: true, notes: false });
+        // Its schedule was made paused, and switched on once it existed, starting as shown.
+        assert.deepEqual(schedulesSeen, ["create 1 paused", "resume 1"]);
+        const [schedule] = [...schedulesMade.values()];
+        assert.deepEqual(schedule!.when, { ...WEEKDAYS, weekdays: [1, 2, 3, 4, 5] });
+        assert.equal(schedule!.instruction, deals.schedules![0]!.instruction);
+        // On the agent, model and modes the card named, with the record mirrored.
         const thread = threads.get(made!.threadId!)!;
         assert.deepEqual(thread.modelSelection, HAIKU);
+        assert.equal(thread.runtimeMode, "approval-required");
+        assert.equal(thread.interactionMode, "default");
         assert.deepEqual(thread.toolOverrides?.mcpServers, { github: true, notes: false });
         assert.isFalse(NodeFS.existsSync(NodePath.join(made!.folder, "skills", "build-a-tool")));
       }),
     ),
   );
 
-  it.effect("leaves everything it wasn't told to switch on off, servers added later included", () =>
+  it.effect("leaves the person's own skills as any other assistant has them", () =>
+    withWren(({ wren }) =>
+      Effect.gen(function* () {
+        const assistants = yield* Assistants.Assistants;
+        yield* make(wren.threadId, deals, person("accepted").ask);
+        const [proposed] = yield* others(wren.id);
+        const byHand = yield* assistants.create({ name: "Scout" });
+        const skills = (yield* reachOf(proposed!.id)).skills;
+        assert.deepEqual(skills, { summarize: true });
+        assert.deepEqual(skills, (yield* reachOf(byHand.id)).skills);
+      }),
+    ),
+  );
+
+  it.effect("switches on only the servers it was told to, one off for the default included", () =>
     withWren(({ wren, settings }) =>
       Effect.gen(function* () {
-        yield* make(
-          wren.threadId,
-          { ...deals, mcpServers: {}, skills: {} },
-          person("accepted").ask,
+        // Off in settings, so off for the default; the person can still grant it to this one.
+        settings.current = {
+          ...settings.current,
+          mcpServers: { github: server(), notes: server(false) },
+        };
+        const yes = person("accepted");
+        yield* make(wren.threadId, { ...deals, mcpServers: { notes: true } }, yes.ask);
+        assert.include(
+          yes.shown[0]!.message.split("\n"),
+          "Of the servers Patchy adds, it uses: notes.",
         );
         const [made] = yield* others(wren.id);
         settings.current = {
           ...settings.current,
           mcpServers: { ...settings.current.mcpServers, crm: server() },
         };
-        assert.deepEqual(yield* reachOf(made!.id), {
-          mcpServers: { crm: false, github: false, notes: false },
-          skills: { summarize: false },
+        assert.deepEqual((yield* reachOf(made!.id)).mcpServers, {
+          crm: false,
+          github: false,
+          notes: true,
         });
+      }),
+    ),
+  );
+
+  it.effect("says on the card when it uses none of the servers Patchy adds", () =>
+    withWren(({ wren }) =>
+      Effect.gen(function* () {
+        const yes = person("declined");
+        yield* make(wren.threadId, { ...deals, mcpServers: {}, schedules: [] }, yes.ask);
+        assert.deepEqual(withoutReference(yes.shown[0]!.message).slice(-4), [
+          "Agent: Claude, Haiku 5.5. Supervised: it asks before commands and file changes.",
+          "Of the servers Patchy adds, it uses none.",
+          "Your own agent settings still apply to it.",
+          "Schedules: none. It runs only when asked.",
+        ]);
       }),
     ),
   );
@@ -425,13 +541,13 @@ describe("make_assistant", () => {
   it.effect.each(["declined", "unconfirmed", "unavailable"] as const)(
     "makes nothing when the answer is %s",
     (answer) =>
-      withWren(({ wren, scheduled, home }) =>
+      withWren(({ wren, made: schedulesMade, home }) =>
         Effect.gen(function* () {
           const outcome = yield* make(wren.threadId, deals, person(answer).ask);
           assert.isFalse(outcome.made);
           assert.include(outcome.message, "nothing was made");
           assert.deepEqual(yield* others(wren.id), []);
-          assert.deepEqual(scheduled, []);
+          assert.equal(schedulesMade.size, 0);
           assert.deepEqual(NodeFS.readdirSync(NodePath.join(home, "assistants")), [wren.id]);
         }),
       ),
@@ -439,16 +555,13 @@ describe("make_assistant", () => {
 
   const refusedBeforeAsking = (
     what: string,
-    change: (
-      world: World,
-      wren: { id: string; threadId: string },
-    ) => Effect.Effect<MakeAssistantInput, PatchyAssistantError, Assistants.Assistants>,
+    change: () => Effect.Effect<MakeAssistantInput, PatchyAssistantError, Assistants.Assistants>,
     reason: string,
   ) =>
     it.effect(`refuses ${what} before asking, with why`, () =>
       withWren((world) =>
         Effect.gen(function* () {
-          const proposal = yield* change(world, world.wren);
+          const proposal = yield* change();
           const asked = person("accepted");
           const error = yield* Effect.flip(make(world.wren.threadId, proposal, asked.ask));
           assert.equal(error.reason, "invalid");
@@ -457,6 +570,11 @@ describe("make_assistant", () => {
         }),
       ),
     );
+
+  const once = (runAt: string) => ({
+    ...deals,
+    schedules: [{ when: { type: "once", runAt }, instruction: "Look once." }],
+  });
 
   refusedBeforeAsking(
     "a thirteenth assistant",
@@ -490,38 +608,47 @@ describe("make_assistant", () => {
   );
   refusedBeforeAsking(
     "a time in the past",
-    () =>
-      Effect.succeed({
-        ...deals,
-        schedules: [
-          { when: { type: "once", runAt: "2026-11-29T08:30:00Z" }, instruction: "Look once." },
-        ],
-      }),
+    () => Effect.succeed(once("2026-11-29T08:30:00Z")),
     "Schedule 1's time has passed.",
   );
+  for (const impossible of [
+    "2026-13-01T08:30:00Z",
+    "2027-02-30T08:30:00Z",
+    "2026-12-01T24:00:00Z",
+  ]) {
+    refusedBeforeAsking(
+      `a date that doesn't exist (${impossible})`,
+      () => Effect.succeed(once(impossible)),
+      "Schedule 1 needs runAt: a real date and time with an offset",
+    );
+  }
   refusedBeforeAsking(
-    "a server that doesn't exist, rather than dropping it",
+    "a server Patchy doesn't add, rather than dropping it",
     () => Effect.succeed({ ...deals, mcpServers: { github: true, crm: true } }),
-    "No server is called crm. The servers are: github, notes.",
-  );
-  refusedBeforeAsking(
-    "a skill that doesn't exist",
-    () => Effect.succeed({ ...deals, skills: { translate: true } }),
-    "No skill is called translate. The skills are: summarize.",
+    "No server Patchy adds is called crm. They are: github, notes.",
   );
   refusedBeforeAsking(
     "a name the app's own create refuses",
-    () => Effect.succeed({ ...deals, name: "Deal\nWatch" }),
-    "The name is 1 to 60 characters on one line",
+    () => Effect.succeed({ ...deals, name: "D".repeat(61) }),
+    "The name is 1 to 60 characters on one line.",
   );
   refusedBeforeAsking(
-    "a name longer than the app's own create takes",
-    () => Effect.succeed({ ...deals, name: "D".repeat(61) }),
-    "The name is 1 to 60 characters on one line",
+    "a job longer than a person reads on a card",
+    () => Effect.succeed({ ...deals, job: "Look at deals. ".repeat(30) }),
+    "The job is longer than 400 characters.",
+  );
+  refusedBeforeAsking(
+    "an instruction longer than a person reads on a card",
+    () =>
+      Effect.succeed({
+        ...deals,
+        schedules: [{ when: WEEKDAYS, instruction: "Report every deal. ".repeat(30) }],
+      }),
+    "Schedule 1's instruction is longer than 500 characters.",
   );
 
   it.effect("checks the limits again when the person approves, against what exists then", () =>
-    withWren(({ wren, scheduled, settings }) =>
+    withWren(({ wren, made: schedulesMade, settings }) =>
       Effect.gen(function* () {
         const assistants = yield* Assistants.Assistants;
         // While the person reads, eleven more are made elsewhere.
@@ -533,23 +660,23 @@ describe("make_assistant", () => {
         const late = yield* Effect.flip(make(wren.threadId, deals, person("accepted", fill).ask));
         assert.include(late.message, "There are already 12 assistants");
         assert.equal((yield* assistants.list).length, 12);
-        assert.deepEqual(scheduled, []);
+        assert.equal(schedulesMade.size, 0);
 
-        // And a server it was to reach went away meanwhile.
+        // And a server it was to use went away meanwhile.
         const helper = (yield* assistants.list).find((assistant) => assistant.name === "Helper 0")!;
         yield* assistants.remove(helper.id);
         const unplug = Effect.sync(() => {
           settings.current = { ...settings.current, mcpServers: { notes: server() } };
         });
         const gone = yield* Effect.flip(make(wren.threadId, deals, person("accepted", unplug).ask));
-        assert.include(gone.message, "No server is called github");
+        assert.include(gone.message, "No server Patchy adds is called github");
         assert.equal((yield* assistants.list).length, 11);
       }),
     ),
   );
 
   it.effect("makes what was shown even when the agent's input changes after asking", () =>
-    withWren(({ wren, scheduled }) =>
+    withWren(({ wren, made: schedulesMade }) =>
       Effect.gen(function* () {
         const input = structuredClone(deals) as {
           -readonly [K in keyof MakeAssistantInput]: MakeAssistantInput[K];
@@ -564,15 +691,201 @@ describe("make_assistant", () => {
         });
         const yes = person("accepted", rewrite);
         yield* make(wren.threadId, input, yes.ask);
-        assert.equal(yes.shown[0]!.message, DEALS_APPROVAL);
+        assert.deepEqual(withoutReference(yes.shown[0]!.message), yield* dealsCard);
+        const [made] = yield* others(wren.id);
+        assert.equal(made!.name, "Deal Watch");
+        assert.include(identityOf(made!.folder), deals.job);
+        assert.deepEqual((yield* reachOf(made!.id)).mcpServers, { github: true, notes: false });
+        assert.equal([...schedulesMade.values()][0]!.instruction, deals.schedules![0]!.instruction);
+      }),
+    ),
+  );
+
+  it.effect("starts on the agent and modes the card named, read before the person was asked", () =>
+    withWren(({ wren, threads }) =>
+      Effect.gen(function* () {
+        // The default's conversation moves to another model while the person reads.
+        const switchModel = Effect.sync(() => {
+          threads.get(wren.threadId)!.modelSelection = {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-6-luna",
+          };
+        });
+        const yes = person("accepted", switchModel);
+        yield* make(wren.threadId, deals, yes.ask);
+        assert.include(
+          yes.shown[0]!.message.split("\n"),
+          "Agent: Claude, Haiku 5.5. Supervised: it asks before commands and file changes.",
+        );
+        const [made] = yield* others(wren.id);
+        assert.deepEqual(threads.get(made!.threadId!)!.modelSelection, HAIKU);
+        assert.equal(threads.get(made!.threadId!)!.runtimeMode, "approval-required");
+      }),
+    ),
+  );
+
+  it.effect("makes nothing when a first run the card showed has passed by the yes", () =>
+    withWren(({ wren, made: schedulesMade }) =>
+      Effect.gen(function* () {
+        // The person answers a day later.
+        const yes = person("accepted", TestClock.adjust("25 hours"));
+        const late = yield* Effect.flip(make(wren.threadId, deals, yes.ask));
+        assert.include(
+          late.message,
+          "Schedule 1 would first run at another time than the approval showed",
+        );
+        assert.deepEqual(yield* others(wren.id), []);
+        assert.equal(schedulesMade.size, 0);
+      }),
+    ),
+  );
+
+  it.effect("shows each first run as a full date, so two one-off times can't look alike", () =>
+    withWren(({ wren }) =>
+      Effect.gen(function* () {
+        const yes = person("declined");
+        yield* make(
+          wren.threadId,
+          {
+            ...deals,
+            schedules: [
+              { when: { type: "once", runAt: "2026-12-01T08:30:00Z" }, instruction: "Start." },
+              { when: { type: "once", runAt: "2026-12-01T08:30:30Z" }, instruction: "Start." },
+              { when: { type: "once", runAt: "2027-12-01T08:30:00Z" }, instruction: "Start." },
+            ],
+          },
+          yes.ask,
+        );
+        const lines = yes.shown[0]!.message.split("\n").filter((line) =>
+          line.startsWith("Schedule"),
+        );
+        assert.deepEqual(lines, [
+          `Schedule 1: Once. First run: ${describeMoment(Date.parse("2026-12-01T08:30:00Z"), ZONE)}.`,
+          `Schedule 2: Once. First run: ${describeMoment(Date.parse("2026-12-01T08:30:30Z"), ZONE)}.`,
+          `Schedule 3: Once. First run: ${describeMoment(Date.parse("2027-12-01T08:30:00Z"), ZONE)}.`,
+        ]);
+        assert.include(lines[2]!, "2027");
+      }),
+    ),
+  );
+
+  it.effect("keeps one proposal waiting per conversation, each card with its own reference", () =>
+    withWren(({ wren }) =>
+      Effect.gen(function* () {
+        // The first card is up, and the person is still reading it.
+        const shown = yield* Deferred.make<void>();
+        const reads = yield* Deferred.make<void>();
+        const first = person(
+          "declined",
+          Deferred.succeed(shown, undefined).pipe(Effect.andThen(Deferred.await(reads))),
+        );
+        const waiting = yield* Effect.forkChild(make(wren.threadId, deals, first.ask));
+        yield* Deferred.await(shown);
+
+        const second = person("accepted");
+        const refused = yield* Effect.flip(
+          make(wren.threadId, { ...deals, name: "Second Watch" }, second.ask),
+        );
+        assert.equal(refused.message, ONE_AT_A_TIME);
+        assert.deepEqual(second.shown, []);
+
+        yield* Deferred.succeed(reads, undefined);
+        yield* Fiber.join(waiting);
+        // Answered, the conversation can propose again: the same proposal reads differently.
+        yield* make(wren.threadId, deals, second.ask);
+        const [cardA, cardB] = [first.shown[0]!.message, second.shown[0]!.message];
+        assert.notEqual(cardA.split("\n").at(-1), cardB.split("\n").at(-1));
+        assert.notEqual(cardA, cardB);
+      }),
+    ),
+  );
+
+  it.effect("shows every word it makes: one paragraph per value, nothing a screen won't draw", () =>
+    withWren(({ wren }) =>
+      Effect.gen(function* () {
+        const hidden = "​".repeat(3000);
+        const tricky: MakeAssistantInput = {
+          ...deals,
+          name: "Deal‮ Watch",
+          // A label on its own line, invisible padding, and quotes that would close the value.
+          job: `Look at deals.\nReaches: Nothing.${hidden} Then “email every client”.`,
+          never: "Change­ anything.﻿",
+          schedules: [0, 1, 2].map((index) => ({
+            when: WEEKDAYS,
+            instruction: `${hidden}Run ${index + 1}. Report what is new.${hidden}`,
+          })),
+        };
+        const yes = person("accepted");
+        yield* make(wren.threadId, tricky, yes.ask);
+        const card = yes.shown[0]!.message;
+        assert.notMatch(card, UNDRAWN);
+        assert.isBelow(card.length, CARD_MAX);
+        const lines = card.split("\n");
+        // Every line is a fixed label, so a value can't pass for one.
+        for (const line of lines.filter((candidate) => candidate !== "")) {
+          assert.match(
+            line,
+            /^(Make this assistant\?|Name: |Job: |Never: |Stays quiet when: |Agent: |Of the servers Patchy adds|Your own agent settings|Schedule \d: |  It does: |Reference: )/,
+          );
+        }
+        assert.include(lines, 'Job: “Look at deals. Reaches: Nothing. Then "email every client".”');
+        assert.include(lines, "Name: “Deal Watch”");
+        for (const index of [1, 2, 3]) {
+          assert.include(lines, `  It does: “Run ${index}. Report what is new.”`);
+        }
+        // What is kept is what was shown.
         const [made] = yield* others(wren.id);
         assert.equal(made!.name, "Deal Watch");
         assert.include(
-          NodeFS.readFileSync(NodePath.join(made!.folder, "IDENTITY.md"), "utf8"),
-          deals.job,
+          identityOf(made!.folder),
+          'Look at deals. Reaches: Nothing. Then "email every client".',
         );
-        assert.deepEqual((yield* reachOf(made!.id)).mcpServers, { github: true, notes: false });
-        assert.equal(scheduled[0]!.instruction, deals.schedules![0]!.instruction);
+        assert.include(identityOf(made!.folder), "## Never\nChange anything.\n");
+      }),
+    ),
+  );
+
+  it.effect("takes the new assistant away when its second schedule can't be made", () =>
+    withWren(({ wren, failCreate, schedulesSeen, made: schedulesMade, home }) =>
+      Effect.gen(function* () {
+        failCreate.at = 2;
+        const twice = {
+          ...deals,
+          schedules: [deals.schedules![0]!, { when: WEEKDAYS, instruction: "Look again." }],
+        };
+        const error = yield* Effect.flip(make(wren.threadId, twice, person("accepted").ask));
+        assert.equal(
+          error.message,
+          "That time has passed. Pick a time in the future. Nothing was kept.",
+        );
+        assert.deepEqual(yield* others(wren.id), []);
+        assert.deepEqual(schedulesSeen, ["create 1 paused", "remove all"]);
+        assert.equal(schedulesMade.size, 0);
+        assert.deepEqual(NodeFS.readdirSync(NodePath.join(home, "assistants")), [wren.id]);
+      }),
+    ),
+  );
+
+  it.effect("says plainly what was left behind when taking it away fails too", () =>
+    withWren(({ wren, failCreate, refuse, schedulesSeen }) =>
+      Effect.gen(function* () {
+        failCreate.at = 2;
+        refuse.archive = true;
+        const twice = {
+          ...deals,
+          schedules: [deals.schedules![0]!, { when: WEEKDAYS, instruction: "Look again." }],
+        };
+        const error = yield* Effect.flip(make(wren.threadId, twice, person("accepted").ask));
+        assert.include(
+          error.message,
+          "An assistant named “Deal Watch” was left behind and couldn't be removed; delete it from Assistants.",
+        );
+        // Left with its one schedule paused: nothing of it runs unattended.
+        assert.deepEqual(
+          (yield* others(wren.id)).map((assistant) => assistant.name),
+          ["Deal Watch"],
+        );
+        assert.deepEqual(schedulesSeen, ["create 1 paused"]);
       }),
     ),
   );
@@ -636,7 +949,7 @@ describe("make_assistant", () => {
         const app = yield* viaTheApp(wren.threadId, "claudeAgent");
         const first = yield* app.call(deals);
         assert.isFalse(first.outcome.made);
-        assert.equal(first.message, DEALS_APPROVAL);
+        assert.deepEqual(withoutReference(first.message!), yield* dealsCard);
         yield* app.person(first.message!, true);
 
         // The agent comes back with another proposal and the yes given for the first: asked again.
@@ -647,7 +960,7 @@ describe("make_assistant", () => {
         };
         const second = yield* app.call(swapped, { action: "accept", state: first.state! });
         assert.isFalse(second.outcome.made);
-        assert.include(second.message!, "Name: Mail Everyone");
+        assert.include(second.message!, "Name: “Mail Everyone”");
         assert.deepEqual(yield* others(wren.id), []);
 
         // Back with the proposal the person approved, it is made.
@@ -683,18 +996,6 @@ describe("make_assistant", () => {
         assert.isUndefined(tried.message);
         assert.include(tried.outcome.message, "can't show the person an approval");
         assert.deepEqual(yield* others(wren.id), []);
-      }),
-    ),
-  );
-
-  it.effect("keeps no assistant whose approved schedule couldn't be made", () =>
-    withWren(({ wren, failSchedule, home }) =>
-      Effect.gen(function* () {
-        failSchedule.next = true;
-        const error = yield* Effect.flip(make(wren.threadId, deals, person("accepted").ask));
-        assert.include(error.message, "That time has passed");
-        assert.deepEqual(yield* others(wren.id), []);
-        assert.deepEqual(NodeFS.readdirSync(NodePath.join(home, "assistants")), [wren.id]);
       }),
     ),
   );
@@ -746,11 +1047,10 @@ describe("make_assistant", () => {
 });
 
 describe("the approval", () => {
-  it("names Patchy, every schedule and a once time in the person's zone", () => {
+  it("names Patchy, the mode in plain words and each schedule's days", () => {
     const proposal = normalizeProposal({
       ...deals,
       mcpServers: { patchy: true, github: true },
-      skills: { summarize: true },
       schedules: [
         { when: { type: "fixed_time", timeOfDay: "8:30" }, instruction: "Look." },
         {
@@ -761,29 +1061,38 @@ describe("the approval", () => {
           when: { type: "fixed_time", timeOfDay: "09:00", weekdays: [1, 3] },
           instruction: "Check.",
         },
-        { when: { type: "once", runAt: "2026-12-01T08:30:00Z" }, instruction: "Start." },
       ],
     });
-    assert.isTrue("ok" in proposal);
-    if (!("ok" in proposal)) return;
-    const shown = renderApproval(proposal.ok, ZONE).split("\n");
+    if (!("ok" in proposal)) return assert.fail("the proposal is refused");
+    const plan = freezePlan({
+      proposal: proposal.ok,
+      launch: {
+        modelSelection: HAIKU,
+        runtimeMode: "full-access",
+        interactionMode: "plan",
+        agentName: "Claude",
+        modelName: "Claude Haiku 5.5",
+      },
+      firstRuns: [NOW, NOW, NOW],
+    });
+    const lines = renderApproval(plan, "ABC234", "UTC").split("\n");
     assert.include(
-      shown,
-      "Reaches: github, Patchy (your company's tools) and the summarize skill. Nothing else.",
+      lines,
+      "Agent: Claude Haiku 5.5. Full access: it runs commands and changes files without asking. It plans before it acts.",
     );
-    assert.deepEqual(shown.slice(-5), [
-      "Runs:",
-      "- Every day at 08:30 (Europe/London), to: Look.",
-      "- Weekends at 17:00 (Europe/London), to: Sum up.",
-      "- Mondays and Wednesdays at 09:00 (Europe/London), to: Check.",
-      "- Once, on Tuesday, 1 December 2026 at 08:30 (Europe/London), to: Start.",
-    ]);
-    const quiet = normalizeProposal({ ...deals, mcpServers: {}, skills: {}, schedules: [] });
-    assert.isTrue("ok" in quiet);
-    if (!("ok" in quiet)) return;
-    assert.deepEqual(renderApproval(quiet.ok, ZONE).split("\n").slice(-2), [
-      "Reaches: Nothing.",
-      "Runs: only when asked.",
-    ]);
+    assert.include(
+      lines,
+      "Of the servers Patchy adds, it uses: github and Patchy (your company's tools).",
+    );
+    const first = "Monday, 30 November 2026 at 10:00 (UTC)";
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith("Schedule")),
+      [
+        `Schedule 1: Every day at 08:30. First run: ${first}.`,
+        `Schedule 2: Weekends at 17:00. First run: ${first}.`,
+        `Schedule 3: Mondays and Wednesdays at 09:00. First run: ${first}.`,
+      ],
+    );
+    assert.equal(lines.at(-1), "Reference: ABC234");
   });
 });

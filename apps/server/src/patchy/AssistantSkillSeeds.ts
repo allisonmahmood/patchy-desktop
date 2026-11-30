@@ -38,10 +38,12 @@ Write the proposal in plain words, one line each:
 - Job: what it does, in a sentence or two, naming the patch it uses.
 - Never: what it must not do. Start from reading only: no changing records, no messages to anyone, no spending.
 - Stays quiet when: when it has nothing worth their time.
-- Reaches: only what the job needs. Company tools are Patchy (\`patchy\`).
+- Uses: only the servers the job needs. Company tools are Patchy (\`patchy\`).
 - Runs: when, and what one run does.
 
-Then call \`make_assistant\` with exactly that. The person approves or declines in the app, so don't ask them to confirm in chat first.
+Then call \`make_assistant\` with exactly that. The person approves or declines in the app, so don't ask them to confirm in chat first. Keep each line to a sentence or two: the person reads every word.
+
+One proposal at a time: wait for its answer before proposing anything else, and don't propose again something that was declined or refused unless the person asks.
 
 Each run starts a fresh session that knows only the new assistant's identity and memory, and ends by reporting. Write a run's instruction to the new assistant as a whole task: what to look at and what to report. A run can't see earlier runs, so one that compares with last time keeps what it needs in its MEMORY.md.
 
@@ -49,7 +51,7 @@ Each run starts a fresh session that knows only the new assistant's identity and
 
 - Made: say so in a sentence, that it is under Assistants, and when it first runs.
 - Declined: say nothing was made and carry on. Offer to change the proposal only if they want.
-- Refused: the tool says why (at most 12 assistants and 5 schedules each; servers and skills must exist; a time must be ahead). Say it plainly and offer what would work.
+- Refused: the tool says why (at most 12 assistants and 5 schedules each; the servers must exist; a time must be ahead; each line short). Say it plainly and offer what would work.
 
 Never make an assistant another way, and never say one exists until the tool says it was made.
 `;

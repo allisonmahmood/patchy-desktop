@@ -381,35 +381,49 @@ It has no screens yet; a client drives it over the calls below.
 
 - **The default one knows how.** Its `skills/` gets two skills, _Make another assistant_ and _Build a
   tool with you_ (`AssistantSkillSeeds.ts`), when it is made, or at the next start on a home whose
-  default came before them. That is marked in `applied_defaults` per assistant, so a skill the person
-  edits or deletes stays so, and a skill folder already there is never written over.
+  default came before them. That is marked in `applied_defaults` per assistant once both are in
+  place, so a skill the person edits or deletes stays so; each `SKILL.md` is written beside and
+  renamed into place, and a seed folder without its file is finished at the next start. A skill
+  already there is never written over.
 - **`make_assistant`** (`PatchyMakeAssistantTool.ts`) is a tool of the app's own MCP server, beside
   `report`, offered only to sessions of the default assistant's own conversation and refused anywhere
   else (another assistant, a run thread, a worker or another chat). It takes the proposal: a name, its
-  job, what it must never do, when it stays quiet, the servers and skills it reaches (on or off), and
-  up to five schedules, each a time of day on chosen days or once, with an instruction.
+  job, what it must never do, when it stays quiet, which of the servers Patchy adds it uses, and up to
+  five schedules, each a time of day on chosen days or once, with an instruction. It doesn't touch
+  skills: the person's own agent's skills are left as for an assistant made through the RPC.
 - **Checked before asking, and again when acting** (`AssistantProposal.ts`), with a plain reason the
   agent relays: at most 12 assistants in all (archived ones count), 5 schedules each, only
-  `fixed_time` or `once`, a once time still ahead, the name as `createAssistant` takes it, and every
-  server and skill named must exist (an unknown one is refused, never dropped). The second check runs
-  inside the assistants' lifecycle lock, so the limits hold whatever happened while the person read.
+  `fixed_time` or `once`, a once time that exists and is still ahead, the name as `createAssistant`
+  takes it, every server named must be one Patchy adds (an unknown one is refused, never dropped),
+  and each text short enough to read (job 400 characters, never 300, stays quiet 200, each
+  instruction 500). Every text is kept as one paragraph: whitespace collapsed, line breaks and
+  characters a screen doesn't draw (controls, format, direction and zero-width marks) dropped before
+  anything is shown or kept. The second check runs inside the assistants' lifecycle lock.
+- **One proposal at a time.** While one waits for the person's answer, another in the same
+  conversation is refused with why.
 - **Nothing is made without the person's yes.** It asks through the base's own approval for a
   built-in tool (`McpClientInput.askApproval`, an MCP elicitation the agent's adapter shows as an
   approval card in the conversation), and only where the adapter shows the base's own requests with
   the whole message and passes on the person's answer: Claude and Codex. There, only the person's
   answer in the app counts, never the agent client's own reply. On any other agent it asks nothing
-  and says it can't. The approval is rendered from the checked proposal, never from the agent's prose
-  around it: name, job, never, stays quiet when, what it reaches, and when it runs.
-- **What is made is what was shown** (`AssistantMaker.ts`): one frozen value is rendered for the
-  approval and then made. A client that answers by calling again brings the answer with the state it
-  was asked for, which is the whole proposal, so a yes counts only for the proposal it was given for.
-  Nothing is kept between asking and acting: a restart drops a question in flight, and the assistant
-  can propose again. On a yes: an assistant that is never the default, its `IDENTITY.md` written from
-  the job, never and quiet lines under fixed headings, a reach record row for every server and skill
-  known then (on only where the proposal switched it on), its conversation on the model of the
-  conversation that made it, then its schedules. One approval covers the schedules, since the
-  approval shows when it runs; a schedule that can't be made takes the new assistant with it. To ask
-  for schedules apart, the comment where they are made says how.
+  and says it can't.
+- **The card says exactly what is made.** It is rendered from a plan frozen before asking: each
+  value quoted after its fixed label, so none can pass for one; the agent, model and mode it will run
+  in ("Supervised: it asks before commands and file changes"); which of the servers Patchy adds it
+  uses, then a fixed line that the person's own agent settings still apply; each schedule's days and
+  time and its first run as a full date and time with the zone; and last, a reference unique to that
+  asking, so no two cards read the same and one answer can't approve two. A card past 8,000
+  characters is refused, far inside what the web client shows whole (100,000).
+- **What is made is what was shown** (`AssistantMaker.ts`). A client that answers by calling again
+  brings the answer with the state it was asked for, the whole plan, so a yes counts only for the plan
+  it was given for. A first run that moved by the time of the yes refuses it. Nothing is kept between
+  asking and acting: a restart drops a question in flight. On a yes: an assistant that is never the
+  default, its `IDENTITY.md` written from the job, never and quiet lines under fixed headings, a reach
+  row for every server Patchy adds (on only where switched on), its conversation on the card's agent,
+  model and mode, then its schedules, made paused and switched on only once all exist, each checked
+  to start when the card said. If any part fails, what was made is removed; if that fails too, the
+  answer says an assistant by that name was left behind (its schedules paused) and to delete it. One
+  approval covers the schedules; to ask for them apart, the comment where they are made says how.
 
 The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
 `reason`: `not_found`, `default_assistant`, `stale_file`, `failed`):
@@ -896,14 +910,15 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - The stretch "Publish" button for local dev previews is not built; publishing is asked of the
   agent.
 - Assistants and their schedules have no screens yet; the calls above are the whole surface.
-- `make_assistant` asks only on Claude and Codex. The base's other adapters either don't show an MCP
-  elicitation at all or, for an ACP agent that passes one on, show the base's consent form as a
-  question card without its message, so it refuses there. Reaching every agent needs the base's ACP
-  path to show a message-only form, or an approval card the server records itself.
+- `make_assistant`'s approval works on Claude and Codex only, until the app has its own approval card.
+  The base's other adapters either don't show an MCP elicitation at all or, for an ACP agent that
+  passes one on, show the base's consent form as a question card without its message, so it refuses
+  there.
+- A provider-native child that shares the default assistant's session may be offered
+  `make_assistant` (unverified).
 - Its approval is the base's generic approval row ("App access approval") with the proposal as text
   until a screen draws it. Times are in this computer's time zone.
-- A new assistant has no skills of its own, so its schedules follow an instruction. Skills that appear
-  after it is made aren't switched off for it; only servers are (the reach record's rule).
+- A new assistant has no skills of its own, so its schedules follow an instruction.
 - A once schedule whose time passed while the machine slept with Patchy open runs late on waking: the
   base's scheduler fires it before anything of ours can look. Closing Patchy is handled.
 - Run threads are hidden in the sidebar and the palette only; another list that shows threads (a

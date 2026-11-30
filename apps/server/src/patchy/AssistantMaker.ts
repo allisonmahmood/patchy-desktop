@@ -1,18 +1,24 @@
 // Patchy prototype: making another assistant from the default assistant's proposal. The proposal is
-// checked, shown to the person through `ask` (the base's own approval, from the `make_assistant`
-// tool in PatchyMakeAssistantTool.ts) and made only on their yes, from the very value the approval
-// was rendered from. Nothing is kept between asking and acting: the proposal lives in the call.
-import { PatchyAssistantError, ThreadId } from "@patchy-desktop/contracts";
+// checked and frozen with the agent, modes and first runs it will have, shown to the person through
+// `ask` (the base's own approval, PatchyMakeAssistantTool.ts), and made only on their yes, from that
+// same plan. One proposal waits per conversation; nothing of it outlives the call.
+import { type Assistant, PatchyAssistantError, ThreadId } from "@patchy-desktop/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Random from "effect/Random";
 
 import type { Approval } from "../mcp/McpClientInput.ts";
+import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { localTimeZone } from "./AssistantContext.ts";
 import {
-  describeWhen,
+  CARD_MAX,
+  describeMoment,
+  freezePlan,
   type MakeAssistantInput,
   normalizeProposal,
-  proposalState,
+  type Plan,
+  planState,
+  type Proposal,
   refusalFor,
   renderApproval,
 } from "./AssistantProposal.ts";
@@ -34,9 +40,12 @@ export interface MakeOutcome {
 
 export const NOT_HERE =
   "make_assistant works only in the default assistant's own conversation. Here, just answer.";
+export const ONE_AT_A_TIME =
+  "Another proposal in this conversation is waiting for the person's answer. Wait for it, and propose again only if they ask.";
 
 const NOT_MADE: Record<Exclude<Approval, "accepted">, string> = {
-  declined: "The person declined, so nothing was made. Carry on with the conversation.",
+  declined:
+    "The person declined, so nothing was made. Carry on with the conversation, and don't propose it again unless they ask.",
   unconfirmed:
     "No approval came back from the person for this proposal, so nothing was made. Call again to ask them.",
   unavailable:
@@ -47,10 +56,37 @@ const NOT_MADE: Record<Exclude<Approval, "accepted">, string> = {
 
 const invalid = (message: string) => new PatchyAssistantError({ reason: "invalid", message });
 
+/** Conversations with a proposal waiting for the person's answer. */
+const waiting = new Set<string>();
+
+/** Claims the conversation's one waiting proposal; false while another holds it. */
+const claim = (threadId: string) =>
+  Effect.sync(() => {
+    if (waiting.has(threadId)) return false;
+    waiting.add(threadId);
+    return true;
+  });
+
+const REFERENCE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/** Six letters and digits, different on each card so no two read the same. */
+const newReference = Effect.forEach(Array.from({ length: 6 }), () =>
+  Random.nextIntBetween(0, REFERENCE_LETTERS.length, { halfOpen: true }),
+).pipe(Effect.map((picks) => picks.map((pick) => REFERENCE_LETTERS[pick]).join("")));
+
+/** Each schedule's next run from now, as the base's scheduler computes it; null when it has none. */
+const firstRunsOf = (proposal: Proposal) =>
+  Effect.map(DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone), (now) =>
+    proposal.schedules.map((schedule) => {
+      const next = nextScheduledRunAt(schedule.when, now);
+      return next === null ? null : DateTime.toEpochMillis(next);
+    }),
+  );
+
 /**
  * Proposes a new assistant from the default assistant's conversation `threadId`, made only if the
- * person approves. Refused, with a reason to relay, anywhere else or when a check fails before
- * asking or again on acting. One approval covers its schedules too (see where they are made).
+ * person approves. Refused, with a reason to relay, anywhere else, while another proposal there
+ * waits, or when a check fails before asking or again on acting.
  */
 export const makeFromProposal = Effect.fn("AssistantMaker.makeFromProposal")(function* (input: {
   readonly threadId: string;
@@ -59,54 +95,113 @@ export const makeFromProposal = Effect.fn("AssistantMaker.makeFromProposal")(fun
   readonly timeZone?: string;
 }) {
   if (!isDefaultConversation(input.threadId)) return yield* invalid(NOT_HERE);
-  const assistants = yield* Assistants.Assistants;
-  const schedules = yield* AssistantSchedules.AssistantSchedules;
-  const timeZone = input.timeZone ?? localTimeZone();
-
   const normalized = normalizeProposal(input.proposal);
   if ("refused" in normalized) return yield* invalid(normalized.refused);
-  const proposal = normalized.ok;
+  if (!(yield* claim(input.threadId))) return yield* invalid(ONE_AT_A_TIME);
+  return yield* propose(
+    input.threadId,
+    normalized.ok,
+    input.ask,
+    input.timeZone ?? localTimeZone(),
+  ).pipe(Effect.ensuring(Effect.sync(() => waiting.delete(input.threadId))));
+});
+
+const propose = Effect.fn("AssistantMaker.propose")(function* (
+  threadId: string,
+  proposal: Proposal,
+  ask: Ask,
+  timeZone: string,
+) {
+  const assistants = yield* Assistants.Assistants;
   const facts = yield* assistants.proposalFacts;
   const refusal = refusalFor(proposal, {
     ...facts,
     now: DateTime.toEpochMillis(yield* DateTime.now),
   });
   if (refusal !== undefined) return yield* invalid(refusal);
-
-  const answer = yield* input.ask({
-    message: renderApproval(proposal, timeZone),
-    state: proposalState(proposal),
+  const firstRuns = yield* firstRunsOf(proposal);
+  const missing = firstRuns.indexOf(null);
+  if (missing !== -1) return yield* invalid(`Schedule ${missing + 1} has no time ahead to run at.`);
+  const plan = freezePlan({
+    proposal,
+    launch: yield* assistants.launchFor(ThreadId.make(threadId)),
+    firstRuns: firstRuns.filter((run) => run !== null),
   });
+  const message = renderApproval(plan, yield* newReference, timeZone);
+  if (message.length > CARD_MAX) {
+    return yield* invalid("The proposal is too long to read on one approval. Say it more briefly.");
+  }
+
+  const answer = yield* ask({ message, state: planState(plan) });
   if (answer !== "accepted")
     return { made: false, message: NOT_MADE[answer] } satisfies MakeOutcome;
 
-  // Checked again inside, against what exists now.
-  const made = yield* assistants.createProposed(proposal, ThreadId.make(input.threadId));
-  // The approval showed when it runs, so it covers the schedules. To ask for them apart, leave them
-  // out of the approval above and ask again here, with a state of their own.
-  const runs = yield* Effect.forEach(proposal.schedules, (schedule) =>
+  // A first run the person read must still be the first run; the rest is checked again inside.
+  const runsNow = yield* firstRunsOf(proposal);
+  const moved = runsNow.findIndex((run, index) => run !== plan.firstRuns[index]);
+  if (moved !== -1) {
+    return yield* invalid(
+      `Schedule ${moved + 1} would first run at another time than the approval showed, so nothing was made. Propose it again.`,
+    );
+  }
+  const made = yield* assistants.createProposed(plan);
+  yield* scheduled(made, plan, timeZone).pipe(
+    // All of it or none of it. A process stopping in between leaves at most paused schedules.
+    Effect.catch((error) =>
+      assistants.remove(made.id).pipe(
+        Effect.matchEffect({
+          onSuccess: () => Effect.fail(invalid(`${error.message} Nothing was kept.`)),
+          onFailure: () =>
+            Effect.fail(
+              invalid(
+                `${error.message} An assistant named “${made.name}” was left behind and couldn't be removed; delete it from Assistants.`,
+              ),
+            ),
+        }),
+      ),
+    ),
+  );
+  return {
+    made: true,
+    message: `${made.name} is made and listed under Assistants. ${
+      plan.firstRuns.length === 0
+        ? "It runs only when asked."
+        : plan.firstRuns
+            .map(
+              (run, index) => `Schedule ${index + 1} first runs ${describeMoment(run, timeZone)}.`,
+            )
+            .join(" ")
+    }`,
+  } satisfies MakeOutcome;
+});
+
+/**
+ * The plan's schedules, made paused and switched on only once all exist, each then starting when
+ * the approval said. One approval covers them, since it showed when they run; to ask for them
+ * apart, leave them off the card and ask again here, with a state of their own.
+ */
+const scheduled = Effect.fn("AssistantMaker.scheduled")(function* (
+  made: Assistant,
+  plan: Plan,
+  timeZone: string,
+) {
+  const schedules = yield* AssistantSchedules.AssistantSchedules;
+  const paused = yield* Effect.forEach(plan.proposal.schedules, (schedule) =>
     schedules.create({
       assistantId: made.id,
       when: schedule.when,
       instruction: schedule.instruction,
       title: schedule.title,
+      enabled: false,
     }),
-  ).pipe(
-    // All of it or none of it: an assistant without the schedule that was approved isn't kept.
-    Effect.tapError(() =>
-      assistants
-        .remove(made.id)
-        .pipe(Effect.ignoreCause({ log: true, message: "A half-made assistant was left" })),
-    ),
   );
-  const when = runs.map(
-    (run) =>
-      `${describeWhen(run.when, timeZone)}${run.nextRunAt === null ? "" : `, first at ${run.nextRunAt}`}`,
-  );
-  return {
-    made: true,
-    message: `${made.name} is made and listed under Assistants. ${
-      when.length === 0 ? "It runs only when asked." : `It runs ${when.join("; ")}.`
-    }`,
-  } satisfies MakeOutcome;
+  for (const [index, schedule] of paused.entries()) {
+    const on = yield* schedules.resume(schedule.id);
+    const expected = plan.firstRuns[index]!;
+    if (on.nextRunAt === null || Date.parse(on.nextRunAt) !== expected) {
+      return yield* invalid(
+        `Schedule ${index + 1} would first run ${on.nextRunAt === null ? "never" : describeMoment(Date.parse(on.nextRunAt), timeZone)}, not ${describeMoment(expected, timeZone)} as the approval showed.`,
+      );
+    }
+  }
 });
