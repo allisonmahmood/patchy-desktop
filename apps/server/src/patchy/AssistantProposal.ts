@@ -117,6 +117,8 @@ export interface Launch {
   /** How the card names them. */
   readonly agentName: string;
   readonly modelName: string;
+  /** Whether taking Patchy away also takes the `patchy` command from the agent's shell. */
+  readonly shellFollowsReach: boolean;
 }
 
 /** Everything the card shows and the make uses, frozen before the person is asked. */
@@ -382,6 +384,7 @@ export const planState = (plan: Plan): string =>
     mcpServers: plan.proposal.mcpServers,
     schedules: plan.proposal.schedules,
     modelSelection: plan.launch.modelSelection,
+    shellFollowsReach: plan.launch.shellFollowsReach,
     runtimeMode: plan.launch.runtimeMode,
     interactionMode: plan.launch.interactionMode,
     firstRuns: plan.firstRuns,
@@ -473,6 +476,10 @@ const agentLine = (launch: Launch) =>
     ? launch.modelName
     : `${launch.agentName}, ${launch.modelName}`;
 
+/** Said under the reach line when the agent's shell keeps the signed-in `patchy` command. */
+export const SHELL_KEEPS_PATCHY =
+  "Its agent keeps the patchy command, so shell commands can still change company data.";
+
 /** What the card says it may do with the company's tools, in plain words. */
 export const PATCHY_REACH_WORDS: Record<AssistantReachLevel, string> = {
   off: "It doesn't use your company's tools.",
@@ -501,6 +508,7 @@ export function renderApproval(plan: Plan, reference: string, timeZone: string):
       launch.interactionMode === "plan" ? " It plans before it acts." : ""
     }`,
     PATCHY_REACH_WORDS[proposal.patchy],
+    ...(proposal.patchy === "all" || launch.shellFollowsReach ? [] : [SHELL_KEEPS_PATCHY]),
     ...(servers.length === 0
       ? []
       : [`Of the other servers Patchy adds, it uses: ${listed(servers)}.`]),

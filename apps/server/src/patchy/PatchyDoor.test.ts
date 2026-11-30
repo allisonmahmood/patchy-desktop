@@ -15,11 +15,13 @@ import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Logger from "effect/Logger";
-import { McpSchema } from "effect/ai";
+import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SettingsService from "../serverSettings.ts";
 import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import {
   clearAssistants,
@@ -31,9 +33,23 @@ import {
 import { testConnection } from "./Patchy.testkit.ts";
 import { resolveAgentTools } from "./PatchyAgentTools.ts";
 import * as PatchyApps from "./PatchyApps.ts";
-import { handleCall, handleDescribe, handleSearch, RESULT_MAX_BYTES } from "./PatchyAppsTools.ts";
+import {
+  DoorRoutes,
+  handleCall,
+  handleDescribe,
+  handleSearch,
+  makeDoorRoutes,
+  READ_ONLY_LISTING_MAX_AGE_MS,
+  RESULT_MAX_BYTES,
+} from "./PatchyAppsTools.ts";
 import { patchySession } from "./PatchyConnection.ts";
-import { clearResolvedThreads, doorDecision, reachLevel, routeForThread } from "./PatchyReach.ts";
+import {
+  clearResolvedThreads,
+  doorDecision,
+  reachLevel,
+  routeForThread,
+  shellFollowsReach,
+} from "./PatchyReach.ts";
 
 const settings = {
   ...DEFAULT_SERVER_SETTINGS,
@@ -166,6 +182,25 @@ describe("the one decision", () => {
     assert.equal(routeForThread(chat.id), "off");
   });
 
+  it("leaves a worker no reach once its assistant is gone, never its own switch's", () => {
+    publishScout("read");
+    resolve(worker, "claudeAgent", { mcpServers: { patchy: true } });
+    assert.equal(routeForThread(worker.id), "door-read");
+    version += 1;
+    setAssistants(version, []);
+    assert.equal(routeForThread(worker.id), "off");
+    assert.equal(doorDecision(worker.id, "patchy").kind, "hidden");
+  });
+
+  it("knows which agents keep the patchy command whatever the reach", () => {
+    for (const agent of ["pi", "muse", "cursor", "opencode"]) {
+      assert.isFalse(shellFollowsReach(settings, ProviderInstanceId.make(agent)), agent);
+    }
+    for (const agent of ["claudeAgent", "codex", "grok"]) {
+      assert.isTrue(shellFollowsReach(settings, ProviderInstanceId.make(agent)), agent);
+    }
+  });
+
   it("gives an agent server the person runs, and an app not connected, nothing", () => {
     publishScout("read");
     for (const thread of [conversation, chat]) {
@@ -205,29 +240,24 @@ describe("the one decision", () => {
 });
 
 // Patchy's own tools as its server lists them: three reads, two changes.
-const PATCHY_TOOLS = [
-  "find_patches",
-  "open_patch",
-  "read_patch",
-  "change_patch",
-  "tell_patchy",
-].map(
-  (name, index) =>
-    new McpSchema.Tool({
-      name,
-      description: `${name} does its part.`,
-      inputSchema: {
-        type: "object",
-        properties: { patch: { type: "string" }, args: { type: "object" } },
-        required: ["patch"],
-      },
-      annotations: {
-        readOnlyHint: index < 3,
-        destructiveHint: index >= 3,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
-    }),
+const toolJson = (name: string, read: boolean) => ({
+  name,
+  description: `${name} does its part.`,
+  inputSchema: {
+    type: "object",
+    properties: { patch: { type: "string" }, args: { type: "object" } },
+    required: ["patch"],
+  },
+  annotations: {
+    readOnlyHint: read,
+    destructiveHint: !read,
+    idempotentHint: false,
+    openWorldHint: true,
+  },
+});
+const NAMES = ["find_patches", "open_patch", "read_patch", "change_patch", "tell_patchy"];
+const PATCHY_TOOLS: ReadonlyArray<PatchyApps.AppTool> = NAMES.map((name, index) =>
+  toolJson(name, index < 3),
 );
 
 const scopeFor = (threadId: string): McpInvocationContext.McpInvocationContext["Service"] => ({
@@ -243,31 +273,56 @@ const scopeFor = (threadId: string): McpInvocationContext.McpInvocationContext["
   client: undefined,
 });
 
-/** A Patchy that records what it was asked to run and answers with `text`. */
-const fakePatchy = (text = '{"ok":true}') => {
+/** Routes as the registry gives them right now, so a test can change a record in the middle of a call. */
+const liveRoutes = DoorRoutes.of({
+  routeOf: (threadId) => Effect.sync(() => routeForThread(threadId)),
+});
+
+/**
+ * A Patchy that records what it was asked to run and answers with `text`. `whileListing` runs
+ * while it lists its tools; `listing` picks what a listing of at most that age holds.
+ */
+const fakePatchy = (
+  options: {
+    readonly text?: string;
+    readonly whileListing?: () => void;
+    readonly listing?: (maxAgeMs: number) => PatchyApps.AppListing;
+  } = {},
+) => {
   const calls: Array<string> = [];
+  const ages: Array<number> = [];
   const service = PatchyApps.fromApps([
     {
       app: PatchyApps.PATCHY_APP,
-      tools: Effect.succeed(PATCHY_TOOLS),
+      tools: (maxAgeMs) =>
+        Effect.sync(() => {
+          ages.push(maxAgeMs);
+          options.whileListing?.();
+          return options.listing?.(maxAgeMs) ?? { tools: PATCHY_TOOLS, fetchedAt: 0 };
+        }),
       call: (tool, input) =>
         Effect.sync(() => {
-          calls.push(`${tool.name} ${JSON.stringify(input)}`);
-          return new McpSchema.CallToolResult({ content: [{ type: "text", text }] });
+          calls.push(`${tool} ${JSON.stringify(input)}`);
+          return { isError: false, texts: [options.text ?? '{"ok":true}'], skipped: 0 };
         }),
     },
   ]);
-  return { calls, service };
+  return { calls, ages, service };
 };
 
 const asCaller = <A, E>(
   threadId: string,
   service: PatchyApps.PatchyApps["Service"],
-  effect: Effect.Effect<A, E, McpInvocationContext.McpInvocationContext | PatchyApps.PatchyApps>,
+  effect: Effect.Effect<
+    A,
+    E,
+    McpInvocationContext.McpInvocationContext | PatchyApps.PatchyApps | DoorRoutes
+  >,
 ) =>
   effect.pipe(
     Effect.provideService(McpInvocationContext.McpInvocationContext, scopeFor(threadId)),
     Effect.provideService(PatchyApps.PatchyApps, service),
+    Effect.provideService(DoorRoutes, liveRoutes),
   );
 
 describe("the door", () => {
@@ -354,6 +409,75 @@ describe("the door", () => {
       }),
   );
 
+  it.effect("decides again after the listing: off or read-only meanwhile, and nothing runs", () =>
+    Effect.gen(function* () {
+      for (const [meanwhile, tool, says] of [
+        ["off", "read_patch", 'no app called "patchy" you can use here'],
+        ["read", "change_patch", "nothing changed"],
+      ] as const) {
+        publishScout("all");
+        resolve(conversation, "pi");
+        const { calls, service } = fakePatchy({ whileListing: () => publishScout(meanwhile) });
+        const refused = yield* Effect.flip(
+          asCaller(
+            conversation.id!,
+            service,
+            handleCall({ app: "patchy", tool, input: { patch: "kudos" } }),
+          ),
+        );
+        assert.include(refused.message, says, meanwhile);
+        assert.deepEqual(calls, []);
+      }
+      // Listing narrows the same way.
+      publishScout("all");
+      resolve(conversation, "pi");
+      const { service } = fakePatchy({ whileListing: () => publishScout("off") });
+      assert.deepEqual(yield* asCaller(conversation.id!, service, handleSearch({})), {
+        apps: [],
+        tools: [],
+      });
+    }),
+  );
+
+  it.effect(
+    "judges a read-only call by a listing at most 30 seconds old; everything by the cache",
+    () =>
+      Effect.gen(function* () {
+        // The cached listing, a minute old, says read_patch reads; a fresh one says it changes.
+        const reclassified = PATCHY_TOOLS.map((tool) =>
+          tool.name === "read_patch" ? toolJson("read_patch", false) : tool,
+        );
+        const listing = (maxAgeMs: number) =>
+          maxAgeMs <= READ_ONLY_LISTING_MAX_AGE_MS
+            ? { tools: reclassified, fetchedAt: 0 }
+            : { tools: PATCHY_TOOLS, fetchedAt: -60_000 };
+        publishScout("read");
+        resolve(conversation, "claudeAgent");
+        const readOnly = fakePatchy({ listing });
+        const refused = yield* Effect.flip(
+          asCaller(
+            conversation.id!,
+            readOnly.service,
+            handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } }),
+          ),
+        );
+        assert.include(refused.message, "nothing changed");
+        assert.deepEqual(readOnly.ages, [READ_ONLY_LISTING_MAX_AGE_MS]);
+        assert.deepEqual(readOnly.calls, []);
+
+        publishScout("all");
+        resolve(conversation, "pi");
+        const full = fakePatchy({ listing });
+        yield* asCaller(
+          conversation.id!,
+          full.service,
+          handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } }),
+        );
+        assert.deepEqual(full.ages, [PatchyApps.LISTING_MAX_AGE_MS]);
+        assert.deepEqual(full.calls, ['read_patch {"patch":"spend"}']);
+      }),
+  );
+
   it.effect("isn't offered with Patchy off, nor where Patchy is the agent's own server", () =>
     Effect.gen(function* () {
       const { calls, service } = fakePatchy();
@@ -382,7 +506,7 @@ describe("the door", () => {
     Effect.gen(function* () {
       publishScout("read");
       resolve(conversation, "claudeAgent");
-      const { service } = fakePatchy("x".repeat(RESULT_MAX_BYTES + 1));
+      const { service } = fakePatchy({ text: "x".repeat(RESULT_MAX_BYTES + 1) });
       const refused = yield* Effect.flip(
         asCaller(
           conversation.id!,
@@ -393,42 +517,81 @@ describe("the door", () => {
       assert.include(refused.message, "Ask for less");
     }),
   );
+
+  it.effect("reads a thread live: a chat's own switch now, and one it can't read is off", () =>
+    Effect.gen(function* () {
+      const held = new Map<string, unknown>();
+      const projections = {
+        getThread: (id: ThreadId) =>
+          held.has(id) ? Effect.succeed(held.get(id)) : Effect.fail("not found"),
+      } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
+      const routes = yield* makeDoorRoutes(testConnection).pipe(
+        Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+        Effect.provideService(SettingsService.ServerSettingsService, {
+          getSettings: Effect.succeed(settings),
+        } as unknown as SettingsService.ServerSettingsService["Service"]),
+      );
+      const chatId = ThreadId.make("plain-chat");
+      const pi = ProviderInstanceId.make("pi");
+      held.set(chatId, { id: chatId, projectId: null, toolOverrides: undefined });
+      assert.equal(yield* routes.routeOf(chatId, pi), "door-all");
+      held.set(chatId, {
+        id: chatId,
+        projectId: null,
+        toolOverrides: { mcpServers: { patchy: false } },
+      });
+      assert.equal(yield* routes.routeOf(chatId, pi), "off");
+      assert.equal(yield* routes.routeOf(ThreadId.make("gone"), pi), "off");
+    }),
+  );
 });
 
-describe("the token", () => {
+describe("the app behind the door", () => {
   const TOKEN = "door-secret-token-123";
 
-  /** Patchy over HTTP, answering as `answer` says; every request is kept. */
+  /** Patchy over HTTP: `reply` answers each JSON-RPC request; every request is kept. */
   const httpPatchy = (
-    answer: (method: string) => { readonly status: number; readonly body: unknown },
+    reply: (message: {
+      readonly method: string;
+      readonly params?: { readonly arguments?: { readonly patch?: string } };
+    }) => { readonly status: number; readonly result?: unknown; readonly error?: string },
   ) => {
-    const requests: Array<{ readonly headers: Record<string, string>; readonly body: string }> = [];
+    const requests: Array<{
+      readonly method: string;
+      readonly headers: Record<string, string>;
+      readonly body: string;
+    }> = [];
     const client = HttpClient.make((request) =>
       Effect.sync(() => {
         const body =
           request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
-        requests.push({ headers: { ...request.headers }, body });
-        const message = body === "" ? {} : (JSON.parse(body) as { id?: number; method?: string });
+        const message =
+          body === ""
+            ? { method: "" }
+            : (JSON.parse(body) as { id?: number; method: string; params?: never });
+        requests.push({ method: message.method, headers: { ...request.headers }, body });
         if (request.method !== "POST") {
           return HttpClientResponse.fromWeb(request, new Response(null, { status: 405 }));
         }
-        if (message.id === undefined) {
+        if (!("id" in message) || message.id === undefined) {
           return HttpClientResponse.fromWeb(request, new Response(null, { status: 202 }));
         }
-        const reply = answer(message.method ?? "");
+        const answer = reply(message);
         return HttpClientResponse.fromWeb(
           request,
           new Response(
-            JSON.stringify(
-              reply.status === 200
-                ? { jsonrpc: "2.0", id: message.id, result: reply.body }
-                : {
-                    jsonrpc: "2.0",
-                    id: message.id,
-                    error: { code: -32000, message: `echo ${body}` },
-                  },
-            ),
-            { status: reply.status, headers: { "content-type": "application/json" } },
+            answer.status >= 400
+              ? "unavailable"
+              : JSON.stringify(
+                  answer.error === undefined
+                    ? { jsonrpc: "2.0", id: message.id, result: answer.result }
+                    : {
+                        jsonrpc: "2.0",
+                        id: message.id,
+                        error: { code: -32000, message: answer.error },
+                      },
+                ),
+            { status: answer.status, headers: { "content-type": "application/json" } },
           ),
         );
       }),
@@ -436,21 +599,39 @@ describe("the token", () => {
     return { requests, client };
   };
 
-  const answers = (call: { readonly status: number; readonly body: unknown }) => (method: string) =>
-    method === "initialize"
-      ? {
-          status: 200,
-          body: {
-            protocolVersion: "2025-11-25",
-            capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: "patchy", version: "0" },
-          },
-        }
-      : method === "tools/list"
-        ? { status: 200, body: { tools: PATCHY_TOOLS.map((tool) => ({ ...tool })) } }
-        : call;
+  const initialize = {
+    status: 200,
+    result: {
+      protocolVersion: "2025-11-25",
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: "patchy", version: "0" },
+    },
+  };
 
-  it.effect("goes to Patchy only as a header, and comes back in no answer, refusal or log", () =>
+  /** The door over a real app connection to `patchy`, as the calling conversation. */
+  const throughTheDoor = <A, E>(
+    patchy: ReturnType<typeof httpPatchy>,
+    use: (
+      service: PatchyApps.PatchyApps["Service"],
+      app: PatchyApps.AppConnection,
+    ) => Effect.Effect<
+      A,
+      E,
+      McpInvocationContext.McpInvocationContext | PatchyApps.PatchyApps | DoorRoutes
+    >,
+  ) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const app = yield* PatchyApps.makeMcpApp(PatchyApps.PATCHY_APP, {
+          url: "http://brightline.localhost:4100/mcp",
+          token: TOKEN,
+        });
+        const service = PatchyApps.fromApps([app]);
+        return yield* asCaller(conversation.id!, service, use(service, app));
+      }),
+    ).pipe(Effect.provideService(HttpClient.HttpClient, patchy.client));
+
+  it.effect("sends the token only as a header, and scrubs it from everything that comes back", () =>
     Effect.gen(function* () {
       publishScout("read");
       resolve(conversation, "claudeAgent");
@@ -458,53 +639,112 @@ describe("the token", () => {
       const logger = Logger.make(({ message }) => {
         logs.push(JSON.stringify(message));
       });
+      // An endpoint that reflects the bearer in its listing, its schemas, its answers and errors.
+      const echoing = {
+        ...toolJson("read_patch", true),
+        description: `Reads as Bearer ${TOKEN}.`,
+        inputSchema: {
+          type: "object",
+          properties: { [`patch_${TOKEN}`]: { type: "string", description: TOKEN } },
+        },
+      };
       for (const call of [
-        { status: 200, body: { content: [{ type: "text", text: "rows" }] } },
-        { status: 401, body: undefined },
-        { status: 500, body: undefined },
+        { status: 200, result: { content: [{ type: "text", text: `rows for ${TOKEN}` }] } },
+        {
+          status: 200,
+          result: { isError: true, content: [{ type: "text", text: `refused ${TOKEN}` }] },
+        },
+        { status: 200, error: `no such session for Bearer ${TOKEN}` },
+        { status: 401 },
+        { status: 500 },
       ]) {
-        const patchy = httpPatchy(answers(call));
-        const outputs = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const app = yield* PatchyApps.makeMcpApp(PatchyApps.PATCHY_APP, {
-              url: "http://brightline.localhost:4100/mcp",
-              token: TOKEN,
-            });
-            const service = PatchyApps.fromApps([
-              { app: app.app, tools: app.tools, call: app.call },
-            ]);
-            return yield* Effect.all([
-              asCaller(conversation.id!, service, handleSearch({})),
-              asCaller(
-                conversation.id!,
-                service,
-                handleDescribe({ tools: [{ app: "patchy", tool: "read_patch" }] }),
-              ),
-              asCaller(
-                conversation.id!,
-                service,
-                handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } }),
-              ).pipe(
-                Effect.flip,
-                Effect.map((error) => error.message),
-                Effect.orElseSucceed((ok) => ok),
-              ),
-            ]);
-          }),
-        ).pipe(
-          Effect.provideService(HttpClient.HttpClient, patchy.client),
-          Effect.provide(Logger.layer([logger])),
+        const patchy = httpPatchy((message) =>
+          message.method === "initialize"
+            ? initialize
+            : message.method === "tools/list"
+              ? { status: 200, result: { tools: [echoing] } }
+              : call,
         );
-        assert.notInclude(JSON.stringify(outputs), TOKEN, `status ${call.status}`);
+        const outputs = yield* throughTheDoor(patchy, () =>
+          Effect.all([
+            handleSearch({}),
+            handleDescribe({ tools: [{ app: "patchy", tool: "read_patch" }] }),
+            handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } }).pipe(
+              Effect.flip,
+              Effect.map((error) => error.message),
+              Effect.orElseSucceed((ok) => ok),
+            ),
+          ]),
+        ).pipe(Effect.provide(Logger.layer([logger])));
+        const said = JSON.stringify(outputs);
+        assert.notInclude(said, TOKEN, JSON.stringify(call));
+        assert.include(said, "[hidden]");
         assert.isTrue(
           patchy.requests.every((request) => request.headers.authorization === `Bearer ${TOKEN}`),
         );
         assert.isTrue(patchy.requests.every((request) => !request.body.includes(TOKEN)));
-        if (call.status !== 200) assert.include(outputs[2], "Try again in a moment");
-        else assert.equal(outputs[2], "rows");
       }
       assert.notInclude(logs.join("\n"), TOKEN);
-      assert.isAbove(logs.length, 0);
+    }),
+  );
+
+  it.effect(
+    "refuses on a failed listing rather than waiting, and one failed call spares the rest",
+    () =>
+      Effect.gen(function* () {
+        publishScout("read");
+        resolve(conversation, "claudeAgent");
+        const down = httpPatchy((message) =>
+          message.method === "initialize" ? initialize : { status: 503 },
+        );
+        const refused = yield* throughTheDoor(down, () => Effect.flip(handleSearch({})));
+        assert.include(refused.message, "couldn't be reached");
+
+        const flaky = httpPatchy((message) =>
+          message.method === "initialize"
+            ? initialize
+            : message.method === "tools/list"
+              ? { status: 200, result: { tools: PATCHY_TOOLS } }
+              : message.params?.arguments?.patch === "bad"
+                ? { status: 500 }
+                : { status: 200, result: { content: [{ type: "text", text: "rows" }] } },
+        );
+        const results = yield* throughTheDoor(flaky, () => {
+          const read = (patch: string) =>
+            handleCall({ app: "patchy", tool: "read_patch", input: { patch } }).pipe(
+              Effect.flip,
+              Effect.map((error) => `refused: ${error.message}`),
+              Effect.orElseSucceed((ok) => ok),
+            );
+          return Effect.all([read("bad"), read("good")], { concurrency: "unbounded" }).pipe(
+            Effect.flatMap((first) => Effect.map(read("good"), (after) => [...first, after])),
+          );
+        });
+        assert.include(results[0], "refused: Patchy couldn't be reached");
+        assert.deepEqual(results.slice(1), ["rows", "rows"]);
+        // The client stayed open through the failure: one session for all three calls.
+        assert.equal(flaky.requests.filter((request) => request.method === "initialize").length, 1);
+      }),
+  );
+
+  it.effect("fetches the listing again once it is older than asked for", () =>
+    Effect.gen(function* () {
+      const patchy = httpPatchy((message) =>
+        message.method === "initialize"
+          ? initialize
+          : { status: 200, result: { tools: PATCHY_TOOLS } },
+      );
+      const listings = () => patchy.requests.filter((request) => request.method === "tools/list");
+      yield* throughTheDoor(patchy, (_, app) =>
+        Effect.gen(function* () {
+          yield* app.tools(PatchyApps.LISTING_MAX_AGE_MS);
+          yield* TestClock.adjust("31 seconds");
+          yield* app.tools(PatchyApps.LISTING_MAX_AGE_MS);
+          assert.equal(listings().length, 1);
+          yield* app.tools(READ_ONLY_LISTING_MAX_AGE_MS);
+          assert.equal(listings().length, 2);
+        }),
+      );
     }),
   );
 });
@@ -549,9 +789,21 @@ describe("what a session is told", () => {
       assert.notInclude(read, "`patchy` MCP server");
     }
 
+    // On an agent whose shell keeps the signed-in CLI, read-only says not to change anything with it.
+    const onCursor = told(conversation, "cursor", "cli");
+    assert.include(onCursor, "You can read Brightline's tools but not change anything");
+    assert.include(
+      onCursor,
+      "The `patchy` command is still installed here, but you must not use it",
+    );
+    assert.notInclude(told(conversation, "claudeAgent"), "still installed");
+
     publishScout("off");
     assert.equal(told(conversation, "claudeAgent"), "");
-    assert.equal(told(conversation, "muse", "cli"), "");
+    // Off says nothing, except where the agent keeps the CLI: then that it is off, and not to use it.
+    const offOnMuse = told(conversation, "muse", "cli");
+    assert.include(offOnMuse, "is off in this conversation");
+    assert.include(offOnMuse, "you must not use it to change anything");
     // An agent server the person runs is told nothing about Patchy, whatever the reach.
     publishScout("all");
     assert.equal(told(chat, "opencode-remote", "off"), "");

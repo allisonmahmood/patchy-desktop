@@ -147,7 +147,9 @@ reads the connection file. When connected:
   `mcpServers: { patchy: false }`) turn Patchy off from the next turn; on (everything) is the default.
   Off takes away the MCP server, the door, the standing instructions and the CLI. An assistant's
   conversation follows its record instead (below). The CLI can change things, so it is on only at
-  `all`: a read-only session gets the CLI's off values where the agent can switch them;
+  `all`: a read-only session gets the CLI's off values where the agent can switch them. A terminal
+  decides as the thread's sessions do (settings, project, agent and record), so it keeps the CLI only
+  at `all`, and a thread that can't be read opens without it;
 - every provider and terminal gets `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on
   `PATH`, and an empty `PATCHY_API_TOKEN` (the CLI reads an empty variable as unset). The base app
   replaces `PATH` after startup (the desktop's shell snapshot, login-shell re-reads); each time, the
@@ -168,7 +170,8 @@ reads the connection file. When connected:
   `wording`, keyed on the same route as the tools): the `patchy` server's tools for a native session,
   the door's tools for one through the door (read-only says plainly that it can read but not change
   anything, and leaves building out), the CLI only where the harness describes only the CLI, and
-  nothing while off, whatever the harness would say: in a patch's project the folder is that patch's repo
+  nothing while off, whatever the harness would say, except on an agent that keeps the CLI, which is
+  told Patchy is off and not to use the command (likewise at read-only): in a patch's project the folder is that patch's repo
   and `patchy init` runs in place (it needs an empty folder and names the patch after it); elsewhere
   a new patch goes in `<projects folder>/<name>`. They also ask the agent to open a patch beside the
   chat rather than draw its data, to reply in a few plain sentences, and to point to Tools in the
@@ -195,15 +198,22 @@ registered with `report`, which every agent the app's server reaches gets:
   read your company's tools in Patchy but not change anything…"); a result over 40 KB is refused
   with a plain "ask for less".
 
-They are offered only to a thread whose route goes through the door, so a conversation with Patchy
-off, one where Patchy is the agent's own server, an outside client and an agent server the person
-runs never see them. The calling thread comes from the session's credential, as for `report`; a
-worker, run thread or fork follows its assistant's record. A tool that doesn't declare itself
-read-only counts as a change. Behind the door is one app, `patchy`: Patchy Cloud's MCP endpoint,
-called from the server with the connection's token, which only ever travels as a request header,
-over Effect's MCP client, kept open and opened again after a failure, never retried by itself. Its
-tool list is cached for five minutes. A failure says only what kind it was ("couldn't be reached",
-"turned this app's sign-in down"), never the error's own text.
+They are offered only to a thread whose last session setup goes through the door, so a conversation
+with Patchy off, one where Patchy is the agent's own server, an outside client and an agent server
+the person runs never see them. The calling thread comes from the session's credential, as for
+`report`; a worker, run thread or fork follows its assistant's record, and once that assistant is
+gone it reaches nothing. Every handler decides from the live thread (the projection's record and the
+settings now, through `DoorRoutes`), before it lists and again after, and refuses anything but an
+explicit allow, so a switch to read-only or off while it waited never lets a call through; a thread
+that can't be read counts as off. A tool that doesn't declare itself read-only counts as a change,
+and under read-only a call is judged against a listing fetched in the last 30 seconds (fetched again
+when older; refused if it can't be). Behind the door is one app, `patchy`: Patchy Cloud's MCP
+endpoint, called from the server with the connection's token as a request header only, over
+Effect's MCP client. The client is kept open and dropped only once it has closed, so one call's
+failure never cuts off the others; nothing is retried by itself. A full-reach listing is cached for
+five minutes. Every string that comes back (tool names, descriptions and schemas, answers, error
+answers) has the token replaced by `[hidden]`, and a failure says only what kind it was ("couldn't
+be reached", "turned this app's sign-in down"), never the error's own text.
 
 **The shell.** A Developer mode switch (Settings › General › Patchy, off by default). Off:
 
@@ -399,9 +409,14 @@ It has no screens yet; a client drives it over the calls below.
   owned name differently is dropped first. `tools.list` for the conversation shows the same, and its
   terminals open with or without the CLI as its sessions resolve Patchy. The record
   is also mirrored onto the thread's overrides, by one applier per assistant that merges only the
-  switches the record owns: that detaches an idle session so a change takes effect, and is what
-  workers inherit. A busy thread refuses the mirror: `applied` is false ("Applies on next turn")
-  until a run on the thread settles, settings change, or the app starts. The person's own agent
+  switches the record owns, Patchy's on only at `all`: a change to or from everything changes the
+  switch, which detaches an idle session so its next turn resolves again, and is what workers
+  inherit. The mirror reaches the conversation and every thread of its family a session was
+  resolved for (workers, forks, side chats; run threads start fresh each run). A busy thread refuses
+  it and finishes its turn with what it had: `applied` is false ("Applies on next turn") until every
+  one of them carries the record, after a run on it settles, settings change, or the app starts.
+  `readOnlyCovers` says what read-only and off take away on its agent: `everything`, or
+  `patchy-tools` on an agent whose shell keeps the signed-in CLI (below). The person's own agent
   configuration is never touched, so a same-named server of theirs (`~/.claude.json`,
   `~/.codex/config.toml`) is what their agent gets once ours is off.
 - **What it is given whatever its reach**: its identity and memory go to whatever agent runs its
@@ -460,8 +475,9 @@ It has no screens yet; a client drives it over the calls below.
   in ("Supervised: it asks before commands and file changes"); what it may do with the company's
   tools, as a fixed line ("It can read your company's tools but not change anything.", "It can read
   and change your company's tools." or "It doesn't use your company's tools."); which of the other
-  servers Patchy adds it uses, when any; then a fixed line that the person's own agent settings
-  still apply; each schedule's days and
+  servers Patchy adds it uses, when any; below everything, on an agent whose shell keeps the CLI,
+  "Its agent keeps the patchy command, so shell commands can still change company data."; then a
+  fixed line that the person's own agent settings still apply; each schedule's days and
   time and its first run as a full date and time with the zone and its UTC offset; and last, a reference unique to that
   asking, so no two cards read the same and one answer can't approve two. A card past 8,000
   characters is refused, far inside what the web client shows whole (100,000).
@@ -497,7 +513,8 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 - `patchy.listAssistantSkills {id}`: `slug`, `name`, `description`, `path` from each `SKILL.md`;
 - `patchy.getAssistantReach {id}`, `patchy.setAssistantReach {id, mcpServers?, skills?,
   connections?}`: each server and skill with `name`, `summary`, `definedBy` and `enabled`, Patchy's
-  row with its `level` too, and whether the conversation carries the record yet (`applied`).
+  row with its `level` too, whether the conversation and its family carry the record yet
+  (`applied`), and what read-only and off cover on its agent (`readOnlyCovers`).
   `mcpServers: {patchy: true}` sets Patchy to `all` and `false` to `off`, as before;
   `connections: {patchy: "read"}` sets a level and wins over a switch given beside it. Any other
   connection name is refused (`invalid`).
@@ -974,9 +991,17 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   with deferred tools, Antigravity's proxy) finds the door's tools through its `tool_search`, not
   listed up front; Antigravity cuts a result near 10 KB, below the door's 40 KB bound. Claude's
   read-only sandbox pre-approves a fixed list of the app's tools that doesn't name the door. A
-  result too large is refused, not written to a file. Pi and Muse keep the CLI at `read`, since
-  they can't switch it per conversation. A door session's instructions follow a level change at its
-  next process start; the door itself checks the record on every call.
+  result too large is refused, not written to a file. A door session's instructions follow a level
+  change at its next process start; the door itself checks the record on every call.
+- **What read-only and off don't cover:** Pi, Muse, Cursor and a local OpenCode (its generation is
+  known only once it runs, so both count) keep the signed-in `patchy` CLI at read-only and at off,
+  because one process or one environment serves every conversation. There they take away Patchy's
+  tools only, and shell commands can still change company data. The app says so: the reach call's
+  `readOnlyCovers`, the proposal card, and the standing instructions (read-only and off both say not
+  to use the `patchy` command to change anything; Pi gets no standing instructions to say it in).
+- An agent that asks before tools that don't declare themselves read-only (Codex in supervised mode)
+  asks before every `apps_call`, reads included: one tool serves reads and changes. A separate read
+  tool would match native Patchy.
 - Through the door, Patchy is a door inside a door (`apps_call` on `find_patches`, `open_patch`,
   `read_patch`), so a read takes the same calls as native plus the door's own when the agent
   searches first.

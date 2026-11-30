@@ -155,10 +155,16 @@ export const AssistantReach = Schema.Struct({
   mcpServers: Schema.Array(AssistantReachEntry),
   skills: Schema.Array(AssistantReachEntry),
   /**
-   * False while the record waits for the conversation to finish its current work: it is kept and
-   * applied as soon as the thread is idle ("Applies on next turn").
+   * False while the record waits for the conversation (or a thread of its family) to finish its
+   * current work: it is kept and applied as soon as the thread is idle ("Applies on next turn").
    */
   applied: Schema.Boolean,
+  /**
+   * What read-only and off take away on its agent: `everything`, or only Patchy's tools
+   * (`patchy-tools`) on an agent whose shell keeps the signed-in `patchy` command (Pi, Muse, Cursor,
+   * a local OpenCode), where shell commands can still change company data.
+   */
+  readOnlyCovers: Schema.Literals(["everything", "patchy-tools"]),
 });
 export type AssistantReach = typeof AssistantReach.Type;
 

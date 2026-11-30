@@ -75,6 +75,11 @@ export function clearRunThreads(): void {
   runThreads = new Map();
 }
 
+/** An assistant by its id, as last published; undefined once it is gone. */
+export function assistantById(id: string): RegisteredAssistant | undefined {
+  return byId.get(id);
+}
+
 /** The schedule's run thread this thread is, if it is one. */
 export function runThreadFor(threadId: string | null | undefined): RegisteredRunThread | undefined {
   return threadId === null || threadId === undefined ? undefined : runThreads.get(threadId);
@@ -137,8 +142,8 @@ export function contextForThread(threadId: string | null | undefined): string {
 
 /**
  * A thread's overrides with an assistant's record laid over them: its server and skill rows, each
- * known connection with a level (on unless `off`), and unless it is the default, every unknown server
- * off. The base matches names ignoring case, so a switch spelling an owned name otherwise is dropped.
+ * known connection with a level (on only at `all`, so a change to or from it detaches idle sessions),
+ * every unknown server off unless it is the default. Other spellings of an owned name are dropped.
  */
 export function overridesForReach(input: {
   readonly current: ThreadToolOverrides | undefined;
@@ -153,7 +158,7 @@ export function overridesForReach(input: {
       .map((scope): [string, boolean] => [scope.name, scope.enabled]),
     ...Object.entries(input.connections)
       .filter(([name]) => input.knownServers.includes(name))
-      .map(([name, level]): [string, boolean] => [name, level !== "off"]),
+      .map(([name, level]): [string, boolean] => [name, level === "all"]),
   ]);
   for (const name of input.knownServers) {
     if (!servers.has(name) && !input.isDefault) servers.set(name, false);

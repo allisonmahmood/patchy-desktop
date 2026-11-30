@@ -58,6 +58,7 @@ import {
   normalizeProposal,
   planState,
   refusalFor,
+  SHELL_KEEPS_PATCHY,
   renderApproval,
   renderIdentity,
 } from "./AssistantProposal.ts";
@@ -1212,6 +1213,7 @@ describe("the approval", () => {
     interactionMode: "default",
     agentName: "Claude",
     modelName: "Claude Haiku 5.5",
+    shellFollowsReach: true,
   } as const;
   const cardFor = (input: MakeAssistantInput) => {
     const proposal = normalizeProposal(input);
@@ -1233,6 +1235,17 @@ describe("the approval", () => {
       "It can read and change your company's tools.",
     );
     assert.include(cardFor({ ...read, patchy: "off" }), "It doesn't use your company's tools.");
+    assert.notInclude(cardFor(read), SHELL_KEEPS_PATCHY);
+    // On an agent whose shell keeps the signed-in patchy command, the card says what still can.
+    const onPi = (input: MakeAssistantInput) => {
+      const proposal = normalizeProposal(input);
+      if (!("ok" in proposal)) return assert.fail("refused");
+      const plan = { proposal: proposal.ok, launch: { ...launch, shellFollowsReach: false } };
+      return renderApproval(freezePlan({ ...plan, firstRuns: [] }), "ABC234", "UTC").split("\n");
+    };
+    assert.include(onPi(read), SHELL_KEEPS_PATCHY);
+    assert.include(onPi({ ...read, patchy: "off" }), SHELL_KEEPS_PATCHY);
+    assert.notInclude(onPi({ ...read, patchy: "all" }), SHELL_KEEPS_PATCHY);
     // What the person approves carries the level, so a yes counts only for that level.
     const plan = (patchy: string) => {
       const proposal = normalizeProposal({ ...read, patchy });
@@ -1287,6 +1300,7 @@ describe("the approval", () => {
         interactionMode: "plan",
         agentName: "Claude",
         modelName: "Claude Haiku 5.5",
+        shellFollowsReach: true,
       },
       firstRuns: [NOW, NOW, NOW],
     });

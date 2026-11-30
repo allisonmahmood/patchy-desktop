@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import * as SettingsService from "../serverSettings.ts";
 import { testConnection as connection } from "./Patchy.testkit.ts";
 import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
 import { type PatchyConnection, patchySession } from "./PatchyConnection.ts";
@@ -181,25 +182,51 @@ describe("tools.list says what is true", () => {
 
 describe("terminals", () => {
   effectIt.effect(
-    "opens a terminal of a thread with Patchy off without the CLI, and leaves others alone",
+    "open with the CLI only where the thread's sessions get everything, decided the same way",
     () =>
       Effect.gen(function* () {
         Patchy.setPatchySession(patchySession(connection));
+        const projectId = ProjectId.make("project-terminal");
         const launch = { input: { threadId: "thread-1", env: { FOO: "1" } }, recover: "keep" };
-        const open = (overrides: typeof off | undefined, conn: PatchyConnection | undefined) =>
-          patchyTerminalLaunch(
-            () => Effect.succeed({ thread: { toolOverrides: overrides } }),
-            conn,
-          )(launch);
-        expect(yield* open(undefined, connection)).toBe(launch);
-        expect(yield* open(off, undefined)).toBe(launch);
-        expect(yield* open(off, connection)).toEqual({
+        const without = {
           input: {
             threadId: "thread-1",
             env: { FOO: "1", PATCHY_API_URL: "", PATCHY_STATE_DIR: "", PATH: "/usr/bin" },
           },
           recover: "keep",
+        };
+        const open = (
+          thread: Parameters<typeof resolveAgentTools>[1] | "unreadable",
+          current: ServerSettings,
+          conn: PatchyConnection | undefined,
+        ) =>
+          patchyTerminalLaunch(
+            () =>
+              thread === "unreadable"
+                ? Effect.fail("gone")
+                : Effect.succeed({ thread: { ...thread, id: ThreadId.make("thread-1") } }),
+            conn,
+          )(launch).pipe(
+            Effect.provideService(SettingsService.ServerSettingsService, {
+              getSettings: Effect.succeed(current),
+            } as unknown as SettingsService.ServerSettingsService["Service"]),
+          );
+        expect(yield* open(thread(), settings, connection)).toBe(launch);
+        expect(yield* open(thread(off), settings, undefined)).toBe(launch);
+        expect(yield* open(thread(off), settings, connection)).toEqual(without);
+        // A project that switches Patchy off, as its sessions see it.
+        const projectOff = decodeSettings({
+          projectSettingsOverrides: { [projectId]: { mcpServers: { patchy: { enabled: false } } } },
         });
+        expect(
+          yield* open(thread(undefined, undefined, projectId), projectOff, connection),
+        ).toEqual(without);
+        // An agent server the person runs gets no Patchy, its terminal included.
+        expect(
+          yield* open(thread(undefined, "opencode-remote"), withExternalOpenCode, connection),
+        ).toEqual(without);
+        // A thread that can't be read gets no CLI.
+        expect(yield* open("unreadable", settings, connection)).toEqual(without);
       }).pipe(Effect.provideService(HostProcess.Environment, { PATH: "/opt/patchy/bin:/usr/bin" })),
   );
 });

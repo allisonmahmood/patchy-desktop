@@ -1,21 +1,40 @@
-// Patchy prototype: the apps door on the app's own MCP server, which every agent it reaches gets: find
-// a tool in the apps a conversation may use, read what one takes, call one. Behind it is Patchy
-// (PatchyApps.ts). Every listing and call passes PatchyReach.doorDecision for the thread the
-// session's credential names, never one the call names. Registered in PatchyMcpTools.ts.
-import { OrchestratorMcpFailure, PATCHY_APPS_TOOLS } from "@patchy-desktop/contracts";
+// Patchy prototype: the apps door on the app's own MCP server: find a tool in the apps a conversation
+// may use, read what one takes, call one (Patchy is behind it, PatchyApps.ts). Each handler decides
+// from the live thread the session's credential names, before and after every wait, and anything but
+// an explicit allow is refused. Registered in PatchyMcpTools.ts.
+import {
+  OrchestratorMcpFailure,
+  PATCHY_APPS_TOOLS,
+  type ProviderInstanceId,
+  type ThreadId,
+} from "@patchy-desktop/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { McpSchema, Prompt, Tool, Toolkit } from "effect/ai";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SettingsService from "../serverSettings.ts";
+import { routeNow } from "./PatchyAgentTools.ts";
+import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
 import * as PatchyApps from "./PatchyApps.ts";
-import { doorDecision, isRead } from "./PatchyReach.ts";
+import {
+  type DoorDecision,
+  doorDecision,
+  doorDecisionFor,
+  isRead,
+  type PatchyRoute,
+} from "./PatchyReach.ts";
 
 /** The most of a result handed to an agent at once; Patchy's own pages stay well under it. */
 export const RESULT_MAX_BYTES = 40_000;
+/** How old a listing may be to authorise a call under read-only reach. */
+export const READ_ONLY_LISTING_MAX_AGE_MS = 30_000;
 const SEARCH_LIMIT = 25;
 const DESCRIPTION_MAX = 300;
 const DESCRIBE_MAX = 10;
@@ -27,7 +46,44 @@ const callerThread = (): string | undefined => {
   return scope?.thread?.threadId;
 };
 
-/** `McpSchema.EnabledWhen`: the door is offered only where something is behind it for the thread. */
+/**
+ * How the door reads a calling thread's route live: the thread as the projection holds it now and the
+ * settings now, decided as its sessions are (PatchyAgentTools.routeNow). A read that fails is `off`.
+ */
+export class DoorRoutes extends Context.Service<
+  DoorRoutes,
+  {
+    readonly routeOf: (
+      threadId: ThreadId,
+      providerInstanceId: ProviderInstanceId,
+    ) => Effect.Effect<PatchyRoute>;
+  }
+>()("patchy-desktop/patchy/PatchyAppsTools/DoorRoutes") {}
+
+/** Live routes over the projection and the settings, for a connection (the app's own by default). */
+export const makeDoorRoutes = Effect.fn("PatchyAppsTools.makeDoorRoutes")(function* (
+  connection: PatchyConnection | undefined = readPatchyConnection(),
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const settings = yield* SettingsService.ServerSettingsService;
+  return DoorRoutes.of({
+    routeOf: Effect.fn("DoorRoutes.routeOf")(function* (threadId, providerInstanceId) {
+      return yield* Effect.all([projections.getThread(threadId), settings.getSettings]).pipe(
+        Effect.map(([thread, current]) =>
+          routeNow(current, { ...thread, providerInstanceId }, connection),
+        ),
+        Effect.orElseSucceed((): PatchyRoute => "off"),
+      );
+    }),
+  });
+});
+
+export const layerDoorRoutes = Layer.effect(
+  DoorRoutes,
+  Effect.suspend(() => makeDoorRoutes()),
+);
+
+/** `McpSchema.EnabledWhen`: offered where the thread's last session setup goes through the door. */
 const onlyWithApps = (): boolean => doorDecision(callerThread(), "patchy").kind === "allowed";
 
 const refusal = (message: string) =>
@@ -71,7 +127,7 @@ const SearchTool = Tool.make(PATCHY_APPS_TOOLS.search, {
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies: [McpInvocationContext.McpInvocationContext, PatchyApps.PatchyApps],
+  dependencies: [McpInvocationContext.McpInvocationContext, PatchyApps.PatchyApps, DoorRoutes],
 })
   .annotate(Tool.Title, "Find a tool in your apps")
   .annotate(Tool.Readonly, true)
@@ -107,7 +163,7 @@ const DescribeTool = Tool.make(PATCHY_APPS_TOOLS.describe, {
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies: [McpInvocationContext.McpInvocationContext, PatchyApps.PatchyApps],
+  dependencies: [McpInvocationContext.McpInvocationContext, PatchyApps.PatchyApps, DoorRoutes],
 })
   .annotate(Tool.Title, "Read what a tool takes")
   .annotate(Tool.Readonly, true)
@@ -137,6 +193,7 @@ const CallTool = Tool.make(PATCHY_APPS_TOOLS.call, {
     // What the base's rule for a call that acts as the caller reads of the calling thread.
     ThreadManagementService.ThreadManagementService,
     PatchyApps.PatchyApps,
+    DoorRoutes,
   ],
 })
   .annotate(Tool.Title, "Run a tool in your apps")
@@ -169,7 +226,7 @@ const clip = (text: string, max: number) =>
         .slice(0, max - 1)
         .join("")}…`;
 
-const score = (tool: McpSchema.Tool, terms: ReadonlyArray<string>) => {
+const score = (tool: PatchyApps.AppTool, terms: ReadonlyArray<string>) => {
   const name = tool.name.toLowerCase();
   const words = `${tool.title ?? ""} ${tool.description ?? ""}`.toLowerCase();
   return terms.reduce(
@@ -179,7 +236,7 @@ const score = (tool: McpSchema.Tool, terms: ReadonlyArray<string>) => {
   );
 };
 
-/** The calling thread, or a refusal: the door answers only an agent's own session. */
+/** The calling thread and its session's agent, or a refusal: the door answers only an agent. */
 const caller = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   if (scope.thread === undefined) {
@@ -187,51 +244,79 @@ const caller = Effect.gen(function* () {
       "The apps door answers only an agent working in one of this app's conversations.",
     );
   }
-  return scope.thread.threadId;
+  return scope.thread;
 });
 
-/** The apps a thread may use through the door, each with its level. */
-const reachable = (threadId: string, apps: ReadonlyArray<PatchyApps.App>) =>
-  apps.flatMap((app) => {
-    const decision = doorDecision(threadId, app.app);
-    return decision.kind === "allowed" ? [{ ...app, level: decision.level }] : [];
-  });
+/** The caller's route read live, now. */
+const routeNowFor = Effect.fn("PatchyAppsTools.routeNowFor")(function* (who: {
+  readonly threadId: ThreadId;
+  readonly providerInstanceId: ProviderInstanceId;
+}) {
+  const routes = yield* DoorRoutes;
+  return yield* routes.routeOf(who.threadId, who.providerInstanceId);
+});
+
+const levelOf = (decision: DoorDecision) =>
+  decision.kind === "allowed" ? decision.level : undefined;
+
+const noApp = (app: string, route: PatchyRoute, apps: ReadonlyArray<PatchyApps.App>) => {
+  const names = apps.filter((entry) => levelOf(doorDecisionFor(route, entry.app)) !== undefined);
+  return `There's no app called "${app}" you can use here. ${names.length === 0 ? "There are none." : `The apps are: ${names.map((entry) => entry.app).join(", ")}.`}`;
+};
+
+/** The listing an app's tools are judged from: fresh under read-only, the cache's otherwise. */
+const listingFor = Effect.fn("PatchyAppsTools.listingFor")(function* (
+  app: string,
+  level: "read" | "all",
+) {
+  const service = yield* PatchyApps.PatchyApps;
+  return yield* service.tools(
+    app,
+    level === "read" ? READ_ONLY_LISTING_MAX_AGE_MS : PatchyApps.LISTING_MAX_AGE_MS,
+  );
+});
 
 /** Lists the tools within the calling thread's reach, best matches first. */
 export const handleSearch = Effect.fn("PatchyAppsTools.handleSearch")(function* (input: {
   readonly query?: string;
   readonly app?: string;
 }) {
-  const threadId = yield* caller;
+  const who = yield* caller;
   const service = yield* PatchyApps.PatchyApps;
-  const apps = reachable(threadId, service.apps).filter(
-    (app) => input.app === undefined || app.app === input.app,
-  );
+  const before = yield* routeNowFor(who);
+  const apps = service.apps.flatMap((app) => {
+    const level = levelOf(doorDecisionFor(before, app.app));
+    return level === undefined || (input.app !== undefined && app.app !== input.app)
+      ? []
+      : [{ app, level }];
+  });
+  const listings = yield* Effect.forEach(apps, ({ app, level }) =>
+    Effect.map(listingFor(app.app, level), (listing) => ({ app, listing })),
+  ).pipe(Effect.mapError((error) => refusal(error.message)));
+  // Decided again after the wait: what changed meanwhile only ever narrows what is listed.
+  const after = yield* routeNowFor(who);
   const terms = (input.query ?? "")
     .toLowerCase()
     .split(/[^\p{L}\p{N}_]+/u)
     .filter(Boolean);
-  const found = yield* Effect.forEach(apps, (app) =>
-    service
-      .tools(app.app)
-      .pipe(
-        Effect.map((tools) =>
-          tools
-            .filter((tool) => doorDecision(threadId, app.app, tool).kind === "allowed")
-            .map((tool) => ({ app: app.app, tool })),
-        ),
-      ),
-  ).pipe(Effect.mapError((error) => refusal(error.message)));
-  const ranked = found
-    .flat()
+  const kept = listings.flatMap(({ app, listing }) => {
+    const level = levelOf(doorDecisionFor(after, app.app));
+    return level === undefined ? [] : [{ app, level, listing }];
+  });
+  const ranked = kept
+    .flatMap(({ app, listing }) =>
+      listing.tools
+        .filter((tool) => levelOf(doorDecisionFor(after, app.app, tool)) !== undefined)
+        .map((tool) => ({ app: app.app, tool })),
+    )
     .map((entry, index) => ({ ...entry, index, score: score(entry.tool, terms) }))
     .toSorted((a, b) => b.score - a.score || a.index - b.index)
     .slice(0, SEARCH_LIMIT);
   return {
-    apps: apps.map((app) => ({
+    apps: kept.map(({ app, level }) => ({
       app: app.app,
       name: app.name,
-      access: app.level === "all" ? ("read and change" as const) : ("read only" as const),
+      access: level === "all" ? ("read and change" as const) : ("read only" as const),
     })),
     tools: ranked.map(({ app, tool }) => ({
       app,
@@ -243,41 +328,62 @@ export const handleSearch = Effect.fn("PatchyAppsTools.handleSearch")(function* 
   };
 });
 
-/** Finds a tool the thread may use, or says why not in words the agent can pass on. */
-const lookUp = Effect.fn("PatchyAppsTools.lookUp")(function* (
-  threadId: string,
+type Authorized = { readonly tool: PatchyApps.AppTool } | { readonly refused: string };
+
+/**
+ * Finds a tool the caller may use now. The route is read before the listing is fetched and again
+ * after; only an explicit allow on the second counts, and under read-only only against a listing
+ * fetched in the last 30 seconds (fetched again once if the one in hand is older).
+ */
+const authorize = Effect.fn("PatchyAppsTools.authorize")(function* (
+  who: { readonly threadId: ThreadId; readonly providerInstanceId: ProviderInstanceId },
   app: string,
   name: string,
 ) {
   const service = yield* PatchyApps.PatchyApps;
-  const known = service.apps.find((entry) => entry.app === app);
-  if (known === undefined || doorDecision(threadId, app).kind !== "allowed") {
-    const names = reachable(threadId, service.apps).map((entry) => entry.app);
-    return {
-      missing: `There's no app called "${app}" you can use here. ${names.length === 0 ? "There are none." : `The apps are: ${names.join(", ")}.`}`,
-    } as const;
+  for (const attempt of [1, 2]) {
+    const before = yield* routeNowFor(who);
+    const level = levelOf(doorDecisionFor(before, app));
+    if (level === undefined)
+      return { refused: noApp(app, before, service.apps) } satisfies Authorized;
+    const listing = yield* listingFor(app, attempt === 1 ? level : "read");
+    const after = yield* routeNowFor(who);
+    const tool = listing.tools.find((entry) => entry.name === name);
+    if (tool === undefined) {
+      if (levelOf(doorDecisionFor(after, app)) === undefined) {
+        return { refused: noApp(app, after, service.apps) } satisfies Authorized;
+      }
+      const usable = listing.tools.filter(
+        (entry) => levelOf(doorDecisionFor(after, app, entry)) !== undefined,
+      );
+      const label = service.apps.find((entry) => entry.app === app)?.name.split(",")[0] ?? app;
+      return {
+        refused: `${label} has no tool called "${name}". Its tools you can use are: ${usable.map((entry) => entry.name).join(", ")}.`,
+      } satisfies Authorized;
+    }
+    const decision = doorDecisionFor(after, app, tool);
+    if (decision.kind === "refused") return { refused: decision.message } satisfies Authorized;
+    if (decision.kind !== "allowed") {
+      return { refused: noApp(app, after, service.apps) } satisfies Authorized;
+    }
+    const age = (yield* Clock.currentTimeMillis) - listing.fetchedAt;
+    if (decision.level === "all" || age <= READ_ONLY_LISTING_MAX_AGE_MS) {
+      return { tool } satisfies Authorized;
+    }
   }
-  const tools = yield* service.tools(app);
-  const tool = tools.find((entry) => entry.name === name);
-  if (tool === undefined) {
-    const usable = tools
-      .filter((entry) => doorDecision(threadId, app, entry).kind === "allowed")
-      .map((entry) => entry.name);
-    return {
-      missing: `${known.name.split(",")[0]} has no tool called "${name}". Its tools you can use are: ${usable.join(", ")}.`,
-    } as const;
-  }
-  const decision = doorDecision(threadId, app, tool);
-  return decision.kind === "refused" ? ({ missing: decision.message } as const) : { tool };
+  return {
+    refused:
+      "Patchy's tools couldn't be checked just now, so nothing was run. Try again in a moment.",
+  } satisfies Authorized;
 });
 
 /** Each tool's full description and input schema, or why it isn't there. */
 export const handleDescribe = Effect.fn("PatchyAppsTools.handleDescribe")(function* (input: {
   readonly tools: ReadonlyArray<{ readonly app: string; readonly tool: string }>;
 }) {
-  const threadId = yield* caller;
+  const who = yield* caller;
   const looked = yield* Effect.forEach(input.tools, (ref) =>
-    Effect.map(lookUp(threadId, ref.app, ref.tool), (found) => ({ ref, found })),
+    Effect.map(authorize(who, ref.app, ref.tool), (found) => ({ ref, found })),
   ).pipe(Effect.mapError((error) => refusal(error.message)));
   return {
     tools: looked.flatMap(({ ref, found }) =>
@@ -294,7 +400,7 @@ export const handleDescribe = Effect.fn("PatchyAppsTools.handleDescribe")(functi
         : [],
     ),
     missing: looked.flatMap(({ ref, found }) =>
-      "missing" in found ? [{ app: ref.app, tool: ref.tool, why: found.missing }] : [],
+      "refused" in found ? [{ app: ref.app, tool: ref.tool, why: found.refused }] : [],
     ),
   };
 });
@@ -302,30 +408,29 @@ export const handleDescribe = Effect.fn("PatchyAppsTools.handleDescribe")(functi
 const encoder = new TextEncoder();
 
 /**
- * Runs a tool the thread may use and hands back the app's own text. A change below full reach is
- * refused before anything is sent; a result too large to hand over is refused in plain words.
+ * Runs a tool the caller may use now and hands back the app's own text. A change below full reach,
+ * or anything the live decision doesn't explicitly allow, is refused before anything is sent; a
+ * result too large to hand over is refused in plain words.
  */
 export const handleCall = Effect.fn("PatchyAppsTools.handleCall")(function* (input: {
   readonly app: string;
   readonly tool: string;
   readonly input: Readonly<Record<string, unknown>>;
 }) {
-  const threadId = yield* caller;
+  const who = yield* caller;
   const service = yield* PatchyApps.PatchyApps;
-  const found = yield* lookUp(threadId, input.app, input.tool).pipe(
+  const found = yield* authorize(who, input.app, input.tool).pipe(
     Effect.mapError((error) => refusal(error.message)),
   );
-  if ("missing" in found) return yield* refusal(found.missing);
+  if ("refused" in found) return yield* refusal(found.refused);
   const result = yield* service
-    .call(input.app, found.tool, input.input)
+    .call(input.app, found.tool.name, input.input)
     .pipe(Effect.mapError((error) => refusal(error.message)));
-  const parts = result.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
-  const skipped = result.content.length - parts.length;
   const text = [
-    ...parts,
-    ...(skipped === 0
+    ...result.texts,
+    ...(result.skipped === 0
       ? []
-      : [`(${skipped} part${skipped === 1 ? "" : "s"} that weren't text left out.)`]),
+      : [`(${result.skipped} part${result.skipped === 1 ? "" : "s"} that weren't text left out.)`]),
   ].join("\n");
   const size = encoder.encode(text).length;
   if (size > RESULT_MAX_BYTES) {
@@ -333,7 +438,7 @@ export const handleCall = Effect.fn("PatchyAppsTools.handleCall")(function* (inp
       `${input.tool} answered with ${Math.ceil(size / 1000)} KB, more than the ${RESULT_MAX_BYTES / 1000} KB handed over at once. Ask for less: a narrower search, a filter, or fewer rows.`,
     );
   }
-  if (result.isError === true) {
+  if (result.isError) {
     return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: text });
   }
   return text;

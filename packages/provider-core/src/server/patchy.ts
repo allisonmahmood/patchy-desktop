@@ -10,10 +10,11 @@ import {
 import { type SelfInvocation, selfInvocationArgs } from "@patchy-desktop/shared/nodeRuntime";
 
 /**
- * Which standing instructions a session gets about Patchy: its own `patchy` server, the CLI only, or
- * the apps door at a level (read-only says so and leaves out building).
+ * Which standing instructions a session gets about Patchy: its own `patchy` server, the CLI only, the
+ * apps door at a level (read-only says so and leaves out building), or off where the agent keeps the
+ * CLI anyway. `shellStays` adds that the `patchy` command must not be used to change anything.
  */
-export type PatchyWording = "mcp" | "cli" | "door-read" | "door-all";
+export type PatchyWording = "mcp" | "cli" | "door-read" | "door-all" | "off";
 
 /**
  * How a session reaches Patchy (the server's PatchyReach.ts decides): `none` (not connected, an agent
@@ -21,11 +22,21 @@ export type PatchyWording = "mcp" | "cli" | "door-read" | "door-all";
  */
 export type PatchyRoute = "none" | "off" | "native" | "door-read" | "door-all";
 
+/** A session's route, and whether taking Patchy away also takes the CLI from its agent's shell. */
+export interface PatchySessionRoute {
+  readonly route: PatchyRoute;
+  readonly shellFollows: boolean;
+}
+
 export interface PatchySession {
-  /** The standing instructions in a wording. */
-  readonly instructions: (cwd: string | null, wording: PatchyWording) => string;
+  /** The standing instructions in a wording; `shellStays` where the agent keeps the CLI anyway. */
+  readonly instructions: (
+    cwd: string | null,
+    wording: PatchyWording,
+    shellStays: boolean,
+  ) => string;
   /** How a thread's sessions reach Patchy, as the server decided it when their tools resolved. */
-  readonly route: (threadId: string) => PatchyRoute;
+  readonly route: (threadId: string) => PatchySessionRoute;
   /** The CLI's own variables with Patchy on or off. PATH is withCliPath's. */
   readonly variables: (on: boolean) => Record<string, string>;
   /** The folder holding the `patchy` CLI. */
@@ -88,7 +99,7 @@ export function instructions(runtime: {
   const own =
     registered === undefined || chosen === undefined
       ? ""
-      : registered.instructions(cwd, chosen).trim();
+      : registered.instructions(cwd, chosen.wording, !chosen.shellFollows).trim();
   const assistant = runtime.harness === "Codex" ? "" : assistantInstructions(runtime.threadId);
   return [assistant, own].filter((part) => part !== "").join("\n\n");
 }
@@ -96,18 +107,21 @@ export function instructions(runtime: {
 /**
  * The one choice of wording, keyed on the same decision as the session's tools: a session with its
  * own `patchy` server is described by its harness; one routed through the apps door gets the door's
- * wording; one with Patchy off gets nothing, whatever its harness would say; otherwise the
- * harness's `cli`, or nothing when it says off.
+ * wording; one with Patchy off gets nothing, unless its agent keeps the CLI, which it is told not to
+ * use; otherwise the harness's `cli`, or nothing when it says off.
  */
 export function wording(
   mode: PatchyInstructionsMode,
   threadId: string | null | undefined,
-): PatchyWording | undefined {
-  if (mode === "mcp") return "mcp";
-  const route =
-    threadId === null || threadId === undefined ? "none" : (registered?.route(threadId) ?? "none");
-  if (route === "door-read" || route === "door-all") return route;
-  return mode === "off" || route === "off" ? undefined : "cli";
+): { readonly wording: PatchyWording; readonly shellFollows: boolean } | undefined {
+  const known =
+    threadId === null || threadId === undefined ? undefined : registered?.route(threadId);
+  const shellFollows = known?.shellFollows ?? true;
+  if (mode === "mcp") return { wording: "mcp", shellFollows };
+  const route = known?.route ?? "none";
+  if (route === "door-read" || route === "door-all") return { wording: route, shellFollows };
+  if (route === "off") return shellFollows ? undefined : { wording: "off", shellFollows };
+  return mode === "off" ? undefined : { wording: "cli", shellFollows };
 }
 
 /**

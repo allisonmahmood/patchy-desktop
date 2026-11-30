@@ -1,7 +1,7 @@
 // Patchy prototype: how a thread reaches Patchy, decided here and nowhere else: its session's tools,
-// its instructions (through PatchySession.route), its terminals and every door listing and call ask.
-// A server handed to an agent can't be limited to reads, so Patchy is the agent's own server only at
-// `all` on an agent that takes one; otherwise it goes through the apps door.
+// its instructions, its terminals and every door listing and call ask. Patchy is the agent's own
+// server only at `all` on an agent that takes one; otherwise the apps door. Anything stale, missing
+// or failed resolves to less reach.
 import {
   type AssistantReachLevel,
   PATCHY_MCP_SERVER_NAME,
@@ -10,9 +10,9 @@ import {
   type ThreadToolOverrides,
 } from "@patchy-desktop/contracts";
 
-import type { PatchyRoute } from "@patchy-desktop/provider-core/server/patchy";
+import type { PatchyRoute, PatchySessionRoute } from "@patchy-desktop/provider-core/server/patchy";
 
-import { assistantForTools, type ThreadInFamily } from "./AssistantRegistry.ts";
+import { assistantById, assistantForTools, type ThreadInFamily } from "./AssistantRegistry.ts";
 
 export type ReachLevel = AssistantReachLevel;
 
@@ -49,6 +49,21 @@ export function agentReach(
     : "native";
 }
 
+/**
+ * Whether taking Patchy away also takes the signed-in `patchy` command away from this agent's shell.
+ * Pi, Muse, Cursor and a local OpenCode keep it: one process or one environment serves every
+ * conversation (OpenCode's generation is known only once it runs, so both count). There read-only
+ * and off cover only Patchy's tools.
+ */
+export function shellFollowsReach(
+  settings: ServerSettings,
+  instanceId: ProviderInstanceId | undefined,
+): boolean {
+  if (instanceId === undefined) return true;
+  const driver = settings.providerInstances[instanceId]?.driver ?? instanceId;
+  return !["pi", "muse", "cursor", "opencode"].includes(driver);
+}
+
 /** A thread's own Patchy switch as its overrides say: on unless they turn `patchy` off, in any spelling. */
 export const switchedOn = (overrides: ThreadToolOverrides | undefined): boolean =>
   !Object.entries(overrides?.mcpServers ?? {}).some(
@@ -56,18 +71,28 @@ export const switchedOn = (overrides: ThreadToolOverrides | undefined): boolean 
   );
 
 /**
- * How far a thread reaches Patchy: its assistant's record (no row: the default follows the switch,
- * others are off), or for any other thread its switch, everything unless off. `switchOn` is the
- * switch as its session's tools resolved it, a project's included; by default its overrides alone.
+ * An assistant's level: its record, or without a row the switch for the default and off for others.
+ * An assistant that is gone gives off.
+ */
+const assistantLevel = (assistantId: string, switchOn: boolean): ReachLevel => {
+  const assistant = assistantById(assistantId);
+  if (assistant === undefined) return "off";
+  const row = assistant.connections[PATCHY_MCP_SERVER_NAME];
+  return row ?? (assistant.isDefault && switchOn ? "all" : "off");
+};
+
+/**
+ * How far a thread reaches Patchy: its assistant's record when it is one of an assistant's family,
+ * otherwise its switch, everything unless off. `switchOn` is the switch as its session's tools
+ * resolved it, a project's included; by default its overrides alone.
  */
 export function reachLevel(
   thread: ThreadInFamily & { readonly toolOverrides?: ThreadToolOverrides | undefined },
   switchOn: boolean = switchedOn(thread.toolOverrides),
 ): ReachLevel {
-  const own: ReachLevel = switchOn ? "all" : "off";
   const assistant = assistantForTools(thread);
-  if (assistant === undefined) return own;
-  return assistant.connections[PATCHY_MCP_SERVER_NAME] ?? (assistant.isDefault ? own : "off");
+  if (assistant !== undefined) return assistantLevel(assistant.id, switchOn);
+  return switchOn ? "all" : "off";
 }
 
 /** The route from what the agent can take and the thread's reach. */
@@ -78,15 +103,18 @@ export function patchyRoute(agent: AgentReach, level: ReachLevel): PatchyRoute {
   return level === "all" ? "door-all" : "door-read";
 }
 
-/** What a thread's sessions were last resolved with: its family, its agent and its switch. */
+/** What a thread's sessions were last resolved with. */
 interface ResolvedThread {
-  readonly thread: ThreadInFamily;
   readonly agent: AgentReach;
+  readonly shellFollows: boolean;
   readonly switchOn: boolean;
+  /** The assistant whose family it was; if that assistant is gone, the thread's reach is off. */
+  readonly assistantId: string | undefined;
 }
 
 // Written each time a thread's session tools are resolved, which happens before its session gets the
-// app server's credential, so every caller of the door is here. The record itself is read live.
+// app server's credential. It serves only what can't wait for a read (the door's visibility, the
+// instructions); every door call decides again from the live thread (PatchyAgentTools.liveRoute).
 const resolved = new Map<string, ResolvedThread>();
 
 /**
@@ -97,19 +125,46 @@ const resolved = new Map<string, ResolvedThread>();
 export function decideRoute(
   thread: ThreadInFamily,
   agent: AgentReach,
+  shellFollows: boolean,
   switchOn: boolean,
 ): PatchyRoute {
-  const { id, lineage } = thread;
-  if (id !== undefined) resolved.set(id, { thread: { id, lineage }, agent, switchOn });
-  return patchyRoute(agent, reachLevel(thread, switchOn));
+  const assistantId = assistantForTools(thread)?.id;
+  if (thread.id !== undefined) {
+    resolved.set(thread.id, { agent, shellFollows, switchOn, assistantId });
+  }
+  const level =
+    assistantId === undefined ? (switchOn ? "all" : "off") : assistantLevel(assistantId, switchOn);
+  return patchyRoute(agent, level);
 }
 
 /** A thread's route from its last resolution and its record now; `none` for a thread never resolved. */
 export function routeForThread(threadId: string | null | undefined): PatchyRoute {
+  return sessionRoute(threadId).route;
+}
+
+/** A thread's route, and whether its agent's shell follows it, for the standing instructions. */
+export function sessionRoute(threadId: string | null | undefined): PatchySessionRoute {
   const known = threadId === null || threadId === undefined ? undefined : resolved.get(threadId);
-  return known === undefined
-    ? "none"
-    : patchyRoute(known.agent, reachLevel(known.thread, known.switchOn));
+  if (known === undefined) return { route: "none", shellFollows: true };
+  const level =
+    known.assistantId === undefined
+      ? known.switchOn
+        ? "all"
+        : "off"
+      : assistantLevel(known.assistantId, known.switchOn);
+  return { route: patchyRoute(known.agent, level), shellFollows: known.shellFollows };
+}
+
+/** The threads resolved as one of this assistant's family: those that may hold a live session. */
+export function familyOf(assistantId: string): ReadonlyArray<string> {
+  return [...resolved].flatMap(([threadId, entry]) =>
+    entry.assistantId === assistantId ? [threadId] : [],
+  );
+}
+
+/** The assistant a resolved thread belongs to, if any. */
+export function assistantOfThread(threadId: string): string | undefined {
+  return resolved.get(threadId)?.assistantId;
 }
 
 /** Forgets every resolution, for tests. */
@@ -141,9 +196,17 @@ export function doorDecision(
   connection: string,
   tool?: JudgedTool,
 ): DoorDecision {
+  return doorDecisionFor(routeForThread(threadId), connection, tool);
+}
+
+/** The same check for a route already decided, such as one read live just before a call. */
+export function doorDecisionFor(
+  route: PatchyRoute,
+  connection: string,
+  tool?: JudgedTool,
+): DoorDecision {
   // Slice 1 has one connection behind the door; outside connections bring their own records.
   if (connection !== PATCHY_MCP_SERVER_NAME) return { kind: "hidden" };
-  const route = routeForThread(threadId);
   if (route !== "door-read" && route !== "door-all") return { kind: "hidden" };
   const level = route === "door-all" ? "all" : "read";
   if (tool !== undefined && level === "read" && !isRead(tool)) {

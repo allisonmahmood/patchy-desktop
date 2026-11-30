@@ -21,7 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { routeForThread } from "./PatchyReach.ts";
+import { sessionRoute } from "./PatchyReach.ts";
 
 export const PatchyConnectionFile = Schema.Struct({
   instanceUrl: Schema.String,
@@ -152,8 +152,9 @@ export function patchySession(
   return connection === undefined
     ? undefined
     : {
-        instructions: (cwd, wording) => patchyStandingInstructions(connection, cwd, wording),
-        route: routeForThread,
+        instructions: (cwd, wording, shellStays) =>
+          patchyStandingInstructions(connection, cwd, wording, shellStays),
+        route: sessionRoute,
         variables: (on) => patchyCliVariables(connection, on),
         binDir: connection.cli.binDir,
         windows: NodePath.delimiter === ";",
@@ -163,16 +164,22 @@ export function patchySession(
 
 /**
  * The standing instructions while connected, in the wording provider-core's `wording` picks. `cwd` is
- * the session's working folder when the harness passes it. `cli` never names an MCP server; read-only
- * says so plainly and leaves out building, since the CLI can change things and is off there.
+ * the session's working folder. Read-only says so plainly and leaves out building; `shellStays` (an
+ * agent that keeps the CLI whatever the reach) adds that the `patchy` command must not change anything.
  */
 export function patchyStandingInstructions(
   connection: PatchyConnection,
   cwd: string | null,
   wording: PatchyWording,
+  shellStays = false,
 ): string {
   const person = connection.person.name;
   const company = connection.person.company;
+  const noShell =
+    "The `patchy` command is still installed here, but you must not use it to change anything.";
+  if (wording === "off") {
+    return `<patchy>\nPatchy, where ${company}'s internal tools live, is off in this conversation: don't use ${company}'s tools. ${noShell}\n</patchy>`;
+  }
   const projects = patchyProjectsFolder();
   const { search, describe, call } = PATCHY_APPS_TOOLS;
   const where =
@@ -184,7 +191,7 @@ export function patchyStandingInstructions(
     mcp: `Using tools: the \`${PATCHY_MCP_SERVER_NAME}\` MCP server acts as ${person}. Find a patch with find_patches, see its tools with open_patch, then read with read_patch or change with change_patch. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy.`,
     cli: `Using tools: \`patchy list\` shows the patches ${person} can open, with their addresses, and \`patchy list <patch>\` describes one.`,
     "door-all": `Using tools: ${door}. Its tools are find_patches (find a patch), open_patch (see a patch's own tools and what they take), read_patch (run a read) and change_patch (run a change), so you can start with ${call} on find_patches. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy, the same way.`,
-    "door-read": `Using tools: ${door}. Its tools are find_patches (find a patch), open_patch (see a patch's own tools and what they take) and read_patch (run a read), so you can start with ${call} on find_patches. You can read ${company}'s tools but not change anything, and you can't build or publish patches here. When they ask for a change, say plainly that you can only read, and that they can give you full access to Patchy.`,
+    "door-read": `Using tools: ${door}. Its tools are find_patches (find a patch), open_patch (see a patch's own tools and what they take) and read_patch (run a read), so you can start with ${call} on find_patches. You can read ${company}'s tools but not change anything, and you can't build or publish patches here. When they ask for a change, say plainly that you can only read, and that they can give you full access to Patchy.${shellStays ? ` ${noShell}` : ""}`,
   }[wording];
   const address =
     wording === "cli" ? "its address from `patchy list`" : "its address from find_patches";

@@ -78,6 +78,7 @@ interface FakeThread {
   deletedAt: string | null;
   /** While true, a tool change is refused, as the base refuses one during unfinished work. */
   busy: boolean;
+  readonly lineage?: { readonly parentThreadId: ThreadId; readonly rootThreadId: ThreadId };
 }
 
 interface FakeProject {
@@ -293,6 +294,7 @@ const makeWorld = Effect.gen(function* () {
     transfers,
     projects,
     settingsRef,
+    settingsService: settings,
     failLaunch,
     reachGate,
     launchGate,
@@ -876,7 +878,10 @@ describe("reach", () => {
         const opened = yield* patchyTerminalLaunch(
           () => Effect.succeed({ thread: worker }),
           testConnection,
-        )(launch).pipe(Effect.provideService(HostProcess.Environment, { PATH: "/usr/bin" }));
+        )(launch).pipe(
+          Effect.provideService(HostProcess.Environment, { PATH: "/usr/bin" }),
+          Effect.provideService(ServerSettingsService.ServerSettingsService, world.settingsService),
+        );
         Patchy.setPatchySession(undefined);
         assert.equal(opened.input.env.PATCHY_API_URL, "");
       }),
@@ -917,6 +922,63 @@ describe("reach", () => {
         assert.equal(level(), "read");
       }),
     ),
+  );
+
+  it.effect(
+    "a change to or from everything reaches the conversation and its family once idle",
+    () =>
+      withAssistants((assistants, world) =>
+        Effect.gen(function* () {
+          // A `patchy` the tools layer knows, so the mirror carries its switch.
+          yield* world.changeSettings({
+            ...world.settingsRef.current,
+            mcpServers: { ...world.settingsRef.current.mcpServers, patchy: server() },
+          });
+          const scout = yield* assistants
+            .create({ name: "Wren" })
+            .pipe(Effect.andThen(assistants.create({ name: "Scout" })));
+          const conversation = world.threads.get(scout.threadId!)!;
+          // A worker of its conversation a session was resolved for, so it may hold a live session.
+          const worker = {
+            ...conversation,
+            id: ThreadId.make("thread-scout-worker"),
+            lineage: { parentThreadId: conversation.id, rootThreadId: conversation.id },
+          };
+          world.threads.set(worker.id, worker);
+          resolveAgentTools(world.settingsRef.current, worker, undefined);
+          const patchyOn = (thread: { readonly toolOverrides: ThreadToolOverrides | undefined }) =>
+            thread.toolOverrides?.mcpServers?.patchy;
+
+          // Made with Patchy as settings have it, everything; the worker copied its overrides.
+          yield* assistants.setReach({ id: scout.id, connections: { patchy: "all" } });
+          assert.isTrue(patchyOn(conversation));
+          assert.isTrue(patchyOn(worker));
+
+          // Down to read-only: each thread's switch changes, so the base detaches its idle session; a
+          // busy worker keeps what it has until its work settles, and the record says so meanwhile.
+          worker.busy = true;
+          const down = yield* assistants.setReach({
+            id: scout.id,
+            connections: { patchy: "read" },
+          });
+          yield* world.took(`thread.tool-overrides.set ${conversation.id}`);
+          assert.isFalse(patchyOn(conversation));
+          assert.isTrue(patchyOn(worker));
+          assert.isFalse(down.applied);
+          worker.busy = false;
+          yield* world.settle(worker.id);
+          yield* world.took(`thread.tool-overrides.set ${worker.id}`);
+          assert.isFalse(patchyOn(worker));
+          assert.isTrue((yield* assistants.getReach(scout.id)).applied);
+
+          // And back up to everything.
+          const up = yield* assistants.setReach({ id: scout.id, connections: { patchy: "all" } });
+          assert.isTrue(patchyOn(conversation));
+          assert.isTrue(patchyOn(worker));
+          assert.isTrue(up.applied);
+          assert.equal(up.readOnlyCovers, "everything");
+        }),
+      ),
   );
 
   it.effect("never lets an older change land last", () =>

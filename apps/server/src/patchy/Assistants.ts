@@ -101,7 +101,9 @@ import {
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { listAgentTools } from "./PatchyAgentTools.ts";
+import { assistantOfThread, familyOf, shellFollowsReach } from "./PatchyReach.ts";
 import * as PatchyApps from "./PatchyApps.ts";
+import * as PatchyAppsTools from "./PatchyAppsTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
 import { setRecentWindowOnce } from "./PatchyRecentWindow.ts";
 
@@ -660,36 +662,62 @@ export const make = Effect.gen(function* () {
     return current;
   });
 
-  // Mirrors the record onto the thread's overrides, only the switches it owns (enforcement is at
-  // resolution; the mirror detaches an idle session and is what workers inherit). A busy thread
-  // refuses it until a run settles. One applier per assistant reads the latest record inside it, so
-  // an older write never lands last; a base override edit between its read and write can be lost.
+  /**
+   * The conversation and the threads of its family a session was resolved for (workers, forks, side
+   * chats): those that may hold a live session. Run threads start a fresh session each run.
+   */
+  const reachThreads = Effect.fn("Assistants.reachThreads")(function* (row: AssistantRow) {
+    const conversation = yield* findThread(row.thread_id);
+    if (conversation === null) return [];
+    const family = yield* Effect.forEach(
+      familyOf(row.id).filter((id) => id !== conversation.id && runThreadFor(id) === undefined),
+      (id) => findThread(id),
+    );
+    return [
+      conversation,
+      ...family.filter(
+        (thread): thread is OrchestrationV2AppThread =>
+          thread !== null && thread.archivedAt === null,
+      ),
+    ];
+  });
+
+  // Mirrors the record onto the conversation's and its family's overrides, only the switches it owns
+  // (enforcement is at resolution). A changed override detaches a thread's idle session, so its next
+  // turn resolves again; a busy thread refuses it until a run settles. One applier per assistant reads
+  // the latest record inside it, so an older write never lands last.
   const applyReach = Effect.fn("Assistants.applyReach")(function* (id: string) {
     const applier = yield* applierOf(id);
     return yield* applier.withPermits(1)(
       Effect.gen(function* () {
         const row = yield* findRow(id);
         if (row === undefined || row.archived_at !== null) return false;
-        const thread = yield* findThread(row.thread_id);
-        if (thread === null) return false;
-        const desired = yield* desiredOverrides(row, thread);
-        if (sameOverrides(thread.toolOverrides, desired)) return true;
-        return yield* orchestrator
-          .dispatch({
-            type: "thread.tool-overrides.set",
-            commandId: yield* commandId(row, "reach"),
-            threadId: thread.id,
-            toolOverrides: desired,
-          })
-          .pipe(
-            Effect.as(true),
-            Effect.catch((cause) =>
-              Effect.logInfo("An assistant's reach waits for its conversation to settle", {
-                assistantId: id,
-                cause: describe(cause),
-              }).pipe(Effect.as(false)),
-            ),
-          );
+        const threads = yield* reachThreads(row);
+        if (threads.length === 0) return false;
+        const mirrored = yield* Effect.forEach(threads, (thread) =>
+          Effect.gen(function* () {
+            const desired = yield* desiredOverrides(row, thread);
+            if (sameOverrides(thread.toolOverrides, desired)) return true;
+            return yield* orchestrator
+              .dispatch({
+                type: "thread.tool-overrides.set",
+                commandId: yield* commandId(row, "reach"),
+                threadId: thread.id,
+                toolOverrides: desired,
+              })
+              .pipe(
+                Effect.as(true),
+                Effect.catch((cause) =>
+                  Effect.logInfo("An assistant's reach waits for a thread to settle", {
+                    assistantId: id,
+                    threadId: thread.id,
+                    cause: describe(cause),
+                  }).pipe(Effect.as(false)),
+                ),
+              );
+          }),
+        );
+        return mirrored.every(Boolean);
       }),
     );
   });
@@ -932,6 +960,7 @@ export const make = Effect.gen(function* () {
       modelName:
         provider?.models.find((model) => model.slug === launch.modelSelection.model)?.name ??
         launch.modelSelection.model,
+      shellFollowsReach: shellFollowsReach(yield* settings, launch.modelSelection.instanceId),
     } satisfies Launch;
   });
 
@@ -1207,7 +1236,19 @@ export const make = Effect.gen(function* () {
           enabled: own !== undefined ? own.enabled : skill.settingsEnabled,
         };
       }),
-      applied: thread !== null && sameOverrides(thread.toolOverrides, desired),
+      readOnlyCovers:
+        thread !== null && !shellFollowsReach(yield* settings, thread.providerInstanceId)
+          ? "patchy-tools"
+          : "everything",
+      // Applied once the conversation and every thread of its family carry the record.
+      applied:
+        thread !== null &&
+        sameOverrides(thread.toolOverrides, desired) &&
+        (yield* Effect.forEach(yield* reachThreads(row), (member) =>
+          Effect.map(desiredOverrides(row, member), (wanted) =>
+            sameOverrides(member.toolOverrides, wanted),
+          ),
+        )).every(Boolean),
     } satisfies AssistantReach;
   });
 
@@ -1353,7 +1394,12 @@ export const make = Effect.gen(function* () {
     rows.pipe(
       Effect.flatMap((all) =>
         Effect.forEach(
-          all.filter((row) => threadId === undefined || row.thread_id === threadId),
+          all.filter(
+            (row) =>
+              threadId === undefined ||
+              row.thread_id === threadId ||
+              assistantOfThread(threadId) === row.id,
+          ),
           (row) => applyReach(row.id),
           { discard: true },
         ),
@@ -1728,7 +1774,8 @@ export const make = Effect.gen(function* () {
 /** The server's assistants and their schedules, with the base projections they read. */
 export const layer = Layer.effect(Assistants, make).pipe(
   Layer.provideMerge(AssistantSchedules.layer),
-  // The apps door's apps ride along, so the app's own MCP server has them with no server line.
-  Layer.provideMerge(PatchyApps.layer),
+  // The apps door's apps and live routes ride along, so the app's own MCP server has them with no
+  // server line.
+  Layer.provideMerge(Layer.merge(PatchyApps.layer, PatchyAppsTools.layerDoorRoutes)),
   Layer.provide(Layer.merge(ProjectionStore.layer, IdAllocator.layer)),
 );

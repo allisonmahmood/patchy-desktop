@@ -19,9 +19,10 @@ import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";
 import * as Effect from "effect/Effect";
 
 import * as Shared from "../mcp/resolveAgentTools.ts";
+import * as SettingsService from "../serverSettings.ts";
 import { overridesWithReach, type ThreadInFamily } from "./AssistantRegistry.ts";
 import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
-import { agentReach, decideRoute, reachLevel } from "./PatchyReach.ts";
+import { agentReach, decideRoute, type PatchyRoute, shellFollowsReach } from "./PatchyReach.ts";
 
 export { agentTools } from "../mcp/resolveAgentTools.ts";
 
@@ -88,6 +89,13 @@ const withPatchySwitch = (
   },
 });
 
+/** A thread as every route is decided from: its family, project, overrides and agent. */
+export type RoutedThread = ThreadInFamily & {
+  readonly projectId: ProjectId | null;
+  readonly toolOverrides?: ThreadToolOverrides | undefined;
+  readonly providerInstanceId?: ProviderInstanceId | undefined;
+};
+
 /**
  * A thread's session tools: the shared resolution, with Patchy MCP only where PatchyReach.ts routes it
  * natively, and no more than an assistant's record allows. A route through the door moves the
@@ -95,13 +103,29 @@ const withPatchySwitch = (
  */
 export function resolveAgentTools(
   settings: ServerSettings,
-  thread: ThreadInFamily & {
-    readonly projectId: ProjectId | null;
-    readonly toolOverrides?: ThreadToolOverrides | undefined;
-    readonly providerInstanceId?: ProviderInstanceId | undefined;
-  },
+  thread: RoutedThread,
   connection: PatchyConnection | undefined = readPatchyConnection(),
 ): McpProviderSessionTools {
+  return routed(settings, thread, connection).tools;
+}
+
+/**
+ * A thread's route from the same inputs its sessions resolve from, for a seam that reads them live:
+ * a door call just before it is sent, a terminal as it opens.
+ */
+export function routeNow(
+  settings: ServerSettings,
+  thread: RoutedThread,
+  connection: PatchyConnection | undefined = readPatchyConnection(),
+): PatchyRoute {
+  return routed(settings, thread, connection).route;
+}
+
+function routed(
+  settings: ServerSettings,
+  thread: RoutedThread,
+  connection: PatchyConnection | undefined,
+): { readonly route: PatchyRoute; readonly tools: McpProviderSessionTools } {
   const agent = connection === undefined ? "none" : agentReach(settings, thread.providerInstanceId);
   // Ours stands in for any stored `patchy` wherever it could reach the agent; the route switches it.
   const effective = withPatchyServer(settings, agent === "none" ? undefined : connection);
@@ -112,13 +136,18 @@ export function resolveAgentTools(
   );
   const tools = Shared.resolveAgentTools(effective, thread.projectId, overrides);
   const switchOn = tools.servers.some((server) => server.name === PATCHY_MCP_SERVER_NAME);
-  const route = decideRoute(thread, agent, switchOn);
-  if (agent === "none" || route === "native") return tools;
+  const shell = shellFollowsReach(settings, thread.providerInstanceId);
+  const route = decideRoute(thread, agent, shell, switchOn);
+  if (agent === "none" || route === "native") return { route, tools };
   const without = switchOn
     ? Shared.resolveAgentTools(effective, thread.projectId, withPatchySwitch(overrides, false))
     : tools;
   // Through the door the fingerprint moves with the route, so a live process follows a change.
-  return route === "off" ? without : { ...without, fingerprint: `${without.fingerprint}|${route}` };
+  return {
+    route,
+    tools:
+      route === "off" ? without : { ...without, fingerprint: `${without.fingerprint}|${route}` },
+  };
 }
 
 /**
@@ -157,24 +186,16 @@ export function listAgentTools(
 }
 
 /**
- * A prepared terminal launch with its thread's reach applied (PatchyReach.ts, an assistant's record
- * included): the CLI can change things, so a thread below `all` gets the CLI's off values in the
- * terminal's own variables. Unchanged otherwise (the server's own environment already carries the
- * CLI), so a running terminal of such a thread isn't restarted.
+ * A prepared terminal launch with its thread's route applied, decided as its sessions' is (settings,
+ * project and agent included): the CLI can change things, so it stays only at `all`, and a thread that
+ * can't be read gets none either. Unchanged when it stays (the server's own environment carries it).
  */
 export const patchyTerminalLaunch =
   <LookupError>(
     threadRecords: (
       threadId: ThreadId,
       records: [],
-    ) => Effect.Effect<
-      {
-        readonly thread: ThreadInFamily & {
-          readonly toolOverrides?: ThreadToolOverrides | undefined;
-        };
-      },
-      LookupError
-    >,
+    ) => Effect.Effect<{ readonly thread: RoutedThread }, LookupError>,
     connection: PatchyConnection | undefined = readPatchyConnection(),
   ) =>
   <
@@ -189,11 +210,15 @@ export const patchyTerminalLaunch =
   ) =>
     Effect.gen(function* () {
       if (connection === undefined) return launch;
-      const level = yield* threadRecords(ThreadId.make(launch.input.threadId), []).pipe(
-        Effect.map(({ thread }) => reachLevel(thread)),
-        Effect.orElseSucceed(() => "all" as const),
+      const settings = yield* SettingsService.ServerSettingsService;
+      const route = yield* Effect.all([
+        threadRecords(ThreadId.make(launch.input.threadId), []),
+        settings.getSettings,
+      ]).pipe(
+        Effect.map(([{ thread }, current]) => routeNow(current, thread, connection)),
+        Effect.orElseSucceed(() => "off" as const),
       );
-      if (level === "all") return launch;
+      if (route === "native" || route === "door-all") return launch;
       const off = Patchy.sessionVariables(false, yield* HostProcess.Environment);
       return { ...launch, input: { ...launch.input, env: { ...launch.input.env, ...off } } };
     }).pipe(Effect.withSpan("PatchyAgentTools.patchyTerminalLaunch"));
