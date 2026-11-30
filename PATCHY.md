@@ -786,7 +786,8 @@ Assistants (stage 1A)
 
 Schedules (stage 1B)
 
-- `apps/server/src/mcp/McpHttpServer.ts` registers `report` (`patchy/PatchyReportTool.ts`) beside the
+- `apps/server/src/mcp/McpHttpServer.ts` registers the layer's tools (`patchy/PatchyMcpTools.ts`:
+  `report`) beside the
   server's tools, outside the set the agent-context budget measures
 - `apps/server/src/ws.ts` a client's message to a run thread is refused (`patchyDispatch`)
 - `apps/web/src/components/Sidebar.tsx`, `CommandPalette.tsx` run threads left out outside developer
