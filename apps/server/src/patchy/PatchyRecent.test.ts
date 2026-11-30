@@ -1,14 +1,19 @@
+// @effect-diagnostics nodeBuiltinImport:off - the window's mark is kept in a real database file.
 // Recent tidying itself: the base's own settling sweep (ThreadSettlementService.make), run against
-// stand-in services with the clock held, with Patchy's window and the threads it keeps.
+// stand-in services with the clock held, with what `keptInRecent` keeps; and the window set once.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import {
   DEFAULT_SERVER_SETTINGS,
   type OrchestrationV2Command,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   type ServerSettings as ContractServerSettings,
-  ServerSettings as ServerSettingsSchema,
-  SidebarAutoSettleAfterDays,
   ThreadId,
 } from "@patchy-desktop/contracts";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -19,7 +24,6 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
@@ -41,7 +45,9 @@ import {
   setAssistants,
   setRunThreads,
 } from "./AssistantRegistry.ts";
+import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { setScheduleBoundThreads } from "./PatchyRecent.ts";
+import { setRecentWindowOnce } from "./PatchyRecentWindow.ts";
 
 const NOW_MS = Date.parse("2026-11-30T12:00:00.000Z");
 const HOUR_MS = 60 * 60 * 1_000;
@@ -51,8 +57,25 @@ const at = (offsetMs: number) => DateTime.makeUnsafe(NOW_MS + offsetMs);
 type Candidate = ProjectionStore.ProjectionSettlementCandidate;
 type AutoSettle = Extract<OrchestrationV2Command, { readonly type: "thread.auto-settle" }>;
 
+/** What the base knows of a chat beyond its settlement row. */
+interface Beyond {
+  /** The thread shell's own summary, where it differs from the settlement row. */
+  readonly shell?: Partial<
+    Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest" | "pendingBackgroundTasks">
+  >;
+  /** An older run still queued behind the newest. */
+  readonly queued?: true;
+  /** A terminal with a live process: one the base counts, or one it would stop on settling. */
+  readonly terminal?: "counted" | "stopped-on-settle";
+}
+
 /** A finished, branchless chat whose last run ended `quietFor` ago. */
-const chat = (id: string, quietFor: number, overrides: Partial<Candidate> = {}): Candidate => ({
+const chat = (
+  id: string,
+  quietFor: number,
+  overrides: Partial<Candidate> = {},
+  beyond: Beyond = {},
+): Candidate & { readonly beyond: Beyond } => ({
   id: ThreadId.make(id),
   projectId: ProjectId.make("scratch"),
   branch: null,
@@ -83,16 +106,21 @@ const chat = (id: string, quietFor: number, overrides: Partial<Candidate> = {}):
   lastSnoozeWakeAt: null,
   latestResumingMessageAt: at(-quietFor - MINUTE_MS),
   ...overrides,
+  beyond,
 });
 
 /** Runs one full sweep over `threads` with `settings`, and names the threads it settled. */
-const sweep = (threads: ReadonlyArray<Candidate>, settings: Partial<ContractServerSettings> = {}) =>
+const sweep = (
+  threads: ReadonlyArray<ReturnType<typeof chat>>,
+  settings: Partial<ContractServerSettings> = { sidebarAutoSettleAfterDays: 1 },
+) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(NOW_MS);
     const settled = yield* Ref.make<ReadonlyArray<string>>([]);
     const read = yield* Queue.unbounded<void>();
     const changes = yield* PubSub.unbounded<ContractServerSettings>();
     const current = { ...DEFAULT_SERVER_SETTINGS, ...settings };
+    const beyondOf = (id: string) => threads.find((thread) => thread.id === id)?.beyond ?? {};
     const dependencies = Layer.mergeAll(
       PendingSettleScripts.layer,
       Layer.mock(ProjectStore.ProjectStoreV2)({
@@ -102,6 +130,25 @@ const sweep = (threads: ReadonlyArray<Candidate>, settings: Partial<ContractServ
       Layer.mock(ProjectionStoreService.ProjectionStoreV2)({
         getSettlementCandidates: () => Queue.offer(read, undefined).pipe(Effect.as(threads)),
         getThreadsWithPullRequests: () => Effect.succeed([]),
+        getThreadShell: (id) => {
+          const thread = threads.find((candidate) => candidate.id === id);
+          return Effect.succeed(
+            thread === undefined
+              ? null
+              : ({
+                  ...thread,
+                  ...thread.beyond.shell,
+                } as unknown as OrchestrationV2ThreadShell),
+          );
+        },
+        getThreadRecords: (id) =>
+          Effect.succeed({
+            runs:
+              beyondOf(id).queued === true ||
+              threads.find((thread) => thread.id === id)?.status === "queued"
+                ? [{ id: "run-queued", status: "queued" }]
+                : [],
+          } as never),
       }),
       Layer.mock(Orchestrator.OrchestratorV2)({
         streamDomainEvents: Stream.never,
@@ -112,7 +159,21 @@ const sweep = (threads: ReadonlyArray<Candidate>, settings: Partial<ContractServ
       }),
       Layer.mock(TerminalManager.TerminalManager)({
         closeOnSettle: () => Effect.void,
-        hasActiveSubprocess: () => Effect.succeed(false),
+        hasActiveSubprocess: ({ threadId }) =>
+          Effect.succeed(beyondOf(threadId).terminal === "counted"),
+        listMetadata: Effect.succeed(
+          threads
+            .filter((thread) => thread.beyond.terminal !== undefined)
+            .map(
+              (thread) =>
+                ({
+                  threadId: thread.id,
+                  terminalId: "preview",
+                  status: "running",
+                  hasRunningSubprocess: true,
+                }) as never,
+            ),
+        ),
       }),
       Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
       Layer.mock(GitManager.GitManager)({
@@ -163,18 +224,8 @@ const sweep = (threads: ReadonlyArray<Candidate>, settings: Partial<ContractServ
     return (yield* Ref.get(settled)).toSorted();
   });
 
-const decodeSettings = Schema.decodeUnknownSync(ServerSettingsSchema);
-const isWindow = Schema.is(SidebarAutoSettleAfterDays);
-
 describe("Recent's window", () => {
-  it("is a day unless changed, can be two days, never, or a minute to try it", () => {
-    assert.equal(DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterDays, 1);
-    assert.equal(decodeSettings({}).sidebarAutoSettleAfterDays, 1);
-    assert.isTrue(isWindow(2) && isWindow(1 / 1440));
-    assert.isFalse(isWindow(0) || isWindow(1 / 1441));
-  });
-
-  it.effect("tidies a finished chat after a day by default, not before", () =>
+  it.effect("tidies a finished chat after a day, not before", () =>
     Effect.gen(function* () {
       const threads = [
         chat("23h59", 24 * HOUR_MS - MINUTE_MS),
@@ -196,10 +247,82 @@ describe("Recent's window", () => {
       assert.deepEqual(yield* sweep(threads, { sidebarAutoSettleAfterDays: null }), []);
     }),
   );
+
+  /**
+   * Runs `use` on a home with a real database and settings at the base's defaults; `start` opens the
+   * home again and sets the window as a server start does.
+   */
+  const withHome = <A, E>(
+    use: (home: {
+      readonly settings: { current: ContractServerSettings };
+      readonly start: Effect.Effect<void>;
+    }) => Effect.Effect<A, E>,
+  ) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "patchy-recent-"));
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true })),
+        );
+        const settings = { current: DEFAULT_SERVER_SETTINGS };
+        const service = {
+          getSettings: Effect.sync(() => settings.current),
+          updateSettings: (patch: Partial<ContractServerSettings>) =>
+            Effect.sync(() => {
+              settings.current = { ...settings.current, ...patch };
+              return settings.current;
+            }),
+        } as unknown as ServerSettings.ServerSettingsService["Service"];
+        const start = setRecentWindowOnce().pipe(
+          Effect.provide(
+            Layer.merge(
+              AssistantsDatabase.layerFromPath(NodePath.join(folder, "assistants.sqlite")).pipe(
+                Layer.provide(NodeServices.layer),
+              ),
+              Layer.succeed(ServerSettings.ServerSettingsService, service),
+            ),
+          ),
+          Effect.orDie,
+        );
+        return yield* use({ settings, start });
+      }),
+    );
+
+  it.effect("starts at a day once per home, and a person's later choice survives restarts", () =>
+    withHome(({ settings, start }) =>
+      Effect.gen(function* () {
+        assert.equal(settings.current.sidebarAutoSettleAfterDays, 7);
+        yield* start;
+        assert.equal(settings.current.sidebarAutoSettleAfterDays, 1);
+        // The base's own "reset to default" gives a week, and it stays a week.
+        settings.current = { ...settings.current, sidebarAutoSettleAfterDays: 7 };
+        yield* start;
+        assert.equal(settings.current.sidebarAutoSettleAfterDays, 7);
+        settings.current = { ...settings.current, sidebarAutoSettleAfterDays: null };
+        yield* start;
+        assert.isNull(settings.current.sidebarAutoSettleAfterDays);
+      }),
+    ),
+  );
+
+  it.effect("leaves a window a home already had", () =>
+    withHome(({ settings, start }) =>
+      Effect.gen(function* () {
+        settings.current = { ...settings.current, sidebarAutoSettleAfterDays: 3 };
+        yield* start;
+        assert.equal(settings.current.sidebarAutoSettleAfterDays, 3);
+        settings.current = { ...settings.current, sidebarAutoSettleAfterDays: 7 };
+        yield* start;
+        assert.equal(settings.current.sidebarAutoSettleAfterDays, 7);
+      }),
+    ),
+  );
 });
 
 describe("Recent never tidies away", () => {
   const quiet = 3 * 24 * HOUR_MS;
+  const request = (id: string, kind: string) =>
+    ({ id, kind, createdAt: at(-quiet) }) as unknown as Candidate["pendingRuntimeRequest"];
 
   it.effect(
     "a chat that is running, waits on someone, has queued or background work, or is pinned",
@@ -208,22 +331,10 @@ describe("Recent never tidies away", () => {
         const threads = [
           chat("done", quiet),
           chat("running", quiet, { activityRunStatus: "running", status: "running" }),
-          chat("approval", quiet, {
-            pendingRuntimeRequest: {
-              id: "request-1",
-              kind: "approval",
-              createdAt: at(-quiet),
-            } as unknown as Candidate["pendingRuntimeRequest"],
-          }),
-          chat("question", quiet, {
-            pendingRuntimeRequest: {
-              id: "request-2",
-              kind: "user_input",
-              createdAt: at(-quiet),
-            } as unknown as Candidate["pendingRuntimeRequest"],
-          }),
+          chat("approval", quiet, { pendingRuntimeRequest: request("r-1", "approval") }),
+          chat("question", quiet, { pendingRuntimeRequest: request("r-2", "user_input") }),
           chat("queued", quiet, { status: "queued" }),
-          chat("background", quiet, {
+          chat("subagent", quiet, {
             pendingBackgroundTasks: [
               { taskId: "task-1", kind: "subagent" },
             ] as unknown as Candidate["pendingBackgroundTasks"],
@@ -232,6 +343,47 @@ describe("Recent never tidies away", () => {
         ];
         assert.deepEqual(yield* sweep(threads), ["done"]);
       }),
+  );
+
+  it.effect("a chat whose preview still runs, as a provider command or in a terminal", () =>
+    Effect.gen(function* () {
+      const command = [
+        { taskId: "task-dev", kind: "command" },
+      ] as unknown as Candidate["pendingBackgroundTasks"];
+      const threads = [
+        chat("done", quiet),
+        // The base holds a turn for neither a command nor a monitor unless it was awaited.
+        chat("dev-server", quiet, { pendingBackgroundTasks: command }),
+        chat("terminal", quiet, {}, { terminal: "counted" }),
+        chat("stopped-on-settle", quiet, {}, { terminal: "stopped-on-settle" }),
+      ];
+      assert.deepEqual(yield* sweep(threads), ["done"]);
+    }),
+  );
+
+  it.effect("a chat the shell says waits on the person, such as a secret card", () =>
+    Effect.gen(function* () {
+      const threads = [
+        chat("done", quiet),
+        chat(
+          "secret-card",
+          quiet,
+          {},
+          { shell: { pendingRuntimeRequest: request("s-1", "user_input") } },
+        ),
+      ];
+      assert.deepEqual(yield* sweep(threads), ["done"]);
+    }),
+  );
+
+  it.effect("a chat with an older run queued behind a finished newer one", () =>
+    Effect.gen(function* () {
+      const threads = [
+        chat("done", quiet),
+        chat("queued-behind", quiet, { status: "completed" }, { queued: true }),
+      ];
+      assert.deepEqual(yield* sweep(threads), ["done"]);
+    }),
   );
 
   it.effect("an assistant's conversation, its run thread, or a thread a schedule is bound to", () =>
@@ -266,8 +418,7 @@ describe("Recent never tidies away", () => {
     Effect.gen(function* () {
       // Un-settle marks it active, which no sweep touches; its next message clears that mark.
       assert.deepEqual(yield* sweep([chat("back", quiet, { settledOverride: "active" })]), []);
-      const replied = chat("back", 2 * HOUR_MS, { settledOverride: null });
-      assert.deepEqual(yield* sweep([replied]), []);
+      assert.deepEqual(yield* sweep([chat("back", 2 * HOUR_MS)]), []);
       assert.deepEqual(yield* sweep([chat("back", 25 * HOUR_MS)]), ["back"]);
     }),
   );

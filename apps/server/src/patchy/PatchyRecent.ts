@@ -1,9 +1,12 @@
-// Patchy prototype: Recent tidies itself through the base's own settling (PATCHY.md). Whatever the
-// base decides, these never settle: an assistant's conversation or run thread, a thread the base's
-// own scheduled tasks are bound to, and one with a queued run. Hook: the sweep in
-// ThreadSettlementService.ts; no service imports here, so that module doesn't load ours.
-import type { ScheduledTask } from "@patchy-desktop/contracts";
+// Patchy prototype: Recent tidies itself through the base's own settling (PATCHY.md). Before the base
+// settles a quiet chat, `keptInRecent` keeps it while anything still needs it or runs in it. Hook:
+// it replaces the terminal check in ThreadSettlementService.ts's sweep; service modules are imported
+// as types only, so that module doesn't load ours.
+import type { ScheduledTask, ThreadId } from "@patchy-desktop/contracts";
+import * as Effect from "effect/Effect";
 
+import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import type * as TerminalManager from "../terminal/Manager.ts";
 import { assistantForThread } from "./AssistantRegistry.ts";
 
 let scheduleBound: ReadonlySet<string> = new Set();
@@ -19,11 +22,37 @@ export function setScheduleBoundThreads(
   scheduleBound = new Set(tasks.flatMap((task) => (task.threadId === null ? [] : [task.threadId])));
 }
 
-/** Whether the base's auto-settle must leave this thread where it is. */
-export function keptInRecent(thread: { readonly id: string; readonly status: string }): boolean {
-  return (
-    assistantForThread(thread.id) !== undefined ||
-    scheduleBound.has(thread.id) ||
-    thread.status === "queued"
+/**
+ * Whether the base's auto-settle must leave a thread: an assistant's or schedule-bound thread, one
+ * the shell says waits on the person, one with a queued run, a running provider command or monitor,
+ * or a terminal with a live process (one the base would stop on settling included).
+ */
+export const keptInRecent = Effect.fn("PatchyRecent.keptInRecent")(function* (
+  thread: { readonly id: ThreadId },
+  terminals: Pick<
+    TerminalManager.TerminalManager["Service"],
+    "hasActiveSubprocess" | "listMetadata"
+  >,
+  projections: Pick<
+    ProjectionStore.ProjectionStoreV2["Service"],
+    "getThreadShell" | "getThreadRecords"
+  >,
+) {
+  if (assistantForThread(thread.id) !== undefined || scheduleBound.has(thread.id)) return true;
+  const shell = yield* projections.getThreadShell(thread.id);
+  if (shell === null) return false;
+  if (shell.pendingRuntimeRequest !== null || (shell.pendingBackgroundTasks?.length ?? 0) > 0) {
+    return true;
+  }
+  const { runs } = yield* projections.getThreadRecords(thread.id, ["runs"], {
+    runStatuses: ["queued"],
+  });
+  if (runs.some((run) => run.status === "queued")) return true;
+  if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return true;
+  return (yield* terminals.listMetadata).some(
+    (terminal) =>
+      terminal.threadId === thread.id &&
+      terminal.status === "running" &&
+      terminal.hasRunningSubprocess,
   );
-}
+});

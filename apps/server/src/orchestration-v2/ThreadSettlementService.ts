@@ -389,8 +389,7 @@ export const make = Effect.gen(function* () {
     const candidates = threads.filter(
       (thread) =>
         (automaticSettlementEnabled || isDelegatedAppThread(thread)) &&
-        isAutoSettlementCandidate(thread, nowMs) &&
-        !keptInRecent(thread), // Patchy: assistants, schedules' threads and queued runs stay
+        isAutoSettlementCandidate(thread, nowMs),
     );
 
     // Runs per candidate thread, thousands per sweep on busy servers; the sweep owns the span.
@@ -426,7 +425,7 @@ export const make = Effect.gen(function* () {
         });
         if (settledAt === null) return thread;
         // A terminal still running a program keeps its thread open; a later sweep settles it.
-        if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
+        if (yield* keptInRecent(thread, terminals, projections)) return null; // Patchy: and more
         const uuid = yield* random.uuidV4();
         yield* orchestrator.dispatch({
           type: "thread.auto-settle",

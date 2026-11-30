@@ -88,6 +88,7 @@ import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { listAgentTools } from "./PatchyAgentTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
+import { setRecentWindowOnce } from "./PatchyRecentWindow.ts";
 
 export { ASSISTANTS_DIR };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -1288,6 +1289,9 @@ export const make = Effect.gen(function* () {
   yield* forkParked(
     Effect.gen(function* () {
       yield* repair;
+      yield* setRecentWindowOnce().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Recent's window was not set", cause)),
+      );
       const follow = <A, E>(
         changes: Stream.Stream<A, E>,
         apply: (change: A) => Effect.Effect<void>,
