@@ -947,20 +947,16 @@ export const make = Effect.gen(function* () {
       },
       neverDefault: true,
       refuse: (facts) => refusalFor(proposal, facts),
-      // Every server Patchy adds gets a row, on only where the proposal switched it on; Patchy's
-      // switch is its level, everything or off. Skills are the person's own agent's and are left as
-      // for any other assistant.
+      // Every server Patchy adds gets a row, on only where the proposal switched it on, and Patchy
+      // the level it asked for. Skills are the person's own agent's and are left as for any other
+      // assistant.
       scopes: (known) =>
         known.mcpServers.map((server): AssistantScope => ({
           kind: "mcp",
           name: server.name,
           enabled: proposal.mcpServers.includes(server.name),
         })),
-      connections: {
-        [PATCHY_MCP_SERVER_NAME]: proposal.mcpServers.includes(PATCHY_MCP_SERVER_NAME)
-          ? "all"
-          : "off",
-      },
+      connections: { [PATCHY_MCP_SERVER_NAME]: proposal.patchy },
       identity: renderIdentity(proposal),
     });
   });

@@ -4,6 +4,7 @@
 // one frozen plan the approval was rendered from, so what is shown is what is made.
 import {
   AssistantName,
+  type AssistantReachLevel,
   AssistantScheduleWhen,
   type ModelSelection,
   PATCHY_MCP_SERVER_NAME,
@@ -48,8 +49,15 @@ export const MakeAssistantInput = Schema.Struct({
   quietWhen: Schema.String.annotate({
     description: `When it has nothing worth the person's time and says nothing. At most ${QUIET_MAX} characters.`,
   }),
+  patchy: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        '"read": it can find, open and read the company\'s tools but not change anything (the usual choice); "all": it can also change them; "off": it doesn\'t use them. Off when left out.',
+    }),
+  ),
   mcpServers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)).annotate({
-    description: `Servers Patchy adds that it may use, by name, true for on; any left out is off. Patchy's is "${PATCHY_MCP_SERVER_NAME}".`,
+    description:
+      "Other servers Patchy adds that it may use, by name, true for on; any left out is off. Patchy itself is `patchy`.",
   }),
   schedules: Schema.optionalKey(
     Schema.Array(
@@ -92,9 +100,11 @@ export interface Proposal {
   readonly job: string;
   readonly never: string;
   readonly quietWhen: string;
-  /** Exactly the servers switched on; every other server Patchy adds is off. Sorted. */
+  /** What it may do with the company's tools in Patchy. */
+  readonly patchy: AssistantReachLevel;
+  /** Exactly the other servers switched on; every other server Patchy adds is off. Sorted. */
   readonly mcpServers: ReadonlyArray<string>;
-  /** Every server the input named, on or off, each of which must exist. Sorted. */
+  /** Every other server the input named, on or off, each of which must exist. Sorted. */
   readonly listedServers: ReadonlyArray<string>;
   readonly schedules: ReadonlyArray<ProposedSchedule>;
 }
@@ -264,6 +274,27 @@ const normalizeSchedule = (
   };
 };
 
+const LEVELS: ReadonlyArray<AssistantReachLevel> = ["off", "read", "all"];
+
+/**
+ * Patchy's level from `patchy`, or from a `patchy` switch among the servers (on is everything), as an
+ * older proposal says it; off when neither is given. Saying it both ways differently is refused.
+ */
+const patchyLevel = (input: MakeAssistantInput): Checked<AssistantReachLevel> => {
+  const switches = Object.entries(input.mcpServers ?? {})
+    .filter(([server]) => server.toLowerCase() === PATCHY_MCP_SERVER_NAME)
+    .map(([, on]): AssistantReachLevel => (on ? "all" : "off"));
+  const given = input.patchy?.trim().toLowerCase();
+  if (given !== undefined && !LEVELS.some((level) => level === given)) {
+    return { refused: `Patchy is "${input.patchy}". Say "read", "all" or "off".` };
+  }
+  const level = LEVELS.find((candidate) => candidate === given);
+  if (level !== undefined && switches.some((other) => other !== level)) {
+    return { refused: 'Patchy is said twice, differently. Say it once, as "patchy".' };
+  }
+  return { ok: level ?? switches[0] ?? "off" };
+};
+
 /** The checks that don't depend on what exists, and the frozen proposal they leave. */
 export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> {
   const name = decodeName(asParagraph(input.name));
@@ -279,6 +310,11 @@ export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> 
   if ("refused" in never) return never;
   const quietWhen = textField("When it stays quiet", input.quietWhen, QUIET_MAX);
   if ("refused" in quietWhen) return quietWhen;
+  const patchy = patchyLevel(input);
+  if ("refused" in patchy) return patchy;
+  const servers = Object.entries(input.mcpServers ?? {}).filter(
+    ([server]) => server.toLowerCase() !== PATCHY_MCP_SERVER_NAME,
+  );
   const given = input.schedules ?? [];
   if (given.length > MAX_SCHEDULES) {
     return {
@@ -297,11 +333,12 @@ export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> 
       job: job.ok,
       never: never.ok,
       quietWhen: quietWhen.ok,
-      mcpServers: Object.entries(input.mcpServers ?? {})
+      patchy: patchy.ok,
+      mcpServers: servers
         .filter(([, on]) => on)
         .map(([server]) => server)
         .toSorted(),
-      listedServers: Object.keys(input.mcpServers ?? {}).toSorted(),
+      listedServers: servers.map(([server]) => server).toSorted(),
       schedules,
     }),
   };
@@ -315,6 +352,9 @@ export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> 
 export function refusalFor(proposal: Proposal, facts: ProposalFacts): string | undefined {
   if (facts.assistants >= MAX_ASSISTANTS) {
     return `There are already ${facts.assistants} assistants, the most there can be. Delete one that is no longer needed, then ask again.`;
+  }
+  if (proposal.patchy !== "off" && !facts.servers.includes(PATCHY_MCP_SERVER_NAME)) {
+    return "Patchy isn't connected in this app, so a new assistant can't use the company's tools. Propose it with Patchy off, or connect Patchy first.";
   }
   const unknown = proposal.listedServers.filter((name) => !facts.servers.includes(name));
   if (unknown.length > 0) {
@@ -338,6 +378,7 @@ export const planState = (plan: Plan): string =>
     job: plan.proposal.job,
     never: plan.proposal.never,
     quietWhen: plan.proposal.quietWhen,
+    patchy: plan.proposal.patchy,
     mcpServers: plan.proposal.mcpServers,
     schedules: plan.proposal.schedules,
     modelSelection: plan.launch.modelSelection,
@@ -432,8 +473,12 @@ const agentLine = (launch: Launch) =>
     ? launch.modelName
     : `${launch.agentName}, ${launch.modelName}`;
 
-const serverName = (name: string) =>
-  name === PATCHY_MCP_SERVER_NAME ? "Patchy (your company's tools)" : name;
+/** What the card says it may do with the company's tools, in plain words. */
+export const PATCHY_REACH_WORDS: Record<AssistantReachLevel, string> = {
+  off: "It doesn't use your company's tools.",
+  read: "It can read your company's tools but not change anything.",
+  all: "It can read and change your company's tools.",
+};
 
 /** A value on the card: one paragraph between curly quotes, so it can't pass for a label. */
 const quoted = (value: string) => `“${value}”`;
@@ -444,7 +489,7 @@ const quoted = (value: string) => `“${value}”`;
  */
 export function renderApproval(plan: Plan, reference: string, timeZone: string): string {
   const { proposal, launch } = plan;
-  const servers = proposal.mcpServers.map(serverName);
+  const servers = proposal.mcpServers;
   return [
     "Make this assistant?",
     "",
@@ -455,9 +500,10 @@ export function renderApproval(plan: Plan, reference: string, timeZone: string):
     `Agent: ${agentLine(launch)}. ${MODE_WORDS[launch.runtimeMode]}.${
       launch.interactionMode === "plan" ? " It plans before it acts." : ""
     }`,
-    servers.length === 0
-      ? "Of the servers Patchy adds, it uses none."
-      : `Of the servers Patchy adds, it uses: ${listed(servers)}.`,
+    PATCHY_REACH_WORDS[proposal.patchy],
+    ...(servers.length === 0
+      ? []
+      : [`Of the other servers Patchy adds, it uses: ${listed(servers)}.`]),
     "Your own agent settings still apply to it.",
     ...(proposal.schedules.length === 0
       ? ["Schedules: none. It runs only when asked."]

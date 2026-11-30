@@ -38,7 +38,8 @@ Write the proposal in plain words, one line each:
 - Job: what it does, in a sentence or two, naming the patch it uses.
 - Never: what it must not do. Start from reading only: no changing records, no messages to anyone, no spending.
 - Stays quiet when: when it has nothing worth their time.
-- Uses: only the servers the job needs. Company tools are Patchy (\`patchy\`).
+- Patchy: what it may do with the company's tools. Read only (\`patchy: "read"\`) whenever the job only looks, checks or reports, which is most jobs; everything (\`"all"\`) only when it must change something, such as adding a record; off (\`"off"\`) when it doesn't use them.
+- Uses: any other servers the job needs, and only those.
 - Runs: when, and what one run does.
 
 Then call \`make_assistant\` with exactly that. The person approves or declines in the app, so don't ask them to confirm in chat first. Keep each line to a sentence or two: the person reads every word.
@@ -51,7 +52,7 @@ Each run starts a fresh session that knows only the new assistant's identity and
 
 - Made: say so in a sentence, that it is under Assistants, and when it first runs.
 - Declined: say nothing was made and carry on. Offer to change the proposal only if they want.
-- Refused: the tool says why (at most 12 assistants and 5 schedules each; the servers must exist; a time must be ahead; each line short). Say it plainly and offer what would work.
+- Refused: the tool says why (at most 12 assistants and 5 schedules each; Patchy must be connected and the servers must exist; a time must be ahead; each line short). Say it plainly and offer what would work.
 
 Never make an assistant another way, and never say one exists until the tool says it was made.
 `;

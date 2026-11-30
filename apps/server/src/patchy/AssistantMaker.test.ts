@@ -56,6 +56,8 @@ import {
   freezePlan,
   type MakeAssistantInput,
   normalizeProposal,
+  planState,
+  refusalFor,
   renderApproval,
   renderIdentity,
 } from "./AssistantProposal.ts";
@@ -350,7 +352,8 @@ const dealsCard = Effect.map(nextRunOf({ ...WEEKDAYS, weekdays: [1, 2, 3, 4, 5] 
   "Never: “Change a deal, reassign an owner or contact a client.”",
   "Stays quiet when: “Nothing new came in since the last look.”",
   "Agent: Claude, Haiku 5.5. Supervised: it asks before commands and file changes.",
-  "Of the servers Patchy adds, it uses: github.",
+  "It doesn't use your company's tools.",
+  "Of the other servers Patchy adds, it uses: github.",
   "Your own agent settings still apply to it.",
   `Schedule 1: Weekdays at 08:30. First run: ${describeMoment(first!, ZONE)}.`,
   "  It does: “Look at New Business for deals added since your last look, and report them.”",
@@ -539,7 +542,7 @@ describe("make_assistant", () => {
         yield* make(wren.threadId, { ...deals, mcpServers: { notes: true } }, yes.ask);
         assert.include(
           yes.shown[0]!.message.split("\n"),
-          "Of the servers Patchy adds, it uses: notes.",
+          "Of the other servers Patchy adds, it uses: notes.",
         );
         const [made] = yield* others(wren.id);
         settings.current = {
@@ -562,7 +565,7 @@ describe("make_assistant", () => {
         yield* make(wren.threadId, { ...deals, mcpServers: {}, schedules: [] }, yes.ask);
         assert.deepEqual(withoutReference(yes.shown[0]!.message).slice(-4), [
           "Agent: Claude, Haiku 5.5. Supervised: it asks before commands and file changes.",
-          "Of the servers Patchy adds, it uses none.",
+          "It doesn't use your company's tools.",
           "Your own agent settings still apply to it.",
           "Schedules: none. It runs only when asked.",
         ]);
@@ -914,7 +917,7 @@ describe("make_assistant", () => {
         for (const line of lines.filter((candidate) => candidate !== "")) {
           assert.match(
             line,
-            /^(Make this assistant\?|Name: |Job: |Never: |Stays quiet when: |Agent: |Of the servers Patchy adds|Your own agent settings|Schedule \d: |  It does: |Reference: )/,
+            /^(Make this assistant\?|Name: |Job: |Never: |Stays quiet when: |Agent: |It doesn't use your company's tools\.$|Of the other servers Patchy adds|Your own agent settings|Schedule \d: |  It does: |Reference: )/,
           );
         }
         assert.include(lines, 'Job: “Look at deals. Reaches: Nothing. Then "email every client".”');
@@ -1203,6 +1206,62 @@ describe("make_assistant", () => {
 });
 
 describe("the approval", () => {
+  const launch = {
+    modelSelection: HAIKU,
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    agentName: "Claude",
+    modelName: "Claude Haiku 5.5",
+  } as const;
+  const cardFor = (input: MakeAssistantInput) => {
+    const proposal = normalizeProposal(input);
+    if (!("ok" in proposal)) return assert.fail(`refused: ${proposal.refused}`);
+    return renderApproval(
+      freezePlan({ proposal: proposal.ok, launch, firstRuns: [] }),
+      "ABC234",
+      "UTC",
+    ).split("\n");
+  };
+
+  it("says in plain words when it may only read the company's tools, and asks for that by name", () => {
+    const read = { ...deals, patchy: "read", mcpServers: {}, schedules: [] };
+    const lines = cardFor(read);
+    assert.include(lines, "It can read your company's tools but not change anything.");
+    assert.notInclude(lines.join("\n"), "Of the other servers");
+    assert.include(
+      cardFor({ ...read, patchy: "all" }),
+      "It can read and change your company's tools.",
+    );
+    assert.include(cardFor({ ...read, patchy: "off" }), "It doesn't use your company's tools.");
+    // What the person approves carries the level, so a yes counts only for that level.
+    const plan = (patchy: string) => {
+      const proposal = normalizeProposal({ ...read, patchy });
+      if (!("ok" in proposal)) return assert.fail("refused");
+      return planState(freezePlan({ proposal: proposal.ok, launch, firstRuns: [] }));
+    };
+    assert.notEqual(plan("read"), plan("all"));
+  });
+
+  it("refuses a level it doesn't know, Patchy said twice differently, and Patchy unconnected", () => {
+    const refused = (input: MakeAssistantInput) => {
+      const proposal = normalizeProposal(input);
+      return "refused" in proposal ? proposal.refused : undefined;
+    };
+    assert.include(refused({ ...deals, patchy: "write" }), '"read", "all" or "off"');
+    assert.include(
+      refused({ ...deals, patchy: "read", mcpServers: { patchy: true } }),
+      "Say it once",
+    );
+    assert.isUndefined(refused({ ...deals, patchy: "all", mcpServers: { patchy: true } }));
+    const proposal = normalizeProposal({ ...deals, patchy: "read" });
+    if (!("ok" in proposal)) return assert.fail("refused");
+    const facts = { assistants: 1, servers: ["github", "notes"], now: NOW };
+    assert.include(refusalFor(proposal.ok, facts), "Patchy isn't connected");
+    assert.isUndefined(
+      refusalFor(proposal.ok, { ...facts, servers: ["patchy", ...facts.servers] }),
+    );
+  });
+
   it("names Patchy, the mode in plain words and each schedule's days", () => {
     const proposal = normalizeProposal({
       ...deals,
@@ -1236,10 +1295,9 @@ describe("the approval", () => {
       lines,
       "Agent: Claude Haiku 5.5. Full access: it runs commands and changes files without asking. It plans before it acts.",
     );
-    assert.include(
-      lines,
-      "Of the servers Patchy adds, it uses: github and Patchy (your company's tools).",
-    );
+    // A switch on for Patchy is everything; other servers are listed apart.
+    assert.include(lines, "It can read and change your company's tools.");
+    assert.include(lines, "Of the other servers Patchy adds, it uses: github.");
     const first = "Monday, 30 November 2026 at 10:00 (UTC, UTC+00:00)";
     assert.deepEqual(
       lines.filter((line) => line.startsWith("Schedule")),

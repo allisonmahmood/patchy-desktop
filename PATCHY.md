@@ -432,7 +432,10 @@ It has no screens yet; a client drives it over the calls below.
   `report`, offered only to sessions of the default assistant's own conversation and refused anywhere
   else (another assistant, a run thread, a worker or another chat). It takes the proposal: a name, its
   job, what it must never do, when it stays quiet, which of the servers Patchy adds it uses, and up to
-  five schedules, each a time of day on chosen days or once, with an instruction. It doesn't touch
+  five schedules, each a time of day on chosen days or once, with an instruction. Patchy is its own
+  field, `patchy`: `"read"`, `"all"` or `"off"` (off when left out; a `patchy` switch among the
+  servers still means everything or off, and saying it both ways differently is refused). The skill
+  asks for read-only whenever the job only looks, checks or reports. It doesn't touch
   skills: the person's own agent's skills are left as for an assistant made through the RPC.
 - **Checked before asking, and again when acting** (`AssistantProposal.ts`), with a plain reason the
   agent relays: at most 12 assistants in all (archived ones count), 5 schedules each, only
@@ -454,8 +457,11 @@ It has no screens yet; a client drives it over the calls below.
   and says it can't.
 - **The card says exactly what is made.** It is rendered from a plan frozen before asking: each
   value quoted after its fixed label, so none can pass for one; the agent, model and mode it will run
-  in ("Supervised: it asks before commands and file changes"); which of the servers Patchy adds it
-  uses, then a fixed line that the person's own agent settings still apply; each schedule's days and
+  in ("Supervised: it asks before commands and file changes"); what it may do with the company's
+  tools, as a fixed line ("It can read your company's tools but not change anything.", "It can read
+  and change your company's tools." or "It doesn't use your company's tools."); which of the other
+  servers Patchy adds it uses, when any; then a fixed line that the person's own agent settings
+  still apply; each schedule's days and
   time and its first run as a full date and time with the zone and its UTC offset; and last, a reference unique to that
   asking, so no two cards read the same and one answer can't approve two. A card past 8,000
   characters is refused, far inside what the web client shows whole (100,000).
@@ -464,7 +470,7 @@ It has no screens yet; a client drives it over the calls below.
   it was given for. A first run that moved by the time of the yes refuses it. Nothing is kept between
   asking and acting: a restart drops a question in flight. On a yes: an assistant that is never the
   default, its `IDENTITY.md` written from the job, never and quiet lines under fixed headings, a reach
-  row for every server Patchy adds (on only where switched on, Patchy's as everything or off), its conversation on the card's agent,
+  row for every server Patchy adds (on only where switched on) and Patchy's level as approved, its conversation on the card's agent,
   model and mode, then its schedules, made paused and switched on only once all exist, in one step
   nothing interrupts, each checked to start when the card said; if one can't be, those already on
   are paused again. If any part fails, what was made is removed; if that fails too, the answer says
