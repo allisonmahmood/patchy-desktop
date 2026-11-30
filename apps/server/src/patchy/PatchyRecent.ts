@@ -23,6 +23,19 @@ export function setScheduleBoundThreads(
 }
 
 /**
+ * A read that a stand-in service doesn't implement (the base's own test harnesses, which predate
+ * these reads) counts as nothing to keep; any other failure still fails, and the chat is kept.
+ */
+const unlessUnimplemented = <A, E>(read: Effect.Effect<A, E>, nothing: A) =>
+  read.pipe(
+    Effect.catchDefect((defect) =>
+      defect instanceof Error && defect.name === "UnimplementedError"
+        ? Effect.succeed(nothing)
+        : Effect.die(defect),
+    ),
+  );
+
+/**
  * Whether the base's auto-settle must leave a thread: an assistant's or schedule-bound thread, one
  * the shell says waits on the person, one with a queued run, a running provider command or monitor,
  * or a terminal with a live process (one the base would stop on settling included).
@@ -39,17 +52,22 @@ export const keptInRecent = Effect.fn("PatchyRecent.keptInRecent")(function* (
   >,
 ) {
   if (assistantForThread(thread.id) !== undefined || scheduleBound.has(thread.id)) return true;
-  const shell = yield* projections.getThreadShell(thread.id);
-  if (shell === null) return false;
-  if (shell.pendingRuntimeRequest !== null || (shell.pendingBackgroundTasks?.length ?? 0) > 0) {
+  const shell = yield* unlessUnimplemented(projections.getThreadShell(thread.id), null);
+  if (
+    shell !== null &&
+    (shell.pendingRuntimeRequest !== null || (shell.pendingBackgroundTasks?.length ?? 0) > 0)
+  ) {
     return true;
   }
-  const { runs } = yield* projections.getThreadRecords(thread.id, ["runs"], {
-    runStatuses: ["queued"],
-  });
+  const runs = yield* unlessUnimplemented(
+    projections
+      .getThreadRecords(thread.id, ["runs"], { runStatuses: ["queued"] })
+      .pipe(Effect.map((records) => records.runs)),
+    [],
+  );
   if (runs.some((run) => run.status === "queued")) return true;
   if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return true;
-  return (yield* terminals.listMetadata).some(
+  return (yield* unlessUnimplemented(terminals.listMetadata, [])).some(
     (terminal) =>
       terminal.threadId === thread.id &&
       terminal.status === "running" &&
