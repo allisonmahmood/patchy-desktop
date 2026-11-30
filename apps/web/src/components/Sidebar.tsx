@@ -471,7 +471,7 @@ function useSidebarThreads(input: {
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Patchy: outside developer mode conversations are one plain list: no Working shelf, and settled
-  // ones listed after the rest with no collapsible header.
+  // ones (Recent tidied away, PatchyRecent.ts) left out but the open one; Cmd+K finds them.
   const patchyDeveloperMode = useDeveloperMode();
   // Folders already separate the work, so boring mode has no Working shelf.
   const workingShelfEnabled =
@@ -490,7 +490,7 @@ function useSidebarThreads(input: {
     false,
     Schema.Boolean,
   );
-  const settledShelfExpanded = storedSettledShelfExpanded || !patchyDeveloperMode;
+  const settledShelfExpanded = storedSettledShelfExpanded && patchyDeveloperMode;
   const [snoozedShelfExpanded, setSnoozedShelfExpanded] = useLocalStorage(
     SNOOZED_SHELF_EXPANDED_KEY,
     false,

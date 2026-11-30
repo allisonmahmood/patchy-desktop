@@ -67,6 +67,7 @@ import {
   runMove,
 } from "./AssistantRunRules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
+import { setScheduleBoundThreads } from "./PatchyRecent.ts";
 
 /** The base task a schedule's id names: the create's idempotency key, so a replay rewrites it. */
 const TASK_COMMAND_PREFIX = "patchy-schedule:";
@@ -1679,6 +1680,11 @@ export const make = Effect.gen(function* () {
   // a schedule's goes unrecorded; the repair then reconciles with what the base already holds.
   yield* publish;
   yield* disarm;
+  // Threads the base's schedules are bound to stay in Recent, known before the first settling sweep.
+  setScheduleBoundThreads(yield* allTasks.pipe(Effect.orElseSucceed(() => [])));
+  yield* follow(tasks.subscribeList(), (list) =>
+    Effect.sync(() => setScheduleBoundThreads(list.tasks)),
+  );
   yield* follow(orchestrator.streamDomainEvents, (event) => {
     if (runThreadFor(event.threadId) !== undefined) {
       if (event.type === "run.created" || event.type === "run.updated") {
@@ -1704,6 +1710,7 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       setReportHook(undefined);
       clearRunThreads();
+      setScheduleBoundThreads([]);
     }),
   );
   const started = yield* Deferred.make<void>();

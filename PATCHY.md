@@ -169,8 +169,8 @@ Agent browser tools were already on by default in the base app, so `preview_open
 
 - New chat, and the home screen, start a no-project conversation straight away; no project picker,
   no branch toolbar;
-- the sidebar lists conversations plainly: no Working shelf, and settled conversations follow the
-  rest with no collapsible "Settled" header;
+- the sidebar lists conversations plainly: no Working shelf, and settled ones left out but the
+  open one (Recent tidies itself, below);
 - hidden: thread details card and its toggles, terminal toggle and drawers, sidebar Pull requests
   and Issues, the project scope picker, project/machine/branch/PR details on sidebar rows (rows are
   one line), the project crumb, and the Diffs, Projects, Source control and Worktrees settings;
@@ -232,6 +232,29 @@ opens the sign-in address in an embedded Patchy view on the shared profile. The 
 setup is done, so the welcome page opens on a fresh home. Outside developer mode the patch folders
 listed from the projects folder don't count as signs the home was used before; only conversations
 do.
+
+## Recent tidies itself
+
+Chats in the sidebar are one-offs and patch builds. One that is done and has been quiet for a day
+leaves the list by itself, through the base app's own settling (`apps/server/src/patchy/PatchyRecent.ts`):
+
+- **The window** is the base's server setting `sidebarAutoSettleAfterDays`: 1 (24 hours) by default,
+  2 for 48 hours, `null` for never. Quiet means no message, run start or run end on the thread for
+  that long. A window as short as a minute (`1/1440`) is accepted, to try it; the base's own Settings
+  › Threads › Auto-settle offers whole days and off. The base sweeps every minute and when a run
+  ends.
+- **Never settled**, whatever the window: a conversation that is running, waiting on an approval or a
+  question, has a queued run, or has background work the base holds a turn for (a subagent or
+  background task; a command or monitor, such as a dev server, holds nothing unless the agent marks
+  it awaited), is pinned or snoozed; and an assistant's conversation or run thread, or a thread one
+  of the base's own scheduled tasks is bound to (`continue` or `fresh_session`). The base checks the
+  first group; `keptInRecent`, asked by its sweep, adds a queued run and the rest, from the
+  assistants' registry and the task list the schedules service follows from before the first sweep.
+- **Out of the list, not gone.** Outside Developer mode the sidebar leaves settled conversations out,
+  except the one open. Cmd+K finds them by typing: the palette's thread rows include settled ones,
+  and for older ones the base's search returns their rows. One action brings one back: Un-settle in
+  its menu, in the palette's actions for the open thread, or its shortcut; any message sent to it
+  does too, and it then waits for a whole new quiet window. Nothing is archived or deleted.
 
 ## Assistants
 
@@ -692,6 +715,14 @@ Schedules (stage 1B)
 - `apps/web/src/components/Sidebar.tsx`, `CommandPalette.tsx` run threads left out outside developer
   mode (`patchy/patchyRunThreads.ts`)
 
+Recent and fresh starts (stage 1C)
+
+- `packages/contracts/src/settings.ts` Recent's window: a day by default, and as short as a minute
+- `apps/server/src/orchestration-v2/ThreadSettlementService.ts` the sweep skips what `keptInRecent`
+  keeps; its test harness keeps the week-long window its cases assume
+- `apps/web/src/components/Sidebar.tsx` settled conversations out of the plain list (the shell's
+  hook, changed)
+
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
@@ -765,5 +796,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - A file checked as plain and then swapped before it is opened, or a parent folder swapped under a
   check, isn't guarded against: the agent already has the person's own file access.
 - A deleted assistant's base project stays.
+- Recent's "done" is the base's "quiet and nothing pending": a chat whose agent left a dev server
+  running settles after the window like any other, and settling closes its terminals.
 - The base app's lint, knip and i18n gates are skipped for prototype code (commits use `--no-verify`);
   touched packages typecheck and every web file compiles under the React Compiler.
