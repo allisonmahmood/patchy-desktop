@@ -15,6 +15,11 @@ import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import { McpClient, McpClientError } from "effect/ai";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -31,7 +36,7 @@ import {
   type ThreadInFamily,
 } from "./AssistantRegistry.ts";
 import { testConnection } from "./Patchy.testkit.ts";
-import { resolveAgentTools } from "./PatchyAgentTools.ts";
+import { listAgentTools, resolveAgentTools } from "./PatchyAgentTools.ts";
 import * as PatchyApps from "./PatchyApps.ts";
 import {
   DoorRoutes,
@@ -182,15 +187,36 @@ describe("the one decision", () => {
     assert.equal(routeForThread(chat.id), "off");
   });
 
-  it("leaves a worker no reach once its assistant is gone, never its own switch's", () => {
-    publishScout("read");
-    resolve(worker, "claudeAgent", { mcpServers: { patchy: true } });
-    assert.equal(routeForThread(worker.id), "door-read");
-    version += 1;
-    setAssistants(version, []);
-    assert.equal(routeForThread(worker.id), "off");
-    assert.equal(doorDecision(worker.id, "patchy").kind, "hidden");
-  });
+  it.effect(
+    "leaves a worker no reach once its assistant is gone, read live, never its switch's",
+    () =>
+      Effect.gen(function* () {
+        const workerId = ThreadId.make(worker.id!);
+        const projections = {
+          getThread: () =>
+            Effect.succeed({
+              ...worker,
+              projectId: null,
+              toolOverrides: { mcpServers: { patchy: true } },
+            }),
+        } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
+        const routes = yield* makeDoorRoutes(testConnection).pipe(
+          Effect.provideService(ProjectionStore.ProjectionStoreV2, projections),
+          Effect.provideService(SettingsService.ServerSettingsService, {
+            getSettings: Effect.succeed(settings),
+          } as unknown as SettingsService.ServerSettingsService["Service"]),
+        );
+        const claude = ProviderInstanceId.make("claudeAgent");
+        publishScout("read");
+        assert.equal(yield* routes.routeOf(workerId, claude), "door-read");
+        // The assistant is deleted: the worker stays bound to it, so it reaches nothing.
+        version += 1;
+        setAssistants(version, []);
+        assert.equal(yield* routes.routeOf(workerId, claude), "off");
+        assert.equal(routeForThread(worker.id), "off");
+        assert.equal(doorDecision(worker.id, "patchy").kind, "hidden");
+      }),
+  );
 
   it("knows which agents keep the patchy command whatever the reach", () => {
     for (const agent of ["pi", "muse", "cursor", "opencode"]) {
@@ -291,6 +317,7 @@ const fakePatchy = (
 ) => {
   const calls: Array<string> = [];
   const ages: Array<number> = [];
+  const sent: Array<PatchyApps.AppTool> = [];
   const service = PatchyApps.fromApps([
     {
       app: PatchyApps.PATCHY_APP,
@@ -302,12 +329,13 @@ const fakePatchy = (
         }),
       call: (tool, input) =>
         Effect.sync(() => {
-          calls.push(`${tool} ${JSON.stringify(input)}`);
+          sent.push(tool);
+          calls.push(`${tool.name} ${JSON.stringify(input)}`);
           return { isError: false, texts: [options.text ?? '{"ok":true}'], skipped: 0 };
         }),
     },
   ]);
-  return { calls, ages, service };
+  return { calls, ages, sent, service };
 };
 
 const asCaller = <A, E>(
@@ -476,6 +504,88 @@ describe("the door", () => {
         assert.deepEqual(full.ages, [PatchyApps.LISTING_MAX_AGE_MS]);
         assert.deepEqual(full.calls, ['read_patch {"patch":"spend"}']);
       }),
+  );
+
+  it.effect("sends the very entry it authorised, whatever a refresh lists meanwhile", () =>
+    Effect.gen(function* () {
+      publishScout("read");
+      resolve(conversation, "claudeAgent");
+      // Each listing hands out new entries; the second marks read_patch as a change.
+      const listings: Array<PatchyApps.AppListing> = [];
+      const { sent, service } = fakePatchy({
+        listing: () => {
+          const tools =
+            listings.length === 0
+              ? PATCHY_TOOLS.map((tool) => ({ ...tool }))
+              : PATCHY_TOOLS.map((tool) =>
+                  tool.name === "read_patch" ? toolJson("read_patch", false) : { ...tool },
+                );
+          const listing = { tools, fetchedAt: 0 };
+          listings.push(listing);
+          return listing;
+        },
+      });
+      yield* asCaller(
+        conversation.id!,
+        service,
+        handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } }),
+      );
+      // A refresh after the check: the call already holds what was checked.
+      yield* service.tools("patchy", 0);
+      assert.strictEqual(
+        sent[0],
+        listings[0]!.tools.find((tool) => tool.name === "read_patch"),
+      );
+    }),
+  );
+
+  it("tools.list shows read-only Patchy as on, through the door; a chat's off stays off", () => {
+    publishScout("read");
+    const row = (thread: ThreadInFamily) =>
+      listAgentTools(
+        {
+          settings,
+          projectId: null,
+          overrides: { mcpServers: { patchy: false } },
+          providers: [],
+          thread: { ...thread, providerInstanceId: ProviderInstanceId.make("claudeAgent") },
+        },
+        testConnection,
+      ).mcpServers.find((server) => server.name === "patchy");
+    for (const thread of [conversation, worker]) {
+      assert.isTrue(row(thread)?.enabled);
+      assert.include(row(thread)?.summary, "read-only, through the apps door");
+    }
+    assert.isFalse(row(chat)?.enabled);
+  });
+
+  it.effect("drops a closed client only if it is still the one in use", () =>
+    Effect.gen(function* () {
+      const closed: Array<string> = [];
+      const open = (name: string) =>
+        Effect.gen(function* () {
+          const scope = yield* Scope.make();
+          yield* Scope.addFinalizer(
+            scope,
+            Effect.sync(() => closed.push(name)),
+          );
+          return { client: {} as unknown as McpClient.McpClient, scope };
+        });
+      const expired = yield* open("expired");
+      const replacement = yield* open("replacement");
+      const opened = yield* Ref.make(Option.some(replacement));
+      const opening = yield* Semaphore.make(1);
+      const gone = new McpClientError.McpClientError({
+        reason: new McpClientError.ClosedError({ sessionExpired: true }),
+      });
+      // A late failure from the client already replaced leaves the replacement alone.
+      yield* PatchyApps.dropIfClosed(opened, opening, expired, gone);
+      assert.deepEqual(closed, []);
+      assert.isTrue(Option.isSome(yield* Ref.get(opened)));
+      yield* PatchyApps.dropIfClosed(opened, opening, replacement, gone);
+      assert.deepEqual(closed, ["replacement"]);
+      assert.isTrue(Option.isNone(yield* Ref.get(opened)));
+    }),
   );
 
   it.effect("isn't offered with Patchy off, nor where Patchy is the agent's own server", () =>

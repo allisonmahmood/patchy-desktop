@@ -58,8 +58,9 @@ export interface AppConnection {
   readonly app: App;
   /** Its tools from a listing no older than `maxAgeMs`, fetched when the cached one is older. */
   readonly tools: (maxAgeMs: number) => Effect.Effect<AppListing, PatchyAppsError>;
+  /** Calls the tool exactly as a listing handed it out. */
   readonly call: (
-    tool: string,
+    tool: AppTool,
     input: Readonly<Record<string, unknown>>,
   ) => Effect.Effect<AppResult, PatchyAppsError>;
 }
@@ -73,7 +74,7 @@ export class PatchyApps extends Context.Service<
     /** Calls one of an app's tools by name; its answer comes back as the app wrote it, scrubbed. */
     readonly call: (
       app: string,
-      tool: string,
+      tool: AppTool,
       input: Readonly<Record<string, unknown>>,
     ) => Effect.Effect<AppResult, PatchyAppsError>;
   }
@@ -119,6 +120,29 @@ interface Open {
   readonly client: McpClient.McpClient;
   readonly scope: Scope.Closeable;
 }
+
+/**
+ * Drops the client a call failed on once it has closed, and only if it is still the one in use: a
+ * late failure from a client already replaced never closes its replacement. Any other failure
+ * belongs to its own call and leaves the client to the calls beside it.
+ */
+export const dropIfClosed = (
+  opened: Ref.Ref<Option.Option<Open>>,
+  opening: Semaphore.Semaphore,
+  used: Open,
+  error: McpClientError.McpClientError,
+) =>
+  error.reason._tag !== "ClosedError"
+    ? Effect.void
+    : opening.withPermits(1)(
+        Effect.flatMap(Ref.get(opened), (held) =>
+          Option.isSome(held) && held.value === used
+            ? Ref.set(opened, Option.none()).pipe(
+                Effect.andThen(Scope.close(used.scope, Exit.void)),
+              )
+            : Effect.void,
+        ),
+      );
 
 /** A value with every occurrence of `secret` replaced, in its strings and its keys at any depth. */
 export const scrubbed = (value: unknown, secret: string): unknown => {
@@ -186,28 +210,24 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
     return { client, scope } satisfies Open;
   });
 
-  const client = opening.withPermits(1)(
+  const current = opening.withPermits(1)(
     Effect.flatMap(
       Ref.get(opened),
       Option.match({
-        onSome: (found) => Effect.succeed(found.client),
-        onNone: () =>
-          open.pipe(
-            Effect.tap((fresh) => Ref.set(opened, Option.some(fresh))),
-            Effect.map((fresh) => fresh.client),
-          ),
+        onSome: Effect.succeed,
+        onNone: () => open.pipe(Effect.tap((fresh) => Ref.set(opened, Option.some(fresh)))),
       }),
     ),
   );
-  // Only a client that closed is dropped; another failure belongs to its own call.
-  const dropIfClosed = (error: McpClientError.McpClientError) =>
-    error.reason._tag === "ClosedError" ? opening.withPermits(1)(closeOpened) : Effect.void;
   const using = <A>(
     use: (mcp: McpClient.McpClient) => Effect.Effect<A, McpClientError.McpClientError>,
   ) =>
-    client.pipe(
-      Effect.flatMap(use),
-      Effect.catch((error) => dropIfClosed(error).pipe(Effect.andThen(unreachable(app, error)))),
+    Effect.flatMap(current.pipe(Effect.catch((error) => unreachable(app, error))), (used) =>
+      use(used.client).pipe(
+        Effect.catch((error) =>
+          dropIfClosed(opened, opening, used, error).pipe(Effect.andThen(unreachable(app, error))),
+        ),
+      ),
     );
 
   const fresh = Effect.fn("PatchyApps.fresh")(function* (maxAgeMs: number) {
@@ -221,18 +241,25 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
     yield* Ref.set(listed, Option.some(entry));
     return entry;
   });
+  // Each tool handed out, back to the tool as the app listed it, so the entry a call was authorised
+  // from is the entry sent.
+  const sources = new WeakMap<AppTool, McpSchema.Tool>();
   const view = (entry: {
     readonly raw: ReadonlyArray<McpSchema.Tool>;
     readonly at: number;
   }): AppListing => ({
     fetchedAt: entry.at,
-    tools: entry.raw.map((tool) => ({
-      name: scrub(tool.name),
-      title: tool.title === undefined ? undefined : scrub(tool.title),
-      description: tool.description === undefined ? undefined : scrub(tool.description),
-      inputSchema: scrubbed(tool.inputSchema, endpoint.token),
-      annotations: { readOnlyHint: tool.annotations?.readOnlyHint },
-    })),
+    tools: entry.raw.map((tool) => {
+      const shown: AppTool = {
+        name: scrub(tool.name),
+        title: tool.title === undefined ? undefined : scrub(tool.title),
+        description: tool.description === undefined ? undefined : scrub(tool.description),
+        inputSchema: scrubbed(tool.inputSchema, endpoint.token),
+        annotations: { readOnlyHint: tool.annotations?.readOnlyHint },
+      };
+      sources.set(shown, tool);
+      return shown;
+    }),
   });
   const rawListing = (maxAgeMs: number) =>
     Effect.flatMap(
@@ -254,16 +281,18 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
 
   const tools = (maxAgeMs: number) => Effect.map(rawListing(maxAgeMs), view);
 
+  // Sends exactly the listing entry the caller was authorised from, with no second lookup; a
+  // listing refreshed meanwhile changes nothing for this call. Read-only's 30-second freshness can
+  // lapse by the moment between the check and the send.
   const call = Effect.fn("PatchyApps.call")(function* (
-    name: string,
+    shown: AppTool,
     input: Readonly<Record<string, unknown>>,
   ) {
-    // The tool as the app listed it: a name the scrub changed is never found, so never called.
-    const tool = (yield* rawListing(LISTING_MAX_AGE_MS)).raw.find((entry) => entry.name === name);
+    const tool = sources.get(shown);
     if (tool === undefined) {
       return yield* new PatchyAppsError({
         app: app.app,
-        message: `${app.name.split(",")[0]} has no tool called "${scrub(name)}".`,
+        message: `${shown.name} wasn't in a listing from ${app.name.split(",")[0]}, so it wasn't run.`,
       });
     }
     const result = yield* using((mcp) =>

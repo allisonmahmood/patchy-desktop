@@ -20,9 +20,16 @@ import * as Effect from "effect/Effect";
 
 import * as Shared from "../mcp/resolveAgentTools.ts";
 import * as SettingsService from "../serverSettings.ts";
-import { overridesWithReach, type ThreadInFamily } from "./AssistantRegistry.ts";
+import { assistantForTools, overridesWithReach, type ThreadInFamily } from "./AssistantRegistry.ts";
 import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
-import { agentReach, decideRoute, type PatchyRoute, shellFollowsReach } from "./PatchyReach.ts";
+import {
+  agentReach,
+  checkInStep,
+  decideRoute,
+  type PatchyRoute,
+  reachLevel,
+  shellFollowsReach,
+} from "./PatchyReach.ts";
 
 export { agentTools } from "../mcp/resolveAgentTools.ts";
 
@@ -138,6 +145,7 @@ function routed(
   const switchOn = tools.servers.some((server) => server.name === PATCHY_MCP_SERVER_NAME);
   const shell = shellFollowsReach(settings, thread.providerInstanceId);
   const route = decideRoute(thread, agent, shell, switchOn);
+  checkInStep(thread.id, thread.toolOverrides, route);
   if (agent === "none" || route === "native") return { route, tools };
   const without = switchOn
     ? Shared.resolveAgentTools(effective, thread.projectId, withPatchySwitch(overrides, false))
@@ -177,10 +185,29 @@ export function listAgentTools(
   );
   const listed = Shared.listAgentTools({ ...input, settings, overrides });
   if (ours === undefined) return listed;
+  // An assistant's family shows what its sessions get from the record, not the mirrored switch,
+  // which is off below everything: read-only and full reach through the door are on.
+  const family = assistantForTools(input.thread) !== undefined;
+  const level = family && input.thread !== undefined ? reachLevel(input.thread) : undefined;
+  const door = agentReach(input.settings, input.thread?.providerInstanceId) === "door";
   return {
     ...listed,
     mcpServers: listed.mcpServers.map((server) =>
-      server.name === PATCHY_MCP_SERVER_NAME ? { ...server, definedBy: "builtin" } : server,
+      server.name !== PATCHY_MCP_SERVER_NAME
+        ? server
+        : level === undefined
+          ? { ...server, definedBy: "builtin" }
+          : {
+              ...server,
+              definedBy: "builtin",
+              enabled: level !== "off",
+              summary:
+                level === "read"
+                  ? `${server.summary} (read-only, through the apps door)`
+                  : level === "all" && door
+                    ? `${server.summary} (through the apps door)`
+                    : server.summary,
+            },
     ),
   };
 }

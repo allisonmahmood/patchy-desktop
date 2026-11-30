@@ -46,6 +46,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -93,6 +94,7 @@ import {
   clearAssistants,
   contextForThread,
   overridesForReach,
+  restrictReach,
   runThreadFor,
   setAssistants,
   setIntakeHook,
@@ -101,7 +103,15 @@ import {
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { listAgentTools } from "./PatchyAgentTools.ts";
-import { assistantOfThread, familyOf, shellFollowsReach } from "./PatchyReach.ts";
+import {
+  assistantOfThread,
+  familyOf,
+  markDetached,
+  reachLevel,
+  sessionNeedsDetach,
+  setOutOfStepHook,
+  shellFollowsReach,
+} from "./PatchyReach.ts";
 import * as PatchyApps from "./PatchyApps.ts";
 import * as PatchyAppsTools from "./PatchyAppsTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
@@ -664,7 +674,8 @@ export const make = Effect.gen(function* () {
 
   /**
    * The conversation and the threads of its family a session was resolved for (workers, forks, side
-   * chats): those that may hold a live session. Run threads start a fresh session each run.
+   * chats): those that may hold a live session. Run threads start a fresh session each run, so they
+   * aren't here: a scheduled run already in flight finishes with what it had.
    */
   const reachThreads = Effect.fn("Assistants.reachThreads")(function* (row: AssistantRow) {
     const conversation = yield* findThread(row.thread_id);
@@ -682,10 +693,10 @@ export const make = Effect.gen(function* () {
     ];
   });
 
-  // Mirrors the record onto the conversation's and its family's overrides, only the switches it owns
-  // (enforcement is at resolution). A changed override detaches a thread's idle session, so its next
-  // turn resolves again; a busy thread refuses it until a run settles. One applier per assistant reads
-  // the latest record inside it, so an older write never lands last.
+  // Mirrors the record onto the conversation's and its family's overrides; a changed override is how
+  // the base detaches an idle session. A session on the other side of everything is detached whatever
+  // the stored switch says (flipped and set back if it already reads right). A busy thread refuses
+  // until a run settles; one applier per assistant, so an older write never lands last.
   const applyReach = Effect.fn("Assistants.applyReach")(function* (id: string) {
     const applier = yield* applierOf(id);
     return yield* applier.withPermits(1)(
@@ -697,24 +708,36 @@ export const make = Effect.gen(function* () {
         const mirrored = yield* Effect.forEach(threads, (thread) =>
           Effect.gen(function* () {
             const desired = yield* desiredOverrides(row, thread);
-            if (sameOverrides(thread.toolOverrides, desired)) return true;
-            return yield* orchestrator
-              .dispatch({
-                type: "thread.tool-overrides.set",
-                commandId: yield* commandId(row, "reach"),
-                threadId: thread.id,
-                toolOverrides: desired,
-              })
-              .pipe(
-                Effect.as(true),
-                Effect.catch((cause) =>
-                  Effect.logInfo("An assistant's reach waits for a thread to settle", {
-                    assistantId: id,
-                    threadId: thread.id,
-                    cause: describe(cause),
-                  }).pipe(Effect.as(false)),
-                ),
-              );
+            const stale = sessionNeedsDetach(thread.id, reachLevel(thread));
+            const same = sameOverrides(thread.toolOverrides, desired);
+            if (same && !stale) return true;
+            const flipped = {
+              ...desired,
+              mcpServers: {
+                ...desired.mcpServers,
+                [PATCHY_MCP_SERVER_NAME]: !(desired.mcpServers?.[PATCHY_MCP_SERVER_NAME] ?? true),
+              },
+            };
+            return yield* Effect.forEach(same ? [flipped, desired] : [desired], (toolOverrides) =>
+              Effect.flatMap(commandId(row, "reach"), (id) =>
+                orchestrator.dispatch({
+                  type: "thread.tool-overrides.set",
+                  commandId: id,
+                  threadId: thread.id,
+                  toolOverrides,
+                }),
+              ),
+            ).pipe(
+              Effect.tap(() => Effect.sync(() => markDetached(thread.id))),
+              Effect.as(true),
+              Effect.catch((cause) =>
+                Effect.logInfo("An assistant's reach waits for a thread to settle", {
+                  assistantId: id,
+                  threadId: thread.id,
+                  cause: describe(cause),
+                }).pipe(Effect.as(false)),
+              ),
+            );
           }),
         );
         return mirrored.every(Boolean);
@@ -1240,13 +1263,17 @@ export const make = Effect.gen(function* () {
         thread !== null && !shellFollowsReach(yield* settings, thread.providerInstanceId)
           ? "patchy-tools"
           : "everything",
-      // Applied once the conversation and every thread of its family carry the record.
+      // Applied once the conversation and every thread of its family carry the record, and no session
+      // is left on the other side of everything from it.
       applied:
         thread !== null &&
         sameOverrides(thread.toolOverrides, desired) &&
         (yield* Effect.forEach(yield* reachThreads(row), (member) =>
-          Effect.map(desiredOverrides(row, member), (wanted) =>
-            sameOverrides(member.toolOverrides, wanted),
+          Effect.map(
+            desiredOverrides(row, member),
+            (wanted) =>
+              sameOverrides(member.toolOverrides, wanted) &&
+              !sessionNeedsDetach(member.id, reachLevel(member)),
           ),
         )).every(Boolean),
     } satisfies AssistantReach;
@@ -1282,6 +1309,9 @@ export const make = Effect.gen(function* () {
       }
       reach.set(connection, level);
     }
+    // A lower level takes effect in memory before anything that can fail; a higher one only once
+    // committed and published. A commit that fails takes the lowering back with it.
+    const undo = restrictReach(row.id, Object.fromEntries(reach), publication);
     yield* sql
       .withTransaction(
         Effect.gen(function* () {
@@ -1305,7 +1335,10 @@ export const make = Effect.gen(function* () {
           );
         }),
       )
-      .pipe(Effect.mapError(dbFailed));
+      .pipe(
+        Effect.mapError(dbFailed),
+        Effect.tapError(() => Effect.sync(undo)),
+      );
     // Enforced from here on, whatever the mirror does next.
     yield* publish;
     yield* applyReach(row.id);
@@ -1698,6 +1731,10 @@ export const make = Effect.gen(function* () {
   );
   setPromptHook(headedPrompt);
   setIntakeHook(freshIntake);
+  // A family thread whose session resolved on the other side of everything from its stored switch.
+  const outOfStep = yield* Queue.unbounded<string>();
+  setOutOfStepHook((assistantId) => Queue.offerUnsafe(outOfStep, assistantId));
+  yield* Effect.addFinalizer(() => Effect.sync(() => setOutOfStepHook(undefined)));
   // After the orchestration activates: the repair and the appliers dispatch to it. A run that
   // settles, or a settings change, applies records that waited.
   const started = yield* Deferred.make<void>();
@@ -1741,6 +1778,14 @@ export const make = Effect.gen(function* () {
           : freshClaim;
       });
       yield* follow(settingsService.streamChanges, () => applyFor(undefined));
+      yield* follow(Stream.fromQueue(outOfStep), (assistantId) =>
+        applyReach(assistantId).pipe(
+          Effect.asVoid,
+          Effect.catchCause((cause) =>
+            Effect.logWarning("An assistant's reach was not applied", cause),
+          ),
+        ),
+      );
       yield* Deferred.succeed(started, undefined);
     }),
   );

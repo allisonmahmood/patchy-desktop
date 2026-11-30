@@ -53,7 +53,57 @@ export function setAssistants(
   publishedVersion = version;
   byThread = new Map(assistants.map((assistant) => [assistant.threadId, assistant]));
   byId = new Map(assistants.map((assistant) => [assistant.id, assistant]));
+  for (const [id, restriction] of restrictions) {
+    if (restriction.since < version) restrictions.delete(id);
+  }
 }
+
+const RANK: Readonly<Record<AssistantReachLevel, number>> = { off: 0, read: 1, all: 2 };
+
+// Lowered levels waiting for the publish that carries them: a downgrade takes effect here first, so a
+// commit or a publish that fails after it leaves less reach, never more.
+const restrictions = new Map<
+  string,
+  { readonly connections: Readonly<Record<string, AssistantReachLevel>>; readonly since: number }
+>();
+
+/**
+ * Lowers an assistant's levels in memory at once, before anything that can fail; a level above the
+ * record changes nothing until a publish carries it. A publish issued after `since` (the latest
+ * publication number now) lifts it; one still in flight doesn't. Returns how to take it back if the
+ * change is never committed.
+ */
+export function restrictReach(
+  assistantId: string,
+  connections: Readonly<Record<string, AssistantReachLevel>>,
+  since: number,
+): () => void {
+  const previous = restrictions.get(assistantId);
+  const merged = { ...previous?.connections };
+  for (const [name, level] of Object.entries(connections)) {
+    const held = merged[name];
+    merged[name] = held !== undefined && RANK[held] < RANK[level] ? held : level;
+  }
+  const entry = { connections: merged, since };
+  restrictions.set(assistantId, entry);
+  return () => {
+    if (restrictions.get(assistantId) !== entry) return;
+    if (previous === undefined) restrictions.delete(assistantId);
+    else restrictions.set(assistantId, previous);
+  };
+}
+
+/** An assistant as the seams see it: its published record, lowered by any restriction on it. */
+const restricted = (assistant: RegisteredAssistant | undefined) => {
+  const restriction = assistant === undefined ? undefined : restrictions.get(assistant.id);
+  if (assistant === undefined || restriction === undefined) return assistant;
+  const connections = { ...assistant.connections };
+  for (const [name, level] of Object.entries(restriction.connections)) {
+    const held = connections[name];
+    connections[name] = held !== undefined && RANK[held] < RANK[level] ? held : level;
+  }
+  return { ...assistant, connections };
+};
 
 /** Replaces the run threads the seams know, by the same rule as `setAssistants`. */
 export function setRunThreads(version: number, threads: ReadonlyArray<RegisteredRunThread>): void {
@@ -65,6 +115,7 @@ export function setRunThreads(version: number, threads: ReadonlyArray<Registered
 /** Forgets everything, for a service that stops (and tests). */
 export function clearAssistants(): void {
   publishedVersion = 0;
+  restrictions.clear();
   byThread = new Map();
   byId = new Map();
 }
@@ -77,7 +128,7 @@ export function clearRunThreads(): void {
 
 /** An assistant by its id, as last published; undefined once it is gone. */
 export function assistantById(id: string): RegisteredAssistant | undefined {
-  return byId.get(id);
+  return restricted(byId.get(id));
 }
 
 /** The schedule's run thread this thread is, if it is one. */
@@ -94,7 +145,9 @@ export function assistantForThread(
 ): RegisteredAssistant | undefined {
   if (threadId === null || threadId === undefined) return undefined;
   const run = runThreads.get(threadId);
-  return byThread.get(threadId) ?? (run === undefined ? undefined : byId.get(run.assistantId));
+  return restricted(
+    byThread.get(threadId) ?? (run === undefined ? undefined : byId.get(run.assistantId)),
+  );
 }
 
 /**

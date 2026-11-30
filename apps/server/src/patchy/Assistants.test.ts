@@ -5,6 +5,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -66,7 +67,7 @@ import { testConnection } from "./Patchy.testkit.ts";
 import { patchyDispatch } from "./PatchyRpc.ts";
 import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
 import { patchySession } from "./PatchyConnection.ts";
-import { reachLevel } from "./PatchyReach.ts";
+import { reachLevel, setOutOfStepHook } from "./PatchyReach.ts";
 
 interface FakeThread {
   readonly id: ThreadId;
@@ -979,6 +980,96 @@ describe("reach", () => {
           assert.equal(up.readOnlyCovers, "everything");
         }),
       ),
+  );
+
+  it.effect(
+    "a worker made at read-only that started after an upgrade is detached by the downgrade",
+    () =>
+      withAssistants((assistants, world) =>
+        Effect.gen(function* () {
+          yield* world.changeSettings({
+            ...world.settingsRef.current,
+            mcpServers: { ...world.settingsRef.current.mcpServers, patchy: server() },
+          });
+          const scout = yield* assistants
+            .create({ name: "Wren" })
+            .pipe(Effect.andThen(assistants.create({ name: "Scout" })));
+          const conversation = world.threads.get(scout.threadId!)!;
+          yield* assistants.setReach({ id: scout.id, connections: { patchy: "read" } });
+          // Two workers launched while it was read-only copy the switch off.
+          const workerOf = (id: string) => {
+            const made = {
+              ...conversation,
+              id: ThreadId.make(id),
+              lineage: { parentThreadId: conversation.id, rootThreadId: conversation.id },
+              busy: false,
+            };
+            world.threads.set(made.id, made);
+            return made;
+          };
+          const early = workerOf("thread-early-worker");
+          const late = workerOf("thread-late-worker");
+          const patchyOn = (thread: { readonly toolOverrides: ThreadToolOverrides | undefined }) =>
+            thread.toolOverrides?.mcpServers?.patchy;
+          // Upgraded before either had a session, so neither was mirrored.
+          yield* assistants.setReach({ id: scout.id, connections: { patchy: "all" } });
+          assert.isFalse(patchyOn(early));
+
+          // One starts idle with Patchy natively: its switch is brought in line with its session.
+          resolveAgentTools(world.settingsRef.current, early, testConnection);
+          yield* world.took(`thread.tool-overrides.set ${early.id}`);
+          assert.isTrue(patchyOn(early));
+
+          // The other starts busy and nothing brings its switch in line, so it still reads off.
+          setOutOfStepHook(undefined);
+          late.busy = true;
+          resolveAgentTools(world.settingsRef.current, late, testConnection);
+          assert.isFalse(patchyOn(late));
+
+          // Down to read-only: the busy one can't be detached yet, and the record says so.
+          const down = yield* assistants.setReach({
+            id: scout.id,
+            connections: { patchy: "read" },
+          });
+          assert.isFalse(patchyOn(early));
+          assert.isFalse(down.applied);
+          assert.equal(reachLevel(late), "read");
+          // Once it settles it is detached although its stored switch already read right: flipped,
+          // then set back.
+          late.busy = false;
+          yield* world.settle(late.id);
+          yield* world.took(`thread.tool-overrides.set ${late.id}`);
+          yield* world.took(`thread.tool-overrides.set ${late.id}`);
+          assert.isFalse(patchyOn(late));
+          assert.isTrue((yield* assistants.getReach(scout.id)).applied);
+        }),
+      ),
+  );
+
+  it.effect("a downgrade holds in memory even when its publish fails after the commit", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const scout = yield* assistants
+          .create({ name: "Wren" })
+          .pipe(Effect.andThen(assistants.create({ name: "Scout" })));
+        const conversation = { id: scout.threadId! };
+        yield* assistants.setReach({ id: scout.id, connections: { patchy: "all" } });
+        assert.equal(reachLevel(conversation), "all");
+        // The publish reads every scope row; with the table out of reach it fails after the commit.
+        const db = new NodeSqlite.DatabaseSync(NodePath.join(world.home, "assistants.sqlite"));
+        db.exec("ALTER TABLE assistant_scopes RENAME TO assistant_scopes_away");
+        const failed = yield* Effect.flip(
+          assistants.setReach({ id: scout.id, connections: { patchy: "read" } }),
+        );
+        assert.equal(failed.reason, "failed");
+        assert.equal(reachLevel(conversation), "read");
+        // An upgrade whose publish fails takes no effect.
+        yield* Effect.flip(assistants.setReach({ id: scout.id, connections: { patchy: "all" } }));
+        assert.equal(reachLevel(conversation), "read");
+        db.exec("ALTER TABLE assistant_scopes_away RENAME TO assistant_scopes");
+        db.close();
+      }),
+    ),
   );
 
   it.effect("never lets an older change land last", () =>

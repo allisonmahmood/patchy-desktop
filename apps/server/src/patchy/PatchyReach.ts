@@ -108,8 +108,16 @@ interface ResolvedThread {
   readonly agent: AgentReach;
   readonly shellFollows: boolean;
   readonly switchOn: boolean;
-  /** The assistant whose family it was; if that assistant is gone, the thread's reach is off. */
+  /**
+   * The assistant whose family it was. Once bound it is never dropped: if that assistant can't be
+   * found, the thread's reach is off.
+   */
   readonly assistantId: string | undefined;
+  /**
+   * Whether the session last set up got everything (Patchy natively or the door at `all`), so a
+   * change across everything knows it must detach it; undefined once it has been detached.
+   */
+  readonly sessionAll: boolean | undefined;
 }
 
 // Written each time a thread's session tools are resolved, which happens before its session gets the
@@ -128,13 +136,53 @@ export function decideRoute(
   shellFollows: boolean,
   switchOn: boolean,
 ): PatchyRoute {
-  const assistantId = assistantForTools(thread)?.id;
-  if (thread.id !== undefined) {
-    resolved.set(thread.id, { agent, shellFollows, switchOn, assistantId });
-  }
+  const known = thread.id === undefined ? undefined : resolved.get(thread.id);
+  const assistantId = known?.assistantId ?? assistantForTools(thread)?.id;
   const level =
     assistantId === undefined ? (switchOn ? "all" : "off") : assistantLevel(assistantId, switchOn);
-  return patchyRoute(agent, level);
+  const route = patchyRoute(agent, level);
+  if (thread.id !== undefined) {
+    const sessionAll = route === "native" || route === "door-all";
+    resolved.set(thread.id, { agent, shellFollows, switchOn, assistantId, sessionAll });
+  }
+  return route;
+}
+
+/**
+ * Whether a thread's last session got the other side of everything from `level`: it must be
+ * detached for the level to reach it.
+ */
+export function sessionNeedsDetach(threadId: string, level: ReachLevel): boolean {
+  const sessionAll = resolved.get(threadId)?.sessionAll;
+  return sessionAll !== undefined && sessionAll !== (level === "all");
+}
+
+let outOfStep: ((assistantId: string) => void) | undefined;
+
+/** Registered by the assistants service: brings an assistant's threads in step with its record. */
+export function setOutOfStepHook(hook: typeof outOfStep): void {
+  outOfStep = hook;
+}
+
+/**
+ * Called as a family thread's session resolves: when its stored switch says the other side of
+ * everything from the route it was given, the assistants service mirrors the record onto it.
+ */
+export function checkInStep(
+  threadId: string | undefined,
+  stored: ThreadToolOverrides | undefined,
+  route: PatchyRoute,
+): void {
+  const assistantId = threadId === undefined ? undefined : resolved.get(threadId)?.assistantId;
+  if (assistantId === undefined || route === "none") return;
+  const all = route === "native" || route === "door-all";
+  if (switchedOn(stored) !== all) outOfStep?.(assistantId);
+}
+
+/** Records that a thread's sessions were detached, so its next session resolves afresh. */
+export function markDetached(threadId: string): void {
+  const known = resolved.get(threadId);
+  if (known !== undefined) resolved.set(threadId, { ...known, sessionAll: undefined });
 }
 
 /** A thread's route from its last resolution and its record now; `none` for a thread never resolved. */

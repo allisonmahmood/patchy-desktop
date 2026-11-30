@@ -138,7 +138,9 @@ reads the connection file. When connected:
   - `tools.list` follows the same answer: while ours reaches the thread's agent, natively or through
     the door, one built-in `patchy` row, on unless the thread's reach is off (a stored `patchy` is
     folded into it); otherwise, or while not connected, exactly the base's listing, where a stored
-    `patchy` is the person's own server;
+    `patchy` is the person's own server. For an assistant's family the row says what its sessions
+    get from the record (read-only is on, "read-only, through the apps door"), not the mirrored
+    switch;
   - OpenCode 2 registers ours as `<digest of the thread id>-patchy`, beside any literal `patchy` of
     the person's, so its instructions describe only the CLI (the server's own instructions describe
     it). This closes properly with the connections ticket (#1647), which serves tools through the
@@ -201,16 +203,19 @@ registered with `report`, which every agent the app's server reaches gets:
 They are offered only to a thread whose last session setup goes through the door, so a conversation
 with Patchy off, one where Patchy is the agent's own server, an outside client and an agent server
 the person runs never see them. The calling thread comes from the session's credential, as for
-`report`; a worker, run thread or fork follows its assistant's record, and once that assistant is
-gone it reaches nothing. Every handler decides from the live thread (the projection's record and the
+`report`; a worker, run thread or fork follows its assistant's record. A thread bound to an assistant
+stays bound for the server's life: once that assistant is gone it reaches nothing, never its own
+switch's reach. Every handler decides from the live thread (the projection's record and the
 settings now, through `DoorRoutes`), before it lists and again after, and refuses anything but an
 explicit allow, so a switch to read-only or off while it waited never lets a call through; a thread
 that can't be read counts as off. A tool that doesn't declare itself read-only counts as a change,
 and under read-only a call is judged against a listing fetched in the last 30 seconds (fetched again
-when older; refused if it can't be). Behind the door is one app, `patchy`: Patchy Cloud's MCP
-endpoint, called from the server with the connection's token as a request header only, over
-Effect's MCP client. The client is kept open and dropped only once it has closed, so one call's
-failure never cuts off the others; nothing is retried by itself. A full-reach listing is cached for
+when older; refused if it can't be). The entry a call was authorised from is the entry sent, with no
+second lookup (the 30 seconds can lapse by the moment between check and send). Behind the door is
+one app, `patchy`: Patchy Cloud's MCP endpoint, called from the server with the connection's token
+as a request header only, over Effect's MCP client. The client is kept open and dropped only once it
+has closed, and only if it is still the one in use, so one call's failure never cuts off the others;
+nothing is retried by itself. A full-reach listing is cached for
 five minutes. Every string that comes back (tool names, descriptions and schemas, answers, error
 answers) has the token replaced by `[hidden]`, and a failure says only what kind it was ("couldn't
 be reached", "turned this app's sign-in down"), never the error's own text.
@@ -410,11 +415,17 @@ It has no screens yet; a client drives it over the calls below.
   terminals open with or without the CLI as its sessions resolve Patchy. The record
   is also mirrored onto the thread's overrides, by one applier per assistant that merges only the
   switches the record owns, Patchy's on only at `all`: a change to or from everything changes the
-  switch, which detaches an idle session so its next turn resolves again, and is what workers
-  inherit. The mirror reaches the conversation and every thread of its family a session was
-  resolved for (workers, forks, side chats; run threads start fresh each run). A busy thread refuses
-  it and finishes its turn with what it had: `applied` is false ("Applies on next turn") until every
-  one of them carries the record, after a run on it settles, settings change, or the app starts.
+  switch, which is the base's own way to detach an idle session so its next turn resolves again, and
+  is what workers inherit. The mirror reaches the conversation and every thread of its family a
+  session was resolved for (workers, forks, side chats; run threads start fresh each run, so one in
+  flight finishes with what it had). A session that got the other side of everything from the record
+  is detached whatever its stored switch says (a switch that already reads right is flipped and set
+  back), and a family thread whose session resolves out of step with its stored switch has the
+  record mirrored onto it. A busy thread refuses and finishes its turn with what it had: `applied` is
+  false ("Applies on next turn") until every one of them carries the record and none holds a session
+  from the other side, after a run on it settles, settings change, or the app starts. A lower level
+  takes effect in memory before the change is committed (taken back if the commit fails) and holds
+  until a publish carries it; a higher one takes effect only once committed and published.
   `readOnlyCovers` says what read-only and off take away on its agent: `everything`, or
   `patchy-tools` on an agent whose shell keeps the signed-in CLI (below). The person's own agent
   configuration is never touched, so a same-named server of theirs (`~/.claude.json`,
@@ -999,6 +1010,11 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   tools only, and shell commands can still change company data. The app says so: the reach call's
   `readOnlyCovers`, the proposal card, and the standing instructions (read-only and off both say not
   to use the `patchy` command to change anything; Pi gets no standing instructions to say it in).
+- The door's accepted limits: a describe of several tools can return an earlier one after a later
+  one saw a revocation; a token echoed split across strings or re-encoded is not scrubbed (a literal
+  or JSON-escaped echo is); failed listing refreshes can queue separate attempts, each with its own
+  deadline. A thread's binding to an assistant lives in memory, so after a restart a deleted
+  assistant's worker resolves by its own switch.
 - An agent that asks before tools that don't declare themselves read-only (Codex in supervised mode)
   asks before every `apps_call`, reads included: one tool serves reads and changes. A separate read
   tool would match native Patchy.

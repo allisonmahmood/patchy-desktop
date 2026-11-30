@@ -424,7 +424,7 @@ export const handleCall = Effect.fn("PatchyAppsTools.handleCall")(function* (inp
   );
   if ("refused" in found) return yield* refusal(found.refused);
   const result = yield* service
-    .call(input.app, found.tool.name, input.input)
+    .call(input.app, found.tool, input.input)
     .pipe(Effect.mapError((error) => refusal(error.message)));
   const text = [
     ...result.texts,
