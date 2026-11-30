@@ -161,7 +161,13 @@ const makeWorld = Effect.gen(function* () {
   const sends = yield* Queue.unbounded<{ readonly threadId: string; readonly runId: string }>();
   const interrupts: Array<string> = [];
   // While set, sends fail as a disabled provider makes them, and the base won't dequeue a run.
-  const refuse = { sends: false, dequeue: false };
+  // `interrupt`: the base won't interrupt; `startFailed`: a sent run fails as it starts.
+  const refuse = { sends: false, dequeue: false, interrupt: false, startFailed: false };
+  // While held, run events wait here until `releaseRunEvents`, as a slow follower would see them.
+  const heldRunEvents: { held: boolean; events: Array<OrchestrationV2DomainEvent> } = {
+    held: false,
+    events: [],
+  };
   // While set, a launch waits for it, after naming its thread on `launchStarted`.
   const launchGate: { current: Deferred.Deferred<void> | undefined } = { current: undefined };
   const launchStarted = yield* Queue.unbounded<string>();
@@ -172,12 +178,18 @@ const makeWorld = Effect.gen(function* () {
     } as ServerSettings,
   };
 
-  const publishRun = (run: FakeRun, type: "run.created" | "run.updated") =>
-    PubSub.publish(events, {
+  const publishRun = (run: FakeRun, type: "run.created" | "run.updated") => {
+    const event = {
       type,
       threadId: run.threadId,
       payload: { ...run },
-    } as unknown as OrchestrationV2DomainEvent);
+    } as unknown as OrchestrationV2DomainEvent;
+    if (heldRunEvents.held) {
+      heldRunEvents.events.push(event);
+      return Effect.void;
+    }
+    return PubSub.publish(events, event);
+  };
 
   const moveRun = (runId: string, status: string) =>
     Effect.gen(function* () {
@@ -263,8 +275,8 @@ const makeWorld = Effect.gen(function* () {
         }
         if (command.type === "run.interrupt") {
           // The base refuses to interrupt a run that hasn't started.
-          if (runs.get(command.runId!)?.status === "queued") {
-            return yield* Effect.fail("A queued run can't be interrupted.");
+          if (runs.get(command.runId!)?.status === "queued" || refuse.interrupt) {
+            return yield* Effect.fail("The run can't be interrupted now.");
           }
           interrupts.push(command.runId!);
           yield* moveRun(command.runId!, "interrupted");
@@ -334,7 +346,7 @@ const makeWorld = Effect.gen(function* () {
           ordinal: runs.size + 1,
           userMessageId: input.messageId,
           requestedAt: yield* DateTime.now,
-          status: "running",
+          status: refuse.startFailed ? "failed" : "running",
         };
         runs.set(run.id, run);
         thread.activeRunId = run.id;
@@ -352,7 +364,9 @@ const makeWorld = Effect.gen(function* () {
       Effect.succeed(records(threadId, filter)),
     getProjectThreadRecords: (thread: { threadId: string }) =>
       Effect.succeed(records(thread.threadId)),
-    waitForThread: () => Effect.succeed({ run: null }),
+    // The run as it stands when the base looks; it records a failure it finds.
+    waitForThread: (input: { runId: string }) =>
+      Effect.succeed({ run: runs.get(input.runId) ?? null }),
   } as unknown as ThreadManagement.ThreadManagementService["Service"];
 
   const projectService = {
@@ -449,7 +463,12 @@ const makeWorld = Effect.gen(function* () {
    * A run the base holds on a thread without the scheduler or a follower seeing it start: a message
    * of `scheduledTaskId` (a schedule's) or none, as a crash or a person's message leaves it.
    */
-  const addRun = (threadId: string, status: string, scheduledTaskId?: string) =>
+  const addRun = (
+    threadId: string,
+    status: string,
+    scheduledTaskId?: string,
+    requestedAt?: DateTime.Utc,
+  ) =>
     Effect.gen(function* () {
       const id = `run-${runs.size + 1}`;
       const messageId = `message-${id}`;
@@ -464,7 +483,7 @@ const makeWorld = Effect.gen(function* () {
         threadId: ThreadId.make(threadId),
         ordinal: runs.size + 1,
         userMessageId: messageId,
-        requestedAt: yield* DateTime.now,
+        requestedAt: requestedAt ?? (yield* DateTime.now),
         status,
       });
       if (!TERMINAL.has(status)) threads.get(threadId)!.activeRunId = id;
@@ -478,6 +497,14 @@ const makeWorld = Effect.gen(function* () {
     request,
     refuse,
     launchGate,
+    holdRunEvents: () =>
+      Effect.sync(() => {
+        heldRunEvents.held = true;
+      }),
+    releaseRunEvents: Effect.gen(function* () {
+      heldRunEvents.held = false;
+      for (const event of heldRunEvents.events.splice(0)) yield* PubSub.publish(events, event);
+    }),
     addRun,
     /** Waits until a launch is held at the gate, and names its thread. */
     launchHeld: Queue.take(launchStarted),
@@ -1195,7 +1222,8 @@ describe("no run without a trace", () => {
           timeoutMinutes: 15,
         });
         yield* Scope.close(first, Exit.void);
-        // Dispatched just before a crash: the base holds the runs, our history doesn't.
+        // Dispatched a minute later, just before a crash: the base holds the runs, our history doesn't.
+        yield* TestClock.setTime(START + 60_000);
         const finished = yield* world.addRun(
           schedule.runThreadId!,
           "completed",
@@ -1454,7 +1482,11 @@ describe("a run thread", () => {
           refuseInRunThread({ type: "message.dispatch", threadId: schedule.runThreadId! })(sent),
         );
         assert.equal(refusal._tag, "RunThreadMessageRefused");
-        assert.include(refusal.message, "only its schedule and Run now start turns here");
+        assert.include(refusal.message, "a scheduled run's own conversation");
+        assert.include(
+          refusal.message,
+          "Answer its question or approval where it asks, or cancel the run",
+        );
         assert.equal(
           yield* refuseInRunThread({ type: "message.dispatch", threadId: wren.threadId! })(sent),
           "sent",
@@ -1571,4 +1603,254 @@ describe("a daily schedule across the clocks going back", () => {
       "2026-10-27T01:30:00.000Z",
     ]);
   });
+});
+
+describe("a stopped run", () => {
+  it.effect("refuses a report and ends cancelled, with no card, however the base's run ended", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { wren, schedule, baseRunId, run } = yield* scheduleWithRun(
+          services,
+          world,
+          "running",
+        );
+        world.threads.get(schedule.runThreadId!)!.activeRunId = baseRunId;
+        world.refuse.interrupt = true;
+        assert.equal((yield* services.schedules.cancelRun(run.id)).status, "stopping");
+        const refusal = yield* Effect.flip(
+          reportForThread(schedule.runThreadId!, {
+            summary: "Found something.",
+            needsAttention: true,
+          }),
+        );
+        assert.include(refusal, "stopped");
+        // The base let it finish anyway.
+        yield* world.moveRun(baseRunId, "completed");
+        const [ended] = yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "cancelled",
+          "the cancel",
+        );
+        assert.isNull(ended?.summary);
+        assert.deepEqual(yield* services.schedules.listCards({ assistantId: wren.id }), []);
+      }),
+    ),
+  );
+
+  it.effect("past its limit ends timed out, whatever it reports after", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { wren, schedule, baseRunId } = yield* scheduleWithRun(services, world, "running", {
+          timeoutMinutes: 5,
+        });
+        world.threads.get(schedule.runThreadId!)!.activeRunId = baseRunId;
+        world.refuse.interrupt = true;
+        yield* advance(5 * 60_000 + 20_000);
+        assert.equal((yield* runsOf(services, schedule.id))[0]?.status, "stopping");
+        yield* Effect.flip(
+          reportForThread(schedule.runThreadId!, { summary: "Done.", needsAttention: true }),
+        );
+        yield* world.moveRun(baseRunId, "completed");
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "timed_out",
+          "the timeout",
+        );
+        assert.deepEqual(
+          (yield* services.schedules.listCards({ assistantId: wren.id })).map((card) => card.kind),
+          ["timed_out"],
+        );
+      }),
+    ),
+  );
+
+  it.effect("whose stop the base refused is stopped by the next check", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, baseRunId, run } = yield* scheduleWithRun(services, world, "running");
+        world.refuse.interrupt = true;
+        assert.equal((yield* services.schedules.cancelRun(run.id)).status, "stopping");
+        // Asked again while stopping, it is accepted.
+        assert.equal((yield* services.schedules.cancelRun(run.id)).status, "stopping");
+        world.refuse.interrupt = false;
+        yield* advance(15_000);
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "cancelled",
+          "the check to stop it",
+        );
+        assert.include(world.interrupts, baseRunId);
+      }),
+    ),
+  );
+
+  it.effect(
+    "whose end the follower missed is settled by the next check, and doesn't block Run now",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { schedule, baseRunId, run } = yield* scheduleWithRun(services, world, "running");
+          world.refuse.interrupt = true;
+          yield* services.schedules.cancelRun(run.id);
+          // The base's run ended with no event the follower saw.
+          yield* world.setRunQuietly(baseRunId, "interrupted");
+          world.threads.get(schedule.runThreadId!)!.activeRunId = null;
+          yield* services.schedules.runNow(schedule.id);
+          assert.equal((yield* world.nextSend).threadId, schedule.runThreadId);
+          yield* advance(15_000);
+          yield* waitFor(
+            runsOf(services, schedule.id),
+            (r) => r.find((entry) => entry.id === run.id)?.status === "cancelled",
+            "the check to settle it",
+          );
+        }),
+      ),
+  );
+});
+
+describe("reconciling with the base", () => {
+  it.effect("doesn't bring back a run history no longer holds", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const world = yield* makeWorld;
+        const first = yield* Scope.make();
+        const before = yield* world.start(first);
+        const wren = yield* before.assistants.create({ name: "Wren" });
+        const schedule = yield* before.schedules.create({
+          assistantId: wren.id,
+          when: daily(9, 0),
+          instruction: "Check the calendar.",
+        });
+        const finish = (minute: number) =>
+          Effect.gen(function* () {
+            yield* TestClock.setTime(START + minute * 60_000);
+            const id = yield* world.addRun(
+              schedule.runThreadId!,
+              "completed",
+              taskIdFor(schedule.id),
+            );
+            yield* world.moveRun(id, "completed");
+            return id;
+          });
+        const old = yield* finish(1);
+        yield* finish(2);
+        const cards = yield* waitFor(
+          before.schedules.listCards({ assistantId: wren.id }),
+          (found) => found.length === 2,
+          "two cards",
+        );
+        for (const card of cards) yield* before.schedules.acknowledgeCard(card.id);
+        yield* Scope.close(first, Exit.void);
+        // The older one was pruned.
+        const database = new NodeSqlite.DatabaseSync(
+          NodePath.join(world.home, "assistants.sqlite"),
+        );
+        database.prepare("DELETE FROM assistant_runs WHERE base_run_id = ?").run(old);
+        database.close();
+        const second = yield* Scope.make();
+        const services = yield* world.start(second);
+        assert.deepEqual(yield* services.schedules.listCards({ assistantId: wren.id }), []);
+        assert.isUndefined(
+          (yield* runsOf(services, schedule.id)).find((run) => run.baseRunId === old),
+        );
+        yield* Scope.close(second, Exit.void);
+      }),
+    ),
+  );
+
+  it.effect("leaves a miss showing when it imports an older run still going", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const world = yield* makeWorld;
+        const first = yield* Scope.make();
+        const before = yield* world.start(first);
+        const wren = yield* before.assistants.create({ name: "Wren" });
+        const schedule = yield* before.schedules.create({
+          assistantId: wren.id,
+          when: daily(10, 2),
+          instruction: "Check the overnight orders.",
+        });
+        yield* Scope.close(first, Exit.void);
+        yield* TestClock.setTime(local({ month: 12, day: 3, hour: 10, minute: 30 }));
+        const second = yield* Scope.make();
+        const missedOnce = yield* world.start(second);
+        yield* waitFor(
+          missedOnce.schedules.listRuns({ assistantId: wren.id }),
+          (result) => result.missed.length === 1,
+          "the miss",
+        );
+        yield* Scope.close(second, Exit.void);
+        // A run of the schedule the base still holds, requested before the first missed occurrence.
+        yield* world.addRun(
+          schedule.runThreadId!,
+          "running",
+          taskIdFor(schedule.id),
+          DateTime.makeUnsafe(START + 60_000),
+        );
+        const third = yield* Scope.make();
+        const services = yield* world.start(third);
+        const listed = yield* services.schedules.listRuns({ assistantId: wren.id });
+        // The imported run is three days past its limit, so it may already be stopping.
+        assert.lengthOf(listed.runs, 2);
+        assert.equal(listed.runs[0]?.status, "missed");
+        assert.deepEqual(
+          listed.missed.map((missed) => missed.count),
+          [4],
+        );
+        yield* Scope.close(third, Exit.void);
+      }),
+    ),
+  );
+});
+
+describe("a run that starts and then fails", () => {
+  it.effect.each(["its events first", "the base's updates first"] as const)(
+    "leaves one card when %s",
+    (order) =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const wren = yield* services.assistants.create({ name: "Wren" });
+          yield* services.schedules.create({
+            assistantId: wren.id,
+            when: at(START + 60_000),
+            instruction: "Check the calendar.",
+          });
+          // The schedules' lock is held, so the check sees the base's two updates (dispatched,
+          // then failed) together.
+          world.launchGate.current = yield* Deferred.make<void>();
+          const holding = yield* Effect.forkChild(
+            services.schedules.create({
+              assistantId: wren.id,
+              when: daily(9, 0),
+              instruction: "Hold the lock.",
+            }),
+          );
+          yield* world.launchHeld;
+          world.refuse.startFailed = true;
+          if (order === "the base's updates first") yield* world.holdRunEvents();
+          yield* advance(65_000);
+          yield* Deferred.succeed(world.launchGate.current, undefined);
+          world.launchGate.current = undefined;
+          yield* Fiber.join(holding);
+          yield* settle;
+          yield* world.releaseRunEvents;
+          const cards = yield* waitFor(
+            services.schedules.listCards({ assistantId: wren.id }),
+            (found) => found.length >= 1,
+            "the card",
+          );
+          yield* advance(15_000);
+          assert.deepEqual(
+            (yield* services.schedules.listCards({ assistantId: wren.id })).map((card) => [
+              card.kind,
+              card.baseRunId !== null,
+            ]),
+            [["failed", true]],
+          );
+          assert.lengthOf(cards, 1);
+        }),
+      ),
+  );
 });
