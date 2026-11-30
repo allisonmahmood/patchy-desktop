@@ -208,7 +208,7 @@ export function buildNewThreadLink(input: {
   return url.toString();
 }
 
-const APP_SCHEME = /^patchyDesktop(?:-[a-z]+)?:$/;
+const APP_SCHEME = /^patchy-desktop(?:-[a-z]+)?:$/;
 const THREAD_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
 
 export function promptLinkAppPath(

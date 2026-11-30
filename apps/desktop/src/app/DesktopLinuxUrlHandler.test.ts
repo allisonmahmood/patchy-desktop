@@ -293,10 +293,10 @@ describe("DesktopLinuxUrlHandler", () => {
 
     return Effect.gen(function* () {
       yield* runRegister(recorded, {
-        environment: { desktopLauncherPath: Option.some("/opt/Patchy/patchy-desktop") },
+        environment: { desktopLauncherPath: Option.some("/opt/Patchy Desktop/patchy-desktop") },
       });
 
-      assert.include(recorded.files[0]?.content, 'Exec="/opt/Patchy/patchy-desktop" %U');
+      assert.include(recorded.files[0]?.content, 'Exec="/opt/Patchy Desktop/patchy-desktop" %U');
     });
   });
 

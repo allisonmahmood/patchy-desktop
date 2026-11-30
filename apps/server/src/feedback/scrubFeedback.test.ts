@@ -17,9 +17,9 @@ describe("scrubFeedback", () => {
     ],
     [
       "known values only as whole words",
-      "pd_feedback failed for patchy-desktop and Bob, not bobcat",
-      ["patchy-desktop", "Bob", "x"],
-      "pd_feedback failed for patchy-desktop and [redacted], not bobcat",
+      "pd_feedback failed for pd and Bob, not bobcat",
+      ["pd", "Bob", "x"],
+      "pd_feedback failed for pd and [redacted], not bobcat",
     ],
     [
       "URLs with credentials before emails inside them",
@@ -59,9 +59,9 @@ describe("scrubFeedback", () => {
     ],
     [
       "nothing that only looks like a path",
-      "See https://github.com/org/repo for patchy-desktop thread send and pd_thread_read: 3/10 and/or a / b /mcp /compact /secret.env",
+      "See https://github.com/org/repo for pd thread send and pd_thread_read: 3/10 and/or a / b /mcp /compact /secret.env",
       [],
-      "See https://github.com/org/repo for patchy-desktop thread send and pd_thread_read: 3/10 and/or a / b /mcp /compact /secret.env",
+      "See https://github.com/org/repo for pd thread send and pd_thread_read: 3/10 and/or a / b /mcp /compact /secret.env",
     ],
     [
       "quoted paths with spaces",
@@ -142,10 +142,10 @@ describe("scrubFeedback", () => {
       'Opened [redacted]\nand "[redacted]" then',
     ],
     [
-      "a two-letter username such as patchy-desktop",
-      "patchy-desktop thread send failed for patchy-desktop",
-      ["patchy-desktop"],
-      "patchy-desktop thread send failed for patchy-desktop",
+      "a two-letter username such as pd",
+      "pd thread send failed for pd",
+      ["pd"],
+      "pd thread send failed for pd",
     ],
     ["a 1,200-character adversarial path", `/a/b${" x/".repeat(398)}`, [], "[redacted]"],
   ])("scrubs %s", (_, text, sensitive, expected) => {

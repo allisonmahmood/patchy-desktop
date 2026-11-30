@@ -48,19 +48,19 @@ describe("normalizeGitRemoteUrl", () => {
   });
 
   it("canonicalizes equivalent GitHub remotes across protocol variants", () => {
-    expect(normalizeGitRemoteUrl("git@github.com:example/patchy-desktop.git")).toBe(
+    expect(normalizeGitRemoteUrl("git@github.com:Example/Patchy-Desktop.git")).toBe(
       "github.com/example/patchy-desktop",
     );
-    expect(normalizeGitRemoteUrl("https://github.com/example/patchy-desktop.git")).toBe(
+    expect(normalizeGitRemoteUrl("https://github.com/Example/Patchy-Desktop.git")).toBe(
       "github.com/example/patchy-desktop",
     );
-    expect(normalizeGitRemoteUrl("ssh://git@github.com/example/patchy-desktop")).toBe(
+    expect(normalizeGitRemoteUrl("ssh://git@github.com/Example/Patchy-Desktop")).toBe(
       "github.com/example/patchy-desktop",
     );
     expect(
-      normalizeGitRemoteUrl("https://github.com/example/patchy-desktop.git?view=compact"),
+      normalizeGitRemoteUrl("https://github.com/Example/Patchy-Desktop.git?view=compact"),
     ).toBe("github.com/example/patchy-desktop");
-    expect(normalizeGitRemoteUrl("https://github.com/example/patchy-desktop.git#section")).toBe(
+    expect(normalizeGitRemoteUrl("https://github.com/Example/Patchy-Desktop.git#section")).toBe(
       "github.com/example/patchy-desktop",
     );
     expect(normalizeGitRemoteUrl("https://code.example.test/team/%C3%84pp.git")).toBe(
@@ -82,12 +82,12 @@ describe("normalizeGitRemoteUrl", () => {
   });
 
   it("preserves nested group paths for providers like GitLab", () => {
-    expect(
-      normalizeGitRemoteUrl("git@gitlab.com:PatchyDesktopTools/platform/PatchyDesktop.git"),
-    ).toBe("gitlab.com/patchy-desktop/platform/patchy-desktop");
-    expect(
-      normalizeGitRemoteUrl("https://gitlab.com/PatchyDesktopTools/platform/PatchyDesktop.git"),
-    ).toBe("gitlab.com/patchy-desktop/platform/patchy-desktop");
+    expect(normalizeGitRemoteUrl("git@gitlab.com:Example/platform/Patchy-Desktop.git")).toBe(
+      "gitlab.com/example/platform/patchy-desktop",
+    );
+    expect(normalizeGitRemoteUrl("https://gitlab.com/Example/platform/Patchy-Desktop.git")).toBe(
+      "gitlab.com/example/platform/patchy-desktop",
+    );
   });
 
   it("drops explicit ports from URL-shaped remotes", () => {
@@ -360,9 +360,9 @@ describe("isTemporaryWorktreeBranch", () => {
   });
 
   it("matches legacy patchy-desktop temporary worktree refs", () => {
-    expect(isTemporaryWorktreeBranch("patchy-desktop/deadbeef")).toBe(true);
-    expect(isTemporaryWorktreeBranch("patchy-desktop-deadbeef")).toBe(true);
-    expect(isTemporaryWorktreeBranch("patchy-desktop/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12")).toBe(
+    expect(isTemporaryWorktreeBranch("patchydesktop/deadbeef")).toBe(true);
+    expect(isTemporaryWorktreeBranch("patchydesktop-deadbeef")).toBe(true);
+    expect(isTemporaryWorktreeBranch("patchydesktop/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12")).toBe(
       true,
     );
     expect(
@@ -371,10 +371,10 @@ describe("isTemporaryWorktreeBranch", () => {
   });
 
   it("rejects UUID-shaped refs that are not RFC 4122 v4", () => {
-    expect(isTemporaryWorktreeBranch("patchy-desktop/f4ae4e0e-f971-1d48-b4f2-9cf0aa54ab12")).toBe(
+    expect(isTemporaryWorktreeBranch("patchydesktop/f4ae4e0e-f971-1d48-b4f2-9cf0aa54ab12")).toBe(
       false,
     );
-    expect(isTemporaryWorktreeBranch("patchy-desktop/f4ae4e0e-f971-4d48-c4f2-9cf0aa54ab12")).toBe(
+    expect(isTemporaryWorktreeBranch("patchydesktop/f4ae4e0e-f971-4d48-c4f2-9cf0aa54ab12")).toBe(
       false,
     );
   });
@@ -386,12 +386,12 @@ describe("isTemporaryWorktreeBranch", () => {
     expect(isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}-deadbeef-extra`)).toBe(false);
     expect(isTemporaryWorktreeBranch(`${WORKTREE_BRANCH_PREFIX}-feature`)).toBe(false);
     expect(
-      flattenTemporaryWorktreeBranchName("patchy-desktop/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12"),
+      flattenTemporaryWorktreeBranchName("patchydesktop/f4ae4e0e-f971-4d48-b4f2-9cf0aa54ab12"),
     ).toBe(`${WORKTREE_BRANCH_PREFIX}-f4ae4e0e`);
-    expect(flattenTemporaryWorktreeBranchName("patchy-desktop-deadbeef")).toBe(
+    expect(flattenTemporaryWorktreeBranchName("patchydesktop-deadbeef")).toBe(
       `${WORKTREE_BRANCH_PREFIX}-deadbeef`,
     );
-    expect(flattenTemporaryWorktreeBranchName("patchy-desktop/deadbeef")).toBe(
+    expect(flattenTemporaryWorktreeBranchName("patchydesktop/deadbeef")).toBe(
       `${WORKTREE_BRANCH_PREFIX}-deadbeef`,
     );
   });

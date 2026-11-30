@@ -88,7 +88,7 @@ const repositoryIdentity = {
     remoteUrl: "https://github.com/example/patchy-desktop.git",
   },
   provider: SourceControlProviderKind.make("github"),
-  owner: "patchy-desktop",
+  owner: "example",
   name: "patchy-desktop",
   displayName: "Patchy",
 };
@@ -532,7 +532,7 @@ describe("buildProjectGroups", () => {
   it("uses the freshest winner's repository identity when stale duplicates disagree", () => {
     const staleIdentity = {
       ...repositoryIdentity,
-      canonicalKey: "github.com/patchy-desktop/old-repository",
+      canonicalKey: "github.com/example/old-repository",
       name: "old-repository",
       displayName: "Old Repository",
     };
@@ -556,7 +556,7 @@ describe("buildProjectGroups", () => {
   it("uses the freshest identity-bearing duplicate when the winner lacks identity", () => {
     const staleIdentity = {
       ...repositoryIdentity,
-      canonicalKey: "github.com/patchy-desktop/old-repository",
+      canonicalKey: "github.com/example/old-repository",
       name: "old-repository",
       displayName: "Old Repository",
     };

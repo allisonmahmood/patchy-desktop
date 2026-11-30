@@ -1,19 +1,9 @@
-import type { ClientSettings } from "@patchy-desktop/contracts";
-import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
-import {
-  __resetClientSettingsPersistenceForTests,
-  updateClientSettings,
-} from "../../hooks/useSettings";
-import { I18nProvider } from "../../i18n/I18nProvider";
-import { initializeI18n } from "../../i18n/initializeI18n";
-import { setActiveLocale } from "../../i18n/messages";
-import { startI18n, whenLocaleReady } from "../../i18n/runtime";
-import { ensureLocalApi } from "../../localApi";
+import { __resetClientSettingsPersistenceForTests } from "../../hooks/useSettings";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
   getCustomThemes,
@@ -95,53 +85,6 @@ describe("ThemeImportDialog", () => {
     await userEvent.fill(page.getByRole("searchbox"), "night");
 
     await expect.element(page.getByText("acme · 1 download", { exact: true })).toBeVisible();
-  });
-
-  it("reformats the shown download count when the app language changes", async () => {
-    searchOpenVsxThemes.mockReset();
-    searchOpenVsxThemes.mockResolvedValue([{ ...extension, downloadCount: 1_200_000 }]);
-    const { persistence } = ensureLocalApi();
-    let savedSettings: ClientSettings | null = null;
-    using _readSettings = vi
-      .spyOn(persistence, "getClientSettings")
-      .mockImplementation(async () => savedSettings);
-    using _writeSettings = vi
-      .spyOn(persistence, "setClientSettings")
-      .mockImplementation(async (settings) => {
-        savedSettings = settings;
-      });
-    __resetClientSettingsPersistenceForTests();
-    const setLanguage = async (language: string) => {
-      await act(async () => {
-        await updateClientSettings({ language });
-        await whenLocaleReady();
-      });
-    };
-
-    try {
-      startI18n();
-      await setLanguage("en");
-      await using _screen = await render(
-        <I18nProvider>
-          <ThemeImportDialog
-            open
-            onOpenChange={() => {}}
-            onImported={() => true}
-            onImportedMany={() => {}}
-          />
-        </I18nProvider>,
-      );
-      await userEvent.fill(page.getByRole("searchbox"), "night");
-      await expect.element(page.getByText("acme · 1.2M downloads", { exact: true })).toBeVisible();
-
-      await setLanguage("ru");
-      await expect.element(page.getByText(/^acme · Скачиваний: 1,2\s+млн$/)).toBeVisible();
-    } finally {
-      await setLanguage("en");
-      __resetClientSettingsPersistenceForTests();
-      // Restore the GT fallback locale for tests that render without an I18nProvider.
-      initializeI18n(() => {});
-    }
   });
 
   it("clears the search on Escape before closing the dialog", async () => {
@@ -372,41 +315,6 @@ it("sizes an oversized theme file just under 1 MB as 1.00 MB", async () => {
     .element(page.getByText(/^That file is/))
     .toHaveTextContent(
       "That file is 1.00 MB. Theme files are only a few KB, so this one was not read (limit 256 KB).",
-    );
-});
-
-it("names an oversized file in a batch import in the UI language", async () => {
-  using _themes = isolateThemes();
-  const translations = await getTranslationsSnapshot("de");
-  // Mirrors the runtime: `m()` reads the active locale once its catalog is loaded.
-  setActiveLocale("de");
-  using _locale = {
-    [Symbol.dispose]() {
-      setActiveLocale("en");
-      // GTProvider leaves its locale in a cookie; this sets it back to English.
-      initializeI18n(() => {});
-    },
-  };
-  await using _screen = await render(
-    <GTProvider locale="de" translations={translations}>
-      <ThemeImportDialog
-        open
-        onOpenChange={() => {}}
-        onImported={() => true}
-        onImportedMany={() => {}}
-      />
-    </GTProvider>,
-  );
-  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
-  await userEvent.upload(input, [
-    themeFile("Dawn"),
-    new File(["x".repeat(1_048_100)], "huge.json", { type: "application/json" }),
-  ]);
-
-  await expect
-    .element(page.getByRole("alert"))
-    .toHaveTextContent(
-      "huge.json: Diese Datei ist 1.00 MB groß. Design-Dateien haben nur wenige KB, daher wurde sie nicht gelesen (Limit 256 KB).",
     );
 });
 

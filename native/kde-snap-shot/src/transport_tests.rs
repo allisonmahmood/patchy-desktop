@@ -126,7 +126,7 @@ impl LoadedScript {
         connection
             .call_method(
                 Some(destination.as_str()),
-                "/com/patchy-desktop/KdeCapture",
+                "/com/patchyhq/KdeCapture",
                 Some("com.patchyhq.KdeCapture"),
                 "Reply",
                 &(value,),

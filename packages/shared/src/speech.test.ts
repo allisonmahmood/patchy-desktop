@@ -101,7 +101,7 @@ describe("resolveSpeechVocabulary", () => {
     const resolved = resolveSpeechVocabulary({
       personal,
       project: [{ term: "effect", aliases: ["a fact"] }],
-      hints: ["  Patchy   Code ", "word1", "", "x".repeat(51), "Patchy"],
+      hints: ["  Patchy ", "word1", "", "x".repeat(51), "Patchy"],
     });
     expect(resolved.speechHints).toEqual(["Patchy"]);
     expect(resolved.speechCustomWords).toHaveLength(100);

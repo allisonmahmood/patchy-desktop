@@ -313,7 +313,7 @@ export function WelcomePage({
                 isPrimary={isPrimary}
                 onImportSourceEnabled={() => scans[0]?.refresh()}
               />
-              {/* Patchy: project import only in developer mode, no phone section, and Patchy's row. */}
+              {/* Patchy: import and phone sections only in developer mode, then Patchy's row. */}
               {patchyDeveloperMode ? (
                 <div id={`projects:${environmentId}`}>
                   {scanRequested ? (
@@ -333,6 +333,7 @@ export function WelcomePage({
                   )}
                 </div>
               ) : null}
+              {patchyDeveloperMode && showPhone && <PhoneSection environmentId={environmentId} />}
               <PatchyWelcomeSection />
             </div>
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">

@@ -110,7 +110,7 @@ describe("ssh command", () => {
           username: "jarvis",
           port: 2222,
         }),
-        "711bc738002d72fd",
+        "b4b1552dbfafe4d5",
       );
       assert.equal(
         yield* remoteStateKey({

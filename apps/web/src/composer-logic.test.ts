@@ -379,7 +379,7 @@ describe("filterComposerPullRequestMatches", () => {
       host: "github.com",
       number: 8987,
       projectId: "project-1",
-      repository: "example/patchy-desktop",
+      repository: "Example/Patchy-Desktop",
       updatedAt: "2026-09-03T12:00:00.000Z",
     },
     {
@@ -400,7 +400,7 @@ describe("filterComposerPullRequestMatches", () => {
       host: "github.com",
       number: 70,
       projectId: "project-2",
-      repository: "patchy-desktop/other",
+      repository: "example/other",
       updatedAt: "2026-09-04T12:00:00.000Z",
     },
   ];

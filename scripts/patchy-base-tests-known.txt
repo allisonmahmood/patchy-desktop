@@ -1,0 +1,7 @@
+# Base test files that also fail on the base app before its renaming, so a failure here is not the
+# renaming's or ours. One path from the repo root per line; `pnpm patchy:base-tests` reads it.
+# Anything else that fails is new: fix it or the renaming rule that caused it, don't add it here.
+
+# Fails where a grok CLI is installed in /usr/bin: the test expects an empty PATH search to miss.
+# Failing, it leaves tmp/acp-cgroup-wrapper-* in the checkout, which the guard counts as new files.
+apps/server/src/provider/acp/AcpSessionRuntime.processTree.test.ts

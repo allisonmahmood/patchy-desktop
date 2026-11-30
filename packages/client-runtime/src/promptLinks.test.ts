@@ -35,7 +35,7 @@ describe("findPromptLinkProjects", () => {
         ),
       },
       { id: "none", repositoryIdentity: null },
-      { id: "recent", repositoryIdentity: identity("github.com/Example/PatchyDesktop") },
+      { id: "recent", repositoryIdentity: identity("github.com/Example/Patchy-Desktop") },
       { id: "older", repositoryIdentity: identity("github.com/example/patchy-desktop") },
     ];
     const ids = (owner: string, name: string) =>

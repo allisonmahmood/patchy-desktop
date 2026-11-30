@@ -1842,7 +1842,7 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
     yield* fileSystem.makeDirectory(path.dirname(skillPath), { recursive: true });
     yield* fileSystem.writeFileString(skillPath, "---\nname: finalize\n---\n");
     // Removed with `git worktree remove`; only the next turn start recreates it.
-    const worktreePath = path.join(serverConfig.worktreesDir, "proj", "patchy-desktop-6f94fb95");
+    const worktreePath = path.join(serverConfig.worktreesDir, "proj", "patchy-6f94fb95");
     const thread = {
       id: ThreadId.make("thread:worktree"),
       projectId,

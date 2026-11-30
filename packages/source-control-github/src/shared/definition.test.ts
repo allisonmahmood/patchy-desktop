@@ -10,11 +10,11 @@ const parse = (url: string) => definition.parseChangeRequestUrl(new URL(url));
 
 describe("GitHub change request URLs", () => {
   it("reads a pull request on any host, lower-casing host and repository", () => {
-    expect(parse("https://github.com/example/patchy-desktop/pull/123/files?w=1#diff")).toEqual({
+    expect(parse("https://github.com/Example/Patchy-Desktop/pull/123/files?w=1#diff")).toEqual({
       host: "github.com",
       repository: "example/patchy-desktop",
       number: 123,
-      repositoryUrl: "https://github.com/example/patchy-desktop",
+      repositoryUrl: "https://github.com/Example/Patchy-Desktop",
     });
     expect(parse("https://GHE.Example.com:8443/acme/web/pull/42/")).toEqual({
       host: "ghe.example.com",

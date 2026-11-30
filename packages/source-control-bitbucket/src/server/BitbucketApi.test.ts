@@ -331,7 +331,7 @@ it.effect.each([false, true])(
                   baseUrl: "https://bitbucket.org",
                 },
                 remoteName: "upstream",
-                remoteUrl: "git@bitbucket.org:Example/PatchyDesktop.git",
+                remoteUrl: "git@bitbucket.org:Example/Patchy-Desktop.git",
               },
             }
           : {}),

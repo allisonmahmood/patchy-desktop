@@ -582,16 +582,30 @@ takes a newer base by merging `main`: nothing is rebased or force-pushed, so any
    the lockfile, the route tree and the English catalogue and runs the naming check. Then format the
    files you touched, typecheck, and run `pnpm patchy:guard --base main`: until step 4 only local
    `main` has the new snapshot, and against `origin/main` the guard would count upstream's changes
-   as ours. Run the tests the snapshot changed and the ones the layer adds or edits,
-   `vp test run $(git diff --name-only <previous snapshot> main -- '*.test.*')` and
-   `vp test run $(git diff --name-only main -- '*.test.*')`, then the app (Try it above). Some base
-   tests already fail from the renaming (its notes list them): a failure that the previous snapshot
-   or this branch before the merge also had isn't the sync's. The guard's test of this checkout
-   measures against `origin/main`, so it passes only after step 4.
+   as ours. Start `pnpm patchy:base-tests --base main` (below; `--base` is for the guard's own test,
+   which otherwise measures this checkout against `origin/main`), and while it runs check the app
+   (Try it above).
 4. **Push.** Once the checks pass, `git push origin main` (a fast-forward), push the ticket branch
    and open a pull request into this branch. If a check sends you back to the rules instead, nothing
    is pushed yet: `git branch -f main origin/main`, cut the ticket branch again and start over at
    step 1; recorded resolutions replay in the merge.
+
+**The base's tests**, `pnpm patchy:base-tests` (`scripts/patchy-base-tests.ts`), run every test file
+in the checkout, the base's and ours, and fail on a failing file that isn't in
+`scripts/patchy-base-tests-known.txt`. That list holds only files that also fail on the base app
+before its renaming; a file on it that passes is reported so it can leave the list. A failing file
+off the list runs again on its own with two workers before it counts, because browser tests time
+out on a busy machine; one that passes then is reported as load-sensitive. The whole suite takes
+about an hour on a busy machine, which is why it runs once per sync, beside the app check, rather
+than on every change. `--changed <ref>` runs only the test files whose imports changed since
+`<ref>` (quick while resolving a merge, but a renaming rule can break a file whose imports didn't
+change), and file arguments run just those. `--base <ref>` is the base the guard's test of this
+checkout measures against. The runner's output goes to a log the report names.
+A new failure is the renaming's or a hook's. To tell which, run the file in the folder
+`sync-base.sh` left: failing there too, it's the renaming, so fix the rules (their notes say how)
+and go back to step 1; passing there, it's a hook, so fix the hook, or, where the hook changes
+behaviour on purpose, adjust the base test to it with a `Patchy:` comment (a base-file edit the
+guard counts) and list it under "Base files edited".
 
 ## Base files edited (the hooks)
 
@@ -682,7 +696,7 @@ Shell (stage 3)
 - `apps/web/src/components/preview/agentOpenedPreviews.ts` agent-opened Patchy pages beside the chat
 - `apps/web/src/rightPanelStore.ts` `openBrowser(..., automatic)` (no focus move)
 - `apps/web/src/components/onboarding/WelcomePage.tsx` title, sections, Patchy row (project import
-  only in developer mode)
+  and the phone section only in developer mode)
 - `apps/web/src/i18n/translations/en.json` one line the generator drops with the welcome page's
   old subtitle
 - `apps/web/src/routeTree.gen.ts` generated for the `/patchy` route
@@ -696,8 +710,6 @@ Projects, palette and refresh (stage 4)
 - `apps/server/src/provider/CodexDeveloperInstructions.ts`, `CodexAdapterV2.ts` pass the working
   folder to the instructions
 - `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the working folder
-- `packages/shared/src/git.ts` `WORKTREE_BRANCH_PREFIX` is `patchy` (`paletteSearch.ts` comment and
-  two tests follow the constant)
 - `apps/web/src/components/CommandPalette.tsx`, `CommandPalette.logic.ts` Patchy's group,
   `runAlternate` on Ctrl/Cmd+Enter, placeholder, footer hint
 - `apps/web/src/routes/__root.tsx` the New patch dialog host and the sign-in host
@@ -721,7 +733,17 @@ The combined build (stage 5)
 Own database and guard (stage 0c)
 
 - `apps/server/src/server.ts` opens `assistants.sqlite` at startup (`AssistantsDatabase.layer`)
-- `package.json` `patchy:guard`
+- `package.json` `patchy:guard`, `patchy:base-tests`
+
+Base tests adjusted to a hook (each marked `Patchy:`)
+
+- `apps/web/test/browserSetup.ts` the web client's browser tests run in developer mode, where the
+  base app is whole (Patchy's own browser tests set `patchyDeveloperMode: false` to see Patchy's)
+- `apps/web/src/cloud/publicConfig.test.ts` turns Remote access on for the base's checks of it
+  (`apps/web/src/patchy/remoteAccess.test.ts` checks it stays off without the switch)
+- `scripts/dev-runner.test.ts` seeding takes `seed: true`, and the default doesn't seed
+- `apps/desktop/src/app/DesktopUserData.test.ts`, `DesktopAppIdentity.test.ts` the legacy profiles
+  are `Patchy (Legacy)` and `Patchy (Dev legacy)`
 
 Assistants (stage 1A)
 

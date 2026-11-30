@@ -15,14 +15,14 @@ describe("resolvePatchyDesktopMcpToolPresentation", () => {
         "mcp__patchy-desktop__",
         "mcp__patchy_desktop__",
         "mcp__patchydesktop__",
-        "Patchy.",
+        "Patchy-desktop.",
         "patchy-desktop.",
         "patchy-desktop-direct.",
         "mcp__patchy_desktop_direct__",
         "patchy_desktop/",
         "patchy-desktop:",
         "mcp_patchy-desktop_",
-        "Patchy ",
+        "Patchy Desktop ",
         "patchy-desktop · ",
       ]) {
         expect(resolvePatchyDesktopMcpToolPresentation(`${prefix}${tool} completed`), tool).toEqual(

@@ -154,8 +154,8 @@ describe("offersWorkspaceModes", () => {
 
 describe("resolveLockedWorkspaceLabel", () => {
   it.each([
-    ["/home/me/.patchy-desktop/worktrees/app/patchy-desktop-ff466c42", "patchy-desktop-ff466c42"],
-    ["/home/me/.patchy-desktop/worktrees/app/patchy-desktop-ff466c42/", "patchy-desktop-ff466c42"],
+    ["/home/me/.patchy-desktop/worktrees/app/patchy-ff466c42", "patchy-ff466c42"],
+    ["/home/me/.patchy-desktop/worktrees/app/patchy-ff466c42/", "patchy-ff466c42"],
     ["C:\\Users\\me\\worktrees\\feature-x", "feature-x"],
   ])("names the worktree at %s", (path, label) => {
     expect(resolveLockedWorkspaceLabel(path, "worktree")).toBe(label);

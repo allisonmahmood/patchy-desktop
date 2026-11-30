@@ -106,13 +106,13 @@ export function warmBundledDevPlugin(): Plugin {
             if (warmed.length === 0) return;
             const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);
             server.config.logger.info(
-              `[patchyDesktop] pre-bundled ${String(warmed.length)} startup chunks in ${seconds}s`,
+              `[patchy-desktop] pre-bundled ${String(warmed.length)} startup chunks in ${seconds}s`,
               { timestamp: true },
             );
           },
           (error: unknown) => {
             server.config.logger.warn(
-              `[patchyDesktop] startup chunk warmup failed: ${String(error)}`,
+              `[patchy-desktop] startup chunk warmup failed: ${String(error)}`,
               {
                 timestamp: true,
               },

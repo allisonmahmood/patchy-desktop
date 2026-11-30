@@ -124,7 +124,7 @@ it("completes @mentions and !references on Enter, and Escape closes the list unt
   permissions.allowed.add(secondary);
   await using screen = await openEditor({ value: "" });
   const textarea = screen.container.querySelector("textarea")!;
-  await userEvent.type(textarea, "Thanks @ju");
+  await userEvent.type(textarea, "Thanks @ja");
   await expect.element(page.getByRole("option", { name: /jarvis/ })).toBeVisible();
 
   await userEvent.keyboard("{Enter}");

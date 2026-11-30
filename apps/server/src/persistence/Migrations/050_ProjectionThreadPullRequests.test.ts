@@ -67,7 +67,7 @@ layer("050_ProjectionThreadPullRequests", (it) => {
             'project-1',
             'GitHub link',
             '{"instanceId":"codex","model":"gpt-5.4"}',
-            '{"projectId":"project-1","repository":"Example/PatchyDesktop","number":42,"url":"https://GitHub.com/example/patchy-desktop/pull/42"}',
+            '{"projectId":"project-1","repository":"Example/Patchy-Desktop","number":42,"url":"https://GitHub.com/example/patchy-desktop/pull/42"}',
             '2026-03-01T00:00:01.000Z',
             '2026-03-02T00:00:00.000Z'
           ),

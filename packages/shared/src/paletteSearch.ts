@@ -1125,16 +1125,16 @@ export interface SearchMatchHint {
   readonly ranges: ReadonlyArray<SearchRange>;
 }
 
-// Most threads' branches start with the app's own worktree prefix ("patchy-desktop/", and
-// "patchy-desktop/" before it, "patchy-desktop-<hex>" when a "patchy-desktop" branch blocks nested refs), so
-// "patchy-desktop connect" would match nearly every thread.
-// Only before more text, so typing "patchy-desktop/" does not empty the list for a keystroke.
+// Most threads' branches start with the app's own worktree prefix ("patchy/", and
+// "patchydesktop/" before it, "patchy-<hex>" when a "patchy" branch blocks nested refs), so
+// "patchy connect" would match nearly every thread.
+// Only before more text, so typing "patchy/" does not empty the list for a keystroke.
 const WORKTREE_BRANCH_PREFIX_PATTERN = new RegExp(
-  `^(?:(?:${WORKTREE_BRANCH_PREFIX}|patchyDesktop)/(?=\\S)|${WORKTREE_BRANCH_PREFIX}-(?=[0-9a-f]{8}$))`,
+  `^(?:(?:${WORKTREE_BRANCH_PREFIX}|patchydesktop)/(?=\\S)|${WORKTREE_BRANCH_PREFIX}-(?=[0-9a-f]{8}$))`,
 );
 
 // The flat prefix anywhere in a query, while its hex is still being typed, so
-// "patchy-desktop-abcd" and "connect patchy-desktop-abcd1234" still reach the stripped branch field.
+// "patchy-abcd" and "connect patchy-abcd1234" still reach the stripped branch field.
 const FLAT_BRANCH_QUERY_PREFIX_PATTERN = new RegExp(
   `(^| )${WORKTREE_BRANCH_PREFIX}-(?=[0-9a-f]{1,8}(?: |$))`,
   "g",
