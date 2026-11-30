@@ -33,6 +33,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema } from "effect/ai";
@@ -119,6 +120,9 @@ const makeWorld = Effect.gen(function* () {
   // `failCreate`: the create with this number (1 for the first) fails. `refuse.archive`: the
   // stand-in orchestration refuses to archive a conversation, which makes a delete fail.
   const failCreate = { at: 0 };
+  // `failResume`: switching on the schedule with this number fails. `on`: the schedules switched on.
+  const failResume = { at: 0 };
+  const on = new Set<string>();
   const refuse = { archive: false };
 
   const projectService = {
@@ -236,13 +240,30 @@ const makeWorld = Effect.gen(function* () {
     resume: (id) =>
       Effect.gen(function* () {
         const schedule = made.get(id)!;
+        if (failResume.at === Number(id.slice(-1))) {
+          schedulesSeen.push(`resume ${id.slice(-1)} failed`);
+          return yield* new PatchyAssistantError({
+            reason: "failed",
+            message: "Its trigger could not be saved.",
+          });
+        }
         schedulesSeen.push(`resume ${id.slice(-1)}`);
+        on.add(id);
         return asSchedule(schedule, yield* nextRunOf(schedule.when));
+      }),
+    pause: (id) =>
+      Effect.sync(() => {
+        schedulesSeen.push(`pause ${id.slice(-1)}`);
+        on.delete(id);
+        return asSchedule(made.get(id)!, null);
       }),
     removeAll: (assistantId) =>
       Effect.sync(() => {
-        for (const [id, schedule] of made)
-          if (schedule.assistantId === assistantId) made.delete(id);
+        for (const [id, schedule] of made) {
+          if (schedule.assistantId !== assistantId) continue;
+          made.delete(id);
+          on.delete(id);
+        }
         schedulesSeen.push("remove all");
       }),
     pauseAll: () => Effect.void,
@@ -263,7 +284,18 @@ const makeWorld = Effect.gen(function* () {
     Layer.provideMerge(schedules),
     Layer.provideMerge(shared),
   );
-  return { home, threads, settings, schedulesSeen, made, failCreate, refuse, layer };
+  return {
+    home,
+    threads,
+    settings,
+    schedulesSeen,
+    made,
+    on,
+    failCreate,
+    failResume,
+    refuse,
+    layer,
+  };
 });
 
 type World = Effect.Success<typeof makeWorld>;
@@ -622,6 +654,18 @@ describe("make_assistant", () => {
       "Schedule 1 needs runAt: a real date and time with an offset",
     );
   }
+  for (const precise of ["2026-12-01T08:30:30Z", "2026-12-01T08:30:00.5Z"]) {
+    refusedBeforeAsking(
+      `a one-off time finer than the minute (${precise})`,
+      () => Effect.succeed(once(precise)),
+      "Schedule 1 is to the minute: leave out its seconds.",
+    );
+  }
+  refusedBeforeAsking(
+    "a name with no letter or digit once what draws blank is dropped",
+    () => Effect.succeed({ ...deals, name: "\u2800\u3164 \uE000 \u115F !!" }),
+    "The name needs at least one letter or digit.",
+  );
   refusedBeforeAsking(
     "a server Patchy doesn't add, rather than dropping it",
     () => Effect.succeed({ ...deals, mcpServers: { github: true, crm: true } }),
@@ -740,31 +784,40 @@ describe("make_assistant", () => {
     ),
   );
 
-  it.effect("shows each first run as a full date, so two one-off times can't look alike", () =>
+  it.effect("shows first runs that differ in the instant as different words", () =>
     withWren(({ wren }) =>
       Effect.gen(function* () {
+        // The night the clocks go back in Prague, 02:30 comes twice: once in summer time, then
+        // an hour later in winter time. And the same day a year apart.
+        const runs = [
+          "2027-10-31T00:30:00Z",
+          "2027-10-31T01:30:00Z",
+          "2026-12-01T08:30:00Z",
+          "2027-12-01T08:30:00Z",
+        ];
         const yes = person("declined");
-        yield* make(
-          wren.threadId,
-          {
+        yield* makeFromProposal({
+          threadId: wren.threadId,
+          proposal: {
             ...deals,
-            schedules: [
-              { when: { type: "once", runAt: "2026-12-01T08:30:00Z" }, instruction: "Start." },
-              { when: { type: "once", runAt: "2026-12-01T08:30:30Z" }, instruction: "Start." },
-              { when: { type: "once", runAt: "2027-12-01T08:30:00Z" }, instruction: "Start." },
-            ],
+            schedules: runs.map((runAt) => ({
+              when: { type: "once", runAt },
+              instruction: "Start.",
+            })),
           },
-          yes.ask,
-        );
-        const lines = yes.shown[0]!.message.split("\n").filter((line) =>
+          ask: yes.ask,
+          timeZone: "Europe/Prague",
+        });
+        const shown = yes.shown[0]!.message.split("\n").filter((line) =>
           line.startsWith("Schedule"),
         );
-        assert.deepEqual(lines, [
-          `Schedule 1: Once. First run: ${describeMoment(Date.parse("2026-12-01T08:30:00Z"), ZONE)}.`,
-          `Schedule 2: Once. First run: ${describeMoment(Date.parse("2026-12-01T08:30:30Z"), ZONE)}.`,
-          `Schedule 3: Once. First run: ${describeMoment(Date.parse("2027-12-01T08:30:00Z"), ZONE)}.`,
+        assert.deepEqual(shown, [
+          "Schedule 1: Once. First run: Sunday, 31 October 2027 at 02:30 (Europe/Prague, UTC+02:00).",
+          "Schedule 2: Once. First run: Sunday, 31 October 2027 at 02:30 (Europe/Prague, UTC+01:00).",
+          "Schedule 3: Once. First run: Tuesday, 1 December 2026 at 09:30 (Europe/Prague, UTC+01:00).",
+          "Schedule 4: Once. First run: Wednesday, 1 December 2027 at 09:30 (Europe/Prague, UTC+01:00).",
         ]);
-        assert.include(lines[2]!, "2027");
+        assert.equal(new Set(shown.map((line) => line.split("First run: ")[1])).size, runs.length);
       }),
     ),
   );
@@ -796,6 +849,42 @@ describe("make_assistant", () => {
         const [cardA, cardB] = [first.shown[0]!.message, second.shown[0]!.message];
         assert.notEqual(cardA.split("\n").at(-1), cardB.split("\n").at(-1));
         assert.notEqual(cardA, cardB);
+      }),
+    ),
+  );
+
+  it.effect("frees the conversation however a waiting proposal is interrupted", () =>
+    withWren(({ wren }) =>
+      Effect.gen(function* () {
+        // Interrupted after each number of scheduler steps: before it starts, as it claims the
+        // conversation, during its reads, and while the person reads the card.
+        const reachedTheCard = yield* Effect.forEach(
+          Array.from({ length: 400 }, (_, steps) => steps),
+          (steps) =>
+            Effect.gen(function* () {
+              const reading = person("declined", Effect.never);
+              // It yields after every operation, so a step lands between any two of them.
+              const fiber = yield* Effect.forkChild(
+                make(wren.threadId, deals, reading.ask).pipe(
+                  Effect.provideService(References.MaxOpsBeforeYield, 1),
+                ),
+              );
+              yield* Effect.forEach(Array.from({ length: steps }), () => Effect.yieldNow, {
+                discard: true,
+              });
+              yield* Fiber.interrupt(fiber);
+              const next = person("declined");
+              const outcome = yield* make(wren.threadId, deals, next.ask).pipe(
+                Effect.mapError((error) => `after ${steps} steps: ${error.message}`),
+              );
+              assert.isFalse(outcome.made);
+              assert.equal(next.shown.length, 1);
+              return reading.shown.length === 1;
+            }),
+        );
+        // The sweep runs past the moment the card goes up.
+        assert.isFalse(reachedTheCard[0]);
+        assert.isTrue(reachedTheCard.at(-1));
       }),
     ),
   );
@@ -845,6 +934,29 @@ describe("make_assistant", () => {
     ),
   );
 
+  it.effect("keeps a name as it was shown: blanks and private use dropped, well formed", () =>
+    withWren(({ wren }) =>
+      Effect.gen(function* () {
+        const yes = person("accepted");
+        yield* make(
+          wren.threadId,
+          {
+            ...deals,
+            name: "Deal\uE000 Watch\u2800\uD800",
+            job: "Look\u3164 at\uFFA0 deals.\u{F0000}",
+          },
+          yes.ask,
+        );
+        const lines = yes.shown[0]!.message.split("\n");
+        assert.include(lines, "Name: “Deal Watch\uFFFD”");
+        assert.include(lines, "Job: “Look at deals.”");
+        const [made] = yield* others(wren.id);
+        assert.equal(made!.name, "Deal Watch\uFFFD");
+        assert.include(identityOf(made!.folder), "## Job\nLook at deals.\n");
+      }),
+    ),
+  );
+
   it.effect("takes the new assistant away when its second schedule can't be made", () =>
     withWren(({ wren, failCreate, schedulesSeen, made: schedulesMade, home }) =>
       Effect.gen(function* () {
@@ -886,6 +998,50 @@ describe("make_assistant", () => {
           ["Deal Watch"],
         );
         assert.deepEqual(schedulesSeen, ["create 1 paused"]);
+      }),
+    ),
+  );
+
+  const thrice = {
+    ...deals,
+    schedules: [
+      deals.schedules![0]!,
+      { when: WEEKDAYS, instruction: "Look again." },
+      { when: WEEKDAYS, instruction: "Look once more." },
+    ],
+  };
+
+  it.effect("leaves nothing on when switching on its second schedule fails", () =>
+    withWren(({ wren, failResume, schedulesSeen, on }) =>
+      Effect.gen(function* () {
+        failResume.at = 2;
+        const error = yield* Effect.flip(make(wren.threadId, thrice, person("accepted").ask));
+        assert.equal(error.message, "Its trigger could not be saved. Nothing was kept.");
+        assert.deepEqual(schedulesSeen, [
+          "create 1 paused",
+          "create 2 paused",
+          "create 3 paused",
+          "resume 1",
+          "resume 2 failed",
+          "pause 1",
+          "remove all",
+        ]);
+        assert.equal(on.size, 0);
+        assert.deepEqual(yield* others(wren.id), []);
+      }),
+    ),
+  );
+
+  it.effect("leaves nothing on when that fails and taking the assistant away fails too", () =>
+    withWren(({ wren, failResume, refuse, made: schedulesMade, on }) =>
+      Effect.gen(function* () {
+        failResume.at = 2;
+        refuse.archive = true;
+        const error = yield* Effect.flip(make(wren.threadId, thrice, person("accepted").ask));
+        assert.include(error.message, "An assistant named “Deal Watch” was left behind");
+        // Left behind with all three schedules, none of them on.
+        assert.equal(schedulesMade.size, 3);
+        assert.equal(on.size, 0);
       }),
     ),
   );
@@ -1084,7 +1240,7 @@ describe("the approval", () => {
       lines,
       "Of the servers Patchy adds, it uses: github and Patchy (your company's tools).",
     );
-    const first = "Monday, 30 November 2026 at 10:00 (UTC)";
+    const first = "Monday, 30 November 2026 at 10:00 (UTC, UTC+00:00)";
     assert.deepEqual(
       lines.filter((line) => line.startsWith("Schedule")),
       [

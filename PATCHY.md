@@ -393,14 +393,16 @@ It has no screens yet; a client drives it over the calls below.
   skills: the person's own agent's skills are left as for an assistant made through the RPC.
 - **Checked before asking, and again when acting** (`AssistantProposal.ts`), with a plain reason the
   agent relays: at most 12 assistants in all (archived ones count), 5 schedules each, only
-  `fixed_time` or `once`, a once time that exists and is still ahead, the name as `createAssistant`
-  takes it, every server named must be one Patchy adds (an unknown one is refused, never dropped),
+  `fixed_time` or `once`, a once time that exists, is on the minute and is still ahead, the name as
+  `createAssistant` takes it with at least one letter or digit, every server named must be one Patchy adds (an unknown one is refused, never dropped),
   and each text short enough to read (job 400 characters, never 300, stays quiet 200, each
-  instruction 500). Every text is kept as one paragraph: whitespace collapsed, line breaks and
-  characters a screen doesn't draw (controls, format, direction and zero-width marks) dropped before
+  instruction 500). Every text is made well formed and kept as one paragraph: whitespace collapsed,
+  line breaks, characters a screen doesn't draw (controls, format, direction and zero-width marks)
+  and characters that draw as a blank (the Braille blank, Hangul fillers, private use) dropped before
   anything is shown or kept. The second check runs inside the assistants' lifecycle lock.
 - **One proposal at a time.** While one waits for the person's answer, another in the same
-  conversation is refused with why.
+  conversation is refused with why. The claim is taken without interruption and given back on every
+  way out, an interrupted call included.
 - **Nothing is made without the person's yes.** It asks through the base's own approval for a
   built-in tool (`McpClientInput.askApproval`, an MCP elicitation the agent's adapter shows as an
   approval card in the conversation), and only where the adapter shows the base's own requests with
@@ -411,7 +413,7 @@ It has no screens yet; a client drives it over the calls below.
   value quoted after its fixed label, so none can pass for one; the agent, model and mode it will run
   in ("Supervised: it asks before commands and file changes"); which of the servers Patchy adds it
   uses, then a fixed line that the person's own agent settings still apply; each schedule's days and
-  time and its first run as a full date and time with the zone; and last, a reference unique to that
+  time and its first run as a full date and time with the zone and its UTC offset; and last, a reference unique to that
   asking, so no two cards read the same and one answer can't approve two. A card past 8,000
   characters is refused, far inside what the web client shows whole (100,000).
 - **What is made is what was shown** (`AssistantMaker.ts`). A client that answers by calling again
@@ -420,9 +422,10 @@ It has no screens yet; a client drives it over the calls below.
   asking and acting: a restart drops a question in flight. On a yes: an assistant that is never the
   default, its `IDENTITY.md` written from the job, never and quiet lines under fixed headings, a reach
   row for every server Patchy adds (on only where switched on), its conversation on the card's agent,
-  model and mode, then its schedules, made paused and switched on only once all exist, each checked
-  to start when the card said. If any part fails, what was made is removed; if that fails too, the
-  answer says an assistant by that name was left behind (its schedules paused) and to delete it. One
+  model and mode, then its schedules, made paused and switched on only once all exist, in one step
+  nothing interrupts, each checked to start when the card said; if one can't be, those already on
+  are paused again. If any part fails, what was made is removed; if that fails too, the answer says
+  an assistant by that name was left behind (its schedules paused) and to delete it. One
   approval covers the schedules; to ask for them apart, the comment where they are made says how.
 
 The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
@@ -917,7 +920,13 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - A provider-native child that shares the default assistant's session may be offered
   `make_assistant` (unverified).
 - Its approval is the base's generic approval row ("App access approval") with the proposal as text
-  until a screen draws it. Times are in this computer's time zone.
+  until a screen draws it. That row is a short scroll box, so Approve can be pressed before the
+  reader reaches the bottom of a long card: the app's own approval card must show the whole
+  proposal before its button. Times are in this computer's time zone.
+- A process that stops while a new assistant's schedules are being switched on can leave some of
+  them on and the rest paused; each is one the person approved.
+- Look-alike letters and look-alike quotation marks in a proposal are shown as they are. Every label
+  still starts its own line and no value can, and each value sits between curly quotes.
 - A new assistant has no skills of its own, so its schedules follow an instruction.
 - A once schedule whose time passed while the machine slept with Patchy open runs late on waking: the
   base's scheduler fires it before anything of ours can look. Closing Patchy is handled.

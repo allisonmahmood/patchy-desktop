@@ -2,7 +2,12 @@
 // checked and frozen with the agent, modes and first runs it will have, shown to the person through
 // `ask` (the base's own approval, PatchyMakeAssistantTool.ts), and made only on their yes, from that
 // same plan. One proposal waits per conversation; nothing of it outlives the call.
-import { type Assistant, PatchyAssistantError, ThreadId } from "@patchy-desktop/contracts";
+import {
+  type Assistant,
+  type AssistantSchedule,
+  PatchyAssistantError,
+  ThreadId,
+} from "@patchy-desktop/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Random from "effect/Random";
@@ -59,12 +64,12 @@ const invalid = (message: string) => new PatchyAssistantError({ reason: "invalid
 /** Conversations with a proposal waiting for the person's answer. */
 const waiting = new Set<string>();
 
-/** Claims the conversation's one waiting proposal; false while another holds it. */
+/** Claims the conversation's one waiting proposal, refused while another holds it. */
 const claim = (threadId: string) =>
-  Effect.sync(() => {
-    if (waiting.has(threadId)) return false;
+  Effect.suspend(() => {
+    if (waiting.has(threadId)) return Effect.fail(invalid(ONE_AT_A_TIME));
     waiting.add(threadId);
-    return true;
+    return Effect.void;
   });
 
 const REFERENCE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -97,13 +102,12 @@ export const makeFromProposal = Effect.fn("AssistantMaker.makeFromProposal")(fun
   if (!isDefaultConversation(input.threadId)) return yield* invalid(NOT_HERE);
   const normalized = normalizeProposal(input.proposal);
   if ("refused" in normalized) return yield* invalid(normalized.refused);
-  if (!(yield* claim(input.threadId))) return yield* invalid(ONE_AT_A_TIME);
-  return yield* propose(
-    input.threadId,
-    normalized.ok,
-    input.ask,
-    input.timeZone ?? localTimeZone(),
-  ).pipe(Effect.ensuring(Effect.sync(() => waiting.delete(input.threadId))));
+  // One resource: claimed without interruption, and given back on every way out.
+  return yield* Effect.acquireUseRelease(
+    claim(input.threadId),
+    () => propose(input.threadId, normalized.ok, input.ask, input.timeZone ?? localTimeZone()),
+    () => Effect.sync(() => waiting.delete(input.threadId)),
+  );
 });
 
 const propose = Effect.fn("AssistantMaker.propose")(function* (
@@ -195,13 +199,42 @@ const scheduled = Effect.fn("AssistantMaker.scheduled")(function* (
       enabled: false,
     }),
   );
-  for (const [index, schedule] of paused.entries()) {
-    const on = yield* schedules.resume(schedule.id);
-    const expected = plan.firstRuns[index]!;
-    if (on.nextRunAt === null || Date.parse(on.nextRunAt) !== expected) {
-      return yield* invalid(
-        `Schedule ${index + 1} would first run ${on.nextRunAt === null ? "never" : describeMoment(Date.parse(on.nextRunAt), timeZone)}, not ${describeMoment(expected, timeZone)} as the approval showed.`,
-      );
-    }
-  }
+  yield* switchOn(schedules, paused, plan, timeZone);
 });
+
+/**
+ * Switches the paused schedules on as one step nothing interrupts. If one can't be, or would start
+ * other than shown, those already on are paused again. A process that stops in the middle can
+ * still leave some on and the rest paused: each one the person approved.
+ */
+const switchOn = (
+  schedules: AssistantSchedules.AssistantSchedules["Service"],
+  paused: ReadonlyArray<AssistantSchedule>,
+  plan: Plan,
+  timeZone: string,
+) =>
+  Effect.suspend(() => {
+    const on: Array<string> = [];
+    return Effect.forEach(
+      paused,
+      (schedule, index) =>
+        schedules.resume(schedule.id).pipe(
+          Effect.tap(() => Effect.sync(() => on.push(schedule.id))),
+          Effect.flatMap((resumed) => {
+            const expected = plan.firstRuns[index]!;
+            return resumed.nextRunAt !== null && Date.parse(resumed.nextRunAt) === expected
+              ? Effect.void
+              : Effect.fail(
+                  invalid(
+                    `Schedule ${index + 1} would first run ${resumed.nextRunAt === null ? "never" : describeMoment(Date.parse(resumed.nextRunAt), timeZone)}, not ${describeMoment(expected, timeZone)} as the approval showed.`,
+                  ),
+                );
+          }),
+        ),
+      { discard: true },
+    ).pipe(
+      Effect.tapError(() =>
+        Effect.forEach(on, (id) => schedules.pause(id).pipe(Effect.ignore), { discard: true }),
+      ),
+    );
+  }).pipe(Effect.uninterruptible);

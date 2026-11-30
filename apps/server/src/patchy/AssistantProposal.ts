@@ -66,7 +66,8 @@ export const MakeAssistantInput = Schema.Struct({
           ),
           runAt: Schema.optionalKey(
             Schema.String.annotate({
-              description: "once: an ISO date and time with an offset, in the future.",
+              description:
+                "once: an ISO date and time to the minute, with an offset, in the future.",
             }),
           ),
         }),
@@ -134,17 +135,22 @@ const decodeWhen = Schema.decodeUnknownOption(AssistantScheduleWhen);
  * zero-width and other default-ignorable characters.
  */
 const UNDRAWN = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Drawn as a blank or as nothing, outside that set: the Braille blank, Hangul fillers, private use. */
+const BLANK = /[\u2800\u115F\u1160\u3164\uFFA0\p{Co}]/gu;
 
 /**
- * Text as one paragraph a person can read whole: every run of whitespace is one space, characters
- * a screen doesn't draw are dropped, and curly double quotes, which mark where each value starts
- * and ends on the card, become straight ones. What is kept is what is shown.
+ * Text as one paragraph a person can read whole: well formed (a lone surrogate becomes U+FFFD, as
+ * the UTF-8 file would keep it), every run of whitespace one space, characters a screen doesn't draw
+ * or draws as a blank dropped, and curly double quotes, which mark where each value starts and ends
+ * on the card, made straight. What is kept is what is shown.
  */
 export const asParagraph = (text: string) =>
   text
+    .toWellFormed()
     .replaceAll(/[“”]/g, '"')
     .replaceAll(/\s+/gu, " ")
     .replaceAll(UNDRAWN, "")
+    .replaceAll(BLANK, "")
     .replaceAll(/ {2,}/g, " ")
     .trim();
 
@@ -158,13 +164,19 @@ const textField = (label: string, value: string, max: number): Checked<string> =
 };
 
 const ISO_PARTS =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+/** Whether an ISO time is on the minute: no seconds but :00, and no fraction. */
+const isOnTheMinute = (iso: string) => {
+  const parts = ISO_PARTS.exec(iso);
+  return parts !== null && (parts[6] === undefined || parts[6] === "00") && parts[7] === undefined;
+};
 
 /** Whether an ISO time names a real moment: a month that exists, a day in it, an hour before 24. */
 const isRealTime = (iso: string) => {
   const parts = ISO_PARTS.exec(iso);
   if (parts === null) return false;
-  const [year, month, day, hour, minute, second, offsetHours, offsetMinutes] = parts
+  const [year, month, day, hour, minute, second, , offsetHours, offsetMinutes] = parts
     .slice(1)
     .map((part) => (part === undefined ? 0 : Number(part)));
   const leap = year! % 4 === 0 && (year! % 100 !== 0 || year! % 400 === 0);
@@ -210,6 +222,14 @@ const normalizeSchedule = (
         },
   );
   if (
+    Option.isSome(decoded) &&
+    decoded.value.type === "once" &&
+    isRealTime(decoded.value.runAt) &&
+    !isOnTheMinute(decoded.value.runAt)
+  ) {
+    return { refused: `${which} is to the minute: leave out its seconds.` };
+  }
+  if (
     Option.isNone(decoded) ||
     (decoded.value.type === "once" && !isRealTime(decoded.value.runAt))
   ) {
@@ -249,6 +269,9 @@ export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> 
   const name = decodeName(asParagraph(input.name));
   if (Option.isNone(name)) {
     return { refused: "The name is 1 to 60 characters on one line." };
+  }
+  if (!/[\p{L}\p{N}]/u.test(name.value)) {
+    return { refused: "The name needs at least one letter or digit." };
   }
   const job = textField("The job", input.job, JOB_MAX);
   if ("refused" in job) return job;
@@ -354,7 +377,11 @@ const listed = (items: ReadonlyArray<string>) =>
     ? (items[0] ?? "")
     : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
-/** A moment as a full local date and time with its zone, e.g. Tuesday, 1 December 2026 at 08:30. */
+/**
+ * A moment as a full local date and time with its zone and UTC offset, e.g. Tuesday, 1 December
+ * 2026 at 08:30 (Europe/Prague, UTC+01:00). The offset tells apart the two 02:30s of the night the
+ * clocks go back.
+ */
 export function describeMoment(epochMs: number, timeZone: string): string {
   const at = new Intl.DateTimeFormat("en-GB", {
     timeZone,
@@ -366,7 +393,11 @@ export function describeMoment(epochMs: number, timeZone: string): string {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(epochMs);
-  return `${at} (${timeZone})`;
+  const offset = new Intl.DateTimeFormat("en-GB", { timeZone, timeZoneName: "longOffset" })
+    .formatToParts(epochMs)
+    .find((part) => part.type === "timeZoneName")?.value;
+  const utc = offset === undefined || offset === "GMT" ? "UTC+00:00" : offset.replace("GMT", "UTC");
+  return `${at} (${timeZone}, ${utc})`;
 }
 
 /** How often a schedule runs, in words; a once schedule's moment is its first run. */
