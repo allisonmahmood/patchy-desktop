@@ -88,7 +88,7 @@ export function formatResult(
   return [
     `${result.files} test files ran (log: ${log}).`,
     ...(passedAlone.length > 0
-      ? [`Failed in the full run, passed run again alone (load): ${passedAlone.join(", ")}`]
+      ? [`Failed at first, passed when run again alone (load): ${passedAlone.join(", ")}`]
       : []),
     ...(result.knownFailing.length > 0
       ? [`Known failures, which also fail before renaming: ${result.knownFailing.join(", ")}`]
