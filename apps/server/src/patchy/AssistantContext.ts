@@ -417,15 +417,11 @@ const personName = (name: string) =>
  * A turn's header, well under 100 tokens: the local date and time, and what started the turn. Each
  * file that changed since the conversation's instructions were written adds one line, once.
  */
-export function renderTurnHeader(input: {
-  readonly now: Date;
-  readonly timeZone: string;
-  readonly trigger: TurnTrigger | undefined;
-  readonly changed?: ReadonlyArray<{ readonly file: string; readonly path: string }>;
-}): string {
+/** A moment as the person reads it: "Sunday 29 November 2026, 17:04". */
+const localMoment = (moment: Date, timeZone: string) => {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-GB", {
-      timeZone: input.timeZone,
+      timeZone,
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -434,10 +430,21 @@ export function renderTurnHeader(input: {
       minute: "2-digit",
       hourCycle: "h23",
     })
-      .formatToParts(input.now)
+      .formatToParts(moment)
       .map((part) => [part.type, part.value]),
   );
-  const now = `${parts.weekday} ${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} (${input.timeZone})`;
+  return `${parts.weekday} ${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute}`;
+};
+
+export function renderTurnHeader(input: {
+  readonly now: Date;
+  readonly timeZone: string;
+  readonly trigger: TurnTrigger | undefined;
+  readonly changed?: ReadonlyArray<{ readonly file: string; readonly path: string }>;
+  /** The turn starts a fresh session: idle since `idleSince` (ISO), or as the person asked. */
+  readonly fresh?: { readonly reason: "idle" | "asked"; readonly idleSince: string | null };
+}): string {
+  const now = `${localMoment(input.now, input.timeZone)} (${input.timeZone})`;
   const name =
     input.trigger?.kind === "person" && input.trigger.name !== null
       ? personName(input.trigger.name)
@@ -448,8 +455,20 @@ export function renderTurnHeader(input: {
       : input.trigger.kind === "schedule"
         ? " From: a schedule, not the person typing."
         : ` From: ${name || "the person"}, in this chat.`;
+  const fresh = input.fresh;
+  const why =
+    fresh === undefined
+      ? undefined
+      : fresh.reason === "idle" && fresh.idleSince !== null
+        ? `this conversation sat idle since ${localMoment(new Date(fresh.idleSince), input.timeZone)}`
+        : "the person asked to start fresh";
   return [
     `[Now: ${now}.${from}]`,
+    ...(why === undefined
+      ? []
+      : [
+          `[A fresh session: ${why}, so its earlier messages aren't with you. For what came before, rely on ${MEMORY_FILE}, not on recall.]`,
+        ]),
     ...(input.changed ?? []).map(
       ({ file, path }) =>
         `[Before you answer, read ${path} again: ${file} changed since your instructions were written, and what it says now applies. If you just made this change yourself, there is nothing to do.]`,

@@ -139,6 +139,34 @@ const migrations = [
       yield* sql`PRAGMA user_version = 3`;
     }),
   ],
+  [
+    4,
+    "FreshStarts",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // A message after the conversation sat idle this long starts a fresh session; null never.
+      // 18 hours for every assistant, the ones already made included.
+      yield* sql`ALTER TABLE assistants ADD COLUMN idle_reset_minutes INTEGER DEFAULT 1080`;
+      // The person asked to start fresh; their next message does, and its run clears this.
+      yield* sql`ALTER TABLE assistants ADD COLUMN fresh_start_armed_at TEXT`;
+      // Each fresh start of a conversation, keyed by the message it starts with: recorded when the
+      // message is taken in, and given its run when that run starts (a refused send never is).
+      yield* sql`
+        CREATE TABLE assistant_resets (
+          message_id TEXT PRIMARY KEY NOT NULL,
+          assistant_id TEXT NOT NULL REFERENCES assistants (id) ON DELETE CASCADE,
+          thread_id TEXT NOT NULL,
+          reason TEXT NOT NULL CHECK (reason IN ('idle', 'asked')),
+          idle_since TEXT,
+          sent_at TEXT NOT NULL,
+          run_id TEXT,
+          started_at TEXT
+        )
+      `;
+      yield* sql`CREATE INDEX assistant_resets_by_assistant ON assistant_resets (assistant_id, started_at)`;
+      yield* sql`PRAGMA user_version = 4`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

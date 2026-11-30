@@ -211,6 +211,11 @@ export const patchyRpcHandlers = {
   ),
   [M.getAssistantReach]: use((a, input: AssistantRefInput) => a.getReach(input.id)),
   [M.setAssistantReach]: use((a, input: SetAssistantReachInput) => a.setReach(input)),
+  [M.startAssistantFresh]: use((a, input: AssistantRefInput) => a.startFresh(input.id)),
+  [M.cancelAssistantFreshStart]: use((a, input: AssistantRefInput) => a.cancelFreshStart(input.id)),
+  [M.listAssistantResets]: use((a, input: AssistantRefInput) =>
+    Effect.map(a.listResets(input.id), (resets) => ({ resets })),
+  ),
   [M.listAssistantSchedules]: useSchedules((s, input: { readonly assistantId: string }) =>
     s.list(input.assistantId),
   ),

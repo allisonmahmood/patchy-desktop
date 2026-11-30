@@ -222,6 +222,10 @@ export const reportForThread = (
 export interface AssistantPrompt {
   readonly threadId: string;
   readonly runId: string;
+  /** The message the run answers. */
+  readonly messageId: string | undefined;
+  /** The run starts a fresh session, without the conversation's earlier messages. */
+  readonly fresh: boolean;
   readonly driver: string;
   readonly message: { readonly createdBy: string; readonly scheduledTaskId?: string | undefined };
   readonly text: string;
@@ -240,11 +244,56 @@ export function setPromptHook(hook: typeof promptHook): void {
  * its instructions.
  */
 export const assistantPrompt = (
-  run: { readonly id: string; readonly threadId: string },
+  run: {
+    readonly id: string;
+    readonly threadId: string;
+    readonly userMessageId?: string | undefined;
+    readonly freshContext?: boolean | undefined;
+  },
   session: { readonly driver: string },
   message: AssistantPrompt["message"],
   text: string,
 ): Effect.Effect<string> =>
   promptHook === undefined || assistantForThread(run.threadId) === undefined
     ? Effect.succeed(text)
-    : promptHook({ threadId: run.threadId, runId: run.id, driver: session.driver, message, text });
+    : promptHook({
+        threadId: run.threadId,
+        runId: run.id,
+        messageId: run.userMessageId,
+        fresh: run.freshContext === true,
+        driver: session.driver,
+        message,
+        text,
+      });
+
+/** A message a person sends, as the base takes it in, before it is dispatched. */
+export interface AssistantMessage {
+  readonly threadId: string;
+  readonly messageId: string;
+  readonly text: string;
+  readonly createdBy?: string | undefined;
+  readonly scheduledTaskId?: string | undefined;
+  readonly freshContext?: boolean | undefined;
+  readonly dispatchMode: { readonly type: string };
+}
+
+let intakeHook: ((message: AssistantMessage) => Effect.Effect<boolean>) | undefined;
+
+/** Registered by the assistants service: whether a message starts its turn fresh, recorded if so. */
+export function setIntakeHook(hook: typeof intakeHook): void {
+  intakeHook = hook;
+}
+
+/**
+ * A person's message to an assistant's conversation (not a run thread), starting a fresh session in
+ * the same conversation when the assistants service says so; any other message as it is. Hook:
+ * ThreadMessageIntake.dispatchCommand, for each message a client sends.
+ */
+export const assistantIntake = <C extends AssistantMessage>(command: C): Effect.Effect<C> =>
+  intakeHook === undefined ||
+  byThread.get(command.threadId) === undefined ||
+  runThreadFor(command.threadId) !== undefined
+    ? Effect.succeed(command)
+    : Effect.map(intakeHook(command), (fresh) =>
+        fresh && command.freshContext !== true ? { ...command, freshContext: true } : command,
+      );

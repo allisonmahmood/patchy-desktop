@@ -21,6 +21,9 @@ export const PATCHY_ASSISTANT_WS_METHODS = {
   listAssistantSkills: "patchy.listAssistantSkills",
   getAssistantReach: "patchy.getAssistantReach",
   setAssistantReach: "patchy.setAssistantReach",
+  startAssistantFresh: "patchy.startAssistantFresh",
+  cancelAssistantFreshStart: "patchy.cancelAssistantFreshStart",
+  listAssistantResets: "patchy.listAssistantResets",
 } as const;
 
 /** Immutable, and the name of the assistant's folder. Never a name or a handle. */
@@ -39,6 +42,11 @@ export const AssistantName = TrimmedNonEmptyString.check(
 /** Whatever the UI shows as the assistant's picture: an emoji, a colour, an asset key. */
 export const AssistantAvatar = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
 
+/** How long its conversation may sit idle before a message starts fresh: 1 minute to 30 days. */
+export const AssistantIdleResetMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 60 }),
+);
+
 export const Assistant = Schema.Struct({
   id: AssistantId,
   name: Schema.String,
@@ -56,6 +64,13 @@ export const Assistant = Schema.Struct({
   archivedAt: Schema.NullOr(Schema.String),
   /** Why its folder or conversation couldn't be repaired, in a few plain words; null when fine. */
   problem: Schema.NullOr(Schema.String),
+  /**
+   * A message the person sends after the conversation sat idle this long starts a fresh session in
+   * the same conversation; null never does.
+   */
+  idleResetMinutes: Schema.NullOr(Schema.Int),
+  /** The person asked to start fresh: their next message does (`startAssistantFresh`). */
+  freshStartArmed: Schema.Boolean,
 });
 export type Assistant = typeof Assistant.Type;
 
@@ -69,11 +84,12 @@ export const CreateAssistantInput = Schema.Struct({
 });
 export type CreateAssistantInput = typeof CreateAssistantInput.Type;
 
-/** Renames, or changes the picture; null clears it. */
+/** Renames, changes the picture (null clears it), or the idle limit (null: never start fresh). */
 export const UpdateAssistantInput = Schema.Struct({
   id: AssistantId,
   name: Schema.optionalKey(AssistantName),
   avatar: Schema.optionalKey(Schema.NullOr(AssistantAvatar)),
+  idleResetMinutes: Schema.optionalKey(Schema.NullOr(AssistantIdleResetMinutes)),
 });
 export type UpdateAssistantInput = typeof UpdateAssistantInput.Type;
 
@@ -140,6 +156,25 @@ export const SetAssistantReachInput = Schema.Struct({
 });
 export type SetAssistantReachInput = typeof SetAssistantReachInput.Type;
 
+/**
+ * A point where the conversation started a fresh session: before the message `messageId`, the first
+ * of run `runId`. `idle`: it had sat idle since `idleSince` past the assistant's limit; `asked`: the
+ * person asked (`startAssistantFresh`, or the composer's own fresh start).
+ */
+export const AssistantReset = Schema.Struct({
+  messageId: Schema.String,
+  runId: Schema.String,
+  reason: Schema.Literals(["idle", "asked"]),
+  /** When the fresh run started. */
+  at: Schema.String,
+  idleSince: Schema.NullOr(Schema.String),
+});
+export type AssistantReset = typeof AssistantReset.Type;
+
+/** Oldest first. */
+export const AssistantResetList = Schema.Struct({ resets: Schema.Array(AssistantReset) });
+export type AssistantResetList = typeof AssistantResetList.Type;
+
 export const AssistantList = Schema.Struct({
   /** The default first, then by creation; archived ones included, with `archivedAt` set. */
   assistants: Schema.Array(Assistant),
@@ -198,6 +233,17 @@ export const PATCHY_ASSISTANT_RPCS = [
   Rpc.make(M.setAssistantReach, {
     payload: SetAssistantReachInput,
     success: AssistantReach,
+    error: errors,
+  }),
+  Rpc.make(M.startAssistantFresh, { payload: AssistantRef, success: Assistant, error: errors }),
+  Rpc.make(M.cancelAssistantFreshStart, {
+    payload: AssistantRef,
+    success: Assistant,
+    error: errors,
+  }),
+  Rpc.make(M.listAssistantResets, {
+    payload: AssistantRef,
+    success: AssistantResetList,
     error: errors,
   }),
 ] as const;

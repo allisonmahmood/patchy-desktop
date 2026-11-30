@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import {
   DEFAULT_SERVER_SETTINGS,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadShell,
   type PatchyAssistantError,
   ProjectId,
   ProviderInstanceId,
@@ -23,6 +24,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -31,6 +33,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
 
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -47,11 +50,15 @@ import {
   SKILLS_SHOWN,
 } from "./AssistantContext.ts";
 import {
+  type AssistantMessage,
   assistantForThread,
+  assistantIntake,
   assistantPrompt,
   clearAssistants,
+  clearRunThreads,
   overridesForReach,
   setAssistants,
+  setRunThreads,
 } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
@@ -204,8 +211,31 @@ const makeWorld = Effect.gen(function* () {
 
   // Each run's status, as the orchestration records it.
   const runs = new Map<string, string>();
+  // What the base's thread shell says of a conversation's activity, by thread.
+  const shells = new Map<string, Partial<OrchestrationV2ThreadShell>>();
   const projections = {
     findThread: (id: ThreadId) => Effect.succeed(threads.get(id) ?? null),
+    getThreadShell: (id: ThreadId) => {
+      const shell = shells.get(id);
+      return Effect.succeed(
+        shell === undefined
+          ? null
+          : {
+              latestRunId: null,
+              status: "idle",
+              activityRunStatus: null,
+              pendingRuntimeRequest: null,
+              pendingBackgroundTasks: [],
+              latestUserMessageAt: null,
+              latestRunRequestedAt: null,
+              latestRunStartedAt: null,
+              latestRunCompletedAt: null,
+              archivedAt: null,
+              deletedAt: null,
+              ...shell,
+            },
+      );
+    },
     getThreadRecords: (_threadId: ThreadId, _fields: unknown, filter: { runIds: string[] }) =>
       Effect.succeed({
         runs: filter.runIds.flatMap((id, ordinal) => {
@@ -244,6 +274,7 @@ const makeWorld = Effect.gen(function* () {
   return {
     home,
     threads,
+    shells,
     projects,
     settingsRef,
     failLaunch,
@@ -936,6 +967,236 @@ describe("files", () => {
         yield* assistants.remove(scout.id);
         assert.isFalse(NodeFS.existsSync(scout.folder));
         assert.equal(read(NodePath.join(outside, "secret")), "do not touch");
+      }),
+    ),
+  );
+});
+
+describe("starting fresh", () => {
+  const T0 = Date.parse("2026-11-29T08:00:00.000Z");
+  const MINUTE = 60_000;
+  const LIMIT = 18 * 60 * MINUTE;
+  let messages = 0;
+  /** A person's message to a thread, as the base takes it in; true when it starts fresh. */
+  const send = (threadId: string, input: { text?: string; scheduledTaskId?: string } = {}) =>
+    Effect.map(
+      assistantIntake<AssistantMessage>({
+        threadId,
+        messageId: `message-${(messages += 1)}`,
+        text: input.text ?? "hello",
+        createdBy: "user",
+        dispatchMode: { type: "start_immediately" },
+        ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
+      }),
+      (command) => ({ fresh: command.freshContext === true, messageId: command.messageId }),
+    );
+  /** The run of a message the base started; `fresh` as the base recorded it. */
+  const run = (threadId: string, messageId: string, fresh: boolean, runId = `run-${messageId}`) =>
+    assistantPrompt(
+      { id: runId, threadId, userMessageId: messageId, freshContext: fresh },
+      { driver: "claudeAgent" },
+      { createdBy: "user" },
+      "hello",
+    );
+  /** The conversation finished a run at `T0` and has been quiet since. */
+  const quietSinceT0 = (world: World, threadId: string, shell = {}) =>
+    world.shells.set(threadId, {
+      latestRunId: "run-earlier" as never,
+      status: "completed",
+      latestRunCompletedAt: DateTime.makeUnsafe(T0),
+      latestUserMessageAt: DateTime.makeUnsafe(T0 - MINUTE),
+      ...shell,
+    });
+
+  it.effect("after 18 idle hours by default, not a minute before, with the header saying so", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const wren = yield* assistants.create({ name: "Wren" });
+        assert.equal(wren.idleResetMinutes, 18 * 60);
+        quietSinceT0(world, wren.threadId!);
+
+        yield* TestClock.setTime(T0 + LIMIT - MINUTE);
+        assert.isFalse((yield* send(wren.threadId!)).fresh);
+        yield* TestClock.setTime(T0 + LIMIT);
+        const sent = yield* send(wren.threadId!);
+        assert.isTrue(sent.fresh);
+        // Nothing is a reset point until its run starts.
+        assert.deepEqual(yield* assistants.listResets(wren.id), []);
+
+        const headed = yield* run(wren.threadId!, sent.messageId, true);
+        assert.match(
+          headed,
+          /\[A fresh session: this conversation sat idle since .+ 2026, \d\d:\d\d,/,
+        );
+        assert.include(headed, "rely on MEMORY.md, not on recall.]");
+        const [reset] = yield* assistants.listResets(wren.id);
+        assert.deepInclude(reset, {
+          messageId: sent.messageId,
+          runId: `run-${sent.messageId}`,
+          reason: "idle",
+          idleSince: "2026-11-29T08:00:00.000Z",
+        });
+        // The next turn of that session is an ordinary one.
+        assert.notInclude(yield* run(wren.threadId!, "message-next", false), "fresh session");
+      }),
+    ),
+  );
+
+  it.effect(
+    "never while an approval or question waits, a run goes or is queued, or work runs",
+    () =>
+      withAssistants((assistants, world) =>
+        Effect.gen(function* () {
+          const wren = yield* assistants.create({ name: "Wren" });
+          yield* assistants.startFresh(wren.id);
+          yield* TestClock.setTime(T0 + 3 * LIMIT);
+          const request = { id: "request-1", createdAt: DateTime.makeUnsafe(T0) };
+          for (const busy of [
+            { pendingRuntimeRequest: { ...request, kind: "approval" } },
+            { pendingRuntimeRequest: { ...request, kind: "user_input" } },
+            { status: "running", activityRunStatus: "running" },
+            { status: "waiting", activityRunStatus: "waiting" },
+            { status: "queued" },
+            { pendingBackgroundTasks: [{ taskId: "task-1", kind: "command" }] },
+          ]) {
+            quietSinceT0(world, wren.threadId!, busy);
+            assert.isFalse((yield* send(wren.threadId!)).fresh, JSON.stringify(busy));
+          }
+          // A command acts on the session as it is, and a new conversation has nothing to forget.
+          quietSinceT0(world, wren.threadId!);
+          assert.isFalse((yield* send(wren.threadId!, { text: "/compact" })).fresh);
+          world.shells.set(wren.threadId!, { latestRunId: null });
+          assert.isFalse((yield* send(wren.threadId!)).fresh);
+          // The ask waits for a message that can use it.
+          assert.isTrue((yield* assistants.get(wren.id)).freshStartArmed);
+        }),
+      ),
+  );
+
+  it.effect(
+    "on demand: the next message starts fresh and uses the ask up; cancel takes it back",
+    () =>
+      withAssistants((assistants, world) =>
+        Effect.gen(function* () {
+          const wren = yield* assistants.create({ name: "Wren" });
+          quietSinceT0(world, wren.threadId!);
+          yield* TestClock.setTime(T0 + MINUTE);
+
+          assert.isTrue((yield* assistants.startFresh(wren.id)).freshStartArmed);
+          assert.isFalse((yield* assistants.cancelFreshStart(wren.id)).freshStartArmed);
+          assert.isFalse((yield* send(wren.threadId!)).fresh);
+
+          yield* assistants.startFresh(wren.id);
+          const sent = yield* send(wren.threadId!);
+          assert.isTrue(sent.fresh);
+          // Asked until the run starts, so a send the base refused doesn't lose it.
+          assert.isTrue((yield* assistants.get(wren.id)).freshStartArmed);
+          const headed = yield* run(wren.threadId!, sent.messageId, true);
+          assert.include(headed, "[A fresh session: the person asked to start fresh, so");
+          assert.isFalse((yield* assistants.get(wren.id)).freshStartArmed);
+          assert.equal((yield* assistants.listResets(wren.id))[0]?.reason, "asked");
+
+          // The composer's own fresh start is the person asking too.
+          const own = yield* assistantIntake<AssistantMessage>({
+            threadId: wren.threadId!,
+            messageId: "message-own",
+            text: "hello",
+            createdBy: "user",
+            freshContext: true,
+            dispatchMode: { type: "start_immediately" },
+          });
+          assert.isTrue(own.freshContext);
+          yield* run(wren.threadId!, "message-own", true);
+          assert.deepEqual(
+            (yield* assistants.listResets(wren.id)).map((reset) => reset.reason),
+            ["asked", "asked"],
+          );
+        }),
+      ),
+  );
+
+  it.effect("follows each assistant's own limit, or none", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const wren = yield* assistants.create({ name: "Wren" });
+        const scout = yield* assistants.create({ name: "Scout" });
+        quietSinceT0(world, wren.threadId!);
+        quietSinceT0(world, scout.threadId!);
+        assert.equal(
+          (yield* assistants.update({ id: wren.id, idleResetMinutes: 5 })).idleResetMinutes,
+          5,
+        );
+        assert.isNull(
+          (yield* assistants.update({ id: scout.id, idleResetMinutes: null })).idleResetMinutes,
+        );
+        yield* TestClock.setTime(T0 + 4 * MINUTE);
+        assert.isFalse((yield* send(wren.threadId!)).fresh);
+        yield* TestClock.setTime(T0 + 5 * MINUTE);
+        assert.isTrue((yield* send(wren.threadId!)).fresh);
+        yield* TestClock.setTime(T0 + 30 * LIMIT);
+        assert.isFalse((yield* send(scout.threadId!)).fresh);
+      }),
+    ),
+  );
+
+  it.effect(
+    "lists reset points in the order their runs started, a retried send answered alike",
+    () =>
+      withAssistants((assistants, world) =>
+        Effect.gen(function* () {
+          const wren = yield* assistants.create({ name: "Wren" });
+          quietSinceT0(world, wren.threadId!);
+          yield* TestClock.setTime(T0 + LIMIT);
+          const first = yield* send(wren.threadId!);
+          yield* run(wren.threadId!, first.messageId, true);
+          // The same message sent again (a client's retry) gets the same answer, now busy or not.
+          quietSinceT0(world, wren.threadId!, { status: "running" });
+          const retried = yield* assistantIntake<AssistantMessage>({
+            threadId: wren.threadId!,
+            messageId: first.messageId,
+            text: "hello",
+            createdBy: "user",
+            dispatchMode: { type: "start_immediately" },
+          });
+          assert.isTrue(retried.freshContext);
+
+          quietSinceT0(world, wren.threadId!, {
+            latestRunCompletedAt: DateTime.makeUnsafe(T0 + LIMIT + MINUTE),
+          });
+          yield* TestClock.setTime(T0 + 2 * LIMIT + 2 * MINUTE);
+          yield* assistants.startFresh(wren.id);
+          const second = yield* send(wren.threadId!);
+          yield* run(wren.threadId!, second.messageId, true);
+          assert.deepEqual(
+            (yield* assistants.listResets(wren.id)).map((reset) => [reset.messageId, reset.reason]),
+            [
+              [first.messageId, "idle"],
+              [second.messageId, "asked"],
+            ],
+          );
+        }),
+      ),
+  );
+
+  it.effect("leaves scheduled runs alone: they neither start one nor get one", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const wren = yield* assistants.create({ name: "Wren" });
+        quietSinceT0(world, wren.threadId!);
+        quietSinceT0(world, "run-thread");
+        setRunThreads(Number.MAX_SAFE_INTEGER, [
+          { threadId: "run-thread", assistantId: wren.id, scheduleId: "s", instructions: "" },
+        ]);
+        yield* Effect.gen(function* () {
+          yield* TestClock.setTime(T0 + 3 * LIMIT);
+          // A schedule's message to the conversation, and anything sent to a run thread.
+          assert.isFalse((yield* send(wren.threadId!, { scheduledTaskId: "task-1" })).fresh);
+          assert.isFalse((yield* send("run-thread")).fresh);
+          // Each scheduled run is fresh already, and is no reset of the conversation.
+          const headed = yield* run("run-thread", "message-scheduled", true);
+          assert.notInclude(headed, "fresh session");
+          assert.deepEqual(yield* assistants.listResets(wren.id), []);
+        }).pipe(Effect.ensuring(Effect.sync(clearRunThreads)));
       }),
     ),
   );

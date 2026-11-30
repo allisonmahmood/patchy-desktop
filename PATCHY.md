@@ -298,6 +298,30 @@ It has no screens yet; a client drives it over the calls below.
   message a scheduled task sent says "From: a schedule"; an agent's message names no sender (the
   base's own note says who). A steer gets no header. The open patch joins `TurnTrigger` with its
   ticket.
+- **A fresh start after a gap, in the same conversation** (`AssistantFreshStart.ts`). Compaction
+  handles a long conversation; a message the person sends after it sat idle for the assistant's
+  limit (`idleResetMinutes`, 18 hours for every assistant unless changed, 1 minute to 30 days, or
+  null for never) starts its turn with a fresh session, through the base's own fresh start
+  (`freshContext`): the earlier messages stay in the conversation for the person and aren't sent to
+  the agent. Idle means no message, run start or run end on the thread. Never while an approval or
+  a question waits, a run is going or queued, or any background work runs (the base would refuse
+  it), nor for a command (`/…`) or a steer, nor on a conversation with no turn yet. Asked for
+  (`startAssistantFresh`), the person's next message that can start fresh does, whatever the gap;
+  the ask holds until that message's run starts, so a send the base refused doesn't lose it, and
+  `cancelAssistantFreshStart` takes it back. The composer's own fresh start counts as asked. The
+  decision is made as the base takes the message in (`assistantIntake`, hooked in
+  `ThreadMessageIntake.ts`) and recorded by the message's id, so a retried send gets the same
+  answer. The fresh turn's header adds one line: the session is fresh because the conversation sat
+  idle since a given time, or because the person asked, so rely on `MEMORY.md`, not on recall.
+  Identity, memory and skills are read again as at any session start. Each fresh start is a reset
+  point (`assistant_resets`) once its run starts: the message and run it precedes, when, and why.
+  The base already marks a fresh-context message in the conversation; drawing why is the client's.
+  Scheduled runs are fresh sessions of their own on their run threads: they never start one here and
+  are never a reset point. The fresh start is the orchestrator's, the same for every agent: a new
+  provider thread with no native session to resume and none of the earlier items handed over. Tried
+  on Claude and Codex: each fresh run went to a new provider thread (Claude wrote a new session file
+  without the earlier messages), and both answered from `IDENTITY.md` and `MEMORY.md` without
+  recalling what was said before; the other agents weren't tried.
 - **What it reaches** is `assistant_scopes`: on or off per server or skill name the base's tools
   layer knows (Patchy's is `patchy`). Servers known when the assistant is made keep their settings;
   a server added later is off for every assistant but the default, which follows settings. The
@@ -333,9 +357,14 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 
 - `patchy.listAssistants`, `patchy.getAssistant {id}`: `id`, `name`, `avatar`, `isDefault`,
   `threadId` (null only while it is being made or repaired), `folder`, `createdAt`, `archivedAt`,
-  `problem` (why a repair failed, in a few plain words; null when fine);
+  `problem` (why a repair failed, in a few plain words; null when fine), `idleResetMinutes` (null:
+  never) and `freshStartArmed`;
 - `patchy.createAssistant {name, avatar?, modelSelection?}`, `patchy.updateAssistant {id, name?,
-  avatar?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`, `patchy.deleteAssistant {id}`;
+  avatar?, idleResetMinutes?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`,
+  `patchy.deleteAssistant {id}`;
+- `patchy.startAssistantFresh {id}`, `patchy.cancelAssistantFreshStart {id}`: the assistant, with
+  `freshStartArmed`; `patchy.listAssistantResets {id}`: `{resets}`, oldest first, each with
+  `messageId`, `runId`, `reason` (`idle` or `asked`), `at` (when its run started) and `idleSince`;
 - `patchy.readAssistantFile {id, file}` (`IDENTITY.md` or `MEMORY.md`, never a path; at most
   256 KB): `{content, hash}`, the hash a SHA-256; `patchy.writeAssistantFile {id, file, content,
   expectedHash}` refuses with `stale_file` and the `currentHash` when the file changed since it was
@@ -465,7 +494,8 @@ own ledger (`assistants_migrations`) and its own service, `AssistantsDatabase`, 
 services use; the server opens it at startup, before anything that could use it. The first
 migration only sets `PRAGMA user_version = 1`; each later one ends by setting `user_version` to its
 own id, and tables arrive with the tickets that use them: the second adds `assistants` and
-`assistant_scopes`, the third `assistant_schedule_links` and `assistant_runs`. The base app's
+`assistant_scopes`, the third `assistant_schedule_links` and `assistant_runs`, the fourth each
+assistant's idle limit and fresh-start ask and `assistant_resets`. The base app's
 database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
@@ -722,6 +752,8 @@ Recent and fresh starts (stage 1C)
   keeps; its test harness keeps the week-long window its cases assume
 - `apps/web/src/components/Sidebar.tsx` settled conversations out of the plain list (the shell's
   hook, changed)
+- `apps/server/src/orchestration-v2/ThreadMessageIntake.ts` a client's message goes through
+  `assistantIntake`, which may start it fresh
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
@@ -796,6 +828,8 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - A file checked as plain and then swapped before it is opened, or a parent folder swapped under a
   check, isn't guarded against: the agent already has the person's own file access.
 - A deleted assistant's base project stays.
+- A fresh start the base can't make fails the send: after a fork of the assistant's conversation
+  was merged back and before a message applied it. The intake doesn't check for that.
 - Recent's "done" is the base's "quiet and nothing pending": a chat whose agent left a dev server
   running settles after the window like any other, and settling closes its terminals.
 - The base app's lint, knip and i18n gates are skipped for prototype code (commits use `--no-verify`);

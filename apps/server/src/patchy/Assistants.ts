@@ -8,6 +8,7 @@ import {
   type AssistantFile,
   type AssistantFileName,
   type AssistantReach,
+  type AssistantReset,
   type AssistantSkill,
   CommandId,
   type CreateAssistantInput,
@@ -69,7 +70,9 @@ import {
   triggerOf,
   wallClock,
 } from "./AssistantContext.ts";
+import { freshStartFor, type FreshStartReason } from "./AssistantFreshStart.ts";
 import {
+  type AssistantMessage,
   type AssistantPrompt,
   type AssistantScope,
   assistantForThread,
@@ -78,6 +81,7 @@ import {
   overridesForReach,
   runThreadFor,
   setAssistants,
+  setIntakeHook,
   setPromptHook,
 } from "./AssistantRegistry.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
@@ -94,6 +98,8 @@ const EDITABLE_MAX_BYTES = 256 * 1024;
  * session's system prompt); the others resend changed instructions themselves. Pi gets none yet.
  */
 const PINNED_INSTRUCTIONS = new Set(["claudeAgent"]);
+/** A new assistant's idle limit, 18 hours; migration 4 gave the same to those made before. */
+const DEFAULT_IDLE_RESET_MINUTES = 18 * 60;
 
 interface AssistantRow {
   readonly id: string;
@@ -107,6 +113,10 @@ interface AssistantRow {
   /** What of each file its conversation was last told about (AssistantContext's keys). */
   readonly announced_identity: string;
   readonly announced_memory: string;
+  /** Idle this long, a person's next message starts a fresh session; null never. */
+  readonly idle_reset_minutes: number | null;
+  /** When the person asked to start fresh; the run of their next message clears it. */
+  readonly fresh_start_armed_at: string | null;
 }
 
 const notFound = (id: string) =>
@@ -173,6 +183,13 @@ export class Assistants extends Context.Service<
     readonly setReach: (
       input: SetAssistantReachInput,
     ) => Effect.Effect<AssistantReach, PatchyAssistantError>;
+    /** The person's next message to its conversation starts a fresh session there. */
+    readonly startFresh: (id: string) => Effect.Effect<Assistant, PatchyAssistantError>;
+    readonly cancelFreshStart: (id: string) => Effect.Effect<Assistant, PatchyAssistantError>;
+    /** Where its conversation started fresh, oldest first: each run that did, and why. */
+    readonly listResets: (
+      id: string,
+    ) => Effect.Effect<ReadonlyArray<AssistantReset>, PatchyAssistantError>;
     /**
      * The start-up repair. It only creates: a row's missing folder, files, project or conversation,
      * a conversation the base archived behind the record's back restored, and one default when none
@@ -338,6 +355,8 @@ export const make = Effect.gen(function* () {
     createdAt: row.created_at,
     archivedAt: row.archived_at,
     problem: problems.get(row.id) ?? null,
+    idleResetMinutes: row.idle_reset_minutes,
+    freshStartArmed: row.fresh_start_armed_at !== null,
   });
 
   const now = Effect.map(DateTime.now, DateTime.formatIso);
@@ -673,6 +692,8 @@ export const make = Effect.gen(function* () {
           archived_at: null,
           announced_identity: "",
           announced_memory: "",
+          idle_reset_minutes: DEFAULT_IDLE_RESET_MINUTES,
+          fresh_start_armed_at: null,
         };
         // The servers known now stay as settings have them; one that appears later is the
         // record's to decide (overridesForReach).
@@ -681,8 +702,11 @@ export const make = Effect.gen(function* () {
           .withTransaction(
             Effect.gen(function* () {
               yield* sql`
-                INSERT INTO assistants (id, name, avatar, is_default, created_at)
-                VALUES (${row.id}, ${row.name}, ${row.avatar}, ${row.is_default}, ${row.created_at})
+                INSERT INTO assistants (id, name, avatar, is_default, created_at, idle_reset_minutes)
+                VALUES (
+                  ${row.id}, ${row.name}, ${row.avatar}, ${row.is_default}, ${row.created_at},
+                  ${row.idle_reset_minutes}
+                )
               `;
               for (const server of known.mcpServers) {
                 yield* sql`
@@ -726,9 +750,12 @@ export const make = Effect.gen(function* () {
     const row = yield* requireRow(input.id);
     const name = input.name ?? row.name;
     const avatar = input.avatar === undefined ? row.avatar : input.avatar;
-    yield* sql`UPDATE assistants SET name = ${name}, avatar = ${avatar} WHERE id = ${row.id}`.pipe(
-      Effect.mapError(dbFailed),
-    );
+    const idleResetMinutes =
+      input.idleResetMinutes === undefined ? row.idle_reset_minutes : input.idleResetMinutes;
+    yield* sql`
+      UPDATE assistants SET name = ${name}, avatar = ${avatar}, idle_reset_minutes = ${idleResetMinutes}
+      WHERE id = ${row.id}
+    `.pipe(Effect.mapError(dbFailed));
     if (name !== row.name) {
       yield* refreshContext({ ...row, name });
       // The conversation and its project carry the name too; a failure here only leaves an old title.
@@ -1070,6 +1097,122 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const setFreshStart = Effect.fn("Assistants.setFreshStart")(function* (
+    id: string,
+    armed: boolean,
+  ) {
+    const row = yield* requireRow(id);
+    const armedAt = armed ? (row.fresh_start_armed_at ?? (yield* now)) : null;
+    yield* sql`UPDATE assistants SET fresh_start_armed_at = ${armedAt} WHERE id = ${id}`.pipe(
+      Effect.mapError(dbFailed),
+    );
+    return yield* get(id);
+  });
+
+  const listResets = Effect.fn("Assistants.listResets")(function* (id: string) {
+    const row = yield* requireRow(id);
+    const found = yield* sql<{
+      readonly message_id: string;
+      readonly run_id: string;
+      readonly reason: FreshStartReason;
+      readonly started_at: string;
+      readonly idle_since: string | null;
+    }>`
+      SELECT message_id, run_id, reason, started_at, idle_since FROM assistant_resets
+      WHERE assistant_id = ${row.id} AND thread_id = ${row.thread_id} AND run_id IS NOT NULL
+      ORDER BY started_at, message_id
+    `.pipe(Effect.mapError(dbFailed));
+    return found.map((reset): AssistantReset => ({
+      messageId: reset.message_id,
+      runId: reset.run_id,
+      reason: reset.reason,
+      at: reset.started_at,
+      idleSince: reset.idle_since,
+    }));
+  });
+
+  /**
+   * As the base takes in a person's message to an assistant's conversation: whether its turn starts
+   * a fresh session (AssistantFreshStart.ts), recorded by the message's id when it does. A retried
+   * send gets the answer its first attempt got. Never fails: a message is never held up by this.
+   */
+  const freshIntake = Effect.fn("Assistants.freshIntake")(
+    function* (message: AssistantMessage) {
+      const registered = assistantForThread(message.threadId);
+      const row = registered === undefined ? undefined : yield* findRow(registered.id);
+      if (row === undefined || row.thread_id !== message.threadId) return false;
+      const recorded = yield* sql<{ readonly reason: string }>`
+        SELECT reason FROM assistant_resets WHERE message_id = ${message.messageId}
+      `;
+      if (recorded.length > 0) return true;
+      const thread = yield* projections.getThreadShell(ThreadId.make(message.threadId));
+      const fresh = freshStartFor({
+        message,
+        thread,
+        idleResetMinutes: row.idle_reset_minutes,
+        armed: row.fresh_start_armed_at !== null,
+        now: yield* DateTime.now,
+      });
+      if (fresh === null) return false;
+      yield* sql`
+        INSERT INTO assistant_resets (message_id, assistant_id, thread_id, reason, idle_since, sent_at)
+        VALUES (
+          ${message.messageId}, ${row.id}, ${message.threadId}, ${fresh.reason},
+          ${fresh.idleSince === null ? null : DateTime.formatIso(fresh.idleSince)}, ${yield* now}
+        )
+        ON CONFLICT (message_id) DO NOTHING
+      `;
+      return true;
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A message to an assistant was sent without a fresh-start check", {
+            cause,
+          }).pipe(Effect.as(false)),
+        ),
+      ),
+  );
+
+  /**
+   * A fresh run of an assistant's conversation has started: its reset gets the run (one the intake
+   * didn't see, such as a queued fresh start, is recorded as asked), and the person's ask, if made
+   * before the message, is used up. Returns why it started fresh, for the header.
+   */
+  const startedFresh = Effect.fn("Assistants.startedFresh")(function* (
+    row: AssistantRow,
+    prompt: AssistantPrompt,
+  ) {
+    const startedAt = yield* now;
+    const messageId = prompt.messageId ?? `run:${prompt.runId}`;
+    yield* sql`
+      INSERT INTO assistant_resets
+        (message_id, assistant_id, thread_id, reason, sent_at, run_id, started_at)
+      VALUES (
+        ${messageId}, ${row.id}, ${prompt.threadId}, 'asked', ${startedAt}, ${prompt.runId},
+        ${startedAt}
+      )
+      ON CONFLICT (message_id) DO UPDATE SET
+        run_id = excluded.run_id,
+        started_at = COALESCE(assistant_resets.started_at, excluded.started_at)
+    `.pipe(Effect.mapError(dbFailed));
+    const [reset] = yield* sql<{
+      readonly reason: FreshStartReason;
+      readonly idle_since: string | null;
+      readonly sent_at: string;
+    }>`SELECT reason, idle_since, sent_at FROM assistant_resets WHERE message_id = ${messageId}`.pipe(
+      Effect.mapError(dbFailed),
+    );
+    yield* sql`
+      UPDATE assistants SET fresh_start_armed_at = NULL
+      WHERE id = ${row.id} AND fresh_start_armed_at <= ${reset!.sent_at}
+    `.pipe(Effect.mapError(dbFailed));
+    return {
+      reason: reset!.reason,
+      idleSince: reset!.idle_since,
+    };
+  });
+
   /**
    * Before a prompt goes to an assistant's conversation: its context is read again (the agent
    * builds its instructions from it next), and the prompt opens with the header. An agent that keeps
@@ -1083,24 +1226,25 @@ export const make = Effect.gen(function* () {
       const row = registered === undefined ? undefined : yield* findRow(registered.id);
       if (row === undefined) return prompt.text;
       const read = yield* refreshContext(row);
+      const conversation = runThreadFor(prompt.threadId) === undefined;
+      const fresh = prompt.fresh && conversation ? yield* startedFresh(row, prompt) : undefined;
       if (prompt.text.trim() === "" || prompt.text.trimStart().startsWith("/")) return prompt.text;
       // Only agents that keep the instructions they started with are told, and only they consume
       // the change: it counts as told once the agent accepted this run's prompt (the run follower).
-      // Each scheduled run starts a fresh session, built from the files as they are.
-      const pinned =
-        PINNED_INSTRUCTIONS.has(prompt.driver) && runThreadFor(prompt.threadId) === undefined;
+      // Each scheduled run, and a fresh start, begins a session built from the files as they are.
+      const pinned = PINNED_INSTRUCTIONS.has(prompt.driver) && conversation;
       const told = pinned ? yield* settleAnnouncements(row) : undefined;
       const changed = Option.match(read, {
         onNone: () => [],
         onSome: ({ keys }) =>
-          told === undefined
+          told === undefined || fresh !== undefined
             ? []
             : [
                 ...(keys.identity === told.identity ? [] : [IDENTITY_FILE]),
                 ...(keys.memory === told.memory ? [] : [MEMORY_FILE]),
               ],
       });
-      if (Option.isSome(read) && changed.length > 0) {
+      if (Option.isSome(read) && pinned && (changed.length > 0 || fresh !== undefined)) {
         pendingAnnouncements.set(prompt.runId, { assistantId: row.id, keys: read.value.keys });
       }
       const trigger = triggerOf(prompt.message);
@@ -1112,6 +1256,7 @@ export const make = Effect.gen(function* () {
             ? { kind: "person", name: readPatchyConnection()?.person.name ?? null }
             : trigger,
         changed: changed.map((file) => ({ file, path: path.join(folderOf(row.id), file) })),
+        ...(fresh === undefined ? {} : { fresh }),
       });
       return `${header}\n\n${prompt.text}`;
     },
@@ -1131,10 +1276,12 @@ export const make = Effect.gen(function* () {
     Effect.sync(() => {
       Patchy.setAssistantSource(undefined);
       setPromptHook(undefined);
+      setIntakeHook(undefined);
       clearAssistants();
     }),
   );
   setPromptHook(headedPrompt);
+  setIntakeHook(freshIntake);
   // After the orchestration activates: the repair and the appliers dispatch to it. A run that
   // settles, or a settings change, applies records that waited.
   const started = yield* Deferred.make<void>();
@@ -1176,6 +1323,11 @@ export const make = Effect.gen(function* () {
     listSkills,
     getReach,
     setReach,
+    startFresh: Effect.fn("Assistants.startFresh")((id: string) => setFreshStart(id, true)),
+    cancelFreshStart: Effect.fn("Assistants.cancelFreshStart")((id: string) =>
+      setFreshStart(id, false),
+    ),
+    listResets,
     repair,
     started: Deferred.await(started),
   });
