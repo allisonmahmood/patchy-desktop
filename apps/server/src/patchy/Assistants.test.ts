@@ -216,6 +216,8 @@ const makeWorld = Effect.gen(function* () {
   const shells = new Map<string, Partial<OrchestrationV2ThreadShell>>();
   // Messages the base has taken, by id.
   const known = new Set<string>();
+  // Context transfers still to apply, by target thread.
+  const transfers = new Map<string, ReadonlyArray<Record<string, unknown>>>();
   const projections = {
     findThread: (id: ThreadId) => Effect.succeed(threads.get(id) ?? null),
     getThreadShell: (id: ThreadId) => {
@@ -241,8 +243,9 @@ const makeWorld = Effect.gen(function* () {
     },
     getMessagesById: (_threadId: ThreadId, ids: ReadonlyArray<string>) =>
       Effect.succeed(new Map(ids.filter((id) => known.has(id)).map((id) => [id, { id }] as const))),
-    getThreadRecords: (_threadId: ThreadId, _fields: unknown, filter: { runIds?: string[] }) =>
+    getThreadRecords: (threadId: ThreadId, _fields: unknown, filter: { runIds?: string[] }) =>
       Effect.succeed({
+        contextTransfers: transfers.get(threadId) ?? [],
         runs: (filter.runIds ?? []).flatMap((id, ordinal) => {
           const status = runs.get(id);
           return status === undefined ? [] : [{ id, ordinal, status }];
@@ -286,6 +289,7 @@ const makeWorld = Effect.gen(function* () {
     threads,
     shells,
     known,
+    transfers,
     projects,
     settingsRef,
     failLaunch,
@@ -1037,7 +1041,13 @@ describe("starting fresh", () => {
       ...shell,
     });
   /** The base starts a message's run, and it reaches the agent (or `status`), as followed. */
-  const runs = (world: World, threadId: string, messageId: string, status = "running") =>
+  const runs = (
+    world: World,
+    threadId: string,
+    messageId: string,
+    status = "running",
+    started = status === "running",
+  ) =>
     world
       .runMoved(threadId, {
         id: `run-${messageId}`,
@@ -1045,7 +1055,7 @@ describe("starting fresh", () => {
         userMessageId: messageId,
         freshContext: true,
         requestedAt: DateTime.makeUnsafe(T0),
-        startedAt: status === "running" ? DateTime.makeUnsafe(T0 + messages * MINUTE) : null,
+        startedAt: started ? DateTime.makeUnsafe(T0 + messages * MINUTE) : null,
       })
       .pipe(Effect.andThen(followed(world, threadId)));
 
@@ -1216,40 +1226,78 @@ describe("starting fresh", () => {
             taken.map((entry) => entry.fresh),
             [true, false],
           );
-
-          // Even without that order, a quiet interval is claimed once.
-          quietSince(world, wren.threadId!, {}, T0 + LIMIT + MINUTE);
-          yield* TestClock.setTime(T0 + 3 * LIMIT);
-          const raced = yield* Effect.all([send(wren.threadId!), send(wren.threadId!)], {
-            concurrency: "unbounded",
-          });
-          assert.deepEqual(raced.map((sent) => sent.fresh).toSorted(), [false, true]);
         }),
       ),
   );
 
   it.effect(
-    "a fresh start the base refuses goes as written, the ask kept for the next message",
+    "no fresh start the base would refuse: with a merge-back to apply, it goes as written",
+    () =>
+      withAssistants((assistants, world) =>
+        Effect.gen(function* () {
+          const wren = yield* assistants.create({ name: "Wren" });
+          quietSince(world, wren.threadId!);
+          yield* TestClock.setTime(T0 + 2 * LIMIT);
+          yield* assistants.startFresh(wren.id);
+          world.transfers.set(wren.threadId!, [
+            { type: "merge_back", targetThreadId: wren.threadId!, status: "pending" },
+          ]);
+          assert.isFalse((yield* send(wren.threadId!)).fresh);
+          // Nor is the composer's own fresh start recorded: the base refuses it with its own reason.
+          yield* send(wren.threadId!, { freshContext: true });
+          assert.isTrue((yield* assistants.get(wren.id)).freshStartArmed);
+          assert.deepEqual(yield* assistants.listResets(wren.id), []);
+          world.transfers.delete(wren.threadId!);
+          assert.isTrue((yield* send(wren.threadId!)).fresh);
+        }),
+      ),
+  );
+
+  it.effect("a run stopped before it started is no fresh start: the ask comes back", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const wren = yield* assistants.create({ name: "Wren" });
+        quietSince(world, wren.threadId!);
+        yield* TestClock.setTime(T0 + MINUTE);
+        yield* assistants.startFresh(wren.id);
+        const stopped = yield* send(wren.threadId!);
+        assert.isTrue(stopped.fresh);
+        world.known.add(stopped.messageId);
+        // Stop landed before the agent had the prompt: interrupted, with no start time.
+        yield* runs(world, wren.threadId!, stopped.messageId, "interrupted", false);
+        assert.isTrue((yield* assistants.get(wren.id)).freshStartArmed);
+        assert.deepEqual(yield* assistants.listResets(wren.id), []);
+        quietSince(world, wren.threadId!, {}, T0 + 2 * MINUTE);
+        const next = yield* send(wren.threadId!);
+        assert.isTrue(next.fresh);
+        // Stopped after it started, it is one.
+        world.known.add(next.messageId);
+        yield* runs(world, wren.threadId!, next.messageId, "interrupted", true);
+        assert.equal((yield* assistants.listResets(wren.id)).length, 1);
+      }),
+    ),
+  );
+
+  it.effect(
+    "a claim left behind (a refused composer send, a client gone) frees itself for the next",
     () =>
       withAssistants((assistants, world) =>
         Effect.gen(function* () {
           const wren = yield* assistants.create({ name: "Wren" });
           quietSince(world, wren.threadId!);
           yield* TestClock.setTime(T0 + MINUTE);
+          // The composer's own fresh send takes the ask, and the base refuses it: never taken.
           yield* assistants.startFresh(wren.id);
-          const sent = message(wren.threadId!);
-          const outcome = yield* patchyDispatch({ type: "message.dispatch", ...sent })(
-            Effect.gen(function* () {
-              const command = yield* assistantIntake(sent);
-              if (command.freshContext === true) {
-                return yield* Effect.fail("A fresh session can't start while a fork is applied.");
-              }
-              world.known.add(sent.messageId);
-              return "sent as written";
-            }),
-          );
-          assert.equal(outcome, "sent as written");
-          assert.isTrue((yield* assistants.get(wren.id)).freshStartArmed);
+          assert.isTrue((yield* send(wren.threadId!, { freshContext: true })).fresh);
+          assert.isFalse((yield* assistants.get(wren.id)).freshStartArmed);
+          // The next message finds the ask back, and uses it.
+          assert.isTrue((yield* send(wren.threadId!)).fresh);
+          assert.isFalse((yield* assistants.get(wren.id)).freshStartArmed);
+
+          // A client gone after the claim, before the base took the message: the quiet spell is free.
+          quietSince(world, wren.threadId!, {}, T0 + 2 * MINUTE);
+          yield* TestClock.setTime(T0 + 2 * MINUTE + LIMIT);
+          assert.isTrue((yield* send(wren.threadId!)).fresh);
           assert.isTrue((yield* send(wren.threadId!)).fresh);
         }),
       ),

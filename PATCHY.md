@@ -254,7 +254,10 @@ leaves the list by itself, through the base app's own settling (`apps/server/src
   one with any queued run, whatever its newest run did; one with a provider command or monitor
   still running, such as a patch's preview; and one with a terminal whose process is live, a
   terminal the base would stop on settling included. So a chat with a running preview stays until
-  the preview stops.
+  the preview stops. The registry checks and the base's own terminal check are `keptInRecent`'s;
+  the reads beyond them are `RecentReads` (`PatchyRecentReads.ts`), an optional service `server.ts`
+  provides to the settling worker. Where it isn't provided (the base's own settlement tests) only
+  the base's rules apply; a read that fails keeps the chat.
 - **Out of the list, not gone.** Outside Developer mode the sidebar leaves settled conversations out,
   except the one open. Cmd+K finds them by typing: the palette's thread rows include settled ones,
   and for older ones the base's search returns their rows. One action brings one back: Un-settle in
@@ -315,18 +318,20 @@ It has no screens yet; a client drives it over the calls below.
   counts as asked. Only a person's message decides one: a schedule's message, even one bound to the
   conversation itself, never uses an ask or an idle gap.
   - **One per quiet spell, in the order the base takes messages.** Messages to an assistant's
-    conversation are taken one at a time (`withFreshFallback`, inside the `patchyDispatch` hook in
-    `ws.ts`): the decision (`assistantIntake`, hooked in `ThreadMessageIntake.ts`) and the base's
-    acceptance happen together, so the next message is decided against the conversation as the last
-    left it. The claim itself is one transaction in `assistants.sqlite`: the quiet interval it ends
-    (the conversation's last activity) can be claimed once, and an ask is moved onto the claim.
-  - **Spent only when it really started.** A claim is provisional until its run reaches the agent
-    (running, waiting, completed or interrupted: the rule the change lines use); a run that fails,
-    is cancelled or rolled back first gives the ask back and leaves no reset. Claims a run settled
-    while Patchy was closed are settled at start from the conversation's recent runs. A fresh start
-    the base refuses (after a fork was merged back, say) is taken back, and the message goes again
-    as written. Cancelling reaches only an unused ask: a message already sent fresh stays fresh,
-    since the base has no way to change a queued message.
+    conversation are taken one at a time (`oneAtATime`, inside the `patchyDispatch` hook in `ws.ts`):
+    the decision (`assistantIntake`, hooked in `ThreadMessageIntake.ts`, where the command is still a
+    value the layer can change) and the base's acceptance happen together, so the next message is
+    decided against the conversation as the last left it. The claim itself is one transaction in
+    `assistants.sqlite`: the quiet interval it ends (the conversation's last activity) can be claimed
+    once, and an ask is moved onto the claim. Nothing is claimed while the base would refuse a fresh
+    start (a fork's or merge-back's context still to apply): the message goes as written.
+  - **Spent only when it really started.** A claim is provisional until its run has started (it
+    has a start time: the agent has the prompt); a run that ends first (stopped, failed, cancelled)
+    gives the ask back and leaves no reset. Before each decision, and at start, an assistant's claims
+    are healed: one whose message the base doesn't hold (a send it refused, a client gone before the
+    base took it) is given back, one whose run started or ended is settled. Cancelling reaches only
+    an unused ask: a message already sent fresh stays fresh, since the base has no way to change a
+    queued message.
   - **Stable.** A message the base already holds keeps what it got: fresh exactly when it has a
     claim. The newest 200 reset points are kept per assistant.
 
@@ -796,7 +801,9 @@ Recent and fresh starts (stage 1C)
 - `apps/server/src/orchestration-v2/ThreadMessageIntake.ts` a client's message goes through
   `assistantIntake`, which may start it fresh
 - `apps/server/src/ws.ts` the run-thread refusal hook is now `patchyDispatch`, which also takes
-  messages to an assistant's conversation one at a time and sends a refused fresh start as written
+  messages to an assistant's conversation one at a time
+- `apps/server/src/server.ts` provides `RecentReads` (`patchy/PatchyRecentReads.ts`) to the settling
+  worker
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
@@ -874,5 +881,11 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - Recent keeps a chat for what the base records: a question asked only in the reply's text, an
   unsent draft, or someone just reading it doesn't. A schedule bound during a sweep, and the base's
   settling of a finished subagent, aren't checked by `keptInRecent`.
+- A preview started in the moments before the terminal poll catches up can still be closed by
+  settling.
+- A home that had deliberately chosen a week before Patchy's one-time window existed is taken as
+  never set, and moved to a day.
+- While a message to an assistant's conversation is being taken in, a second message or steer to
+  that conversation waits for it.
 - The base app's lint, knip and i18n gates are skipped for prototype code (commits use `--no-verify`);
   touched packages typecheck and every web file compiles under the React Compiler.

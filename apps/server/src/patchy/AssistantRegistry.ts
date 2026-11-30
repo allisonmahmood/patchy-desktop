@@ -279,25 +279,11 @@ export interface AssistantMessage {
 }
 
 let intakeHook: ((message: AssistantMessage) => Effect.Effect<boolean>) | undefined;
-let refusedHook:
-  | ((message: { readonly threadId: string; readonly messageId: string }) => Effect.Effect<boolean>)
-  | undefined;
 
-/**
- * Registered by the assistants service: `intake` says whether a message starts its turn fresh,
- * claiming the fresh start if so; `refused` takes back a claim the base refused and says whether the
- * base never took the message, so it can go again as written.
- */
-export function setIntakeHooks(
-  hooks: { readonly intake: typeof intakeHook; readonly refused: typeof refusedHook } | undefined,
-): void {
-  intakeHook = hooks?.intake;
-  refusedHook = hooks?.refused;
+/** Registered by the assistants service: whether a message starts its turn fresh, claimed if so. */
+export function setIntakeHook(hook: typeof intakeHook): void {
+  intakeHook = hook;
 }
-
-// Messages this layer made fresh, and those to send again as written after a refusal, by id.
-const madeFresh = new Set<string>();
-const sendAsWritten = new Set<string>();
 
 /**
  * A person's message to an assistant's conversation (not a run thread), starting a fresh session in
@@ -307,14 +293,11 @@ const sendAsWritten = new Set<string>();
 export const assistantIntake = <C extends AssistantMessage>(command: C): Effect.Effect<C> =>
   intakeHook === undefined ||
   byThread.get(command.threadId) === undefined ||
-  runThreadFor(command.threadId) !== undefined ||
-  sendAsWritten.has(command.messageId)
+  runThreadFor(command.threadId) !== undefined
     ? Effect.succeed(command)
-    : Effect.map(intakeHook(command), (fresh) => {
-        if (!fresh || command.freshContext === true) return command;
-        madeFresh.add(command.messageId);
-        return { ...command, freshContext: true };
-      });
+    : Effect.map(intakeHook(command), (fresh) =>
+        fresh && command.freshContext !== true ? { ...command, freshContext: true } : command,
+      );
 
 const conversationLocks = new Map<string, Semaphore.Semaphore>();
 const conversationLock = (threadId: string) => {
@@ -326,39 +309,13 @@ const conversationLock = (threadId: string) => {
 /**
  * Dispatches a client's message to an assistant's conversation one at a time per conversation, the
  * fresh-start decision and the base's acceptance together, so the next message is decided against
- * the conversation as the last one left it. A fresh start this layer added that the base refuses is
- * taken back, and the message goes again as written. Other commands dispatch as they would.
+ * the conversation as the last one left it. Other commands dispatch as they would.
  */
-export const withFreshFallback =
-  (command: { readonly type: string; readonly threadId?: string; readonly messageId?: string }) =>
-  <A, E, R>(dispatch: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> => {
-    const { threadId, messageId } = command;
-    if (
-      command.type !== "message.dispatch" ||
-      threadId === undefined ||
-      messageId === undefined ||
-      byThread.get(threadId) === undefined
-    ) {
-      return dispatch;
-    }
-    const again = (error: E): Effect.Effect<A, E, R> =>
-      !madeFresh.has(messageId) || refusedHook === undefined
-        ? Effect.fail(error)
-        : refusedHook({ threadId, messageId }).pipe(
-            Effect.flatMap((asWritten) =>
-              asWritten
-                ? Effect.sync(() => sendAsWritten.add(messageId)).pipe(Effect.andThen(dispatch))
-                : Effect.fail(error),
-            ),
-          );
-    return conversationLock(threadId)
-      .withPermits(1)(dispatch.pipe(Effect.catch(again)))
-      .pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            madeFresh.delete(messageId);
-            sendAsWritten.delete(messageId);
-          }),
-        ),
-      );
-  };
+export const oneAtATime =
+  (command: { readonly type: string; readonly threadId?: string }) =>
+  <A, E, R>(dispatch: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    command.type !== "message.dispatch" ||
+    command.threadId === undefined ||
+    byThread.get(command.threadId) === undefined
+      ? dispatch
+      : conversationLock(command.threadId).withPermits(1)(dispatch);
