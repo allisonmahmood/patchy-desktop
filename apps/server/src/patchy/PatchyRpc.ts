@@ -242,13 +242,16 @@ export const patchyRpcHandlers = {
   ),
 };
 
-/** A message a person typed into a schedule's run thread: refused, with why, before it is accepted. */
+/**
+ * A message a person sends to a schedule's run thread, a new turn or a steer, in any mode: refused,
+ * with why, before it is accepted.
+ */
 export class RunThreadMessageRefused extends Schema.TaggedError<RunThreadMessageRefused>()(
   "RunThreadMessageRefused",
   { threadId: Schema.String },
 ) {
   override get message(): string {
-    return "This is a scheduled run's thread: only its schedule and Run now start turns here. Talk to the assistant in its own conversation.";
+    return "This is a scheduled run's own conversation, so nothing typed here reaches it. Answer its question or approval where it asks, or cancel the run; to talk to the assistant, use its own conversation.";
   }
 }
 
