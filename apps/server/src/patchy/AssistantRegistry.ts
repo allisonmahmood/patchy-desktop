@@ -2,7 +2,7 @@
 // terminals, `report`) know about assistants, kept by the assistants and schedules services. Keyed by
 // thread: its conversation and its schedules' run threads are the assistant; another thread in its
 // folder is not, though threads launched from one of them resolve their tools under its record.
-import type { ThreadToolOverrides } from "@patchy-desktop/contracts";
+import type { AssistantReachLevel, ThreadToolOverrides } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
@@ -19,6 +19,8 @@ export interface RegisteredAssistant {
   readonly threadId: string;
   /** What it reaches, as `assistant_scopes` holds it. */
   readonly scopes: ReadonlyArray<AssistantScope>;
+  /** How far it reaches each connection with a row, by name (`assistant_connection_reach`). */
+  readonly connections: Readonly<Record<string, AssistantReachLevel>>;
   /** Its rendered standing context, refreshed before each of its runs; "" until first read. */
   readonly context: string;
 }
@@ -134,25 +136,27 @@ export function contextForThread(threadId: string | null | undefined): string {
 }
 
 /**
- * A thread's overrides with an assistant's record laid over them. The record owns the servers and
- * skills it has rows for, and (unless it is the default) every server it doesn't know yet, as off.
- * The base matches names ignoring case, so a switch spelling an owned name differently is dropped.
+ * A thread's overrides with an assistant's record laid over them: its server and skill rows, each
+ * known connection with a level (on unless `off`), and unless it is the default, every unknown server
+ * off. The base matches names ignoring case, so a switch spelling an owned name otherwise is dropped.
  */
 export function overridesForReach(input: {
   readonly current: ThreadToolOverrides | undefined;
   readonly scopes: ReadonlyArray<AssistantScope>;
+  readonly connections: Readonly<Record<string, AssistantReachLevel>>;
   readonly knownServers: ReadonlyArray<string>;
   readonly isDefault: boolean;
 }): ThreadToolOverrides {
-  const row = (kind: AssistantScope["kind"], name: string) =>
-    input.scopes.find((scope) => scope.kind === kind && scope.name === name);
-  const servers = new Map<string, boolean>(
-    input.scopes
+  const servers = new Map<string, boolean>([
+    ...input.scopes
       .filter((scope) => scope.kind === "mcp")
-      .map((scope) => [scope.name, scope.enabled]),
-  );
+      .map((scope): [string, boolean] => [scope.name, scope.enabled]),
+    ...Object.entries(input.connections)
+      .filter(([name]) => input.knownServers.includes(name))
+      .map(([name, level]): [string, boolean] => [name, level !== "off"]),
+  ]);
   for (const name of input.knownServers) {
-    if (row("mcp", name) === undefined && !input.isDefault) servers.set(name, false);
+    if (!servers.has(name) && !input.isDefault) servers.set(name, false);
   }
   const skills = new Map<string, boolean>(
     input.scopes
@@ -195,6 +199,7 @@ export function overridesWithReach(
   return overridesForReach({
     current,
     scopes: assistant.scopes,
+    connections: assistant.connections,
     knownServers,
     isDefault: assistant.isDefault,
   });

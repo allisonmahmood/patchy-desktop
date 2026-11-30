@@ -181,6 +181,33 @@ const migrations = [
       yield* sql`PRAGMA user_version = 4`;
     }),
   ],
+  [
+    5,
+    "ConnectionReach",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // How far an assistant reaches a connection, by name (Patchy's is `patchy`): `off`, `read`
+      // or `all`. The level is checked where it is read, failing closed, so named tools and an
+      // account can join without a rebuild. No row: the default follows its thread's switch, as it
+      // did, and others are off.
+      yield* sql`
+        CREATE TABLE assistant_connection_reach (
+          assistant_id TEXT NOT NULL REFERENCES assistants (id) ON DELETE CASCADE,
+          connection TEXT NOT NULL,
+          level TEXT NOT NULL,
+          PRIMARY KEY (assistant_id, connection)
+        )
+      `;
+      // Patchy's switch moves here, so it has one record: on is everything, off stays off.
+      yield* sql`
+        INSERT INTO assistant_connection_reach (assistant_id, connection, level)
+        SELECT assistant_id, 'patchy', CASE WHEN enabled = 1 THEN 'all' ELSE 'off' END
+        FROM assistant_scopes WHERE kind = 'mcp' AND name = 'patchy'
+      `;
+      yield* sql`DELETE FROM assistant_scopes WHERE kind = 'mcp' AND name = 'patchy'`;
+      yield* sql`PRAGMA user_version = 5`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

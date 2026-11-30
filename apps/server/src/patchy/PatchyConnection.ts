@@ -10,12 +10,18 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts";
-import { type PatchySession, setPatchySession } from "@patchy-desktop/provider-core/server/patchy";
+import { PATCHY_APPS_TOOLS, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts";
+import {
+  type PatchySession,
+  type PatchyWording,
+  setPatchySession,
+} from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
+import { routeForThread } from "./PatchyReach.ts";
 
 export const PatchyConnectionFile = Schema.Struct({
   instanceUrl: Schema.String,
@@ -146,7 +152,8 @@ export function patchySession(
   return connection === undefined
     ? undefined
     : {
-        instructions: (cwd, mcp) => patchyStandingInstructions(connection, cwd, mcp),
+        instructions: (cwd, wording) => patchyStandingInstructions(connection, cwd, wording),
+        route: routeForThread,
         variables: (on) => patchyCliVariables(connection, on),
         binDir: connection.cli.binDir,
         windows: NodePath.delimiter === ";",
@@ -155,35 +162,49 @@ export function patchySession(
 }
 
 /**
- * The standing instructions for a session while connected. `cwd` is the session's working folder
- * when the harness passes it, so the text says where the agent is. Without `mcp` (an agent the
- * shared tools layer doesn't reach), they point at the CLI and never name an MCP server.
+ * The standing instructions while connected, in the wording provider-core's `wording` picks. `cwd` is
+ * the session's working folder when the harness passes it. `cli` never names an MCP server; read-only
+ * says so plainly and leaves out building, since the CLI can change things and is off there.
  */
 export function patchyStandingInstructions(
   connection: PatchyConnection,
   cwd: string | null,
-  mcp: boolean,
+  wording: PatchyWording,
 ): string {
   const person = connection.person.name;
   const company = connection.person.company;
   const projects = patchyProjectsFolder();
+  const { search, describe, call } = PATCHY_APPS_TOOLS;
   const where =
     cwd !== null && isPatchyProjectFolder(cwd)
       ? `Your working folder is the repo of the patch "${NodePath.basename(cwd)}". Build that patch here, in this folder itself. If it is still empty, start it with \`patchy init\` (with --tier and --purpose, and no folder argument): init needs an empty folder and names the patch after it.`
       : `To build a new patch, give it its own folder in ${projects}: \`patchy init ${projects}/<name>\` (with --tier and --purpose), where <name> is short, lowercase and hyphenated; it becomes the patch's name. Then work inside that folder.`;
-  const using = mcp
-    ? `Using tools: the \`${PATCHY_MCP_SERVER_NAME}\` MCP server acts as ${person}. Find a patch with find_patches, see its tools with open_patch, then read with read_patch or change with change_patch. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy.`
-    : `Using tools: \`patchy list\` shows the patches ${person} can open, with their addresses, and \`patchy list <patch>\` describes one.`;
-  const address = mcp ? "its address from find_patches" : "its address from `patchy list`";
-  return `<patchy>
-You are running inside Patchy, a desktop app, for ${person} at ${company}. They may not be technical: say what you did and what they can do next in plain words, and keep commands, file paths, code and tables of data out of your replies unless they ask.
-
-Patchy is where ${company}'s internal tools, called patches, live. In this conversation you can use them and build new ones.
-
-${using}
-
-Building tools: the \`patchy\` command is installed and signed in. Follow the patchy skill, or \`patchy --help\` if it isn't loaded. ${where} While you build, run its dev loop and show it; publish when they say so. A published patch is listed under Tools in this app's sidebar, so point them there rather than to its name or address.
-
-Show, don't describe: when you use a patch, open it beside the conversation with preview_open (${address}); while you build one, open the dev loop's url. Don't draw your own chart, table or page of a patch's data (no html_preview or html_render): the patch itself is the view. Once it is open, reply in two or three plain sentences: what matters or what you changed, and what they might do next. No headings, bullet lists or tables.
-</patchy>`;
+  const door = `Patchy reaches you through this app's own tools, acting as ${person}: ${search} finds a tool in the apps you can use, ${describe} shows what one takes, and ${call} runs one with { app, tool, input }. Patchy is the app "${PATCHY_MCP_SERVER_NAME}"`;
+  const using = {
+    mcp: `Using tools: the \`${PATCHY_MCP_SERVER_NAME}\` MCP server acts as ${person}. Find a patch with find_patches, see its tools with open_patch, then read with read_patch or change with change_patch. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy.`,
+    cli: `Using tools: \`patchy list\` shows the patches ${person} can open, with their addresses, and \`patchy list <patch>\` describes one.`,
+    "door-all": `Using tools: ${door}. Its tools are find_patches (find a patch), open_patch (see a patch's own tools and what they take), read_patch (run a read) and change_patch (run a change), so you can start with ${call} on find_patches. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy, the same way.`,
+    "door-read": `Using tools: ${door}. Its tools are find_patches (find a patch), open_patch (see a patch's own tools and what they take) and read_patch (run a read), so you can start with ${call} on find_patches. You can read ${company}'s tools but not change anything, and you can't build or publish patches here. When they ask for a change, say plainly that you can only read, and that they can give you full access to Patchy.`,
+  }[wording];
+  const address =
+    wording === "cli" ? "its address from `patchy list`" : "its address from find_patches";
+  const building =
+    wording === "door-read"
+      ? []
+      : [
+          `Building tools: the \`patchy\` command is installed and signed in. Follow the patchy skill, or \`patchy --help\` if it isn't loaded. ${where} While you build, run its dev loop and show it; publish when they say so. A published patch is listed under Tools in this app's sidebar, so point them there rather than to its name or address.`,
+        ];
+  const show = `Show, don't describe: when you use a patch, open it beside the conversation with preview_open (${address})${wording === "door-read" ? "" : "; while you build one, open the dev loop's url"}.`;
+  return [
+    "<patchy>",
+    `You are running inside Patchy, a desktop app, for ${person} at ${company}. They may not be technical: say what you did and what they can do next in plain words, and keep commands, file paths, code and tables of data out of your replies unless they ask.`,
+    "",
+    `Patchy is where ${company}'s internal tools, called patches, live. ${wording === "door-read" ? "In this conversation you can use them to read." : "In this conversation you can use them and build new ones."}`,
+    "",
+    using,
+    "",
+    ...building.flatMap((paragraph) => [paragraph, ""]),
+    `${show} Don't draw your own chart, table or page of a patch's data (no html_preview or html_render): the patch itself is the view. Once it is open, reply in two or three plain sentences: what matters or what you changed, and what they might do next. No headings, bullet lists or tables.`,
+    "</patchy>",
+  ].join("\n");
 }

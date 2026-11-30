@@ -399,7 +399,14 @@ describe("Recent never tidies away", () => {
   it.effect("an assistant's conversation, its run thread, or a thread a schedule is bound to", () =>
     Effect.gen(function* () {
       setAssistants(Number.MAX_SAFE_INTEGER, [
-        { id: "wren", isDefault: true, threadId: "conversation", scopes: [], context: "" },
+        {
+          id: "wren",
+          isDefault: true,
+          threadId: "conversation",
+          scopes: [],
+          connections: {},
+          context: "",
+        },
       ]);
       setRunThreads(Number.MAX_SAFE_INTEGER, [
         { threadId: "run-thread", assistantId: "wren", scheduleId: "s", instructions: "" },

@@ -1,7 +1,7 @@
 // Patchy prototype: what a session gets from Patchy. The server registers its session while connected
 // (setPatchySession) and the assistants' context (setAssistantSource); each is a no-op unregistered.
-// Patchy is on while a session's tools carry the `patchy` server; its instructions and CLI follow that
-// switch. An assistant's identity and memory go to its conversation thread, connected or not.
+// The CLI follows the `patchy` server in a session's tools; the instructions follow the server's route
+// (`wording`). An assistant's identity and memory go to its conversation thread, connected or not.
 import {
   type McpServerVariable,
   PATCHY_MCP_SERVER_NAME,
@@ -9,9 +9,23 @@ import {
 } from "@patchy-desktop/contracts";
 import { type SelfInvocation, selfInvocationArgs } from "@patchy-desktop/shared/nodeRuntime";
 
+/**
+ * Which standing instructions a session gets about Patchy: its own `patchy` server, the CLI only, or
+ * the apps door at a level (read-only says so and leaves out building).
+ */
+export type PatchyWording = "mcp" | "cli" | "door-read" | "door-all";
+
+/**
+ * How a session reaches Patchy (the server's PatchyReach.ts decides): `none` (not connected, an agent
+ * server the person runs, or a thread it hasn't resolved), `off`, its own server, or the apps door.
+ */
+export type PatchyRoute = "none" | "off" | "native" | "door-read" | "door-all";
+
 export interface PatchySession {
-  /** The standing instructions; without the MCP paragraph for a session that has no Patchy MCP. */
-  readonly instructions: (cwd: string | null, mcp: boolean) => string;
+  /** The standing instructions in a wording. */
+  readonly instructions: (cwd: string | null, wording: PatchyWording) => string;
+  /** How a thread's sessions reach Patchy, as the server decided it when their tools resolved. */
+  readonly route: (threadId: string) => PatchyRoute;
   /** The CLI's own variables with Patchy on or off. PATH is withCliPath's. */
   readonly variables: (on: boolean) => Record<string, string>;
   /** The folder holding the `patchy` CLI. */
@@ -42,9 +56,10 @@ export function on(
 }
 
 /**
- * What a session's instructions say about Patchy: `mcp` when it has Patchy MCP, `off` when Patchy is
- * switched off for it, `cli` when it has the CLI but not the server. A harness that doesn't say gets
- * `cli`, so the instructions never name a server the agent may not have.
+ * What a harness says about a session's Patchy: `mcp` when it has Patchy MCP, `off` when it doesn't,
+ * `cli` when the harness describes only the CLI. A harness that doesn't say gets `cli`, so the
+ * instructions never name a server the agent may not have. Short of `mcp`, a session that reaches
+ * Patchy through the apps door is described that way (`wording`).
  */
 export type PatchyInstructionsMode = "mcp" | "cli" | "off";
 
@@ -68,14 +83,31 @@ export function instructions(runtime: {
   readonly cwd?: string | null | undefined;
   readonly patchy?: PatchyInstructionsMode | undefined;
 }): string {
-  const patchy = runtime.patchy ?? "cli";
   const cwd = runtime.runtimePolicy?.cwd ?? runtime.cwd ?? null;
+  const chosen = wording(runtime.patchy ?? "cli", runtime.threadId);
   const own =
-    registered === undefined || patchy === "off"
+    registered === undefined || chosen === undefined
       ? ""
-      : registered.instructions(cwd, patchy === "mcp").trim();
+      : registered.instructions(cwd, chosen).trim();
   const assistant = runtime.harness === "Codex" ? "" : assistantInstructions(runtime.threadId);
   return [assistant, own].filter((part) => part !== "").join("\n\n");
+}
+
+/**
+ * The one choice of wording, keyed on the same decision as the session's tools: a session with its
+ * own `patchy` server is described by its harness; one routed through the apps door gets the door's
+ * wording; one with Patchy off gets nothing, whatever its harness would say; otherwise the
+ * harness's `cli`, or nothing when it says off.
+ */
+export function wording(
+  mode: PatchyInstructionsMode,
+  threadId: string | null | undefined,
+): PatchyWording | undefined {
+  if (mode === "mcp") return "mcp";
+  const route =
+    threadId === null || threadId === undefined ? "none" : (registered?.route(threadId) ?? "none");
+  if (route === "door-read" || route === "door-all") return route;
+  return mode === "off" || route === "off" ? undefined : "cli";
 }
 
 /**

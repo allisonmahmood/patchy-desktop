@@ -8,6 +8,7 @@ import {
   type AssistantFile,
   type AssistantFileName,
   type AssistantReach,
+  AssistantReachLevel,
   type AssistantReset,
   type AssistantSkill,
   CommandId,
@@ -20,6 +21,7 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
   PatchyAssistantError,
+  PATCHY_MCP_SERVER_NAME,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -99,6 +101,7 @@ import {
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { listAgentTools } from "./PatchyAgentTools.ts";
+import * as PatchyApps from "./PatchyApps.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
 import { setRecentWindowOnce } from "./PatchyRecentWindow.ts";
 
@@ -159,6 +162,18 @@ const REFUSED_RUN = new Set(["failed", "cancelled", "rolled_back"]);
 const NOT_STARTED_RUN = new Set(["queued", "preparing", "starting"]);
 /** Reset points kept per assistant, newest first. */
 const RESETS_KEPT = 200;
+
+const isReachLevel = Schema.is(AssistantReachLevel);
+/** Connection levels by name from their rows; a level this build doesn't know reads as off. */
+const levels = (
+  rows: ReadonlyArray<{ readonly connection: string; readonly level: string }>,
+): Readonly<Record<string, AssistantReachLevel>> =>
+  Object.fromEntries(
+    rows.map(({ connection, level }) => [connection, isReachLevel(level) ? level : "off"]),
+  );
+/** The connections an assistant's reach has levels for; Patchy is the only one so far. */
+const connectionName = (name: string) =>
+  name.toLowerCase() === PATCHY_MCP_SERVER_NAME ? PATCHY_MCP_SERVER_NAME : undefined;
 
 const sameSwitches = (
   left: Readonly<Record<string, boolean>> | undefined,
@@ -324,6 +339,10 @@ export const make = Effect.gen(function* () {
         found.map((scope): AssistantScope => ({ ...scope, enabled: scope.enabled === 1 })),
       ),
     );
+  const connectionsOf = (id: string) =>
+    sql<{ readonly connection: string; readonly level: string }>`
+      SELECT connection, level FROM assistant_connection_reach WHERE assistant_id = ${id}
+    `.pipe(Effect.mapError(dbFailed), Effect.map(levels));
 
   /**
    * Tells the synchronous seams the current assistants, records and contexts: rows and records from
@@ -332,7 +351,7 @@ export const make = Effect.gen(function* () {
   const publish = Effect.gen(function* () {
     publication += 1;
     const version = publication;
-    const [all, scopes] = yield* sql
+    const [all, scopes, reach] = yield* sql
       .withTransaction(
         Effect.all([
           sql<AssistantRow>`SELECT * FROM assistants`,
@@ -342,6 +361,11 @@ export const make = Effect.gen(function* () {
             readonly name: string;
             readonly enabled: number;
           }>`SELECT assistant_id, kind, name, enabled FROM assistant_scopes`,
+          sql<{
+            readonly assistant_id: string;
+            readonly connection: string;
+            readonly level: string;
+          }>`SELECT assistant_id, connection, level FROM assistant_connection_reach`,
         ]),
       )
       .pipe(Effect.mapError(dbFailed));
@@ -358,6 +382,7 @@ export const make = Effect.gen(function* () {
                 scopes: scopes
                   .filter((scope) => scope.assistant_id === row.id)
                   .map(({ kind, name, enabled }) => ({ kind, name, enabled: enabled === 1 })),
+                connections: levels(reach.filter((entry) => entry.assistant_id === row.id)),
                 context: contexts.get(row.id)?.text ?? "",
               },
             ],
@@ -519,6 +544,7 @@ export const make = Effect.gen(function* () {
     return overridesForReach({
       current: thread?.toolOverrides,
       scopes: yield* scopesOf(row.id),
+      connections: yield* connectionsOf(row.id),
       knownServers: tools.mcpServers.map((server) => server.name),
       isDefault: row.is_default === 1,
     });
@@ -762,6 +788,8 @@ export const make = Effect.gen(function* () {
     readonly neverDefault?: boolean;
     readonly refuse?: (facts: ProposalFacts) => string | undefined;
     readonly scopes?: (known: AgentToolsList) => ReadonlyArray<AssistantScope>;
+    /** Its connections' levels; without them, as settings have Patchy (on is everything). */
+    readonly connections?: Readonly<Record<string, AssistantReachLevel>>;
     /** Written as IDENTITY.md before its conversation starts. */
     readonly identity?: string;
   }) {
@@ -796,14 +824,24 @@ export const make = Effect.gen(function* () {
           return yield* new PatchyAssistantError({ reason: "invalid", message: refusal });
         }
         // The servers known now stay as settings have them; one that appears later is the
-        // record's to decide (overridesForReach).
-        const scopes =
+        // record's to decide (overridesForReach). A connection's switch is its level instead.
+        const scopes = (
           input.scopes?.(known) ??
           known.mcpServers.map((server): AssistantScope => ({
             kind: "mcp",
             name: server.name,
             enabled: server.settingsEnabled,
-          }));
+          }))
+        ).filter((scope) => scope.kind !== "mcp" || connectionName(scope.name) === undefined);
+        const connections =
+          input.connections ??
+          Object.fromEntries(
+            known.mcpServers.flatMap((server) =>
+              connectionName(server.name) === undefined
+                ? []
+                : [[server.name, server.settingsEnabled ? "all" : "off"] as const],
+            ),
+          );
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
@@ -818,6 +856,12 @@ export const make = Effect.gen(function* () {
                 yield* sql`
                   INSERT INTO assistant_scopes (assistant_id, kind, name, enabled)
                   VALUES (${row.id}, ${scope.kind}, ${scope.name}, ${scope.enabled ? 1 : 0})
+                `;
+              }
+              for (const [connection, level] of Object.entries(connections)) {
+                yield* sql`
+                  INSERT INTO assistant_connection_reach (assistant_id, connection, level)
+                  VALUES (${row.id}, ${connection}, ${level})
                 `;
               }
             }),
@@ -903,14 +947,20 @@ export const make = Effect.gen(function* () {
       },
       neverDefault: true,
       refuse: (facts) => refusalFor(proposal, facts),
-      // Every server Patchy adds gets a row, on only where the proposal switched it on. Skills are
-      // the person's own agent's and are left as for any other assistant.
+      // Every server Patchy adds gets a row, on only where the proposal switched it on; Patchy's
+      // switch is its level, everything or off. Skills are the person's own agent's and are left as
+      // for any other assistant.
       scopes: (known) =>
         known.mcpServers.map((server): AssistantScope => ({
           kind: "mcp",
           name: server.name,
           enabled: proposal.mcpServers.includes(server.name),
         })),
+      connections: {
+        [PATCHY_MCP_SERVER_NAME]: proposal.mcpServers.includes(PATCHY_MCP_SERVER_NAME)
+          ? "all"
+          : "off",
+      },
       identity: renderIdentity(proposal),
     });
   });
@@ -1120,16 +1170,30 @@ export const make = Effect.gen(function* () {
     const thread = yield* findThread(row.thread_id);
     const tools = yield* knownTools(row, thread);
     const scopes = yield* scopesOf(row.id);
+    const connections = yield* connectionsOf(row.id);
     const scope = (kind: AssistantScope["kind"], name: string) =>
       scopes.find((entry) => entry.kind === kind && entry.name === name);
     const desired = overridesForReach({
       current: thread?.toolOverrides,
       scopes,
+      connections,
       knownServers: tools.mcpServers.map((server) => server.name),
       isDefault: row.is_default === 1,
     });
     return {
       mcpServers: tools.mcpServers.map((server) => {
+        if (connectionName(server.name) !== undefined) {
+          const level: AssistantReachLevel =
+            connections[server.name] ??
+            (row.is_default === 1 && server.settingsEnabled ? "all" : "off");
+          return {
+            name: server.name,
+            summary: server.summary,
+            definedBy: server.definedBy,
+            enabled: level !== "off",
+            level,
+          };
+        }
         const own = scope("mcp", server.name);
         return {
           name: server.name,
@@ -1157,21 +1221,52 @@ export const make = Effect.gen(function* () {
 
   const setReach = Effect.fn("Assistants.setReach")(function* (input: SetAssistantReachInput) {
     const row = yield* requireRow(input.id);
+    const servers = Object.entries(input.mcpServers ?? {});
     const changes = [
-      ...Object.entries(input.mcpServers ?? {}).map(([name, on]) => ["mcp", name, on] as const),
+      ...servers
+        .filter(([name]) => connectionName(name) === undefined)
+        .map(([name, on]) => ["mcp", name, on] as const),
       ...Object.entries(input.skills ?? {}).map(([name, on]) => ["skill", name, on] as const),
     ];
+    // A connection's switch is its level, everything or off; a level given for it wins.
+    const reach = new Map<string, AssistantReachLevel>(
+      servers.flatMap(([name, on]) => {
+        const connection = connectionName(name);
+        return connection === undefined ? [] : [[connection, on ? "all" : "off"] as const];
+      }),
+    );
+    for (const [name, level] of Object.entries(input.connections ?? {})) {
+      const connection = connectionName(name);
+      if (connection === undefined) {
+        return yield* new PatchyAssistantError({
+          reason: "invalid",
+          message: `There's no connection called ${name}. The only one is ${PATCHY_MCP_SERVER_NAME}.`,
+        });
+      }
+      reach.set(connection, level);
+    }
     yield* sql
       .withTransaction(
-        Effect.forEach(
-          changes,
-          ([kind, name, on]) => sql`
-            INSERT INTO assistant_scopes (assistant_id, kind, name, enabled)
-            VALUES (${row.id}, ${kind}, ${name}, ${on ? 1 : 0})
-            ON CONFLICT (assistant_id, kind, name) DO UPDATE SET enabled = excluded.enabled
-          `,
-          { discard: true },
-        ),
+        Effect.gen(function* () {
+          yield* Effect.forEach(
+            changes,
+            ([kind, name, on]) => sql`
+              INSERT INTO assistant_scopes (assistant_id, kind, name, enabled)
+              VALUES (${row.id}, ${kind}, ${name}, ${on ? 1 : 0})
+              ON CONFLICT (assistant_id, kind, name) DO UPDATE SET enabled = excluded.enabled
+            `,
+            { discard: true },
+          );
+          yield* Effect.forEach(
+            reach,
+            ([connection, level]) => sql`
+              INSERT INTO assistant_connection_reach (assistant_id, connection, level)
+              VALUES (${row.id}, ${connection}, ${level})
+              ON CONFLICT (assistant_id, connection) DO UPDATE SET level = excluded.level
+            `,
+            { discard: true },
+          );
+        }),
       )
       .pipe(Effect.mapError(dbFailed));
     // Enforced from here on, whatever the mirror does next.
@@ -1637,5 +1732,7 @@ export const make = Effect.gen(function* () {
 /** The server's assistants and their schedules, with the base projections they read. */
 export const layer = Layer.effect(Assistants, make).pipe(
   Layer.provideMerge(AssistantSchedules.layer),
+  // The apps door's apps ride along, so the app's own MCP server has them with no server line.
+  Layer.provideMerge(PatchyApps.layer),
   Layer.provide(Layer.merge(ProjectionStore.layer, IdAllocator.layer)),
 );

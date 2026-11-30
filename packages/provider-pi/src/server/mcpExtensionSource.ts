@@ -429,7 +429,7 @@ export default async function patchyDesktopMcpExtension(pi: ExtensionAPI) {
   // Tool exposure arrived with registerMcpServer in Pi 0.99. Keep the HTTP
   // bridge as the credential owner: mcp.json overrides native registrations.
   const supportsExposure = "registerMcpServer" in pi && typeof pi.registerMcpServer === "function";
-  const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
+  const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status", "apps_search", "apps_describe", "apps_call"]); // Patchy: the apps door
   const ALIAS_PREFIX = "mcp__patchy_desktop__";
   let deferOptionalTools = supportsExposure;
   const isDeferred = (name: string) => deferOptionalTools && !directTools.has(name);

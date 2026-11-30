@@ -21,7 +21,13 @@ const withTempDatabase = <A, E>(use: (filename: string) => Effect.Effect<A, E>) 
   );
 
 // Every migration this build ships, and one id past them that only a newer build would write.
-const KNOWN_LEDGER = ["1_SchemaVersion", "2_Assistants", "3_Schedules", "4_TidyConversations"];
+const KNOWN_LEDGER = [
+  "1_SchemaVersion",
+  "2_Assistants",
+  "3_Schedules",
+  "4_TidyConversations",
+  "5_ConnectionReach",
+];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
 
@@ -92,6 +98,7 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
       assert.deepEqual(opened.ledger, KNOWN_LEDGER);
       assert.deepEqual(opened.tables, [
         "applied_defaults",
+        "assistant_connection_reach",
         "assistant_resets",
         "assistant_runs",
         "assistant_schedule_links",
@@ -101,6 +108,51 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
       ]);
       // Every migration keeps the header in step with the ledger.
       assert.equal(opened.userVersion, AssistantsDatabase.LATEST_MIGRATION_ID);
+    }),
+  ),
+);
+
+it.effect("moves Patchy's switch into the reach table: on is everything, off stays off", () =>
+  withTempDatabase((filename) =>
+    Effect.gen(function* () {
+      // A home the previous build left at schema 4, with only what migration 5 reads.
+      const before = new NodeSqlite.DatabaseSync(filename);
+      before.exec(`
+        CREATE TABLE assistants_migrations (migration_id integer PRIMARY KEY NOT NULL, created_at datetime NOT NULL DEFAULT current_timestamp, name VARCHAR(255) NOT NULL);
+        INSERT INTO assistants_migrations (migration_id, name) VALUES
+          (1, 'SchemaVersion'), (2, 'Assistants'), (3, 'Schedules'), (4, 'TidyConversations');
+        CREATE TABLE assistants (id TEXT PRIMARY KEY NOT NULL);
+        CREATE TABLE assistant_scopes (
+          assistant_id TEXT NOT NULL REFERENCES assistants (id) ON DELETE CASCADE,
+          kind TEXT NOT NULL, name TEXT NOT NULL, enabled INTEGER NOT NULL,
+          PRIMARY KEY (assistant_id, kind, name)
+        );
+        INSERT INTO assistants (id) VALUES ('wren'), ('scout'), ('pip');
+        INSERT INTO assistant_scopes VALUES
+          ('wren', 'mcp', 'patchy', 1), ('wren', 'mcp', 'github', 1),
+          ('scout', 'mcp', 'patchy', 0), ('scout', 'skill', 'patchy', 1);
+        PRAGMA user_version = 4;
+      `);
+      before.close();
+
+      const opened = yield* open(filename);
+      assert.deepEqual(opened.ledger, KNOWN_LEDGER);
+      const after = new NodeSqlite.DatabaseSync(filename, { readOnly: true });
+      const reach = after
+        .prepare(
+          "SELECT assistant_id, connection, level FROM assistant_connection_reach ORDER BY 1",
+        )
+        .all()
+        .map((row) => `${String(row.assistant_id)} ${String(row.connection)} ${String(row.level)}`);
+      const scopes = after
+        .prepare("SELECT assistant_id, kind, name, enabled FROM assistant_scopes ORDER BY 1, 2")
+        .all()
+        .map((row) => `${String(row.assistant_id)} ${String(row.kind)} ${String(row.name)}`);
+      after.close();
+      // An assistant with no switch gets no row: the default follows its thread, others are off.
+      assert.deepEqual(reach, ["scout patchy off", "wren patchy all"]);
+      // Only Patchy's server switch moves; other servers, and a skill that shares its name, stay.
+      assert.deepEqual(scopes, ["scout skill patchy", "wren mcp github"]);
     }),
   ),
 );

@@ -18,6 +18,16 @@ export * from "./patchySchedules.ts";
  */
 export const PATCHY_MCP_SERVER_NAME = "patchy";
 
+/**
+ * The apps door's tools on the app's own MCP server: find a tool in the apps a conversation may use,
+ * read what one takes, call one. Patchy is the first app behind it; outside apps join later.
+ */
+export const PATCHY_APPS_TOOLS = {
+  search: "apps_search",
+  describe: "apps_describe",
+  call: "apps_call",
+} as const;
+
 export const PATCHY_WS_METHODS = {
   patchyStatus: "patchy.status",
   patchyListPatches: "patchy.listPatches",

@@ -130,6 +130,13 @@ export type AssistantSkill = typeof AssistantSkill.Type;
 export const AssistantSkillList = Schema.Struct({ skills: Schema.Array(AssistantSkill) });
 export type AssistantSkillList = typeof AssistantSkillList.Type;
 
+/**
+ * How far an assistant reaches a connection (Patchy is one): not at all, its read-only tools (a
+ * tool that doesn't declare itself read-only counts as a change), or every tool.
+ */
+export const AssistantReachLevel = Schema.Literals(["off", "read", "all"]);
+export type AssistantReachLevel = typeof AssistantReachLevel.Type;
+
 /** One server or skill the base's tools layer knows, and whether this assistant reaches it. */
 export const AssistantReachEntry = Schema.Struct({
   name: Schema.String,
@@ -137,7 +144,10 @@ export const AssistantReachEntry = Schema.Struct({
   summary: Schema.String,
   /** `builtin` is Patchy itself; `settings` and `project` are servers the app injects. */
   definedBy: Schema.Literals(["builtin", "settings", "project", "provider"]),
+  /** Whether it reaches it at all; for a connection, any level but `off`. */
   enabled: Schema.Boolean,
+  /** A connection's level (Patchy's); absent for a plain server or a skill. */
+  level: Schema.optionalKey(AssistantReachLevel),
 });
 export type AssistantReachEntry = typeof AssistantReachEntry.Type;
 
@@ -152,11 +162,16 @@ export const AssistantReach = Schema.Struct({
 });
 export type AssistantReach = typeof AssistantReach.Type;
 
-/** Switches by name, as in a thread's tool overrides; names left out keep their setting. */
+/**
+ * Switches by name, as in a thread's tool overrides; names left out keep their setting. A
+ * connection's switch (`patchy: true`) is its level `all`, off is `off`; `connections` sets a
+ * level by name and wins over a switch for the same name.
+ */
 export const SetAssistantReachInput = Schema.Struct({
   id: AssistantId,
   mcpServers: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, Schema.Boolean)),
   skills: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, Schema.Boolean)),
+  connections: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, AssistantReachLevel)),
 });
 export type SetAssistantReachInput = typeof SetAssistantReachInput.Type;
 

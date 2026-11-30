@@ -987,13 +987,13 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         { kind: "untrusted" as const, value: entry.text },
       ]),
     );
-    // Patchy: the folder and the switch ride along to the runtime instructions.
-    const patchyRuntime = { cwd: input.runtimePolicy.cwd, patchy: input.patchy };
+    // Patchy: the folder, the switch and the thread ride along to the runtime instructions.
+    const patchy = { cwd: input.runtimePolicy.cwd, patchy: input.patchy, threadId: input.threadId };
     const patchyDesktopContext =
       input.hasPatchyDesktopMcp === true
         ? buildCodexAdditionalContext(
             {
-              ...patchyRuntime,
+              ...patchy,
               model: input.modelSelection.model,
               reasoningEffort: effort ?? undefined,
               agentFeedback: input.agentFeedback ?? "off",

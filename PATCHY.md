@@ -111,9 +111,16 @@ unless `PATCHY_DESKTOP_TELEMETRY_ENABLED=true`.
 **Every agent session is connected to Patchy** (`apps/server/src/patchy/`). At startup the server
 reads the connection file. When connected:
 
-- every session gets Patchy MCP as an MCP server named `patchy`, through the base app's shared tools
-  layer: `PatchyAgentTools.ts` adds it to the servers resolved from settings, the project and the
-  thread. Ours outranks a same-named server from the person's own agent config where the agent lets
+- how a session reaches Patchy is decided once, in `PatchyReach.ts`, from the thread's reach (`off`,
+  `read` or `all`: an assistant's record, or for any other thread its own switch, everything unless
+  off) and what its agent can take. A server handed to an agent can't be limited to reads, so Patchy
+  is the agent's own `patchy` server only at `all` on an agent that takes outside servers; below that,
+  and on Pi and Muse, which get only the app's own server, it goes through the **apps door** (below).
+  The session's tools, its instructions, its terminals and every door listing and call ask that one
+  decision;
+- a session Patchy reaches natively gets Patchy MCP as an MCP server named `patchy`, through the base
+  app's shared tools layer: `PatchyAgentTools.ts` adds it to the servers resolved from settings, the
+  project and the thread. Ours outranks a same-named server from the person's own agent config where the agent lets
   a session's servers win (Claude's SDK option, Codex's per-thread config), and a `patchy` entry
   stored in this app's own settings, globally or in a project (that one contributes only its on/off
   switch). Settings never fail to load over such an entry, and saving one is allowed: while
@@ -122,20 +129,25 @@ reads the connection file. When connected:
   bridge's environment, not its arguments;
 - the resolver decides, once per session, whether its agent may receive Patchy at all:
   - an agent server the person runs themselves (an OpenCode instance with a `serverUrl`, either
-    generation) must not: it would be sent our server entry and its bearer. It gets no Patchy MCP,
-    no CLI environment and no instructions that mention either;
-  - Pi and Muse can't: the shared tools layer doesn't reach them. Muse's instructions point at the
-    CLI only; Pi gets the CLI but no instructions about it;
-  - `tools.list` follows the same answer: while ours reaches the thread's agent, one built-in
-    `patchy` row, on or off per the thread (a stored `patchy` is folded into it); otherwise, or while
-    not connected, exactly the base's listing, where a stored `patchy` is the person's own server;
+    generation) must not: it would be sent our server entry and its bearer, and it doesn't get the
+    app's own server either. It gets no Patchy MCP, no door, no CLI environment and no instructions
+    that mention any of them;
+  - Pi and Muse can't take it as their own server: the shared tools layer doesn't reach them. They
+    reach Patchy through the apps door. Muse's instructions describe the door; Pi gets no standing
+    instructions, so the door's tools are among those Pi lists directly and describe themselves;
+  - `tools.list` follows the same answer: while ours reaches the thread's agent, natively or through
+    the door, one built-in `patchy` row, on unless the thread's reach is off (a stored `patchy` is
+    folded into it); otherwise, or while not connected, exactly the base's listing, where a stored
+    `patchy` is the person's own server;
   - OpenCode 2 registers ours as `<digest of the thread id>-patchy`, beside any literal `patchy` of
     the person's, so its instructions describe only the CLI (the server's own instructions describe
     it). This closes properly with the connections ticket (#1647), which serves tools through the
     app's own MCP server that every agent already gets;
 - one switch per conversation: the thread's tool overrides (`thread.tool-overrides.set` with
-  `mcpServers: { patchy: false }`) turn Patchy off from the next turn; on is the default. Off takes
-  away the MCP server, the standing instructions and the CLI;
+  `mcpServers: { patchy: false }`) turn Patchy off from the next turn; on (everything) is the default.
+  Off takes away the MCP server, the door, the standing instructions and the CLI. An assistant's
+  conversation follows its record instead (below). The CLI can change things, so it is on only at
+  `all`: a read-only session gets the CLI's off values where the agent can switch them;
 - every provider and terminal gets `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on
   `PATH`, and an empty `PATCHY_API_TOKEN` (the CLI reads an empty variable as unset). The base app
   replaces `PATH` after startup (the desktop's shell snapshot, login-shell re-reads); each time, the
@@ -149,9 +161,14 @@ reads the connection file. When connected:
   is started per session) and terminals;
 - can't be switched off per conversation: Cursor and local OpenCode 2 run one process for every
   conversation, so off leaves their CLI. OpenCode 2's instructions follow the switch per turn (CLI
-  only while on, none while off); Cursor's always describe only the CLI;
+  only while on, none while off); Cursor's describe only the CLI, the door below `all`, and nothing
+  while off;
 - every session gets standing instructions built from the person, the company and the session's
-  working folder, unless Patchy is off for it: in a patch's project the folder is that patch's repo
+  working folder, unless Patchy is off for it. Their wording is chosen in one place (provider-core's
+  `wording`, keyed on the same route as the tools): the `patchy` server's tools for a native session,
+  the door's tools for one through the door (read-only says plainly that it can read but not change
+  anything, and leaves building out), the CLI only where the harness describes only the CLI, and
+  nothing while off, whatever the harness would say: in a patch's project the folder is that patch's repo
   and `patchy init` runs in place (it needs an empty folder and names the patch after it); elsewhere
   a new patch goes in `<projects folder>/<name>`. They also ask the agent to open a patch beside the
   chat rather than draw its data, to reply in a few plain sentences, and to point to Tools in the
@@ -164,6 +181,29 @@ reads the connection file. When connected:
   in a base file.
 
 Agent browser tools were already on by default in the base app, so `preview_open` works.
+
+**The apps door** (`PatchyAppsTools.ts`, `PatchyApps.ts`): three tools of the app's own MCP server,
+registered with `report`, which every agent the app's server reaches gets:
+
+- `apps_search {query?, app?}`: the apps the conversation may use, each with its access (`read only`
+  or `read and change`), and their tools within its reach, best matches first, each with a short
+  description, whether it changes anything and what it takes (`patch, args?`);
+- `apps_describe {tools: [{app, tool}]}` (up to 10): each tool's full description and input schema;
+  one it may not use is listed under `missing` with why;
+- `apps_call {app, tool, input}`: runs it as the person and hands back the app's own text unchanged.
+  A change below `all` is refused before anything is sent, in a sentence the agent passes on ("…can
+  read your company's tools in Patchy but not change anything…"); a result over 40 KB is refused
+  with a plain "ask for less".
+
+They are offered only to a thread whose route goes through the door, so a conversation with Patchy
+off, one where Patchy is the agent's own server, an outside client and an agent server the person
+runs never see them. The calling thread comes from the session's credential, as for `report`; a
+worker, run thread or fork follows its assistant's record. A tool that doesn't declare itself
+read-only counts as a change. Behind the door is one app, `patchy`: Patchy Cloud's MCP endpoint,
+called from the server with the connection's token, which only ever travels as a request header,
+over Effect's MCP client, kept open and opened again after a failure, never retried by itself. Its
+tool list is cached for five minutes. A failure says only what kind it was ("couldn't be reached",
+"turned this app's sign-in down"), never the error's own text.
 
 **The shell.** A Developer mode switch (Settings › General › Patchy, off by default). Off:
 
@@ -347,8 +387,11 @@ It has no screens yet; a client drives it over the calls below.
   session file without the earlier messages), and both answered from `IDENTITY.md` and `MEMORY.md`
   without recalling what was said before; the other agents weren't tried.
 
-- **What it reaches** is `assistant_scopes`: on or off per server or skill name the base's tools
-  layer knows (Patchy's is `patchy`). Servers known when the assistant is made keep their settings;
+- **What it reaches** is two records. Patchy is a connection with a level in
+  `assistant_connection_reach`: `off`, `read` (find, open and read patches; refused a change) or
+  `all`; without a row the default assistant follows its conversation's switch and any other is off.
+  Every other server and every skill is `assistant_scopes`: on or off per name the base's tools
+  layer knows. Servers known when the assistant is made keep their settings;
   a server added later is off for every assistant but the default, which follows settings. The
   record is enforced where every session's tools are resolved (`PatchyAgentTools.resolveAgentTools`):
   it is laid over the conversation's own overrides, so a session never gets more than it allows,
@@ -421,7 +464,7 @@ It has no screens yet; a client drives it over the calls below.
   it was given for. A first run that moved by the time of the yes refuses it. Nothing is kept between
   asking and acting: a restart drops a question in flight. On a yes: an assistant that is never the
   default, its `IDENTITY.md` written from the job, never and quiet lines under fixed headings, a reach
-  row for every server Patchy adds (on only where switched on), its conversation on the card's agent,
+  row for every server Patchy adds (on only where switched on, Patchy's as everything or off), its conversation on the card's agent,
   model and mode, then its schedules, made paused and switched on only once all exist, in one step
   nothing interrupts, each checked to start when the card said; if one can't be, those already on
   are paused again. If any part fails, what was made is removed; if that fails too, the answer says
@@ -446,9 +489,12 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   expectedHash}` refuses with `stale_file` and the `currentHash` when the file changed since it was
   read. Both, and the skills list, ask for the base's file scopes, as its project-file calls do;
 - `patchy.listAssistantSkills {id}`: `slug`, `name`, `description`, `path` from each `SKILL.md`;
-- `patchy.getAssistantReach {id}`, `patchy.setAssistantReach {id, mcpServers?, skills?}`: each
-  server and skill with `name`, `summary`, `definedBy` and `enabled`, and whether the
-  conversation carries the record yet (`applied`).
+- `patchy.getAssistantReach {id}`, `patchy.setAssistantReach {id, mcpServers?, skills?,
+  connections?}`: each server and skill with `name`, `summary`, `definedBy` and `enabled`, Patchy's
+  row with its `level` too, and whether the conversation carries the record yet (`applied`).
+  `mcpServers: {patchy: true}` sets Patchy to `all` and `false` to `off`, as before;
+  `connections: {patchy: "read"}` sets a level and wins over a switch given beside it. Any other
+  connection name is refused (`invalid`).
 
 ## Schedules
 
@@ -572,7 +618,8 @@ migration only sets `PRAGMA user_version = 1`; each later one ends by setting `u
 own id, and tables arrive with the tickets that use them: the second adds `assistants` and
 `assistant_scopes`, the third `assistant_schedule_links` and `assistant_runs`, the fourth each
 assistant's idle limit and fresh-start ask, `assistant_resets` and `applied_defaults` (the defaults
-Patchy sets once on a home). The base app's
+Patchy sets once on a home), the fifth `assistant_connection_reach`, moving Patchy's on or off row
+out of `assistant_scopes` (on becomes `all`, off stays `off`). The base app's
 database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
@@ -754,6 +801,9 @@ Connection (stage 2)
   `apps/server/src/observability/RpcInstrumentation.ts` spread `PATCHY_RPC_SCOPES` and
   `PATCHY_RPC_AGGREGATES` (`apps/server/src/patchy/PatchyRpcPolicy.ts`)
 - `packages/client-runtime/src/state/server.ts` query atoms
+- `packages/provider-pi/src/server/mcpExtensionSource.ts` the apps door's tools among those Pi lists
+  directly (Pi hides the rest behind its own search and gets no Patchy instructions); its test is
+  `patchyAppsDoor.test.ts` beside it
 
 Shell (stage 3)
 
@@ -830,8 +880,9 @@ Assistants (stage 1A)
   without)
 - `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the thread id
 - the thread id passed to the instructions: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts`
-  (and to its query options), `CodexAdapterV2.ts` (and the assistant block as context entries of its
-  own), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
+  (and to its query options), `CodexAdapterV2.ts` (the assistant block as context entries of its
+  own, and since the apps door the thread in its runtime entry, so its Patchy wording follows the
+  thread's route), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
   `packages/provider-opencode/src/server/v2/adapter.ts`, `packages/provider-cursor/src/server/adapter.ts`,
   `packages/provider-muse/src/server/adapter.ts`
 - `apps/server/src/ws.ts` `tools.list` passes the thread, for its agent and an assistant's record
@@ -913,6 +964,18 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - The stretch "Publish" button for local dev previews is not built; publishing is asked of the
   agent.
 - Assistants and their schedules have no screens yet; the calls above are the whole surface.
+- The apps door: an agent client that lists the app's own server in a deferred mode (an ACP agent
+  with deferred tools, Antigravity's proxy) finds the door's tools through its `tool_search`, not
+  listed up front; Antigravity cuts a result near 10 KB, below the door's 40 KB bound. Claude's
+  read-only sandbox pre-approves a fixed list of the app's tools that doesn't name the door. A
+  result too large is refused, not written to a file. Pi and Muse keep the CLI at `read`, since
+  they can't switch it per conversation. A door session's instructions follow a level change at its
+  next process start; the door itself checks the record on every call.
+- Through the door, Patchy is a door inside a door (`apps_call` on `find_patches`, `open_patch`,
+  `read_patch`), so a read takes the same calls as native plus the door's own when the agent
+  searches first.
+- A conversation that reaches Patchy only through the door, or not at all, still loads a person's
+  own same-named `patchy` server from their agent's config (scopes govern only what we inject).
 - `make_assistant`'s approval works on Claude and Codex only, until the app has its own approval card.
   The base's other adapters either don't show an MCP elicitation at all or, for an ACP agent that
   passes one on, show the base's consent form as a question card without its message, so it refuses

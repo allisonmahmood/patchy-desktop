@@ -66,6 +66,7 @@ import { testConnection } from "./Patchy.testkit.ts";
 import { patchyDispatch } from "./PatchyRpc.ts";
 import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
 import { patchySession } from "./PatchyConnection.ts";
+import { reachLevel } from "./PatchyReach.ts";
 
 interface FakeThread {
   readonly id: ThreadId;
@@ -670,6 +671,7 @@ describe("the registry", () => {
       isDefault: false,
       threadId: "thread-registry",
       scopes: [{ kind: "mcp" as const, name: "github", enabled }],
+      connections: {},
       context: "",
     });
     clearAssistants();
@@ -686,6 +688,7 @@ describe("the registry", () => {
         { kind: "mcp", name: "github", enabled: false },
         { kind: "skill", name: "Review", enabled: false },
       ],
+      connections: {},
       knownServers: ["github"],
       isDefault: true,
     });
@@ -696,6 +699,7 @@ describe("the registry", () => {
     const lower = overridesForReach({
       current: { skills: { REVIEW: true } },
       scopes: [{ kind: "skill", name: "review", enabled: false }],
+      connections: {},
       knownServers: [],
       isDefault: true,
     });
@@ -875,6 +879,42 @@ describe("reach", () => {
         )(launch).pipe(Effect.provideService(HostProcess.Environment, { PATH: "/usr/bin" }));
         Patchy.setPatchySession(undefined);
         assert.equal(opened.input.env.PATCHY_API_URL, "");
+      }),
+    ),
+  );
+
+  it.effect("keeps Patchy's level in its own record, set by level or by its switch", () =>
+    withAssistants((assistants) =>
+      Effect.gen(function* () {
+        const scout = yield* assistants
+          .create({ name: "Wren" })
+          .pipe(Effect.andThen(assistants.create({ name: "Scout" })));
+        const thread = { id: scout.threadId! };
+        const level = () => assistantForThread(scout.threadId)?.connections.patchy;
+        yield* assistants.setReach({ id: scout.id, connections: { patchy: "read" } });
+        assert.equal(level(), "read");
+        assert.equal(reachLevel(thread), "read");
+        // The switch the RPC always took still works: on is everything, off is off.
+        yield* assistants.setReach({ id: scout.id, mcpServers: { patchy: true } });
+        assert.equal(reachLevel(thread), "all");
+        yield* assistants.setReach({ id: scout.id, mcpServers: { Patchy: false } });
+        assert.equal(reachLevel(thread), "off");
+        // A level given beside a switch wins; Patchy never becomes a plain server's row.
+        yield* assistants.setReach({
+          id: scout.id,
+          mcpServers: { patchy: true },
+          connections: { patchy: "read" },
+        });
+        assert.equal(level(), "read");
+        assert.notInclude(
+          (assistantForThread(scout.threadId)?.scopes ?? []).map((entry) => entry.name),
+          "patchy",
+        );
+        const refused = yield* Effect.flip(
+          assistants.setReach({ id: scout.id, connections: { gmail: "read" } }),
+        );
+        assert.equal(refused.reason, "invalid");
+        assert.equal(level(), "read");
       }),
     ),
   );

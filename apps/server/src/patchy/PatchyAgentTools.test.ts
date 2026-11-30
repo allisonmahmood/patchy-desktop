@@ -148,7 +148,7 @@ describe("tools.list says what is true", () => {
       conn,
     ).mcpServers.filter((server) => server.name === "patchy");
 
-  it("shows one built-in row while ours reaches the thread's agent", () => {
+  it("shows one built-in row while ours reaches the thread's agent natively", () => {
     expect(list("codex", connection)).toEqual([
       {
         name: "patchy",
@@ -172,7 +172,10 @@ describe("tools.list says what is true", () => {
     ];
     expect(list("codex", undefined)).toEqual(own);
     expect(list("opencode-remote", connection)).toEqual(own);
-    expect(list("pi", connection)).toEqual(own);
+  });
+
+  it("shows the built-in row for an agent that reaches Patchy only through the door", () => {
+    expect(list("pi", connection).map((server) => server.definedBy)).toEqual(["builtin"]);
   });
 });
 
