@@ -3,7 +3,9 @@
 // it replaces the terminal check in ThreadSettlementService.ts's sweep; service modules are imported
 // as types only, so that module doesn't load ours.
 import type { ScheduledTask, ThreadId } from "@patchy-desktop/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import type * as TerminalManager from "../terminal/Manager.ts";
@@ -23,54 +25,33 @@ export function setScheduleBoundThreads(
 }
 
 /**
- * A read that a stand-in service doesn't implement (the base's own test harnesses, which predate
- * these reads) counts as nothing to keep; any other failure still fails, and the chat is kept.
+ * What Recent reads beyond the base's own rules (PatchyRecentReads.ts), provided where the server
+ * runs the sweep. Where it isn't (the base's own settlement tests), there is nothing more to keep.
  */
-const unlessUnimplemented = <A, E>(read: Effect.Effect<A, E>, nothing: A) =>
-  read.pipe(
-    Effect.catchDefect((defect) =>
-      defect instanceof Error && defect.name === "UnimplementedError"
-        ? Effect.succeed(nothing)
-        : Effect.die(defect),
-    ),
-  );
+export class RecentReads extends Context.Service<
+  RecentReads,
+  {
+    /**
+     * The thread waits on the person (the shell's own summary, secret and link cards included), has
+     * a queued run, a provider command or monitor still running, or a terminal with a live process.
+     */
+    readonly busy: (
+      threadId: ThreadId,
+    ) => Effect.Effect<boolean, ProjectionStore.ProjectionStoreV2Error>;
+  }
+>()("patchy-desktop/patchy/PatchyRecent/RecentReads") {}
 
 /**
  * Whether the base's auto-settle must leave a thread: an assistant's or schedule-bound thread, one
- * the shell says waits on the person, one with a queued run, a running provider command or monitor,
- * or a terminal with a live process (one the base would stop on settling included).
+ * whose terminal the base itself counts as busy, or one `RecentReads` says is busy. A read that
+ * fails keeps it.
  */
 export const keptInRecent = Effect.fn("PatchyRecent.keptInRecent")(function* (
   thread: { readonly id: ThreadId },
-  terminals: Pick<
-    TerminalManager.TerminalManager["Service"],
-    "hasActiveSubprocess" | "listMetadata"
-  >,
-  projections: Pick<
-    ProjectionStore.ProjectionStoreV2["Service"],
-    "getThreadShell" | "getThreadRecords"
-  >,
+  terminals: Pick<TerminalManager.TerminalManager["Service"], "hasActiveSubprocess">,
 ) {
   if (assistantForThread(thread.id) !== undefined || scheduleBound.has(thread.id)) return true;
-  const shell = yield* unlessUnimplemented(projections.getThreadShell(thread.id), null);
-  if (
-    shell !== null &&
-    (shell.pendingRuntimeRequest !== null || (shell.pendingBackgroundTasks?.length ?? 0) > 0)
-  ) {
-    return true;
-  }
-  const runs = yield* unlessUnimplemented(
-    projections
-      .getThreadRecords(thread.id, ["runs"], { runStatuses: ["queued"] })
-      .pipe(Effect.map((records) => records.runs)),
-    [],
-  );
-  if (runs.some((run) => run.status === "queued")) return true;
   if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return true;
-  return (yield* unlessUnimplemented(terminals.listMetadata, [])).some(
-    (terminal) =>
-      terminal.threadId === thread.id &&
-      terminal.status === "running" &&
-      terminal.hasRunningSubprocess,
-  );
+  const reads = yield* Effect.serviceOption(RecentReads);
+  return Option.isSome(reads) && (yield* reads.value.busy(thread.id));
 });

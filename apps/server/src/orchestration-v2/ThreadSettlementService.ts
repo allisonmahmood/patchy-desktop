@@ -425,7 +425,7 @@ export const make = Effect.gen(function* () {
         });
         if (settledAt === null) return thread;
         // A terminal still running a program keeps its thread open; a later sweep settles it.
-        if (yield* keptInRecent(thread, terminals, projections)) return null; // Patchy: and more
+        if (yield* keptInRecent(thread, terminals)) return null; // Patchy: and what Recent keeps
         const uuid = yield* random.uuidV4();
         yield* orchestrator.dispatch({
           type: "thread.auto-settle",

@@ -46,7 +46,8 @@ import {
   setRunThreads,
 } from "./AssistantRegistry.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
-import { setScheduleBoundThreads } from "./PatchyRecent.ts";
+import { RecentReads, setScheduleBoundThreads } from "./PatchyRecent.ts";
+import * as PatchyRecentReads from "./PatchyRecentReads.ts";
 import { setRecentWindowOnce } from "./PatchyRecentWindow.ts";
 
 const NOW_MS = Date.parse("2026-11-30T12:00:00.000Z");
@@ -109,10 +110,14 @@ const chat = (
   beyond,
 });
 
-/** Runs one full sweep over `threads` with `settings`, and names the threads it settled. */
+/**
+ * Runs one full sweep over `threads` with `settings`, and names the threads it settled. `reads` is
+ * Recent's own reads as the server provides them, a stand-in, or none (as in the base's own tests).
+ */
 const sweep = (
   threads: ReadonlyArray<ReturnType<typeof chat>>,
   settings: Partial<ContractServerSettings> = { sidebarAutoSettleAfterDays: 1 },
+  reads: "server" | "none" | Layer.Layer<RecentReads> = "server",
 ) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(NOW_MS);
@@ -217,7 +222,12 @@ const sweep = (
           Layer.effect(
             ThreadSettlementService.ThreadSettlementServiceV2,
             ThreadSettlementService.make,
-          ).pipe(Layer.provide(dependencies)),
+          ).pipe(
+            Layer.provideMerge(
+              reads === "server" ? PatchyRecentReads.layer : reads === "none" ? Layer.empty : reads,
+            ),
+            Layer.provide(dependencies),
+          ),
         ),
       ),
     );
@@ -412,6 +422,26 @@ describe("Recent never tidies away", () => {
       );
       assert.deepEqual(settled, ["done"]);
     }),
+  );
+
+  it.effect(
+    "a chat whose extra reads fail; with none provided, only the base's own rules apply",
+    () =>
+      Effect.gen(function* () {
+        const failing = Layer.succeed(
+          RecentReads,
+          RecentReads.of({
+            busy: () => Effect.fail({ _tag: "ProjectionStoreV2Error" } as unknown as never),
+          }),
+        );
+        const secret = { shell: { pendingRuntimeRequest: request("s-2", "user_input") } };
+        assert.deepEqual(yield* sweep([chat("unread", quiet)], undefined, failing), []);
+        // As in the base's own settlement tests: nothing beyond the base's rules is kept.
+        assert.deepEqual(
+          yield* sweep([chat("secret-card", quiet, {}, secret)], undefined, "none"),
+          ["secret-card"],
+        );
+      }),
   );
 
   it.effect("a chat brought back, until it has been quiet for the window again", () =>
