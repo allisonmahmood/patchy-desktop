@@ -74,6 +74,13 @@ import {
 } from "./AssistantContext.ts";
 import { freshStartFor, type FreshStartReason, idleSince } from "./AssistantFreshStart.ts";
 import {
+  type Proposal,
+  type ProposalFacts,
+  refusalFor,
+  renderIdentity,
+} from "./AssistantProposal.ts";
+import { DEFAULT_ASSISTANT_SKILLS } from "./AssistantSkillSeeds.ts";
+import {
   type AssistantMessage,
   type AssistantPrompt,
   type AssistantScope,
@@ -161,9 +168,20 @@ export class Assistants extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<Assistant>, PatchyAssistantError>;
     /** A conversation found gone shows `threadId: null` and is remade in the background. */
     readonly get: (id: string) => Effect.Effect<Assistant, PatchyAssistantError>;
-    /** The first assistant made is the default. */
+    /** The first assistant made is the default; it starts with the bundled skills. */
     readonly create: (
       input: CreateAssistantInput,
+    ) => Effect.Effect<Assistant, PatchyAssistantError>;
+    /** What a proposal is checked against now: how many assistants, which servers and skills. */
+    readonly proposalFacts: Effect.Effect<Omit<ProposalFacts, "now">, PatchyAssistantError>;
+    /**
+     * A proposal's assistant (AssistantMaker.ts), never the default: its IDENTITY.md, every server
+     * and skill known now recorded on only if switched on, on `modelFrom`'s model. Checked again
+     * under the lifecycle lock, whatever happened meanwhile; a refusal is `invalid`, with the reason.
+     */
+    readonly createProposed: (
+      proposal: Proposal,
+      modelFrom: ThreadId,
     ) => Effect.Effect<Assistant, PatchyAssistantError>;
     readonly update: (
       input: UpdateAssistantInput,
@@ -401,6 +419,38 @@ export const make = Effect.gen(function* () {
     }
   });
 
+  /**
+   * Writes the default assistant's bundled skills (AssistantSkillSeeds.ts) once, and marks that in
+   * `applied_defaults`: one the person later edits or deletes stays so. A skill folder already there
+   * is theirs and is never written over. Run at its creation, and by the start-up repair for a
+   * default made before the skills existed or by a creation a crash cut short.
+   */
+  const seedSkillsOnce = Effect.fn("Assistants.seedSkillsOnce")(function* (id: string) {
+    const mark = `assistant_skills:${id}`;
+    const marked = yield* sql`SELECT 1 FROM applied_defaults WHERE name = ${mark}`.pipe(
+      Effect.mapError(dbFailed),
+    );
+    if (marked.length > 0) return;
+    yield* Effect.gen(function* () {
+      const skills = path.join(yield* withFiles(assistantFolder(root, id)), SKILLS_DIR);
+      for (const seed of DEFAULT_ASSISTANT_SKILLS) {
+        const target = path.join(skills, seed.slug);
+        const taken =
+          (yield* fs.exists(target)) ||
+          (yield* fs.readLink(target).pipe(
+            Effect.as(true),
+            Effect.orElseSucceed(() => false),
+          ));
+        if (taken) continue;
+        yield* fs.makeDirectory(target);
+        yield* fs.writeFileString(path.join(target, SKILL_FILE), seed.text);
+      }
+    }).pipe(Effect.mapError(failed("The default assistant's skills could not be written")));
+    yield* sql`INSERT INTO applied_defaults (name, applied_at) VALUES (${mark}, ${yield* now})`.pipe(
+      Effect.mapError(dbFailed),
+    );
+  });
+
   const hashOf = (content: string) =>
     digest
       .digest(Digest.sha256, new TextEncoder().encode(content))
@@ -433,7 +483,7 @@ export const make = Effect.gen(function* () {
     );
 
   const knownTools = Effect.fn("Assistants.knownTools")(function* (
-    row: AssistantRow,
+    row: Pick<AssistantRow, "id" | "project_id">,
     thread: OrchestrationV2AppThread | null,
   ): Effect.fn.Return<AgentToolsList, PatchyAssistantError> {
     return listAgentTools({
@@ -631,6 +681,7 @@ export const make = Effect.gen(function* () {
         const row = yield* findRow(id);
         if (row === undefined) return;
         yield* ensureFolder(row.id);
+        if (row.is_default === 1) yield* seedSkillsOnce(row.id);
         const repaired = yield* ensureConversation(row);
         yield* setThreadArchived(repaired, repaired.archived_at !== null);
         yield* publish;
@@ -681,18 +732,34 @@ export const make = Effect.gen(function* () {
 
   const get = (id: string) => Effect.flatMap(requireRow(id), present);
 
-  const create = Effect.fn("Assistants.create")(function* (input: CreateAssistantInput) {
+  /**
+   * Makes an assistant: row, scopes, folder and conversation, all under the lifecycle lock. Without
+   * `scopes` it starts with the servers known now as settings have them; a proposal passes its own,
+   * its identity, and a check of what exists by then.
+   */
+  const makeAssistant = Effect.fn("Assistants.makeAssistant")(function* (input: {
+    readonly name: string;
+    readonly avatar: string | null;
+    readonly modelSelection: ModelSelection | undefined;
+    /** Never the default, even while none is marked. */
+    readonly neverDefault?: boolean;
+    readonly refuse?: (facts: ProposalFacts) => string | undefined;
+    readonly scopes?: (known: AgentToolsList) => ReadonlyArray<AssistantScope>;
+    /** Written as IDENTITY.md before its conversation starts. */
+    readonly identity?: string;
+  }) {
     const id = yield* random.uuidV4();
     const createdAt = yield* now;
     // The whole creation holds the lock, so a failed first one can't leave the next without a default.
     const made = yield* lifecycleStep(
       Effect.gen(function* () {
-        const hasDefault = (yield* rows).some((existing) => existing.is_default === 1);
+        const all = yield* rows;
+        const hasDefault = all.some((existing) => existing.is_default === 1);
         const row: AssistantRow = {
           id,
           name: input.name,
-          avatar: input.avatar ?? null,
-          is_default: hasDefault ? 0 : 1,
+          avatar: input.avatar,
+          is_default: hasDefault || input.neverDefault === true ? 0 : 1,
           project_id: null,
           thread_id: null,
           created_at: createdAt,
@@ -702,9 +769,25 @@ export const make = Effect.gen(function* () {
           idle_reset_minutes: DEFAULT_IDLE_RESET_MINUTES,
           fresh_start_armed_at: null,
         };
+        const known = yield* knownTools(row, null);
+        const refusal = input.refuse?.({
+          assistants: all.length,
+          servers: known.mcpServers.map((server) => server.name),
+          skills: known.skills.map((skill) => skill.name),
+          now: DateTime.toEpochMillis(yield* DateTime.now),
+        });
+        if (refusal !== undefined) {
+          return yield* new PatchyAssistantError({ reason: "invalid", message: refusal });
+        }
         // The servers known now stay as settings have them; one that appears later is the
         // record's to decide (overridesForReach).
-        const known = yield* knownTools(row, null);
+        const scopes =
+          input.scopes?.(known) ??
+          known.mcpServers.map((server): AssistantScope => ({
+            kind: "mcp",
+            name: server.name,
+            enabled: server.settingsEnabled,
+          }));
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
@@ -715,10 +798,10 @@ export const make = Effect.gen(function* () {
                   ${row.idle_reset_minutes}
                 )
               `;
-              for (const server of known.mcpServers) {
+              for (const scope of scopes) {
                 yield* sql`
                   INSERT INTO assistant_scopes (assistant_id, kind, name, enabled)
-                  VALUES (${row.id}, 'mcp', ${server.name}, ${server.settingsEnabled ? 1 : 0})
+                  VALUES (${row.id}, ${scope.kind}, ${scope.name}, ${scope.enabled ? 1 : 0})
                 `;
               }
             }),
@@ -729,6 +812,14 @@ export const make = Effect.gen(function* () {
           yield* ensureFolder(id).pipe(
             Effect.mapError(failed("The assistant's folder could not be made")),
           );
+          if (row.is_default === 1) yield* seedSkillsOnce(id);
+          if (input.identity !== undefined) {
+            const identity = input.identity;
+            yield* withFiles(assistantFile(root, id, IDENTITY_FILE)).pipe(
+              Effect.flatMap((target) => fs.writeFileString(target, identity)),
+              Effect.mapError(failed("The assistant's IDENTITY.md could not be written")),
+            );
+          }
           return yield* ensureConversation(row, input.modelSelection);
         }).pipe(
           Effect.tapError(() =>
@@ -745,6 +836,53 @@ export const make = Effect.gen(function* () {
     const read = yield* refreshContext(made);
     if (Option.isSome(read)) yield* markAnnounced(made.id, read.value.keys);
     return toAssistant(made);
+  });
+
+  const create = Effect.fn("Assistants.create")((input: CreateAssistantInput) =>
+    makeAssistant({
+      name: input.name,
+      avatar: input.avatar ?? null,
+      modelSelection: input.modelSelection,
+    }),
+  );
+
+  const proposalFacts = Effect.gen(function* () {
+    const all = yield* rows;
+    // A new assistant's folder doesn't exist yet; any id gives the same listing as its own would.
+    const known = yield* knownTools({ id: "new", project_id: null }, null);
+    return {
+      assistants: all.length,
+      servers: known.mcpServers.map((server) => server.name),
+      skills: known.skills.map((skill) => skill.name),
+    };
+  }).pipe(Effect.withSpan("Assistants.proposalFacts"));
+
+  const createProposed = Effect.fn("Assistants.createProposed")(function* (
+    proposal: Proposal,
+    modelFrom: ThreadId,
+  ) {
+    const caller = yield* findThread(modelFrom);
+    return yield* makeAssistant({
+      name: proposal.name,
+      avatar: null,
+      modelSelection: caller?.modelSelection,
+      neverDefault: true,
+      refuse: (facts) => refusalFor(proposal, facts),
+      // Everything known now gets a row, so anything the proposal didn't switch on is off.
+      scopes: (known) => [
+        ...known.mcpServers.map((server): AssistantScope => ({
+          kind: "mcp",
+          name: server.name,
+          enabled: proposal.mcpServers.includes(server.name),
+        })),
+        ...known.skills.map((skill): AssistantScope => ({
+          kind: "skill",
+          name: skill.name,
+          enabled: proposal.skills.includes(skill.name),
+        })),
+      ],
+      identity: renderIdentity(proposal),
+    });
   });
 
   const markAnnounced = (id: string, keys: AssistantContextRead["keys"]) =>
@@ -1444,6 +1582,8 @@ export const make = Effect.gen(function* () {
     list: Effect.flatMap(rows, (all) => Effect.forEach(all, present)),
     get,
     create,
+    proposalFacts,
+    createProposed,
     update,
     archive,
     restore,

@@ -269,7 +269,8 @@ leaves the list by itself, through the base app's own settling (`apps/server/src
 An assistant is one continuous conversation with its own files (`apps/server/src/patchy/Assistants.ts`).
 It has no screens yet; a client drives it over the calls below.
 
-- **Made by naming it** (1 to 60 characters on one line). The first one made is the default:
+- **Made by naming it** (1 to 60 characters on one line), or by asking the default one (below). The
+  first one made is the default:
   listed first, renamed only, never archived or deleted (the server refuses). There is no built-in
   name.
 - **Its folder** is `<home>/assistants/<id>/`, keyed by an id that never changes: `IDENTITY.md`,
@@ -375,6 +376,40 @@ It has no screens yet; a client drives it over the calls below.
   is. Each parent is checked before anything is made in it. A folder without a row is left where it
   is and logged once. Repair, create, delete, archive and restore hold one lock, so two never make
   two conversations. While repair keeps failing, the assistant carries a plain `problem`.
+
+### Making another by asking
+
+- **The default one knows how.** Its `skills/` gets two skills, _Make another assistant_ and _Build a
+  tool with you_ (`AssistantSkillSeeds.ts`), when it is made, or at the next start on a home whose
+  default came before them. That is marked in `applied_defaults` per assistant, so a skill the person
+  edits or deletes stays so, and a skill folder already there is never written over.
+- **`make_assistant`** (`PatchyMakeAssistantTool.ts`) is a tool of the app's own MCP server, beside
+  `report`, offered only to sessions of the default assistant's own conversation and refused anywhere
+  else (another assistant, a run thread, a worker or another chat). It takes the proposal: a name, its
+  job, what it must never do, when it stays quiet, the servers and skills it reaches (on or off), and
+  up to five schedules, each a time of day on chosen days or once, with an instruction.
+- **Checked before asking, and again when acting** (`AssistantProposal.ts`), with a plain reason the
+  agent relays: at most 12 assistants in all (archived ones count), 5 schedules each, only
+  `fixed_time` or `once`, a once time still ahead, the name as `createAssistant` takes it, and every
+  server and skill named must exist (an unknown one is refused, never dropped). The second check runs
+  inside the assistants' lifecycle lock, so the limits hold whatever happened while the person read.
+- **Nothing is made without the person's yes.** It asks through the base's own approval for a
+  built-in tool (`McpClientInput.askApproval`, an MCP elicitation the agent's adapter shows as an
+  approval card in the conversation), and only where the adapter shows the base's own requests with
+  the whole message and passes on the person's answer: Claude and Codex. There, only the person's
+  answer in the app counts, never the agent client's own reply. On any other agent it asks nothing
+  and says it can't. The approval is rendered from the checked proposal, never from the agent's prose
+  around it: name, job, never, stays quiet when, what it reaches, and when it runs.
+- **What is made is what was shown** (`AssistantMaker.ts`): one frozen value is rendered for the
+  approval and then made. A client that answers by calling again brings the answer with the state it
+  was asked for, which is the whole proposal, so a yes counts only for the proposal it was given for.
+  Nothing is kept between asking and acting: a restart drops a question in flight, and the assistant
+  can propose again. On a yes: an assistant that is never the default, its `IDENTITY.md` written from
+  the job, never and quiet lines under fixed headings, a reach record row for every server and skill
+  known then (on only where the proposal switched it on), its conversation on the model of the
+  conversation that made it, then its schedules. One approval covers the schedules, since the
+  approval shows when it runs; a schedule that can't be made takes the new assistant with it. To ask
+  for schedules apart, the comment where they are made says how.
 
 The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
 `reason`: `not_found`, `default_assistant`, `stale_file`, `failed`):
@@ -787,7 +822,7 @@ Assistants (stage 1A)
 Schedules (stage 1B)
 
 - `apps/server/src/mcp/McpHttpServer.ts` registers the layer's tools (`patchy/PatchyMcpTools.ts`:
-  `report`) beside the
+  `report`, and since stage 1C `make_assistant`, through the same line) beside the
   server's tools, outside the set the agent-context budget measures
 - `apps/server/src/ws.ts` a client's message to a run thread is refused (`patchyDispatch`)
 - `apps/web/src/components/Sidebar.tsx`, `CommandPalette.tsx` run threads left out outside developer
@@ -861,6 +896,14 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - The stretch "Publish" button for local dev previews is not built; publishing is asked of the
   agent.
 - Assistants and their schedules have no screens yet; the calls above are the whole surface.
+- `make_assistant` asks only on Claude and Codex. The base's other adapters either don't show an MCP
+  elicitation at all or, for an ACP agent that passes one on, show the base's consent form as a
+  question card without its message, so it refuses there. Reaching every agent needs the base's ACP
+  path to show a message-only form, or an approval card the server records itself.
+- Its approval is the base's generic approval row ("App access approval") with the proposal as text
+  until a screen draws it. Times are in this computer's time zone.
+- A new assistant has no skills of its own, so its schedules follow an instruction. Skills that appear
+  after it is made aren't switched off for it; only servers are (the reach record's rule).
 - A once schedule whose time passed while the machine slept with Patchy open runs late on waking: the
   base's scheduler fires it before anything of ours can look. Closing Patchy is handled.
 - Run threads are hidden in the sidebar and the palette only; another list that shows threads (a

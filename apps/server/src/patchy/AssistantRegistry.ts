@@ -90,6 +90,14 @@ export function assistantForThread(
   return byThread.get(threadId) ?? (run === undefined ? undefined : byId.get(run.assistantId));
 }
 
+/**
+ * Whether this thread is the default assistant's own conversation: not one of its run threads, nor
+ * a worker or chat launched from it. Only there can `make_assistant` be called.
+ */
+export function isDefaultConversation(threadId: string | null | undefined): boolean {
+  return threadId !== null && threadId !== undefined && byThread.get(threadId)?.isDefault === true;
+}
+
 /** A thread as the base records it: enough to tell which family it belongs to. */
 export interface ThreadInFamily {
   readonly id?: string | undefined;
