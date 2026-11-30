@@ -21,7 +21,7 @@ const withTempDatabase = <A, E>(use: (filename: string) => Effect.Effect<A, E>) 
   );
 
 // Every migration this build ships, and one id past them that only a newer build would write.
-const KNOWN_LEDGER = ["1_SchemaVersion", "2_Assistants"];
+const KNOWN_LEDGER = ["1_SchemaVersion", "2_Assistants", "3_Schedules"];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
 
@@ -90,7 +90,13 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
       const opened = yield* open(filename);
       assert.isTrue(NodeFS.existsSync(filename));
       assert.deepEqual(opened.ledger, KNOWN_LEDGER);
-      assert.deepEqual(opened.tables, ["assistant_scopes", "assistants", "assistants_migrations"]);
+      assert.deepEqual(opened.tables, [
+        "assistant_runs",
+        "assistant_schedule_links",
+        "assistant_scopes",
+        "assistants",
+        "assistants_migrations",
+      ]);
       // Every migration keeps the header in step with the ledger.
       assert.equal(opened.userVersion, AssistantsDatabase.LATEST_MIGRATION_ID);
     }),

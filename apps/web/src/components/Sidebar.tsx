@@ -267,6 +267,7 @@ import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { PatchySidebarTools } from "~/patchy/PatchySidebarTools";
 import { useDeveloperMode } from "~/patchy/patchyState";
+import { useWithoutRunThreads } from "~/patchy/patchyRunThreads";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -1164,7 +1165,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ),
         );
-  const threads = useQuietThreadShells();
+  const threads = useWithoutRunThreads(useQuietThreadShells()); // Patchy: no run threads
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0

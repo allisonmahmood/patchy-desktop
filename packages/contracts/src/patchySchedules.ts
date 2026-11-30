@@ -1,0 +1,317 @@
+// Patchy prototype: the wire contract for an assistant's schedules. A schedule is a time trigger on an
+// assistant: a time of day on chosen days, or once. Each run is a quiet session that is the assistant,
+// on the schedule's own run thread (a base thread no listing shows as a conversation), and ends by
+// reporting. The server keeps schedules, runs and cards in `assistants.sqlite` (apps/server/src/patchy).
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { RunId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { AssistantId, PatchyAssistantError } from "./patchyAssistants.ts";
+
+export const PATCHY_SCHEDULE_WS_METHODS = {
+  listAssistantSchedules: "patchy.listAssistantSchedules",
+  createAssistantSchedule: "patchy.createAssistantSchedule",
+  updateAssistantSchedule: "patchy.updateAssistantSchedule",
+  pauseAssistantSchedule: "patchy.pauseAssistantSchedule",
+  resumeAssistantSchedule: "patchy.resumeAssistantSchedule",
+  deleteAssistantSchedule: "patchy.deleteAssistantSchedule",
+  runAssistantScheduleNow: "patchy.runAssistantScheduleNow",
+  listAssistantRuns: "patchy.listAssistantRuns",
+  cancelAssistantRun: "patchy.cancelAssistantRun",
+  listAssistantCards: "patchy.listAssistantCards",
+  acknowledgeAssistantCard: "patchy.acknowledgeAssistantCard",
+  getAssistantCardReplyContext: "patchy.getAssistantCardReplyContext",
+  listRunThreads: "patchy.listRunThreads",
+} as const;
+
+const Uuid = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+);
+export const AssistantScheduleId = Uuid;
+export const AssistantRunId = Uuid;
+
+/** Local time on the server, as HH:MM; days 0 (Sunday) to 6, every day when left out or empty. */
+export const AssistantScheduleDaily = Schema.Struct({
+  type: Schema.Literal("fixed_time"),
+  timeOfDay: TrimmedNonEmptyString.check(Schema.isPattern(/^([01]?\d|2[0-3]):([0-5]\d)$/)),
+  weekdays: Schema.optional(
+    Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }))),
+  ),
+});
+
+/** An ISO date and time with an offset, in the future when saved. */
+export const AssistantScheduleOnce = Schema.Struct({
+  type: Schema.Literal("once"),
+  runAt: TrimmedNonEmptyString.check(
+    Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/),
+  ),
+});
+
+export const AssistantScheduleWhen = Schema.Union([AssistantScheduleDaily, AssistantScheduleOnce]);
+export type AssistantScheduleWhen = typeof AssistantScheduleWhen.Type;
+
+/**
+ * How long a run may take from its start, waiting on an approval or a question included, before it
+ * gives up. A run keeps the limit it started with.
+ */
+export const AssistantRunTimeoutMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 5, maximum: 720 }),
+);
+export const DEFAULT_RUN_TIMEOUT_MINUTES = 60;
+
+const SkillSlug = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(80),
+  Schema.isPattern(/^[^/\\]+$/),
+);
+const Instruction = TrimmedNonEmptyString.check(Schema.isMaxLength(4000));
+const Title = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+
+/**
+ * Occurrences that passed without a run because Patchy wasn't running then, coalesced since the
+ * last run that started. The client words it; it never says why Patchy wasn't running.
+ */
+export const AssistantMissedRuns = Schema.Struct({
+  /** The run record holding them (`status: "missed"`). */
+  runId: AssistantRunId,
+  firstAt: Schema.String,
+  lastAt: Schema.String,
+  count: Schema.Int,
+});
+export type AssistantMissedRuns = typeof AssistantMissedRuns.Type;
+
+export const AssistantSchedule = Schema.Struct({
+  id: AssistantScheduleId,
+  assistantId: AssistantId,
+  title: Schema.String,
+  when: AssistantScheduleWhen,
+  /** The skill a run does (its folder under skills/); null when it follows `instruction`. */
+  skill: Schema.NullOr(Schema.String),
+  instruction: Schema.NullOr(Schema.String),
+  timeoutMinutes: Schema.Int,
+  enabled: Schema.Boolean,
+  /** `done`: a once schedule whose time has come and gone. */
+  state: Schema.Literals(["scheduled", "paused", "done"]),
+  nextRunAt: Schema.NullOr(Schema.String),
+  /** Where its runs happen. Open it read-only; never list it as a conversation. */
+  runThreadId: Schema.NullOr(ThreadId),
+  createdAt: Schema.String,
+  missed: Schema.NullOr(AssistantMissedRuns),
+  /** Why its run thread or trigger couldn't be repaired, in a few plain words; null when fine. */
+  problem: Schema.NullOr(Schema.String),
+});
+export type AssistantSchedule = typeof AssistantSchedule.Type;
+
+export const AssistantScheduleList = Schema.Struct({
+  schedules: Schema.Array(AssistantSchedule),
+  /** The zone `timeOfDay` is read in. */
+  timeZone: Schema.String,
+});
+export type AssistantScheduleList = typeof AssistantScheduleList.Type;
+
+export const AssistantScheduleRef = Schema.Struct({ id: AssistantScheduleId });
+
+/** Exactly one of `skill` and `instruction`. The title defaults to the skill's name or the instruction. */
+export const CreateAssistantScheduleInput = Schema.Struct({
+  assistantId: AssistantId,
+  when: AssistantScheduleWhen,
+  title: Schema.optionalKey(Title),
+  skill: Schema.optionalKey(SkillSlug),
+  instruction: Schema.optionalKey(Instruction),
+  timeoutMinutes: Schema.optionalKey(AssistantRunTimeoutMinutes),
+  /** False makes it paused. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+});
+export type CreateAssistantScheduleInput = typeof CreateAssistantScheduleInput.Type;
+
+/** Fields left out keep their value; a skill replaces the instruction and the other way round. */
+export const UpdateAssistantScheduleInput = Schema.Struct({
+  id: AssistantScheduleId,
+  when: Schema.optionalKey(AssistantScheduleWhen),
+  title: Schema.optionalKey(Title),
+  skill: Schema.optionalKey(SkillSlug),
+  instruction: Schema.optionalKey(Instruction),
+  timeoutMinutes: Schema.optionalKey(AssistantRunTimeoutMinutes),
+});
+export type UpdateAssistantScheduleInput = typeof UpdateAssistantScheduleInput.Type;
+
+/**
+ * Going: `running`, `waiting` (on an approval or a question), `stopping` (until the agent has).
+ * Ended: `quiet` (nothing for the person), `attention` (something to read), `unreported`, `failed`,
+ * `timed_out`, `cancelled` (by the person); `missed` holds occurrences that never ran.
+ */
+export const AssistantRunStatus = Schema.Literals([
+  "running",
+  "waiting",
+  "stopping",
+  "quiet",
+  "attention",
+  "unreported",
+  "failed",
+  "timed_out",
+  "cancelled",
+  "missed",
+]);
+export type AssistantRunStatus = typeof AssistantRunStatus.Type;
+
+export const AssistantRun = Schema.Struct({
+  id: AssistantRunId,
+  scheduleId: AssistantScheduleId,
+  assistantId: AssistantId,
+  scheduleTitle: Schema.String,
+  runThreadId: ThreadId,
+  /** The base's run on that thread, which holds every run of the schedule; null for missed ones. */
+  baseRunId: Schema.NullOr(RunId),
+  /** `missed` for a record of missed occurrences. */
+  trigger: Schema.Literals(["scheduled", "manual", "missed"]),
+  status: AssistantRunStatus,
+  /** When it started; for missed occurrences, the first of them. */
+  startedAt: Schema.String,
+  /** Since when it has waited on an approval or a question; null otherwise. */
+  waitingSince: Schema.NullOr(Schema.String),
+  finishedAt: Schema.NullOr(Schema.String),
+  /** What the run reported, in its own words. */
+  summary: Schema.NullOr(Schema.String),
+  /** Why it failed or gave up, in a few plain words. */
+  error: Schema.NullOr(Schema.String),
+  /** The time limit it started with, in minutes; null for missed ones. */
+  timeLimitMinutes: Schema.NullOr(Schema.Int),
+  /** Missed occurrences only: how many, and the last. */
+  missedCount: Schema.NullOr(Schema.Int),
+  missedLastAt: Schema.NullOr(Schema.String),
+});
+export type AssistantRun = typeof AssistantRun.Type;
+
+/** Newest first. Without an assistant, every assistant's; `active` keeps only runs still going. */
+export const ListAssistantRunsInput = Schema.Struct({
+  assistantId: Schema.optionalKey(AssistantId),
+  scheduleId: Schema.optionalKey(AssistantScheduleId),
+  active: Schema.optionalKey(Schema.Boolean),
+  /** Default 10. */
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
+});
+export type ListAssistantRunsInput = typeof ListAssistantRunsInput.Type;
+
+export const AssistantRunList = Schema.Struct({
+  runs: Schema.Array(AssistantRun),
+  /** Each schedule's missed occurrences since its last run, whatever `limit` cut. */
+  missed: Schema.Array(
+    Schema.Struct({ scheduleId: AssistantScheduleId, ...AssistantMissedRuns.fields }),
+  ),
+});
+export type AssistantRunList = typeof AssistantRunList.Type;
+
+export const AssistantRunRef = Schema.Struct({ id: AssistantRunId });
+
+/**
+ * A run the person should see, for the assistant's conversation: one that reported something to
+ * read, failed, gave up or ended without reporting. Its id is its run's.
+ */
+export const AssistantCard = Schema.Struct({
+  id: AssistantRunId,
+  assistantId: AssistantId,
+  scheduleId: AssistantScheduleId,
+  scheduleTitle: Schema.String,
+  /** Open read-only, at `baseRunId` when there is one. */
+  runThreadId: ThreadId,
+  baseRunId: Schema.NullOr(RunId),
+  kind: Schema.Literals(["attention", "failed", "timed_out", "unreported"]),
+  summary: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+  ranAt: Schema.String,
+  finishedAt: Schema.String,
+  acknowledgedAt: Schema.NullOr(Schema.String),
+});
+export type AssistantCard = typeof AssistantCard.Type;
+
+/** Newest first; acknowledged ones only when asked. */
+export const ListAssistantCardsInput = Schema.Struct({
+  assistantId: AssistantId,
+  includeAcknowledged: Schema.optionalKey(Schema.Boolean),
+});
+export type ListAssistantCardsInput = typeof ListAssistantCardsInput.Type;
+
+export const AssistantCardList = Schema.Struct({ cards: Schema.Array(AssistantCard) });
+export type AssistantCardList = typeof AssistantCardList.Type;
+
+/** What a reply to a card starts with, so every client words it the same. */
+export const AssistantCardReplyContext = Schema.Struct({ text: Schema.String });
+export type AssistantCardReplyContext = typeof AssistantCardReplyContext.Type;
+
+export const RunThreadList = Schema.Struct({
+  threads: Schema.Array(
+    Schema.Struct({
+      threadId: ThreadId,
+      assistantId: AssistantId,
+      scheduleId: AssistantScheduleId,
+    }),
+  ),
+});
+export type RunThreadList = typeof RunThreadList.Type;
+
+const errors = Schema.Union([PatchyAssistantError, EnvironmentAuthorizationError]);
+const M = PATCHY_SCHEDULE_WS_METHODS;
+
+export const PATCHY_SCHEDULE_RPCS = [
+  Rpc.make(M.listAssistantSchedules, {
+    payload: Schema.Struct({ assistantId: AssistantId }),
+    success: AssistantScheduleList,
+    error: errors,
+  }),
+  Rpc.make(M.createAssistantSchedule, {
+    payload: CreateAssistantScheduleInput,
+    success: AssistantSchedule,
+    error: errors,
+  }),
+  Rpc.make(M.updateAssistantSchedule, {
+    payload: UpdateAssistantScheduleInput,
+    success: AssistantSchedule,
+    error: errors,
+  }),
+  Rpc.make(M.pauseAssistantSchedule, {
+    payload: AssistantScheduleRef,
+    success: AssistantSchedule,
+    error: errors,
+  }),
+  Rpc.make(M.resumeAssistantSchedule, {
+    payload: AssistantScheduleRef,
+    success: AssistantSchedule,
+    error: errors,
+  }),
+  Rpc.make(M.deleteAssistantSchedule, {
+    payload: AssistantScheduleRef,
+    success: Schema.Struct({}),
+    error: errors,
+  }),
+  Rpc.make(M.runAssistantScheduleNow, {
+    payload: AssistantScheduleRef,
+    success: AssistantSchedule,
+    error: errors,
+  }),
+  Rpc.make(M.listAssistantRuns, {
+    payload: ListAssistantRunsInput,
+    success: AssistantRunList,
+    error: errors,
+  }),
+  Rpc.make(M.cancelAssistantRun, {
+    payload: AssistantRunRef,
+    success: AssistantRun,
+    error: errors,
+  }),
+  Rpc.make(M.listAssistantCards, {
+    payload: ListAssistantCardsInput,
+    success: AssistantCardList,
+    error: errors,
+  }),
+  Rpc.make(M.acknowledgeAssistantCard, {
+    payload: AssistantRunRef,
+    success: AssistantCard,
+    error: errors,
+  }),
+  Rpc.make(M.getAssistantCardReplyContext, {
+    payload: AssistantRunRef,
+    success: AssistantCardReplyContext,
+    error: errors,
+  }),
+  Rpc.make(M.listRunThreads, { payload: Schema.Struct({}), success: RunThreadList, error: errors }),
+] as const;

@@ -155,6 +155,12 @@ export class PatchyAssistantError extends Schema.TaggedError<PatchyAssistantErro
       "default_assistant",
       /** The file changed since it was read; `currentHash` is what it has now. */
       "stale_file",
+      /** The assistant is archived: restore it first. */
+      "archived",
+      /** A run of the schedule is still going: cancel it, or wait. */
+      "busy",
+      /** The request doesn't make sense as asked, as `message` says. */
+      "invalid",
       "failed",
     ]),
     message: Schema.String,

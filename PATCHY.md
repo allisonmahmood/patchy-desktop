@@ -322,6 +322,118 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   server and skill with `name`, `summary`, `definedBy` and `enabled`, and whether the
   conversation carries the record yet (`applied`).
 
+## Schedules
+
+A schedule is a time trigger on an assistant (`apps/server/src/patchy/AssistantSchedules.ts`): a time
+of day on chosen days (`fixed_time`), or once. It runs one of the assistant's skills, or a short
+instruction the person wrote. Nothing else comes through our calls: no webhook or interval schedules
+(the base's own automations keep them, in Developer mode). It has no screens yet.
+
+- **Three parts.** A row in `assistant_schedule_links`; a base scheduled task that fires it, in
+  `fresh_session` mode, its id derived from the row's (`patchy-schedule:<id>`) and recorded before it
+  is made; and one hidden **run thread** per schedule, a base thread in the assistant's project,
+  launched idle with its conversation's model, modes and mirrored reach, and bound to the task. Each
+  occurrence starts a new provider session on that thread. While idle, a run thread follows its
+  assistant's conversation: the same model and modes, and a title with the assistant's current name;
+  a busy one catches up when its run ends. One sync runs at a time, so the latest settings land last;
+  a run dispatched in the instant its thread's model or modes are being set may start on either.
+- **A run is the assistant.** Run threads join the registry (`AssistantRegistry.ts`) by thread id
+  before they are launched, so every seam treats them as the assistant: identity, memory and skills in
+  the standing context, reach enforced where tools resolve, the turn header ("From: a schedule").
+  Their standing context adds a `<scheduled-run>` block: what the run is for, that nobody is watching,
+  its time limit, and to end with `report`, needing the person only for what they would act on or
+  want to know today (never the assistant's own files). Threads launched from a run thread follow its
+  reach. The record isn't mirrored onto run threads' overrides: each run starts a fresh session,
+  which resolves it.
+- **Only schedules start turns there.** Outside Developer mode the sidebar and the command palette
+  leave run threads out (`apps/web/src/patchy/patchyRunThreads.ts`, from `patchy.listRunThreads`,
+  asked again whenever a thread is added); a card opens one. A message a person sends to a run thread
+  is refused before it is accepted (`refuseInRunThread`, hooked where `ws.ts` dispatches a client's
+  command), a new turn or a steer, in any mode, with why: it is a scheduled run's own conversation;
+  answer its question or approval where it asks, or cancel it; talk to the assistant in its own.
+- **`report({ summary, needsAttention })`** is a tool of the app's own MCP server
+  (`PatchyReportTool.ts`), which knows the calling thread from the session's credential. Only a run
+  thread's sessions see it (Claude loads it up front); anywhere else it is refused. It records on the
+  thread's active run; calling it again replaces what it said. The summary is kept as plain text: at
+  most 2,000 characters, line breaks kept, other control and bidirectional characters dropped.
+- **Run history** is `assistant_runs`, keyed by run thread and the base's run id (each run and card
+  carries it, so a client opens the right run in a thread that holds them all), kept from the base's
+  run and request events. Going: `running`, `waiting` (while an approval or a question is open; the
+  base keeps the run itself `running`), `stopping`. Ended: `quiet`, `attention`, `unreported`
+  (completed without `report`), `failed` (an interruption nobody here asked for, such as a restart,
+  counts, and so does a dispatch the base couldn't make), `timed_out`, or `cancelled` by the person.
+  A run of another message on a run thread isn't recorded. The newest 200 runs of a schedule are kept,
+  and every card not yet acknowledged.
+- **No run without a trace.** Run events are followed from before the scheduler can dispatch, and at
+  start a run the base holds for a schedule's message gets a record if it has none and is new: still
+  going, or started after everything held (a pruned or deleted old run stays gone). A dispatch the
+  base couldn't make (scheduled, or Run now, which also returns the error) is recorded as `failed`,
+  with a card; only when the base holds no run for that occurrence, since it marks a run that
+  started and then failed the same way, and that one has its own record. Each record is written
+  with the history's pruning, in one transaction.
+- **Cards.** An `attention`, `failed`, `timed_out` or `unreported` run is a card for the assistant's
+  conversation, with an acknowledged flag. A reply to one starts with the text
+  `patchy.getAssistantCardReplyContext` returns: which run, when and how it ended, then the run's own
+  report inside `<run-report>` as the run's words, not the person's (its own closing marker broken up),
+  and the run thread and run.
+- **Stopping.** Cancel, and a run's time limit, ask the base to stop it: a queued run is taken off the
+  queue, a going one interrupted (and one the base wouldn't dequeue is interrupted the moment it
+  starts, so it may do some work first). It reads `stopping` until the base's run has ended, then
+  `cancelled` (no card) or `timed_out`, however the base's run ended: `report` is refused once a stop
+  is asked. Every 15 s each stopping run is moved on: settled if the base's run has ended or is gone,
+  otherwise its stop is sent again; Cancel on a stopping run does the same. A stopping run doesn't
+  hold up Run now longer than the base's own queue would. A time limit reads the base run first, so
+  one that just finished is recorded as it finished.
+- **Time limit.** A run still going after the limit it started with (its schedule's `timeoutMinutes`
+  then, default 60, 5 to 720), waiting included, is stopped; checked every 15 s. A later edit doesn't
+  shorten a run in flight. A skill that takes long needs a longer limit on its schedule. A fixed-time
+  schedule's occurrences are a day or more apart, so a stuck run is gone before the next one. Run now
+  is refused (`busy`) while a run of the schedule is going, in our history or in the base's queue on
+  its run thread; it holds the schedules' lock through the dispatch.
+- **Missed occurrences.** The base keeps one next run per task. When it wakes more than ten minutes
+  past a fixed-time occurrence, it skips to the next future one and runs nothing, so a backlog never
+  fires. Each change to the base's tasks is compared with the next run the schedule expected: if it
+  moved on with no dispatch since, every occurrence in between was missed. They coalesce into one
+  `missed` record per schedule (first, last, count) until a run starts after it (by time); the record
+  and the new expectation are written in one transaction. A once schedule gets the same ten minutes:
+  when Patchy opens later than that past its time, it is paused before the scheduler can fire it,
+  then recorded as missed (nothing is recorded if the pause fails), and offered as Run now. The client words a missed record; nothing says why Patchy wasn't
+  running.
+- **Clock changes.** On the night clocks go back, a daily schedule fires once (the base resolves the
+  repeated hour to its first instant, and its next run is the next day; a test holds this). After the
+  machine's time zone changes, the next occurrence fires at the old zone's instant; later ones are
+  right.
+- **Archive** pauses an assistant's schedules (row and task); **restore** leaves them paused; resume
+  and run now are refused while it is archived. **Delete** stops its runs, deletes its tasks,
+  archives its run threads and removes the rows, before the assistant's own rows go. The schedules'
+  lock is nested strictly inside the assistants' lifecycle lock: an archive marks its row, then pauses
+  schedules under the schedules' lock, and a schedule is made only after reading the row under that
+  lock, so it is either refused or paused.
+- **Before the scheduler can fire**, at start: run threads are registered, a task of ours whose
+  schedule is gone (or whose delete a crash interrupted) is deleted, an archived assistant's tasks are
+  paused, and a once task too far past its time is recorded as missed and paused. **Repair** then
+  remakes a run thread or task that is gone (a once task whose time has passed is spent, never
+  remade), brings run threads in step, and settles runs left going from the base's record (one it no
+  longer has is `failed`).
+
+The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssistantError`, whose
+`reason` can also be `archived`, `busy` or `invalid`):
+
+- `patchy.listAssistantSchedules {assistantId}`: `{schedules, timeZone}`, each with `id`, `title`,
+  `when`, `skill`, `instruction`, `timeoutMinutes`, `enabled`, `state` (`scheduled`, `paused`,
+  `done`), `nextRunAt`, `runThreadId`, `missed` and `problem`;
+- `patchy.createAssistantSchedule {assistantId, when, skill or instruction, title?, timeoutMinutes?,
+  enabled?}`, `patchy.updateAssistantSchedule {id, ...}`, `patchy.pauseAssistantSchedule`,
+  `patchy.resumeAssistantSchedule`, `patchy.deleteAssistantSchedule`, `patchy.runAssistantScheduleNow
+  {id}`;
+- `patchy.listAssistantRuns {assistantId?, scheduleId?, active?, limit?}`: `{runs, missed}`, newest
+  first, the last ten by default, each run with its `baseRunId` and `timeLimitMinutes`; `active` keeps
+  runs still going, for Action required; `patchy.cancelAssistantRun {id}` (answers `stopping` until
+  the run has stopped);
+- `patchy.listAssistantCards {assistantId, includeAcknowledged?}` (each with its `baseRunId`),
+  `patchy.acknowledgeAssistantCard {id}`, `patchy.getAssistantCardReplyContext {id}`: `{text}`;
+- `patchy.listRunThreads {}`: every run thread, with its assistant and schedule.
+
 ## Its own database, and the guard
 
 **`assistants.sqlite`** (`apps/server/src/patchy/AssistantsDatabase.ts`) holds the app's own state,
@@ -330,7 +442,8 @@ own ledger (`assistants_migrations`) and its own service, `AssistantsDatabase`, 
 services use; the server opens it at startup, before anything that could use it. The first
 migration only sets `PRAGMA user_version = 1`; each later one ends by setting `user_version` to its
 own id, and tables arrive with the tickets that use them: the second adds `assistants` and
-`assistant_scopes`. The base app's database gets no migration from us.
+`assistant_scopes`, the third `assistant_schedule_links` and `assistant_runs`. The base app's
+database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
 private folder beside it (`assistants-check/`, removed on every exit and cleared at startup if a
@@ -593,6 +706,14 @@ Assistants (stage 1A)
   `packages/provider-muse/src/server/adapter.ts`
 - `apps/server/src/ws.ts` `tools.list` passes the thread, for its agent and an assistant's record
 
+Schedules (stage 1B)
+
+- `apps/server/src/mcp/McpHttpServer.ts` registers `report` (`patchy/PatchyReportTool.ts`) beside the
+  server's tools, outside the set the agent-context budget measures
+- `apps/server/src/ws.ts` a client's message to a run thread is refused (`refuseInRunThread`)
+- `apps/web/src/components/Sidebar.tsx`, `CommandPalette.tsx` run threads left out outside developer
+  mode (`patchy/patchyRunThreads.ts`)
+
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
@@ -647,7 +768,11 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - Fonts stay the base app's (Inter); only the default light theme is restyled; dark mode is the base app's.
 - The stretch "Publish" button for local dev previews is not built; publishing is asked of the
   agent.
-- Assistants have no screens yet; the calls above are the whole surface.
+- Assistants and their schedules have no screens yet; the calls above are the whole surface.
+- A once schedule whose time passed while the machine slept with Patchy open runs late on waking: the
+  base's scheduler fires it before anything of ours can look. Closing Patchy is handled.
+- Run threads are hidden in the sidebar and the palette only; another list that shows threads (a
+  thread link picker, say) still offers them.
 - On Claude, an edit reaches a running conversation as a line asking it to read the file again,
   not in its system prompt. The assistant's own memory edits add that line to its next prompt too.
   After a compaction, Claude's prompt carries the files as they were when its process started.

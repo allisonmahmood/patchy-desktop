@@ -73,6 +73,72 @@ const migrations = [
       yield* sql`PRAGMA user_version = 2`;
     }),
   ],
+  [
+    3,
+    "Schedules",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // A schedule on an assistant: the base's scheduled task that fires it (its id derived from
+      // `patchy-schedule:<id>`, recorded before the task is made) and the hidden thread its runs
+      // happen on, bound to that task. The row keeps what is needed to make the task again.
+      yield* sql`
+        CREATE TABLE assistant_schedule_links (
+          id TEXT PRIMARY KEY NOT NULL,
+          assistant_id TEXT NOT NULL REFERENCES assistants (id) ON DELETE CASCADE,
+          task_id TEXT NOT NULL UNIQUE,
+          run_thread_id TEXT UNIQUE,
+          title TEXT NOT NULL,
+          when_json TEXT NOT NULL,
+          skill TEXT,
+          instruction TEXT,
+          timeout_minutes INTEGER NOT NULL,
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          created_at TEXT NOT NULL,
+          -- The task's next run as last seen; when it moves on with no run, occurrences were missed.
+          expected_at TEXT,
+          -- Set when a delete started, so a crash finishes the delete rather than remaking the task.
+          deleted_at TEXT,
+          CHECK ((skill IS NULL) <> (instruction IS NULL))
+        )
+      `;
+      // One row per run of a schedule, keyed by its run thread and the base's run id; a row with
+      // status 'missed' holds occurrences that never ran, coalesced until the next run starts.
+      yield* sql`
+        CREATE TABLE assistant_runs (
+          id TEXT PRIMARY KEY NOT NULL,
+          schedule_id TEXT NOT NULL REFERENCES assistant_schedule_links (id) ON DELETE CASCADE,
+          assistant_id TEXT NOT NULL REFERENCES assistants (id) ON DELETE CASCADE,
+          run_thread_id TEXT NOT NULL,
+          base_run_id TEXT,
+          trigger TEXT NOT NULL CHECK (trigger IN ('scheduled', 'manual', 'missed')),
+          status TEXT NOT NULL CHECK (status IN (
+            'running', 'waiting', 'quiet', 'attention', 'unreported', 'failed', 'timed_out',
+            'cancelled', 'missed'
+          )),
+          started_at TEXT NOT NULL,
+          -- The schedule's time limit when the run started; a later edit doesn't shorten it.
+          time_limit_minutes INTEGER,
+          waiting_since TEXT,
+          -- How it ends once the agent has stopped: asked by the person, or past its limit.
+          stop_requested TEXT CHECK (stop_requested IN ('cancelled', 'timed_out')),
+          finished_at TEXT,
+          reported INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)),
+          needs_attention INTEGER NOT NULL DEFAULT 0 CHECK (needs_attention IN (0, 1)),
+          summary TEXT,
+          error TEXT,
+          missed_count INTEGER,
+          missed_last_at TEXT,
+          -- A run the person should see becomes a card in the assistant's conversation.
+          card INTEGER NOT NULL DEFAULT 0 CHECK (card IN (0, 1)),
+          acknowledged_at TEXT,
+          UNIQUE (run_thread_id, base_run_id)
+        )
+      `;
+      yield* sql`CREATE INDEX assistant_runs_by_schedule ON assistant_runs (schedule_id, started_at)`;
+      yield* sql`CREATE INDEX assistant_runs_by_assistant ON assistant_runs (assistant_id, started_at)`;
+      yield* sql`PRAGMA user_version = 3`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));
