@@ -335,7 +335,8 @@ instruction the person wrote. Nothing else comes through our calls: no webhook o
   launched idle with its conversation's model, modes and mirrored reach, and bound to the task. Each
   occurrence starts a new provider session on that thread. While idle, a run thread follows its
   assistant's conversation: the same model and modes, and a title with the assistant's current name;
-  a busy one catches up when its run ends.
+  a busy one catches up when its run ends. One sync runs at a time, so the latest settings land last;
+  a run dispatched in the instant its thread's model or modes are being set may start on either.
 - **A run is the assistant.** Run threads join the registry (`AssistantRegistry.ts`) by thread id
   before they are launched, so every seam treats them as the assistant: identity, memory and skills in
   the standing context, reach enforced where tools resolve, the turn header ("From: a schedule").
@@ -348,7 +349,8 @@ instruction the person wrote. Nothing else comes through our calls: no webhook o
   leave run threads out (`apps/web/src/patchy/patchyRunThreads.ts`, from `patchy.listRunThreads`,
   asked again whenever a thread is added); a card opens one. A message a person sends to a run thread
   is refused before it is accepted (`refuseInRunThread`, hooked where `ws.ts` dispatches a client's
-  command), with why: only its schedule and Run now start turns there.
+  command), a new turn or a steer, in any mode, with why: it is a scheduled run's own conversation;
+  answer its question or approval where it asks, or cancel it; talk to the assistant in its own.
 - **`report({ summary, needsAttention })`** is a tool of the app's own MCP server
   (`PatchyReportTool.ts`), which knows the calling thread from the session's credential. Only a run
   thread's sessions see it (Claude loads it up front); anywhere else it is refused. It records on the
@@ -363,9 +365,12 @@ instruction the person wrote. Nothing else comes through our calls: no webhook o
   A run of another message on a run thread isn't recorded. The newest 200 runs of a schedule are kept,
   and every card not yet acknowledged.
 - **No run without a trace.** Run events are followed from before the scheduler can dispatch, and at
-  start every run the base holds for a schedule's message gets a record if it has none. A dispatch the
+  start a run the base holds for a schedule's message gets a record if it has none and is new: still
+  going, or started after everything held (a pruned or deleted old run stays gone). A dispatch the
   base couldn't make (scheduled, or Run now, which also returns the error) is recorded as `failed`,
-  with a card.
+  with a card; only when the base holds no run for that occurrence, since it marks a run that
+  started and then failed the same way, and that one has its own record. Each record is written
+  with the history's pruning, in one transaction.
 - **Cards.** An `attention`, `failed`, `timed_out` or `unreported` run is a card for the assistant's
   conversation, with an acknowledged flag. A reply to one starts with the text
   `patchy.getAssistantCardReplyContext` returns: which run, when and how it ended, then the run's own
@@ -373,8 +378,12 @@ instruction the person wrote. Nothing else comes through our calls: no webhook o
   and the run thread and run.
 - **Stopping.** Cancel, and a run's time limit, ask the base to stop it: a queued run is taken off the
   queue, a going one interrupted (and one the base wouldn't dequeue is interrupted the moment it
-  starts). It reads `stopping` until the base's run has ended, then `cancelled` or `timed_out`; if it
-  finished first, it is recorded as it finished.
+  starts, so it may do some work first). It reads `stopping` until the base's run has ended, then
+  `cancelled` (no card) or `timed_out`, however the base's run ended: `report` is refused once a stop
+  is asked. Every 15 s each stopping run is moved on: settled if the base's run has ended or is gone,
+  otherwise its stop is sent again; Cancel on a stopping run does the same. A stopping run doesn't
+  hold up Run now longer than the base's own queue would. A time limit reads the base run first, so
+  one that just finished is recorded as it finished.
 - **Time limit.** A run still going after the limit it started with (its schedule's `timeoutMinutes`
   then, default 60, 5 to 720), waiting included, is stopped; checked every 15 s. A later edit doesn't
   shorten a run in flight. A skill that takes long needs a longer limit on its schedule. A fixed-time
@@ -385,10 +394,10 @@ instruction the person wrote. Nothing else comes through our calls: no webhook o
   past a fixed-time occurrence, it skips to the next future one and runs nothing, so a backlog never
   fires. Each change to the base's tasks is compared with the next run the schedule expected: if it
   moved on with no dispatch since, every occurrence in between was missed. They coalesce into one
-  `missed` record per schedule (first, last, count) until the next run starts; the record and the new
-  expectation are written in one transaction. A once schedule gets the same ten minutes: when Patchy
-  opens later than that past its time, it is recorded as missed and paused before the scheduler can
-  fire it, and offered as Run now. The client words a missed record; nothing says why Patchy wasn't
+  `missed` record per schedule (first, last, count) until a run starts after it (by time); the record
+  and the new expectation are written in one transaction. A once schedule gets the same ten minutes:
+  when Patchy opens later than that past its time, it is paused before the scheduler can fire it,
+  then recorded as missed (nothing is recorded if the pause fails), and offered as Run now. The client words a missed record; nothing says why Patchy wasn't
   running.
 - **Clock changes.** On the night clocks go back, a daily schedule fires once (the base resolves the
   repeated hour to its first instant, and its next run is the next day; a test holds this). After the
