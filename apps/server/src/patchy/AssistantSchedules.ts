@@ -407,7 +407,7 @@ export const make = Effect.gen(function* () {
   const latestMissed = (scheduleId: string) =>
     sql<RunRow>`
       SELECT r.*, '' AS title FROM assistant_runs r WHERE r.schedule_id = ${scheduleId}
-      ORDER BY r.rowid DESC LIMIT 1
+      ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1
     `.pipe(
       Effect.mapError(dbFailed),
       Effect.map((found) => {
@@ -625,23 +625,39 @@ export const make = Effect.gen(function* () {
     );
 
   /**
-   * Asks a going run to stop, to end as `outcome` once the base says it has; true when this call
-   * asked. Until then the run reads as `stopping`.
+   * Asks a going run to stop, to end as `outcome` once the base says it has (or as first asked, when
+   * asked again); true when the run was still going. Until then it reads as `stopping`.
    */
   const requestStop = Effect.fn("AssistantSchedules.requestStop")(function* (
     row: RunRow,
     outcome: "cancelled" | "timed_out",
-    reason: string,
   ) {
-    const asked = yield* sql<{ readonly id: string }>`
-      UPDATE assistant_runs SET stop_requested = ${outcome}
-      WHERE id = ${row.id} AND status IN ('running', 'waiting') AND stop_requested IS NULL
-      RETURNING id
+    const asked = yield* sql<RunRow>`
+      UPDATE assistant_runs SET stop_requested = COALESCE(stop_requested, ${outcome})
+      WHERE id = ${row.id} AND status IN ('running', 'waiting')
+      RETURNING *, '' AS title
     `.pipe(Effect.mapError(dbFailed));
-    if (asked.length === 0) return false;
-    if (row.base_run_id === null) yield* finish(row.id, outcome, stopError(row, outcome));
-    else yield* stopBaseRun(row, reason);
+    const stopping = asked[0];
+    if (stopping === undefined) return false;
+    yield* pressStop(stopping);
     return true;
+  });
+
+  /**
+   * Moves a stopping run on: settled once the base's run has ended or is gone, otherwise the stop is
+   * sent again. Each check of the runs does this, so a refused or lost stop doesn't last.
+   */
+  const pressStop = Effect.fn("AssistantSchedules.pressStop")(function* (row: RunRow) {
+    if (row.stop_requested === null) return;
+    const run =
+      row.base_run_id === null ? undefined : yield* baseRunOf(row.run_thread_id, row.base_run_id);
+    if (run === undefined) {
+      yield* finish(row.id, row.stop_requested, stopError(row, row.stop_requested));
+    } else if (TERMINAL_BASE_RUN.has(run.status)) {
+      yield* observeRun(run);
+    } else {
+      yield* stopBaseRun(row, row.stop_requested === "cancelled" ? "Cancelled" : "Timed out");
+    }
   });
 
   /** Why a stopped run ended, in a few plain words. */
@@ -668,6 +684,10 @@ export const make = Effect.gen(function* () {
         )
     `.pipe(Effect.mapError(dbFailed));
 
+  /** Records a run and prunes the schedule's history in one transaction. */
+  const withPrune = <A, E, R>(scheduleId: string, insert: Effect.Effect<A, E, R>) =>
+    sql.withTransaction(Effect.andThen(insert, prune(scheduleId))).pipe(Effect.mapError(dbFailed));
+
   const failureOf = (run: OrchestrationV2Run) =>
     projections
       .getThreadRecords(run.threadId, ["turnItems"], {
@@ -683,8 +703,7 @@ export const make = Effect.gen(function* () {
   /**
    * Follows a base run on a run thread: the first sight of a scheduled message's run records it
    * (with the time limit it starts under), and each status moves the record until it ends. Runs of
-   * other messages there are ignored. A run asked to stop ends as asked once the base has stopped it,
-   * or as it really ended if it finished first.
+   * other messages there are ignored. A run asked to stop ends as asked, however the base's run ended.
    */
   const observeRun: (run: OrchestrationV2Run) => Effect.Effect<void, PatchyAssistantError> =
     Effect.fn("AssistantSchedules.observeRun")(function* (run: OrchestrationV2Run) {
@@ -709,14 +728,17 @@ export const make = Effect.gen(function* () {
         if (message?.scheduledTaskId !== link.task_id) return;
         // The base names a run-now's message after its trigger.
         const trigger = message.id.endsWith(":manual") ? "manual" : "scheduled";
-        yield* sql`
-          INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, base_run_id,
-            trigger, status, started_at, time_limit_minutes)
-          VALUES (${yield* uuid}, ${link.id}, ${link.assistant_id}, ${run.threadId}, ${run.id},
-            ${trigger}, 'running', ${DateTime.formatIso(run.requestedAt)}, ${link.timeout_minutes})
-          ON CONFLICT (run_thread_id, base_run_id) DO NOTHING
-        `.pipe(Effect.mapError(dbFailed));
-        yield* prune(link.id);
+        const id = yield* uuid;
+        yield* withPrune(
+          link.id,
+          sql`
+            INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, base_run_id,
+              trigger, status, started_at, time_limit_minutes)
+            VALUES (${id}, ${link.id}, ${link.assistant_id}, ${run.threadId}, ${run.id},
+              ${trigger}, 'running', ${DateTime.formatIso(run.requestedAt)}, ${link.timeout_minutes})
+            ON CONFLICT (run_thread_id, base_run_id) DO NOTHING
+          `,
+        );
         row = yield* recorded();
       }
       if (row === undefined || (row.status !== "running" && row.status !== "waiting")) return;
@@ -742,8 +764,12 @@ export const make = Effect.gen(function* () {
         `.pipe(Effect.mapError(dbFailed));
         return;
       }
-      if (move.kind === "completed") {
-        // It finished: its report decides, whether or not a stop was asked. Quiet is only logged.
+      if (row.stop_requested !== null) {
+        // Asked to stop, it ends as asked. A queued run the base wouldn't dequeue may have done some
+        // work between its start and the interrupt; that is accepted.
+        yield* finish(row.id, row.stop_requested, stopError(row, row.stop_requested));
+      } else if (move.kind === "completed") {
+        // It finished: its report decides. Quiet is only logged.
         yield* sql`
           UPDATE assistant_runs
           SET status = CASE WHEN reported = 0 THEN 'unreported'
@@ -752,8 +778,6 @@ export const make = Effect.gen(function* () {
               finished_at = ${now}, waiting_since = NULL
           WHERE id = ${row.id} AND status IN ('running', 'waiting')
         `.pipe(Effect.mapError(dbFailed));
-      } else if (row.stop_requested !== null) {
-        yield* finish(row.id, row.stop_requested, stopError(row, row.stop_requested));
       } else {
         const error =
           run.status === "failed" ? ((yield* failureOf(run)) ?? move.error) : move.error;
@@ -767,6 +791,9 @@ export const make = Effect.gen(function* () {
    * Keeps a run thread in step with its assistant's conversation while it is idle: the same model,
    * modes and a title with the assistant's current name. A busy one catches up when its run ends.
    */
+  // One sync at a time, each reading its assistant fresh, so the latest settings land last. A run
+  // dispatched in the instant its thread's model or modes are being set may start on either.
+  const syncing = yield* Semaphore.make(1);
   const syncRunThread = Effect.fn("AssistantSchedules.syncRunThread")(
     function* (link: LinkRow) {
       if (link.run_thread_id === null || link.deleted_at !== null) return;
@@ -825,6 +852,7 @@ export const make = Effect.gen(function* () {
     },
     (effect) =>
       effect.pipe(
+        syncing.withPermits(1),
         Effect.ignoreCause({ log: true, message: "A run thread was not brought in step" }),
       ),
   );
@@ -904,14 +932,22 @@ export const make = Effect.gen(function* () {
       );
       const run = runs.find((candidate) => candidate.id === runId);
       if (run !== undefined) yield* unrecorded(observeRun(run));
-      const updated = yield* unrecorded(sql<{ readonly id: string }>`
+      // A run asked to stop keeps nothing it reports: it ends as cancelled or timed out.
+      const updated = yield* unrecorded(sql<{ readonly stopped: string | null }>`
         UPDATE assistant_runs
         SET reported = 1, needs_attention = ${input.needsAttention ? 1 : 0}, summary = ${summary}
         WHERE run_thread_id = ${threadId} AND base_run_id = ${runId}
-          AND status IN ('running', 'waiting')
-        RETURNING id
+          AND status IN ('running', 'waiting') AND stop_requested IS NULL
+        RETURNING stop_requested AS stopped
       `);
       if (updated.length === 0) {
+        const held = yield* unrecorded(sql<{ readonly stopped: string | null }>`
+          SELECT stop_requested AS stopped FROM assistant_runs
+          WHERE run_thread_id = ${threadId} AND base_run_id = ${runId}
+        `);
+        if (held[0]?.stopped != null) {
+          return yield* Effect.fail("This run was stopped, so its report isn't kept. Stop now.");
+        }
         return yield* Effect.fail("This run isn't one Patchy is following, or it already ended.");
       }
       return input.needsAttention
@@ -927,10 +963,14 @@ export const make = Effect.gen(function* () {
   const giveUpLateRuns = Effect.gen(function* () {
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const going = yield* sql<RunRow>`
-      SELECT r.*, '' AS title FROM assistant_runs r
-      WHERE r.status IN ('running', 'waiting') AND r.stop_requested IS NULL
+      SELECT r.*, '' AS title FROM assistant_runs r WHERE r.status IN ('running', 'waiting')
     `.pipe(Effect.mapError(dbFailed));
     for (const row of going) {
+      // A stopping run is moved on each time: settled, or its stop sent again.
+      if (row.stop_requested !== null) {
+        yield* pressStop(row);
+        continue;
+      }
       const limit = row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES;
       if (Date.parse(row.started_at) + limit * 60_000 > nowMs) continue;
       const run =
@@ -939,7 +979,7 @@ export const make = Effect.gen(function* () {
         yield* observeRun(run);
         continue;
       }
-      yield* requestStop(row, "timed_out", "Timed out");
+      yield* requestStop(row, "timed_out");
     }
   }).pipe(Effect.withSpan("AssistantSchedules.giveUpLateRuns"));
 
@@ -957,13 +997,16 @@ export const make = Effect.gen(function* () {
       `.pipe(Effect.mapError(dbFailed));
       return;
     }
-    yield* sql`
-      INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
-        started_at, finished_at, missed_count, missed_last_at)
-      VALUES (${yield* uuid}, ${link.id}, ${link.assistant_id}, ${link.run_thread_id ?? ""},
-        'missed', 'missed', ${missed.firstAt}, ${missed.lastAt}, ${missed.count}, ${missed.lastAt})
-    `.pipe(Effect.mapError(dbFailed));
-    yield* prune(link.id);
+    const id = yield* uuid;
+    yield* withPrune(
+      link.id,
+      sql`
+        INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
+          started_at, finished_at, missed_count, missed_last_at)
+        VALUES (${id}, ${link.id}, ${link.assistant_id}, ${link.run_thread_id ?? ""},
+          'missed', 'missed', ${missed.firstAt}, ${missed.lastAt}, ${missed.count}, ${missed.lastAt})
+      `,
+    );
   });
 
   /** A dispatch the base couldn't make: no run exists, so the record and its card say why. */
@@ -973,15 +1016,30 @@ export const make = Effect.gen(function* () {
     startedAt: string,
     reason: string | null,
   ) {
-    yield* sql`
-      INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
-        started_at, finished_at, error, card)
-      VALUES (${yield* uuid}, ${link.id}, ${link.assistant_id}, ${link.run_thread_id ?? ""},
-        ${trigger}, 'failed', ${startedAt}, ${yield* nowIso},
-        ${`It couldn't start: ${reason ?? "no reason was given."}`}, 1)
-    `.pipe(Effect.mapError(dbFailed));
-    yield* prune(link.id);
+    const id = yield* uuid;
+    const now = yield* nowIso;
+    yield* withPrune(
+      link.id,
+      sql`
+        INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
+          started_at, finished_at, error, card)
+        VALUES (${id}, ${link.id}, ${link.assistant_id}, ${link.run_thread_id ?? ""},
+          ${trigger}, 'failed', ${startedAt}, ${now},
+          ${`It couldn't start: ${reason ?? "no reason was given."}`}, 1)
+      `,
+    );
   });
+
+  /** Whether the base holds a run on a schedule's run thread requested at or after `since`. */
+  const dispatchedSince = (link: LinkRow, since: string) =>
+    link.run_thread_id === null
+      ? Effect.succeed(false)
+      : projections.getThreadRecords(ThreadId.make(link.run_thread_id), ["runs"]).pipe(
+          Effect.map(({ runs }) =>
+            runs.some((run) => DateTime.toEpochMillis(run.requestedAt) >= Date.parse(since)),
+          ),
+          Effect.mapError(failed("The run thread could not be read")),
+        );
 
   /**
    * Compares each schedule's task with the next run it expected. Moved on with a failed dispatch
@@ -996,12 +1054,15 @@ export const make = Effect.gen(function* () {
         if (link.deleted_at !== null) continue;
         const task = all.find((candidate) => candidate.id === link.task_id);
         if (task === undefined) continue;
+        // The base also marks a run that started and then failed: that one has a base run, and its
+        // own record and card.
         const dispatchFailed =
           link.expected_at !== null &&
           task.nextRunAt !== link.expected_at &&
           task.lastRunAt !== null &&
           Date.parse(task.lastRunAt) >= Date.parse(link.expected_at) &&
-          task.lastRunStatus === "failed";
+          task.lastRunStatus === "failed" &&
+          !(yield* dispatchedSince(link, task.lastRunAt));
         const { expectedAt, missed } = missedSince({
           when: decodeWhen(link.when_json),
           expectedAt: link.expected_at,
@@ -1270,7 +1331,8 @@ export const make = Effect.gen(function* () {
           .pipe(Effect.mapError(failed("The run thread could not be read")));
         const busy =
           runs.some((run) => !TERMINAL_BASE_RUN.has(run.status)) ||
-          (yield* activeRuns(sql`r.schedule_id = ${link.id}`)).length > 0;
+          (yield* activeRuns(sql`r.schedule_id = ${link.id} AND r.stop_requested IS NULL`)).length >
+            0;
         if (busy) {
           return yield* refused(
             "busy",
@@ -1346,8 +1408,9 @@ export const make = Effect.gen(function* () {
   /** Asks a going run to stop; it reads as `stopping` until the base has stopped it. */
   const cancelRun = Effect.fn("AssistantSchedules.cancelRun")(function* (id: string) {
     const row = yield* requireRun(id);
-    if (!(yield* requestStop(row, "cancelled", "Cancelled by the person"))) {
-      return yield* refused("invalid", "That run has already ended, or is already stopping.");
+    // Asked again while stopping, the stop is sent again.
+    if (!(yield* requestStop(row, "cancelled"))) {
+      return yield* refused("invalid", "That run has already ended.");
     }
     return toRun(yield* requireRun(id));
   });
@@ -1495,7 +1558,21 @@ export const make = Effect.gen(function* () {
       const { runs } = yield* projections
         .getThreadRecords(ThreadId.make(link.run_thread_id), ["runs"])
         .pipe(Effect.orElseSucceed(() => ({ runs: [] })));
-      for (const run of runs) yield* observeRun(run);
+      const held = yield* sql<{ readonly base_run_id: string | null; readonly started_at: string }>`
+        SELECT base_run_id, started_at FROM assistant_runs WHERE schedule_id = ${link.id}
+      `.pipe(Effect.mapError(dbFailed));
+      const heldIds = new Set(held.map((row) => row.base_run_id));
+      // What isn't held is new only if it is still going, or started after everything held (after
+      // the schedule was made, when nothing is): a pruned or deleted old run stays gone.
+      const newest = Math.max(
+        Date.parse(link.created_at),
+        ...held.map((row) => Date.parse(row.started_at)),
+      );
+      for (const run of runs) {
+        const isNew =
+          !TERMINAL_BASE_RUN.has(run.status) || DateTime.toEpochMillis(run.requestedAt) > newest;
+        if (heldIds.has(run.id) || isNew) yield* observeRun(run);
+      }
     }
     for (const row of yield* activeRuns(sql`1 = 1`)) {
       const run =
@@ -1554,21 +1631,25 @@ export const make = Effect.gen(function* () {
         task.nextRunAt !== null &&
         Date.parse(task.nextRunAt) + MISSED_GRACE_MS < nowMs;
       if (assistant?.archived_at == null && !late) continue;
-      if (late && when.type === "once") {
-        // Recorded first and only once, so a crash before the pause records it again at most never.
-        const open = yield* latestMissed(link.id);
-        if (open?.firstAt !== task.nextRunAt) {
+      // Paused first; the miss is recorded only once the pause holds. If it fails, nothing is
+      // recorded and the base does what it would have.
+      yield* Effect.gen(function* () {
+        yield* tasks.setEnabled({ id: task.id, enabled: false }).pipe(Effect.mapError(taskFailed));
+        yield* sql`
+          UPDATE assistant_schedule_links SET enabled = 0, expected_at = NULL WHERE id = ${link.id}
+        `.pipe(Effect.mapError(dbFailed));
+        if (late) {
           yield* recordMissed(link, {
             firstAt: task.nextRunAt!,
             lastAt: task.nextRunAt!,
             count: 1,
           });
         }
-      }
-      yield* tasks.setEnabled({ id: task.id, enabled: false }).pipe(Effect.mapError(taskFailed));
-      yield* sql`
-        UPDATE assistant_schedule_links SET enabled = 0, expected_at = NULL WHERE id = ${link.id}
-      `.pipe(Effect.mapError(dbFailed));
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A schedule was not disarmed", { scheduleId: link.id, cause }),
+        ),
+      );
     }
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("Schedules were not disarmed", cause)),
