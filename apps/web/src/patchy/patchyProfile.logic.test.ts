@@ -104,6 +104,19 @@ describe("editing an assistant's file", () => {
     expect(fileEditor(conflict, { type: "takeTheirs" }).mode).toBe("view");
   });
 
+  it("goes back to the draft when the newer text couldn't be read, still unsaved", () => {
+    const conflict = apply([
+      { type: "open", content: "Old", hash: "h1" },
+      { type: "type", draft: "Mine" },
+      { type: "save" },
+      { type: "refused", attempt: 1, at: 100 },
+    ]);
+    // Cancel: the draft is in the field again, to copy or save; saving it is refused once more.
+    const back = fileEditor(conflict, { type: "backToDraft" });
+    expect(back).toMatchObject({ mode: "edit", draft: "Mine", baseHash: "h1" });
+    expect(fileEditor(back, { type: "backToDraft" })).toBe(back);
+  });
+
   it("never opens an edit while an add is in flight, and an old add's answer is ignored", () => {
     const adding = apply([{ type: "add", hash: "h1" }]);
     expect(adding).toMatchObject({ mode: "adding", baseHash: "h1" });

@@ -12,6 +12,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type Assistant,
+  type AssistantMissedRuns,
   type AssistantRun,
   type AssistantSchedule,
 } from "@patchy-desktop/contracts";
@@ -51,7 +52,6 @@ import { useRunThreadList } from "./patchyRunThreads";
 import { Count } from "./PatchySidebarAssistants";
 import { usePatchyPatches } from "./patchyState";
 import {
-  answerableId,
   missedText,
   morningRuns,
   nextMidnight,
@@ -165,7 +165,7 @@ function NeedsYou() {
           {threads.map((entry) => (
             // Keyed by the request, so a request replaced by another gets a new card and closed menus.
             <WaitingCard
-              key={`${entry.shell.environmentId}:${entry.shell.id}:${answerableId(entry.waiting)}`}
+              key={`${entry.shell.environmentId}:${entry.shell.id}:${entry.key}`}
               entry={entry}
               assistant={who(entry.shell.id)}
             />
@@ -402,15 +402,7 @@ function useRunNow() {
   const schedules = useAllSchedules();
   return async (
     scheduleId: string,
-    seen:
-      | { readonly ifLastRun: string }
-      | {
-          readonly ifMissed: {
-            readonly runId: string;
-            readonly count: number;
-            readonly lastAt: string;
-          };
-        },
+    seen: { readonly ifLastRun: string } | { readonly ifMissed: AssistantMissedRuns },
   ) => {
     if (environmentId === null) return false;
     const result = await run({ environmentId, input: { id: scheduleId, ...seen } });
@@ -584,8 +576,9 @@ function MissedRow(props: {
         disabled={starting}
         onClick={async () => {
           setStarting(true);
-          const { runId, count, lastAt } = props.missed;
-          if (!(await runNow(props.schedule.id, { ifMissed: { runId, count, lastAt } }))) {
+          const { runId, firstAt, lastAt, count } = props.missed;
+          const ifMissed = { runId, firstAt, lastAt, count };
+          if (!(await runNow(props.schedule.id, { ifMissed }))) {
             setStarting(false);
           }
         }}

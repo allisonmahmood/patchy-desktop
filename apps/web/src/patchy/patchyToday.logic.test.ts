@@ -8,6 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   answerableId,
+  answerableKey,
   failedSchedules,
   firstAnswerable,
   mayWait,
@@ -15,6 +16,7 @@ import {
   morningRuns,
   nextMidnight,
   oneClickQuestion,
+  sameWaiting,
   startOfDay,
 } from "./patchyToday.logic.ts";
 
@@ -104,6 +106,27 @@ describe("what waits on the person", () => {
     expect(mayWait(shell)).toBe(true);
     expect(mayWait({ ...shell, archivedAt: "2026-12-02T09:00:00Z" })).toBe(false);
     expect(mayWait({ ...shell, runtime: null })).toBe(false);
+  });
+
+  it("is a new card when its request changes under the same id", () => {
+    const shell = {};
+    const asked = (prompt: string, options: ReadonlyArray<string>) => {
+      const item = {
+        type: "approval_request",
+        requestId: "run",
+        prompt,
+        options: options.map((label) => ({ id: label, label })),
+      };
+      const found = derive([request("run", "command")], [item]);
+      return [{ shell, key: answerableKey(found!) }];
+    };
+    const before = asked("git push origin main", ["Allow", "Deny"]);
+    expect(sameWaiting(before, asked("git push origin main", ["Allow", "Deny"]))).toBe(true);
+    // The same request id, now pushing elsewhere, or with other choices: not the card shown.
+    expect(sameWaiting(before, asked("git push --force origin main", ["Allow", "Deny"]))).toBe(
+      false,
+    );
+    expect(sameWaiting(before, asked("git push origin main", ["Deny"]))).toBe(false);
   });
 
   it("shows an approval before a question, one at a time", () => {

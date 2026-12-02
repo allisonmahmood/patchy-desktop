@@ -48,9 +48,23 @@ export function firstAnswerable(requests: PendingThreadRequests | null): Answera
   return input === undefined ? null : { kind: "question", input };
 }
 
-/** The request's own id, so a card made for one request is never reused for another. */
+/** The request's own id. */
 export const answerableId = (answerable: Answerable) =>
   answerable.kind === "approval" ? answerable.approval.requestId : answerable.input.requestId;
+
+/**
+ * Everything a card shows of its request, as one string: a request whose detail or choices changed
+ * under the same id is another card, so the person never answers what they no longer see.
+ */
+export const answerableKey = (answerable: Answerable) => JSON.stringify(answerable);
+
+/** Equal while each thread waits on what its card already shows, so the list keeps its identity. */
+export const sameWaiting = (
+  a: ReadonlyArray<{ readonly shell: object; readonly key: string }>,
+  b: ReadonlyArray<{ readonly shell: object; readonly key: string }>,
+) =>
+  a.length === b.length &&
+  a.every((entry, index) => entry.shell === b[index]!.shell && entry.key === b[index]!.key);
 
 /**
  * Schedules that wait on the person: their newest run failed or gave up. One stops waiting once the

@@ -19,7 +19,7 @@ import {
 } from "@patchy-desktop/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, ClockIcon, PencilIcon } from "lucide-react";
-import { useReducer, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { ComposerContextPermissions } from "~/components/ComposerContextPermissions";
@@ -57,12 +57,17 @@ import {
 import { AssistantMark, PatchyGlyph } from "./PatchyMark";
 import {
   conflictReady,
-  FILE_VIEW,
-  fileEditor,
+  type FileEditorEvent,
   runResult,
   scheduleWhen,
   withRemembered,
 } from "./patchyProfile.logic";
+import {
+  fileEditorKey,
+  sendFileEditor,
+  setFileEditorLine,
+  useFileEditor,
+} from "./patchyFileEditors";
 import { usePatchyStatus } from "./patchyState";
 
 const SECTIONS = [
@@ -294,7 +299,8 @@ const FILE_WORDS: Record<
 
 /**
  * Its instructions (IDENTITY.md) or memory (MEMORY.md), shown and edited whole, as `fileEditor`
- * rules: a save or an add in flight keeps its field read-only, and only its own answer lands.
+ * rules: a save or an add in flight keeps its field read-only, and only its own answer lands. The
+ * editor lives outside the page (`patchyFileEditors`), so leaving mid-save keeps the draft.
  */
 function AssistantFile(props: {
   readonly assistant: Assistant;
@@ -309,12 +315,14 @@ function AssistantFile(props: {
     assistantFileQuery({ environmentId, input: { id: assistant.id, file } }),
   );
   const write = useAtomCommand(writeAssistantFile, { reportFailure: false });
-  const [editor, dispatch] = useReducer(fileEditor, FILE_VIEW);
-  const [line, setLine] = useState("");
+  const key = fileEditorKey(environmentId, assistant.id, file);
+  const { editor, line } = useFileEditor(key);
+  const dispatch = (event: FileEditorEvent) => sendFileEditor(key, event);
+  const setLine = (next: string) => setFileEditorLine(key, next);
   const loaded = query.data;
   /**
    * Sends `content` against `expectedHash` as attempt `attempt`, and hands its answer to that attempt
-   * only; the file is read again either way.
+   * only, even once the page is gone; the file is read again either way.
    */
   const send = async (attempt: number, content: string, expectedHash: string) => {
     const result = await write({
@@ -343,12 +351,15 @@ function AssistantFile(props: {
   if (editor.mode === "edit" || editor.mode === "saving" || editor.mode === "conflict") {
     const conflict = editor.mode === "conflict";
     const ready = conflictReady(editor, query.dataUpdatedAt) && loaded !== null;
+    // The newer text didn't come: offered again, or back to the draft, never dropped.
+    const stuck = conflict && !ready && !query.isPending;
     return (
       <div className="flex flex-col gap-2">
         {conflict ? (
           <>
             <p className="text-sm text-foreground">
-              {words.noun} changed while you were editing.{ready ? ` ${words.nowSays}` : ""}
+              {words.noun} changed while you were editing.
+              {ready ? ` ${words.nowSays}` : stuck ? " The newer version couldn't be read." : ""}
             </p>
             {ready ? (
               <FileView
@@ -368,7 +379,16 @@ function AssistantFile(props: {
           onChange={(event) => dispatch({ type: "type", draft: event.currentTarget.value })}
         />
         <div className="flex gap-2">
-          {conflict ? (
+          {stuck ? (
+            <>
+              <Button size="sm" onClick={() => query.refresh()}>
+                Try again
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => dispatch({ type: "backToDraft" })}>
+                Cancel
+              </Button>
+            </>
+          ) : conflict ? (
             <>
               <Button
                 size="sm"
@@ -422,7 +442,16 @@ function AssistantFile(props: {
   const adding = editor.mode === "adding";
   return (
     <>
-      {loaded === null ? null : content.trim() === "" ? (
+      {loaded === null ? (
+        query.error === null || query.isPending ? null : (
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm text-muted-foreground">{query.error}</p>
+            <Button size="xs" variant="outline" onClick={() => query.refresh()}>
+              Try again
+            </Button>
+          </div>
+        )
+      ) : content.trim() === "" ? (
         <p className="text-sm text-muted-foreground">Nothing yet.</p>
       ) : (
         <FileView content={content} assistant={assistant} environmentId={environmentId} />

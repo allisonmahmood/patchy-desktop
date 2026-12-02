@@ -315,7 +315,8 @@ Outside developer mode only; developer mode keeps every base screen as it is.
     `pendingRequestsAtom`), so a tool call the agent runs itself or a sign-in refresh never counts,
     and a question behind a sign-in still does. Only threads whose shells say a request is open (a
     flag, or a waiting run) have their details read. One request per thread, as its conversation
-    shows them, keyed by the request so a replaced one gets a fresh card; named by its assistant (its
+    shows them, keyed by everything the card shows of it (`answerableKey`), so a request replaced, or
+    changed under the same id, gets a fresh card and an open menu closes; named by its assistant (its
     conversation or a run thread) or the chat's title. An approval is drawn by the conversation's
     own row (`TimelinePendingApprovalRow`: its detail, a push's branch, hook files and commands, the
     app asking, the reason, a safety check's note on Full access), given only the context it reads
@@ -335,7 +336,7 @@ Outside developer mode only; developer mode keeps every base screen as it is.
 
   Run again and Run now carry what the card showed (the failed run, or the missed record), and the
   server refuses either once that is no longer the schedule's state, in our history or the base's
-  (the missed record must match exactly: the same record, count and last occurrence). The date and
+  (the missed record must match exactly: the same record, its first and last occurrence and count). The date and
   This morning's cutoff turn over at the start of the next calendar day (one timer, re-armed after
   every firing, so a clock set back still turns it; a night whose midnight a clock change skips turns
   at its first instant) and when the window regains focus on a new day. Schedules and runs are asked again when a thread starts or stops working or waiting, and every
@@ -353,8 +354,14 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   is in flight its field is read-only, and each answer lands only on the attempt that sent it.
   Refused because the file moved on, the page says so, and once the file has been read again it
   shows the newer text above the draft and the person keeps theirs (saved against the text just
-  shown, refused again if it moved again) or takes the new one. A refused add keeps the line typed;
-  an edit and an add never overlap. What it can
+  shown, refused again if it moved again) or takes the new one. If the newer text can't be read, Try
+  again reads it again and Cancel goes back to the draft, unsaved. A refused add keeps the line
+  typed; an edit and an add never overlap. Each file's editor and its Add line live outside the page
+  (`patchyFileEditors.ts`, per assistant and file, for the life of the window), so an answer that
+  comes back after the person left still lands, and coming back shows the draft or the conflict;
+  nothing typed is dropped but by the person's own Cancel or Take the new one. Every message about
+  the files, the server's included, says "its instructions" or "its memory", never a file name or a
+  path (what went wrong underneath is logged); a file that can't be read says why, with Try again. What it can
   reach: Patchy's level (Off, Read only, Everything), each other server Patchy adds with a switch,
   the base's own permissions picker for its conversation, "Applies on next turn." while the record
   waits, a line for each of its runs in progress, every one ("… is running and may keep its current
@@ -657,7 +664,10 @@ for missed ones; the profile lists schedules and last runs read only; nothing ma
   (`RuntimePolicy.ts`, before the agent gets the prompt), a run thread's mode is laid against its
   assistant's conversation's mode at that moment (`runThreadRuntimeMode`): narrower wins, so a run
   dispatched before a narrowed conversation reached its run thread starts in the conversation's mode.
-  An archived assistant's run, or one whose conversation can't be read, starts Supervised.
+  The conversation's mode is what its agent can actually run (an agent without Auto runs a
+  conversation set to Auto Supervised, as the base does). A run whose conversation can't be read
+  starts Supervised. An archived assistant's run is refused there, so its prompt never reaches the
+  agent; the observer's cancel stays as a second line.
 - **Only schedules start turns there.** Outside Developer mode the sidebar and the command palette
   leave run threads out (`apps/web/src/patchy/patchyRunThreads.ts`, from `patchy.listRunThreads`,
   asked again whenever a thread is added); a card opens one. A message a person sends to a run thread
@@ -694,7 +704,8 @@ for missed ones; the profile lists schedules and last runs read only; nothing ma
   starts, so it may do some work first). It reads `stopping` until the base's run has ended, then
   `cancelled` (no card) or `timed_out`, however the base's run ended: `report` is refused once a stop
   is asked. Every 15 s each stopping run is moved on: settled if the base's run has ended or is gone,
-  otherwise its stop is sent again; Cancel on a stopping run does the same. A stopping run doesn't
+  otherwise its stop is sent again; a read of the base's state that fails is neither, and the run
+  stays stopping until the next check; Cancel on a stopping run does the same. A stopping run doesn't
   hold up Run now longer than the base's own queue would. A time limit reads the base run first, so
   one that just finished is recorded as it finished.
 - **Time limit.** A run still going after the limit it started with (its schedule's `timeoutMinutes`
@@ -743,13 +754,15 @@ The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssi
 - `patchy.createAssistantSchedule {assistantId, when, skill or instruction, title?, timeoutMinutes?,
   enabled?}`, `patchy.updateAssistantSchedule {id, ...}`, `patchy.pauseAssistantSchedule`,
   `patchy.resumeAssistantSchedule`, `patchy.deleteAssistantSchedule`, `patchy.runAssistantScheduleNow
-  {id, ifLastRun?, ifMissed?: {runId, count, lastAt}}` (refused, `invalid`, once the schedule's
-  newest run, in our history or the base's, is no longer `ifLastRun`, or its open missed record is
-  no longer exactly `ifMissed`; a paused schedule still runs by hand);
+  {id, ifLastRun?, ifMissed?: {runId, firstAt, lastAt, count}}` (refused, `invalid`, once the
+  schedule's newest run, in our history or the base's, is no longer `ifLastRun`, or its open missed
+  record is no longer exactly `ifMissed` or the base already holds a run of the schedule since its
+  first occurrence; of the base's runs only those of the schedule's own messages count, so another
+  message's run on the run thread never holds a card back; a paused schedule still runs by hand);
 - `patchy.listAssistantRuns {assistantId?, scheduleId?, active?, since?, limit?}`: `{runs, missed}`,
   newest first, the last ten by default, each run with its `baseRunId` and `timeLimitMinutes`;
-  `active` keeps every run still going; `since` (an instant, compared as an instant whatever its
-  offset) keeps every run that started or ended then or later; neither is cut to ten; `patchy.cancelAssistantRun {id}` (answers `stopping` until
+  `active` keeps every run still going; `since` (an instant that exists, with its offset; a date the
+  calendar doesn't have is refused; compared as an instant whatever its offset) keeps every run that started or ended then or later; neither is cut to ten; `patchy.cancelAssistantRun {id}` (answers `stopping` until
   the run has stopped);
 - `patchy.listAssistantCards {assistantId, includeAcknowledged?}` (each with its `baseRunId`),
   `patchy.acknowledgeAssistantCard {id}`, `patchy.getAssistantCardReplyContext {id}`: `{text}`;
@@ -1067,7 +1080,8 @@ Today and the assistant screens
 - `apps/web/src/components/onboarding/WelcomePage.tsx` on the primary computer, once its agent is
   ready, first open is `PatchyFirstOpen`
 - `apps/server/src/orchestration-v2/RuntimePolicy.ts` a run thread's mode goes through
-  `runThreadRuntimeMode`, never broader than its conversation
+  `runThreadRuntimeMode`, never broader than its conversation, and an archived assistant's run is
+  refused there
 - `apps/web/src/routes/_chat.patchy.tsx` (the one file of ours outside `patchy/`, counted by the
   guard as a new file) also takes `?assistant=<id>`, the profile page
 
@@ -1200,6 +1214,14 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   so Patchy's own instructions don't follow the Patchy switch in a resumed Claude conversation.
 - Saving through the editor checks the hash again just before the rename; an agent's edit landing
   in that last instant is still replaced.
+- A scheduled dispatch the base's scheduler had already read can still go out after an archive
+  followed at once by a restore: one run happens that the schedule would have made anyway.
+- A Run now clicked in the instant a scheduled occurrence is being dispatched can start a second run
+  of that schedule: the base reserves a task per dispatch, and nothing spans Run now and the
+  scheduler's own dispatch.
+- An agent that takes its own native permission choice with no mapping (the generic adapter, with no
+  managed ceiling) isn't narrowed by the run-mode hook: the hook sets the mode the base passes on, and
+  such an agent doesn't read it.
 - A base override edit landing between the reach applier's read and its write is replaced by the
   mirror; the record still holds at resolution.
 - `tools.list` shows the configured switches; a live session keeps what it started with until its

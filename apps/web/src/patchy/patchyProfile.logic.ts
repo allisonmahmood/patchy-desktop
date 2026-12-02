@@ -106,6 +106,8 @@ export type FileEditorEvent =
   | { readonly type: "refused"; readonly attempt: number; readonly at: number }
   | { readonly type: "failed"; readonly attempt: number }
   | { readonly type: "takeTheirs" }
+  /** From a conflict whose newer text couldn't be read: back to editing the draft, still unsaved. */
+  | { readonly type: "backToDraft" }
   | { readonly type: "cancel" };
 
 export const FILE_VIEW: FileEditor = { mode: "view", attempt: 0 };
@@ -152,6 +154,10 @@ export function fileEditor(state: FileEditor, event: FileEditorEvent): FileEdito
       return state.mode === "adding" ? { mode: "view", attempt } : state;
     case "takeTheirs":
       return state.mode === "conflict" ? { mode: "view", attempt } : state;
+    case "backToDraft":
+      return state.mode === "conflict"
+        ? { mode: "edit", attempt, draft: state.draft, baseHash: state.baseHash }
+        : state;
     case "cancel":
       return state.mode === "edit" ? { mode: "view", attempt } : state;
   }

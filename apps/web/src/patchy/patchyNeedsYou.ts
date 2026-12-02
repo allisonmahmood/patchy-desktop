@@ -12,24 +12,19 @@ import { environmentThreadDetails, environmentThreadShells } from "~/state/threa
 import { useAllSchedules, useAssistants } from "./patchyAssistants";
 import {
   type Answerable,
-  answerableId,
+  answerableKey,
   failedSchedules,
   firstAnswerable,
   mayWait,
+  sameWaiting,
 } from "./patchyToday.logic";
 
 export interface WaitingThread {
   readonly shell: EnvironmentThreadShell;
   readonly waiting: Answerable;
+  /** What its card shows (`answerableKey`): a change to any of it is a new card. */
+  readonly key: string;
 }
-
-const sameWaiting = (a: ReadonlyArray<WaitingThread>, b: ReadonlyArray<WaitingThread>) =>
-  a.length === b.length &&
-  a.every(
-    (entry, index) =>
-      entry.shell === b[index]!.shell &&
-      answerableId(entry.waiting) === answerableId(b[index]!.waiting),
-  );
 
 /**
  * Only threads whose shells say a request is open have their details read; the rest cost nothing.
@@ -47,7 +42,7 @@ const waitingThreadsAtom = (() => {
           ),
         );
         const waiting = firstAnswerable(requests);
-        return waiting === null ? [] : [{ shell, waiting }];
+        return waiting === null ? [] : [{ shell, waiting, key: answerableKey(waiting) }];
       })
       .toSorted((a, b) => b.shell.updatedAt.localeCompare(a.shell.updatedAt));
     if (sameWaiting(previous, next)) return previous;
