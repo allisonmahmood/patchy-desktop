@@ -717,9 +717,14 @@ function WhenItRuns(props: {
             className="flex min-h-11 items-center gap-2.5 border-t border-border px-3 py-1.5 first:border-t-0"
           >
             <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">
-              <b className="font-semibold">{schedule.title}</b>
-              <span className="text-muted-foreground"> · {scheduleWhen(schedule.when)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">
+                <b className="font-semibold">{schedule.title}</b>
+                <span className="text-muted-foreground"> · {scheduleWhen(schedule.when)}</span>
+              </span>
+              {schedule.problem === null ? null : (
+                <span className="block text-xs text-warning">{schedule.problem}</span>
+              )}
             </span>
             {schedule.state === "scheduled" ? null : (
               <span className="text-xs text-muted-foreground">

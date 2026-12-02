@@ -1,6 +1,10 @@
 // Patchy prototype: how an assistant's profile words its schedules and runs, and how a line the
 // person adds lands in its MEMORY.md, as plain functions.
-import type { AssistantRun, AssistantScheduleWhen } from "@patchy-desktop/contracts";
+import {
+  type AssistantRun,
+  type AssistantScheduleWhen,
+  isInstant,
+} from "@patchy-desktop/contracts";
 
 import { type Clock, missedText } from "./patchyToday.logic";
 
@@ -8,6 +12,9 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 /** "Every day at 8:30", "Weekdays at 8:30", "Mon and Thu at 17:00", "Once, Thu 3 Dec at 9:00". */
 export function scheduleWhen(when: AssistantScheduleWhen, clock: Clock = {}): string {
+  // A time stored before the calendar check (29 February of a common year) is shown as written,
+  // never as the day a clock would roll it to.
+  if (when.type === "once" && !isInstant(when.runAt)) return `Once, ${when.runAt}`;
   if (when.type === "once") {
     const at = new Date(when.runAt);
     const zone = clock.timeZone === undefined ? {} : { timeZone: clock.timeZone };

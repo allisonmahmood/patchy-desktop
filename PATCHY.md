@@ -317,16 +317,18 @@ Outside developer mode only; developer mode keeps every base screen as it is.
     flag, or a waiting run) have their details read. One request per thread, as its conversation
     shows them, keyed by exactly what the card shows of it and its id (`answerableKey`), so a request
     replaced, or changed under the same id in a way the person would see, gets a fresh card and an
-    open menu closes, and a change they wouldn't see never remounts it; named by its assistant (its
+    open menu closes, and a change they wouldn't see never remounts it; the card always holds the
+    newest request, so a click answers it as it is now (`keepWaiting`); named by its assistant (its
     conversation or a run thread) or the chat's title. An approval is drawn by the conversation's
     own row (`TimelinePendingApprovalRow`: its detail, a push's branch, hook files and commands, the
     app asking, the reason, a safety check's note on Full access), given only the context it reads
     and no answer handler, so Today never shows less than the conversation; it is answered with the
     base's approval buttons below it (Approve the primary one). A single question picked from its options, while the agent waits on it, takes one click,
     shown with its header and each choice's description, unless the conversation holds a started
-    answer (picks, text or attachments) to it or would show something the card doesn't (a preview
-    under a choice, a field for an answer of one's own, an answer already written in), then only
-    Open. Both are checked for the person's right to answer. Every item has Open, on the computer
+    answer (picks, text or attachments) to it or would show something about the choices that the
+    card doesn't (a preview under a choice, an answer already written in), then only Open. That a
+    written answer is also allowed (the main agents leave it unset, which allows one) hides nothing
+    about the choices, and Open is on the card, so it still takes one click. Both are checked for the person's right to answer. Every item has Open, on the computer
     the thread lives on. Then each schedule whose newest run (`lastRun`) failed or timed out, of an
     assistant that isn't archived, with Run again. Empty: "Nothing waits on you." The sidebar's count
     is the same list.
@@ -375,7 +377,8 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   while the apps door checks reach on each call), the patchy-command line where read-only can't cover the shell, and
   "Your own agent settings and connections still apply." A permissions change reaches the
   assistant's idle run threads at once and a busy one when its run ends (`syncRunThread`); a run
-  dispatched before that lands still starts no broader than its conversation (below, Schedules). When it runs: its schedules and last ten runs, read only.
+  dispatched before that lands still starts no broader than its conversation (below, Schedules). When it runs: its schedules and last ten runs, read only, each schedule with its `problem` line
+  when it has one; a once time stored before the calendar check is shown as written.
   For any assistant but the default: Archive or Restore, and Delete after a confirmation. A profile
   link to an assistant that is gone says so, with Back to Today.
 
@@ -742,7 +745,11 @@ for missed ones; the profile lists schedules and last runs read only; nothing ma
   Cancel does, so nothing of it keeps waiting on the person; a run the scheduler dispatches after
   the archive (having read the task before it) is cancelled the same way where it is first recorded; **restore** leaves them paused; resume
   and run now are refused while it is archived. **Delete** stops its runs, deletes its tasks,
-  archives its run threads and removes the rows, before the assistant's own rows go. The schedules'
+  archives its run threads and removes the rows, before the assistant's own rows go. While work its
+  conversation or one of its run threads delegated still acts (a run handed work to a worker and
+  finished its own turn), the delete is refused, "It is still working. Stop it first, then delete.",
+  before anything is removed: every run thread is archived first, and the conversation is put back
+  if one of them refuses. The schedules'
   lock is nested strictly inside the assistants' lifecycle lock: an archive marks its row, then pauses
   schedules under the schedules' lock, and a schedule is made only after reading the row under that
   lock, so it is either refused or paused.
@@ -777,7 +784,7 @@ The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssi
 - `patchy.listAssistantRuns {assistantId?, scheduleId?, active?, since?, limit?}`: `{runs, missed}`,
   newest first, the last ten by default, each run with its `baseRunId` and `timeLimitMinutes`;
   `active` keeps every run still going; `since` (an instant that exists, with an offset a zone can
-  have; a date the calendar doesn't have is refused; turned into one UTC instant on the server, so
+  have, at most 14:00 either way; a date the calendar doesn't have is refused; turned into one UTC instant on the server, so
   nothing hangs on SQLite reading an offset) keeps every run that started or ended then or later; neither is cut to ten; `patchy.cancelAssistantRun {id}` (answers `stopping` until
   the run has stopped);
 - `patchy.listAssistantCards {assistantId, includeAcknowledged?}` (each with its `baseRunId`),
@@ -1244,6 +1251,14 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   alone (`runtime-request.respond`), from the same pending requests.
 - A run whose turn policy was already resolved when its assistant is archived depends on the
   observer's cancel to stop it.
+- A dispatch that fails before the base makes its run (the agent switched off, say) is recorded with
+  the base's own words: the plain reason for an unreadable assistant comes from the turn's policy,
+  which only a run that exists reaches.
+- A thread on an agent without Auto keeps Auto as its stored mode while running Supervised; work it
+  delegates to another agent inherits the stored mode, as the base's delegation does for any thread.
+- Moving a conversation to Plan just as one of its runs starts can leave that one run outside Plan.
+- A deletion made in another window can leave a profile open there showing that assistant's draft
+  until it is closed or refreshed.
 - A base override edit landing between the reach applier's read and its write is replaced by the
   mirror; the record still holds at resolution.
 - `tools.list` shows the configured switches; a live session keeps what it started with until its

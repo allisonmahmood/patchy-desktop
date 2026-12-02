@@ -28,6 +28,10 @@ describe("a schedule's wording", () => {
     expect(scheduleWhen(once, { locale: "en-GB", timeZone: "UTC" })).toBe(
       "Once, Thu 3 Dec at 9:00",
     );
+    // Stored before the calendar check: as written, not the day it would roll to.
+    expect(scheduleWhen({ type: "once", runAt: "2027-02-29T09:00:00Z" })).toBe(
+      "Once, 2027-02-29T09:00:00Z",
+    );
   });
 });
 

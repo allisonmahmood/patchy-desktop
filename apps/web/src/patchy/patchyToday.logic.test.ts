@@ -17,7 +17,7 @@ import {
   morningRuns,
   nextMidnight,
   oneClickQuestion,
-  sameWaiting,
+  keepWaiting,
   shownDescription,
   startOfDay,
 } from "./patchyToday.logic.ts";
@@ -119,16 +119,41 @@ describe("what waits on the person", () => {
         prompt,
         options: options.map((label) => ({ id: label, label })),
       };
-      const found = derive([request("run", "command")], [item]);
-      return [{ shell, key: answerableKey(found!) }];
+      const waiting = derive([request("run", "command")], [item])!;
+      return [{ shell, waiting, key: answerableKey(waiting) }];
     };
     const before = asked("git push origin main", ["Allow", "Deny"]);
-    expect(sameWaiting(before, asked("git push origin main", ["Allow", "Deny"]))).toBe(true);
+    expect(keepWaiting(before, asked("git push origin main", ["Allow", "Deny"]))).toBe(before);
     // The same request id, now pushing elsewhere, or with other choices: not the card shown.
-    expect(sameWaiting(before, asked("git push --force origin main", ["Allow", "Deny"]))).toBe(
-      false,
-    );
-    expect(sameWaiting(before, asked("git push origin main", ["Deny"]))).toBe(false);
+    const elsewhere = asked("git push --force origin main", ["Allow", "Deny"]);
+    expect(keepWaiting(before, elsewhere)).toBe(elsewhere);
+    expect(elsewhere[0]!.key).not.toBe(before[0]!.key);
+    expect(asked("git push origin main", ["Deny"])[0]!.key).not.toBe(before[0]!.key);
+  });
+
+  it("answers the newest request, though the card shows the same", () => {
+    const shell = {};
+    const asked = (value: string) => {
+      const options = [{ label: "Post it", description: "Post it now", value }];
+      const input = {
+        requestId: "r",
+        createdAt: "2026-12-02T08:00:00Z",
+        questions: [
+          { id: "q", header: "Roundup", question: "Post it?", options, multiSelect: false },
+        ],
+        responseCapability: "live",
+        dismissible: false,
+      } as unknown as ThreadPendingUserInput;
+      const waiting = { kind: "question", input } as const;
+      return [{ shell, waiting, key: answerableKey(waiting) }];
+    };
+    const before = asked("post");
+    const next = keepWaiting(before, asked("post-now"));
+    // Same text, so the card stays mounted; its click reads the newest request and sends its value.
+    expect(next[0]!.key).toBe(before[0]!.key);
+    const choice =
+      next[0]!.waiting.kind === "question" ? oneClickQuestion(next[0]!.waiting.input) : null;
+    expect(choice?.options[0]?.value).toBe("post-now");
   });
 
   it("shows an approval before a question, one at a time", () => {
@@ -241,13 +266,15 @@ describe("a question answered in place", () => {
     expect(oneClickQuestion(input({ responseMode: "message", dismissible: true }))).toBe(null);
   });
 
-  it("opens the conversation when it would show more than the card: a preview, a field to write in", () => {
+  it("opens the conversation for a preview under a choice, or an answer already begun", () => {
     const withQuestion = (fields: Partial<ThreadUserInputQuestion>) =>
       input({ questions: [{ ...question, ...fields }] });
     const preview = { ...question.options[0]!, preview: "Draft:\n- Kestrel Health" };
     expect(oneClickQuestion(withQuestion({ options: [preview, question.options[1]!] }))).toBe(null);
-    expect(oneClickQuestion(withQuestion({ allowCustomAnswer: true }))).toBe(null);
     expect(oneClickQuestion(withQuestion({ initialAnswer: "Post it" }))).toBe(null);
+    // A written answer allowed, or the flag left unset, hides nothing about the choices shown.
+    expect(oneClickQuestion(withQuestion({ allowCustomAnswer: true }))?.id).toBe("q");
+    expect(oneClickQuestion(withQuestion({ allowCustomAnswer: false }))?.id).toBe("q");
   });
 
   it("shows each choice's description, unless it only repeats the label", () => {

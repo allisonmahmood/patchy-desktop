@@ -16,7 +16,7 @@ import {
   failedSchedules,
   firstAnswerable,
   mayWait,
-  sameWaiting,
+  keepWaiting,
 } from "./patchyToday.logic";
 
 export interface WaitingThread {
@@ -45,9 +45,8 @@ const waitingThreadsAtom = (() => {
         return waiting === null ? [] : [{ shell, waiting, key: answerableKey(waiting) }];
       })
       .toSorted((a, b) => b.shell.updatedAt.localeCompare(a.shell.updatedAt));
-    if (sameWaiting(previous, next)) return previous;
-    previous = next;
-    return next;
+    previous = keepWaiting(previous, next);
+    return previous;
   }).pipe(Atom.withLabel("patchy-needs-you-threads"));
 })();
 

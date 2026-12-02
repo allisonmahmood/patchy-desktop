@@ -78,13 +78,24 @@ export function answerableKey(answerable: Answerable): string {
   ]);
 }
 
-/** Equal while each thread waits on what its card already shows, so the list keeps its identity. */
-export const sameWaiting = (
-  a: ReadonlyArray<{ readonly shell: object; readonly key: string }>,
-  b: ReadonlyArray<{ readonly shell: object; readonly key: string }>,
-) =>
-  a.length === b.length &&
-  a.every((entry, index) => entry.shell === b[index]!.shell && entry.key === b[index]!.key);
+/**
+ * The list to show: the previous one while every thread waits on exactly the same request, so
+ * nothing redraws for nothing, else the newest, so a click always answers the request as it is now,
+ * even when nothing the card shows changed (its key, what it shows, keeps it mounted).
+ */
+export function keepWaiting<T extends { readonly shell: object; readonly waiting: Answerable }>(
+  previous: ReadonlyArray<T>,
+  next: ReadonlyArray<T>,
+): ReadonlyArray<T> {
+  const same =
+    previous.length === next.length &&
+    previous.every(
+      (entry, index) =>
+        entry.shell === next[index]!.shell &&
+        JSON.stringify(entry.waiting) === JSON.stringify(next[index]!.waiting),
+    );
+  return same ? previous : next;
+}
 
 /**
  * Schedules that wait on the person: their newest run failed or gave up. One stops waiting once the
@@ -165,17 +176,16 @@ export function timeOfDay(iso: string, clock: Clock = {}): string {
 }
 
 /**
- * The question Today can answer in place: a single question picked from its options, which the
- * agent is still waiting on, and nothing the conversation would show that the card doesn't. Anything
- * else (several questions, several picks, text, attachments, an answer by message, a preview under a
- * choice, a field for an answer of one's own or one already written in) opens its conversation.
+ * The question Today answers in place: one live question picked from options, with nothing about
+ * them the card doesn't show (no preview, no answer already begun). A written answer also being
+ * allowed doesn't count: Open is on the card. Anything else opens its conversation.
  */
 export function oneClickQuestion(input: ThreadPendingUserInput): ThreadUserInputQuestion | null {
   const [question, ...rest] = input.questions;
   if (question === undefined || rest.length > 0) return null;
   if (input.responseCapability !== "live" || input.responseMode === "message") return null;
   if (question.multiSelect || question.options.length === 0) return null;
-  if (question.allowCustomAnswer || question.initialAnswer !== undefined) return null;
+  if (question.initialAnswer !== undefined) return null;
   if (question.options.some((option) => option.preview)) return null;
   return question;
 }
