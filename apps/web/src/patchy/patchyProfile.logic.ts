@@ -76,3 +76,58 @@ export function withRemembered(memory: string, line: string): string {
   const item = `- ${line.replace(/\s+/g, " ").trim()}`;
   return kept === "" ? `${item}\n` : `${kept}\n${item}\n`;
 }
+
+/**
+ * Editing IDENTITY.md or MEMORY.md: a draft saves against the hash it was read with, so a file that
+ * moved on refuses it; the person then sees the newer text and keeps theirs or takes the new one,
+ * never a silent rebase. An add saves against the hash shown, and never overlaps an edit.
+ */
+export type FileEditor =
+  | { readonly mode: "view" }
+  | { readonly mode: "edit"; readonly draft: string; readonly baseHash: string }
+  | { readonly mode: "conflict"; readonly draft: string; readonly baseHash: string }
+  | { readonly mode: "adding"; readonly baseHash: string };
+
+export type FileEditorEvent =
+  | { readonly type: "open"; readonly content: string; readonly hash: string }
+  | { readonly type: "type"; readonly draft: string }
+  | { readonly type: "refused" }
+  | { readonly type: "saved" }
+  | { readonly type: "keepMine"; readonly theirHash: string }
+  | { readonly type: "takeTheirs" }
+  | { readonly type: "cancel" }
+  | { readonly type: "add"; readonly hash: string }
+  | { readonly type: "added" };
+
+export const FILE_VIEW: FileEditor = { mode: "view" };
+
+export function fileEditor(state: FileEditor, event: FileEditorEvent): FileEditor {
+  switch (event.type) {
+    case "open":
+      return state.mode === "view"
+        ? { mode: "edit", draft: event.content, baseHash: event.hash }
+        : state;
+    case "type":
+      return state.mode === "edit" || state.mode === "conflict"
+        ? { ...state, draft: event.draft }
+        : state;
+    case "refused":
+      // An add that was refused leaves nothing to keep: the newer file is shown, the line stays typed.
+      return state.mode === "edit" ? { ...state, mode: "conflict" } : FILE_VIEW;
+    case "keepMine":
+      // Saved next against the newer text the person was shown, never a hash fetched later.
+      return state.mode === "conflict"
+        ? { mode: "edit", draft: state.draft, baseHash: event.theirHash }
+        : state;
+    case "add":
+      return state.mode === "view" ? { mode: "adding", baseHash: event.hash } : state;
+    case "saved":
+    case "takeTheirs":
+    case "cancel":
+    case "added":
+      return FILE_VIEW;
+  }
+}
+
+/** The hash a save sends: the draft's own, or the add's; none while nothing is being saved. */
+export const saveHash = (state: FileEditor) => (state.mode === "view" ? null : state.baseHash);

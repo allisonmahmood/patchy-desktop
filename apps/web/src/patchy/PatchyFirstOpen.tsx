@@ -1,10 +1,17 @@
-// Patchy prototype: first open outside developer mode, once an agent is ready (WelcomePage.tsx; the
-// base page sets one up before that), and Today for a home with no assistant yet. Three steps on one
-// card: the agent, Patchy, then naming the assistant, which `createAssistant` makes the default one.
+// Patchy prototype: first open outside developer mode once an agent is ready (WelcomePage.tsx), and
+// Today for a home with no assistant: the agent, Patchy, then the name. Naming makes the default on
+// an agent the card showed as ready, at most one (`asDefault`, decided on the server); with no agent
+// ready there is no naming, only the way to the base's agent setup.
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProviderInstanceDisplayName } from "@patchy-desktop/client-runtime/state/provider-instance-display";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import { type EnvironmentId, isManagedDriverAllowed } from "@patchy-desktop/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type EnvironmentId,
+  isManagedDriverAllowed,
+  type ModelSelection,
+  type ServerProvider,
+} from "@patchy-desktop/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";
@@ -14,8 +21,13 @@ import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
+import { mergeEnvironmentSettings, useClientSettings } from "~/hooks/useSettings";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { cn } from "~/lib/utils";
+import {
+  resolveAppModelSelectionForInstance,
+  resolveEffectiveDefaultModelSelection,
+} from "~/modelSelection";
 import { welcomeAgentState } from "~/onboarding/welcomePage.logic";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
@@ -27,6 +39,30 @@ import { usePatchySession, usePatchyStatus } from "./patchyState";
 import { PatchyWelcomeSection } from "./PatchyWelcomeSection";
 
 const SUGGESTIONS = ["Juno", "Max", "Ada", "Pip"] as const;
+
+type Settings = Parameters<typeof resolveEffectiveDefaultModelSelection>[0];
+
+/** The model to start on: the person's default when its agent is ready, else a ready agent's own. */
+function readyAgentSelection(
+  ready: ReadonlyArray<ServerProvider>,
+  providers: ReadonlyArray<ServerProvider>,
+  settings: Settings,
+): ModelSelection | null {
+  const stored = settings.defaultModelSelection;
+  if (stored && ready.some((provider) => provider.instanceId === stored.instanceId)) {
+    return resolveEffectiveDefaultModelSelection(settings, providers, stored);
+  }
+  for (const provider of ready) {
+    const model = resolveAppModelSelectionForInstance(
+      provider.instanceId,
+      settings,
+      providers,
+      null,
+    );
+    if (model !== null) return { instanceId: provider.instanceId, model };
+  }
+  return null;
+}
 
 /** `onDone` finishes setup; it says whether it did, so a failed finish can be tried again. */
 export function PatchyFirstOpen(props: { readonly onDone: () => Promise<boolean> }) {
@@ -44,6 +80,11 @@ function Steps(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const status = usePatchyStatus();
   const signedIn = usePatchySession((session) => session.state === "signedIn");
+  const clientSettings = useClientSettings((current) => current);
+  const settings = mergeEnvironmentSettings(
+    serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
+    clientSettings,
+  );
   const { assistants, refresh } = useAssistants();
   const create = useAtomCommand(createAssistant, { reportFailure: false });
   const [name, setName] = useState("");
@@ -55,14 +96,19 @@ function Steps(props: {
       welcomeAgentState(provider, serverConfig?.settings) === "ready",
   );
   const named = assistants?.find((assistant) => assistant.isDefault) ?? null;
+  const selection = readyAgentSelection(ready, providers ?? [], settings);
   const trimmed = name.trim();
-  const canStart = assistants !== null && (named !== null || trimmed !== "") && !starting;
+  const canStart =
+    assistants !== null && (named !== null || (trimmed !== "" && selection !== null)) && !starting;
 
   const start = async () => {
     if (!canStart) return;
     setStarting(true);
-    if (named === null) {
-      const result = await create({ environmentId, input: { name: trimmed } });
+    if (named === null && selection !== null) {
+      const result = await create({
+        environmentId,
+        input: { name: trimmed, asDefault: true, modelSelection: selection },
+      });
       refresh();
       if (result._tag === "Failure") {
         const failure = squashAtomCommandFailure(result);
@@ -103,13 +149,14 @@ function Steps(props: {
                   </>
                 ) : (
                   <div className="flex items-center gap-3">
-                    <b className="flex-1 font-semibold">Set up an agent</b>
+                    <b className="flex-1 font-semibold">Your assistant needs an agent</b>
                     <Button
                       size="sm"
-                      variant="outline"
-                      onClick={() => void navigate({ to: "/settings/providers" })}
+                      onClick={() =>
+                        void navigate({ to: "/welcome", hash: `agents:${environmentId}` })
+                      }
                     >
-                      Open Settings
+                      Set up an agent
                     </Button>
                   </div>
                 )}
@@ -128,9 +175,11 @@ function Steps(props: {
                   </div>
                 )}
               </Step>
-              <Step n={3} state={named === null ? "now" : "done"}>
+              <Step n={3} state={named === null ? (selection === null ? "later" : "now") : "done"}>
                 {named !== null ? (
                   <b className="font-semibold">{named.name}</b>
+                ) : selection === null ? (
+                  <b className="font-semibold text-muted-foreground">Name your assistant</b>
                 ) : (
                   <div className="flex flex-1 flex-col gap-2.5">
                     <b className="font-semibold">Name your assistant</b>
@@ -174,9 +223,11 @@ function Steps(props: {
                 )}
               </Step>
             </ol>
-            <Button className="self-end" disabled={!canStart} onClick={() => void start()}>
-              {starting ? "Opening…" : "Open Today"}
-            </Button>
+            {named !== null || selection !== null ? (
+              <Button className="self-end" disabled={!canStart} onClick={() => void start()}>
+                {starting ? "Opening…" : "Open Today"}
+              </Button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -186,7 +237,7 @@ function Steps(props: {
 
 function Step(props: {
   readonly n: number;
-  readonly state: "done" | "now";
+  readonly state: "done" | "now" | "later";
   readonly children: React.ReactNode;
 }) {
   return (
@@ -196,7 +247,9 @@ function Step(props: {
           "grid size-6.5 shrink-0 place-items-center rounded-full border text-xs font-extrabold",
           props.state === "done"
             ? "border-[#2f6a17] bg-[#eff9e8] text-[#2f6a17]"
-            : "border-foreground bg-[#ffbf35] text-foreground",
+            : props.state === "now"
+              ? "border-foreground bg-[#ffbf35] text-foreground"
+              : "border-border text-muted-foreground",
         )}
       >
         {props.state === "done" ? <CheckIcon className="size-3.5" /> : props.n}

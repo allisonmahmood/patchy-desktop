@@ -2,26 +2,25 @@
 // answered in place where a client can answer from outside the thread (an approval, a question
 // picked from its options), else opened in one click; This morning shows today's reports, folds quiet
 // runs and offers missed ones; Tools open full-window.
-import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
 import { buildPendingUserInputAnswers } from "@patchy-desktop/client-runtime/state/pending-user-input";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import type {
-  ThreadPendingApproval,
-  ThreadPendingUserInput,
+import {
+  type ThreadPendingApproval,
+  type ThreadPendingUserInput,
+  userInputDraftKey,
 } from "@patchy-desktop/client-runtime/state/thread-requests";
 import {
   AuthOrchestrationOperateScope,
   type Assistant,
   type AssistantRun,
-  type AssistantRunList,
+  type AssistantSchedule,
 } from "@patchy-desktop/contracts";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, PlayIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ApprovalText } from "~/components/chat/ApprovalText";
 import { ComposerPendingApprovalActions } from "~/components/chat/ComposerPendingApprovalActions";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
@@ -29,37 +28,60 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { cn } from "~/lib/utils";
+import { questionAttachmentDraftId, usePendingUserInputAnswers } from "~/questionAttachments";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
-import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
+import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useOpenThread } from "./openAssistant";
+import { useOpenOwnThread, useOpenThread } from "./openAssistant";
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { PatchyFirstOpen } from "./PatchyFirstOpen";
 import {
-  assistantRunsQuery,
   runAssistantScheduleNow,
-  useAssistantRuns,
+  useAllSchedules,
   useAssistants,
+  useRunsSince,
 } from "./patchyAssistants";
 import { AssistantMark, PatchMark } from "./PatchyMark";
-import { useFailedRuns, useWaitingThreads } from "./patchyNeedsYou";
+import { type WaitingThread, useFailedSchedules, useWaitingThreads } from "./patchyNeedsYou";
 import { useRunThreadList } from "./patchyRunThreads";
 import { Count } from "./PatchySidebarAssistants";
 import { usePatchyPatches } from "./patchyState";
 import {
+  answerableId,
   missedText,
   morningRuns,
+  nextMidnight,
   oneClickQuestion,
   startOfDay,
   timeOfDay,
 } from "./patchyToday.logic";
 
+/**
+ * The time Today reads its date and This morning's cutoff from: read again at the next local
+ * midnight (one timer) and when the window regains focus on a new day, so an open Today turns over.
+ */
+function useToday(): Date {
+  const [now, setNow] = useState(() => new Date());
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the clock and the window's focus are outside React
+  useEffect(() => {
+    const turn = () => {
+      const fresh = new Date();
+      if (startOfDay(fresh).getTime() !== startOfDay(now).getTime()) setNow(fresh);
+    };
+    const timer = window.setTimeout(turn, nextMidnight(now).getTime() - now.getTime() + 1_000);
+    window.addEventListener("focus", turn);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", turn);
+    };
+  }, [now]);
+  return now;
+}
+
 export function PatchyToday() {
-  // Read once per visit: Today is opened again from the sidebar, which reads the clock again.
-  const [now] = useState(() => new Date());
+  const now = useToday();
   const { assistants } = useAssistants();
   // A home that finished setup without naming its assistant (before Today, or without an agent).
   if (assistants !== null && !assistants.some((assistant) => assistant.isDefault)) {
@@ -121,7 +143,7 @@ function useWho() {
 
 function NeedsYou() {
   const threads = useWaitingThreads();
-  const failed = useFailedRuns();
+  const failed = useFailedSchedules();
   const who = useWho();
   const count = threads.length + failed.length;
   return (
@@ -133,11 +155,21 @@ function NeedsYou() {
         </p>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-2.5">
-          {threads.map((shell) => (
-            <WaitingThread key={shell.id} shell={shell} assistant={who(shell.id)} />
+          {threads.map((entry) => (
+            // Keyed by the request, so a request replaced by another gets a new card and closed menus.
+            <WaitingCard
+              key={`${entry.shell.environmentId}:${entry.shell.id}:${answerableId(entry.waiting)}`}
+              entry={entry}
+              assistant={who(entry.shell.id)}
+            />
           ))}
-          {failed.map((run) => (
-            <FailedRun key={run.id} run={run} assistant={who(run.runThreadId)} />
+          {failed.map((schedule) => (
+            <FailedRun
+              key={schedule.lastRun.id}
+              schedule={schedule}
+              run={schedule.lastRun}
+              assistant={who(schedule.lastRun.runThreadId)}
+            />
           ))}
         </div>
       )}
@@ -183,70 +215,52 @@ function Card(props: { readonly className?: string; readonly children: React.Rea
   );
 }
 
-/** One waiting thread's first request, as its own conversation shows them one at a time. */
-function WaitingThread(props: {
-  readonly shell: EnvironmentThreadShell;
+function WaitingCard(props: {
+  readonly entry: WaitingThread;
   readonly assistant: Assistant | null;
 }) {
-  const ref = scopeThreadRef(props.shell.environmentId, props.shell.id);
-  const requests = useAtomValue(environmentThreadDetails.pendingRequestsAtom(ref));
-  const openThread = useOpenThread();
-  const title = props.assistant?.name ?? props.shell.title;
-  const approval = requests?.approvals[0];
-  const input = requests?.userInputs[0];
-  if (approval) {
-    return (
-      <WaitingApproval
-        shell={props.shell}
-        assistant={props.assistant}
-        title={title}
-        approval={approval}
-      />
-    );
-  }
-  if (input) {
-    return (
-      <WaitingQuestion
-        shell={props.shell}
-        assistant={props.assistant}
-        title={title}
-        input={input}
-      />
-    );
-  }
-  // The shell says it waits but its details haven't loaded yet.
-  return (
-    <Card>
-      <CardHead assistant={props.assistant} title={title} at={null} />
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => openThread(props.shell.id)}>
-          Open
-        </Button>
-      </div>
-    </Card>
+  const { shell, waiting } = props.entry;
+  const title = props.assistant?.name ?? shell.title;
+  return waiting.kind === "approval" ? (
+    <WaitingApproval
+      entry={props.entry}
+      assistant={props.assistant}
+      title={title}
+      approval={waiting.approval}
+    />
+  ) : (
+    <WaitingQuestion
+      entry={props.entry}
+      assistant={props.assistant}
+      title={title}
+      input={waiting.input}
+    />
   );
 }
 
 function WaitingApproval(props: {
-  readonly shell: EnvironmentThreadShell;
+  readonly entry: WaitingThread;
   readonly assistant: Assistant | null;
   readonly title: string;
   readonly approval: ThreadPendingApproval;
 }) {
-  const { approval, shell } = props;
+  const { approval } = props;
+  const { shell } = props.entry;
   const canRespond = useEnvironmentScope(shell.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const openThread = useOpenThread();
   const [responding, setResponding] = useState(false);
   return (
-    <Card className="border-primary/35 bg-primary/[0.04]">
+    <Card>
       <CardHead assistant={props.assistant} title={props.title} at={approval.createdAt} />
+      {approval.appName ? (
+        <p className="text-xs text-muted-foreground">{approval.appName}</p>
+      ) : null}
       <ApprovalText text={approval.detail || approval.requestKind} />
       {approval.reason ? <p className="text-muted-foreground">{approval.reason}</p> : null}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {approval.responseCapability === "live" ? (
           <ComposerPendingApprovalActions
-            presentation="inline"
             requestId={approval.requestId}
             isResponding={responding}
             canRespond
@@ -267,7 +281,7 @@ function WaitingApproval(props: {
             }}
           />
         ) : null}
-        <Button size="sm" variant="ghost" onClick={() => openThread(shell.id)}>
+        <Button size="xs" variant="ghost" onClick={() => openThread(shell.environmentId, shell.id)}>
           Open
         </Button>
       </div>
@@ -275,20 +289,42 @@ function WaitingApproval(props: {
   );
 }
 
+/** Whether the conversation holds a started answer to this request: Today mustn't answer past it. */
+function useHasDraftAnswer(entry: WaitingThread, input: ThreadPendingUserInput): boolean {
+  const { environmentId, id } = entry.shell;
+  const drafted = usePendingUserInputAnswers(
+    (answers) =>
+      Object.keys(answers[userInputDraftKey(environmentId, id, input.requestId)] ?? {}).length > 0,
+  );
+  const attached = useComposerDraftStore((store) =>
+    input.questions.some((question) => {
+      const draft = store.getComposerDraft(
+        questionAttachmentDraftId(environmentId, id, input.requestId, question.id),
+      );
+      return draft !== null && draft.images.length + draft.files.length > 0;
+    }),
+  );
+  return drafted || attached;
+}
+
 function WaitingQuestion(props: {
-  readonly shell: EnvironmentThreadShell;
+  readonly entry: WaitingThread;
   readonly assistant: Assistant | null;
   readonly title: string;
   readonly input: ThreadPendingUserInput;
 }) {
-  const { input, shell } = props;
+  const { input } = props;
+  const { shell } = props.entry;
+  const canRespond = useEnvironmentScope(shell.environmentId, AuthOrchestrationOperateScope);
   const respond = useAtomCommand(threadEnvironment.respondToUserInput, { reportFailure: false });
   const openThread = useOpenThread();
   const [responding, setResponding] = useState(false);
-  const question = oneClickQuestion(input);
+  const drafted = useHasDraftAnswer(props.entry, input);
+  // Answered here only when nothing in the conversation would be passed over.
+  const question = drafted ? null : oneClickQuestion(input);
   const asked = input.questions[0];
   const answer = async (value: string) => {
-    if (question === null || responding) return;
+    if (question === null || responding || !canRespond) return;
     const answers = buildPendingUserInputAnswers([question], {
       [question.id]: { selectedOptionValues: [value] },
     });
@@ -307,22 +343,22 @@ function WaitingQuestion(props: {
     <Card>
       <CardHead assistant={props.assistant} title={props.title} at={input.createdAt} />
       {asked ? <p className="text-foreground">{asked.question}</p> : null}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {question?.options.map((option) => (
           <Button
             key={option.value ?? option.label}
-            size="sm"
+            size="xs"
             variant="outline"
-            disabled={responding}
+            disabled={responding || !canRespond}
             onClick={() => void answer(option.value ?? option.label)}
           >
             {option.label}
           </Button>
         ))}
         <Button
-          size="sm"
+          size="xs"
           variant={question === null ? "outline" : "ghost"}
-          onClick={() => openThread(shell.id)}
+          onClick={() => openThread(shell.environmentId, shell.id)}
         >
           Open
         </Button>
@@ -331,15 +367,22 @@ function WaitingQuestion(props: {
   );
 }
 
-/** Runs a schedule now; refreshes the runs either way, so Today shows what it started. */
+/**
+ * Runs a schedule now, as the card showed it (`seen`: the failed run, or the missed record), so a
+ * card that went stale is refused rather than starting a run nobody meant. Schedules are asked again
+ * either way.
+ */
 function useRunNow() {
   const environmentId = usePrimaryEnvironmentId();
   const run = useAtomCommand(runAssistantScheduleNow, { reportFailure: false });
-  const runs = useAssistantRuns();
-  return async (scheduleId: string) => {
+  const schedules = useAllSchedules();
+  return async (
+    scheduleId: string,
+    seen: { readonly ifLastRun: string } | { readonly ifMissed: string },
+  ) => {
     if (environmentId === null) return false;
-    const result = await run({ environmentId, input: { id: scheduleId } });
-    runs.refresh();
+    const result = await run({ environmentId, input: { id: scheduleId, ...seen } });
+    schedules.refresh();
     if (result._tag === "Success") return true;
     const failure = squashAtomCommandFailure(result);
     toastManager.add({
@@ -351,10 +394,14 @@ function useRunNow() {
   };
 }
 
-function FailedRun(props: { readonly run: AssistantRun; readonly assistant: Assistant | null }) {
+function FailedRun(props: {
+  readonly schedule: AssistantSchedule;
+  readonly run: AssistantRun;
+  readonly assistant: Assistant | null;
+}) {
   const { run } = props;
   const runNow = useRunNow();
-  const openThread = useOpenThread();
+  const openThread = useOpenOwnThread();
   const [starting, setStarting] = useState(false);
   const why =
     run.error ??
@@ -365,26 +412,26 @@ function FailedRun(props: { readonly run: AssistantRun; readonly assistant: Assi
     <Card>
       <CardHead
         assistant={props.assistant}
-        title={props.assistant?.name ?? run.scheduleTitle}
+        title={props.assistant?.name ?? props.schedule.title}
         at={run.finishedAt ?? run.startedAt}
       />
       <p className="text-foreground">
-        {run.scheduleTitle}: {why}
+        {props.schedule.title}: {why}
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
-          size="sm"
+          size="xs"
           variant="outline"
           disabled={starting}
           onClick={async () => {
             setStarting(true);
-            if (!(await runNow(run.scheduleId))) setStarting(false);
+            if (!(await runNow(props.schedule.id, { ifLastRun: run.id }))) setStarting(false);
           }}
         >
           <PlayIcon className="size-3" />
           {starting ? "Running" : "Run again"}
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => openThread(run.runThreadId)}>
+        <Button size="xs" variant="ghost" onClick={() => openThread(run.runThreadId)}>
           Open
         </Button>
       </div>
@@ -393,17 +440,20 @@ function FailedRun(props: { readonly run: AssistantRun; readonly assistant: Assi
 }
 
 function ThisMorning(props: { readonly since: Date }) {
-  const query = useAssistantRuns();
+  const runs = useRunsSince(props.since.toISOString()).data?.runs ?? [];
+  const schedules = useAllSchedules().data?.schedules ?? [];
   const who = useWho();
   const { assistants } = useAssistants();
   const [quietOpen, setQuietOpen] = useState(false);
-  const openThread = useOpenThread();
-  const runs = query.data?.runs ?? [];
+  const openThread = useOpenOwnThread();
   const { reports, quiet } = morningRuns(runs, props.since);
-  const missed = (query.data?.missed ?? []).filter((entry) => {
-    const owner = runs.find((run) => run.scheduleId === entry.scheduleId)?.assistantId;
-    return assistants?.find((assistant) => assistant.id === owner)?.archivedAt == null;
-  });
+  // An archived assistant's schedules are paused and can't run: their misses aren't offered.
+  const archived = new Set(
+    (assistants ?? []).filter((entry) => entry.archivedAt !== null).map((entry) => entry.id),
+  );
+  const missed = schedules.filter(
+    (schedule) => schedule.missed !== null && !archived.has(schedule.assistantId),
+  );
   if (reports.length === 0 && quiet.length === 0 && missed.length === 0) return null;
   return (
     <Section title="This morning">
@@ -418,7 +468,7 @@ function ThisMorning(props: { readonly since: Date }) {
             {run.status === "unreported" ? "Finished without a report." : run.summary}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="ghost" onClick={() => openThread(run.runThreadId)}>
+            <Button size="xs" variant="ghost" onClick={() => openThread(run.runThreadId)}>
               View run
             </Button>
           </div>
@@ -471,8 +521,12 @@ function ThisMorning(props: { readonly since: Date }) {
               })}
             </div>
           ) : null}
-          {missed.map((entry) => (
-            <MissedRow key={entry.scheduleId} missed={entry} runs={runs} />
+          {missed.map((schedule) => (
+            <MissedRow
+              key={`${schedule.id}:${schedule.missed!.runId}`}
+              schedule={schedule}
+              missed={schedule.missed!}
+            />
           ))}
         </div>
       ) : null}
@@ -481,29 +535,16 @@ function ThisMorning(props: { readonly since: Date }) {
 }
 
 function MissedRow(props: {
-  readonly missed: AssistantRunList["missed"][number];
-  readonly runs: ReadonlyArray<AssistantRun>;
+  readonly schedule: AssistantSchedule;
+  readonly missed: NonNullable<AssistantSchedule["missed"]>;
 }) {
-  const environmentId = usePrimaryEnvironmentId();
-  const known = props.runs.find((run) => run.scheduleId === props.missed.scheduleId);
-  // A missed record older than the runs listed: ask for its schedule's own newest run.
-  const own = useEnvironmentQuery(
-    known !== undefined || environmentId === null
-      ? null
-      : assistantRunsQuery({
-          environmentId,
-          input: { scheduleId: props.missed.scheduleId, limit: 1 },
-        }),
-  ).data?.runs[0];
-  const title = (known ?? own)?.scheduleTitle;
   const runNow = useRunNow();
   const [starting, setStarting] = useState(false);
   return (
     <div className="flex min-h-11 items-center gap-2.5 border-t border-border px-3.5 py-2 first:border-t-0">
       <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 text-muted-foreground">
-        {title ? `${title}: ` : ""}
-        {missedText(props.missed)}.
+        {props.schedule.title}: {missedText(props.missed)}.
       </span>
       <Button
         size="xs"
@@ -511,7 +552,9 @@ function MissedRow(props: {
         disabled={starting}
         onClick={async () => {
           setStarting(true);
-          if (!(await runNow(props.missed.scheduleId))) setStarting(false);
+          if (!(await runNow(props.schedule.id, { ifMissed: props.missed.runId }))) {
+            setStarting(false);
+          }
         }}
       >
         <PlayIcon className="size-3" />

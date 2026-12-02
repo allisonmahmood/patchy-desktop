@@ -1,8 +1,22 @@
-import type { AssistantRun } from "@patchy-desktop/contracts";
-import type { ThreadPendingUserInput } from "@patchy-desktop/client-runtime/state/thread-requests";
+import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts";
+import {
+  derivePendingThreadRequests,
+  type ThreadPendingUserInput,
+} from "@patchy-desktop/client-runtime/state/thread-requests";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { failedRuns, missedText, morningRuns, oneClickQuestion } from "./patchyToday.logic.ts";
+import {
+  answerableId,
+  failedSchedules,
+  firstAnswerable,
+  mayWait,
+  missedText,
+  morningRuns,
+  nextMidnight,
+  oneClickQuestion,
+  startOfDay,
+} from "./patchyToday.logic.ts";
 
 const run = (
   id: string,
@@ -27,30 +41,90 @@ const run = (
   }) as AssistantRun;
 
 describe("what waits on the person", () => {
+  const schedule = (id: string, lastRun: AssistantRun | null) =>
+    ({ id, assistantId: "assistant-a", title: id, lastRun }) as unknown as AssistantSchedule;
+
   it("is a schedule whose newest run failed or gave up, until it runs again", () => {
     const failed = run("failed", { status: "failed", startedAt: "2026-12-01T08:30:00Z" });
     const timedOut = run("timed-out", {
-      scheduleId: "schedule-b",
       status: "timed_out",
       startedAt: "2026-12-02T07:00:00Z",
       finishedAt: "2026-12-02T08:00:00Z",
     });
-    expect(failedRuns([failed, timedOut]).map((entry) => entry.id)).toEqual([
-      "timed-out",
-      "failed",
-    ]);
-
-    // Run again: a newer run of the same schedule, going or ended, replaces the failure.
+    expect(
+      failedSchedules([schedule("a", failed), schedule("b", timedOut)]).map((entry) => entry.id),
+    ).toEqual(["b", "a"]);
+    // Run again: its newest run is then another, going or ended.
     for (const status of ["running", "quiet", "cancelled"] as const) {
       const again = run("again", { status, startedAt: "2026-12-02T09:00:00Z" });
-      expect(failedRuns([again, failed]).map((entry) => entry.id)).toEqual([]);
+      expect(failedSchedules([schedule("a", again)])).toEqual([]);
     }
+    expect(failedSchedules([schedule("a", null)])).toEqual([]);
   });
 
-  it("isn't a missed record, which is offered as Run now instead", () => {
-    const failed = run("failed", { status: "failed", startedAt: "2026-12-01T08:30:00Z" });
-    const missed = run("missed", { status: "missed", startedAt: "2026-12-02T08:30:00Z" });
-    expect(failedRuns([missed, failed]).map((entry) => entry.id)).toEqual(["failed"]);
+  // The same requests the conversation shows the person, from the same derivation.
+  const at = DateTime.makeUnsafe(Date.parse("2026-12-02T08:00:00Z"));
+  const request = (id: string, kind: string) => ({
+    id,
+    kind,
+    status: "pending",
+    createdAt: at,
+    responseCapability: { type: "live" },
+  });
+  const questionItem = (requestId: string) => ({
+    type: "user_input_request",
+    requestId,
+    questions: [{ id: "q", header: "Roundup", question: "Post it?", options: [] }],
+  });
+  const derive = (runtimeRequests: ReadonlyArray<unknown>, turnItems: ReadonlyArray<unknown>) =>
+    firstAnswerable(
+      derivePendingThreadRequests({ runtimeRequests, turnItems } as unknown as Parameters<
+        typeof derivePendingThreadRequests
+      >[0]),
+    );
+
+  it("leaves out a tool the agent runs itself, which the conversation doesn't ask about", () => {
+    expect(derive([request("tool", "dynamic_tool_call")], [])).toBeNull();
+  });
+
+  it("finds a question behind a sign-in refresh, and the thread is read for it", () => {
+    const found = derive(
+      [request("auth", "auth_refresh"), request("ask", "user_input")],
+      [questionItem("ask")],
+    );
+    expect(found?.kind).toBe("question");
+    expect(found && answerableId(found)).toBe("ask");
+    // The shell names the sign-in by no flag, but its run waits: the thread's details are read.
+    const shell = {
+      archivedAt: null,
+      hasPendingApprovals: false,
+      hasPendingUserInput: false,
+      runtime: { status: "waiting" },
+    } as unknown as Parameters<typeof mayWait>[0];
+    expect(mayWait(shell)).toBe(true);
+    expect(mayWait({ ...shell, archivedAt: "2026-12-02T09:00:00Z" })).toBe(false);
+    expect(mayWait({ ...shell, runtime: null })).toBe(false);
+  });
+
+  it("shows an approval before a question, one at a time", () => {
+    const found = derive(
+      [request("ask", "user_input"), request("run", "command")],
+      [questionItem("ask")],
+    );
+    expect(found?.kind).toBe("approval");
+    expect(found && answerableId(found)).toBe("run");
+  });
+});
+
+describe("the day turning", () => {
+  it("is the next local midnight, a millisecond after the day's last", () => {
+    const late = new Date(2026, 11, 2, 23, 59, 59, 999);
+    const midnight = nextMidnight(late);
+    expect(midnight.getTime() - late.getTime()).toBe(1);
+    expect(startOfDay(midnight).getTime()).toBe(midnight.getTime());
+    expect(startOfDay(new Date(midnight.getTime() - 1)).getTime()).toBe(startOfDay(late).getTime());
+    const early = new Date(2026, 11, 3, 0, 0, 0, 0);
+    expect(nextMidnight(early).getDate()).toBe(4);
   });
 });
 

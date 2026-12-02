@@ -18,7 +18,7 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useOpenThread } from "./openAssistant";
+import { useOpenOwnThread } from "./openAssistant";
 import { restoreAssistant, useAssistants } from "./patchyAssistants";
 import { AssistantMark } from "./PatchyMark";
 import { useNeedsYouCount } from "./patchyNeedsYou";
@@ -27,7 +27,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 
 export function PatchySidebarAssistants() {
   const navigate = useNavigate();
-  const openThread = useOpenThread();
+  const openThread = useOpenOwnThread();
   const { assistants, refresh } = useAssistants();
   const count = useNeedsYouCount();
   const pathname = useLocation({ select: (location) => location.pathname });
@@ -46,7 +46,7 @@ export function PatchySidebarAssistants() {
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton
-            size="sm"
+            className="h-9 text-sm"
             isActive={pathname === "/"}
             onClick={() => void navigate({ to: "/" })}
           >
@@ -63,7 +63,7 @@ export function PatchySidebarAssistants() {
         {live.map((assistant) => (
           <SidebarMenuItem key={assistant.id}>
             <SidebarMenuButton
-              size="sm"
+              className="h-9 text-sm"
               isActive={
                 profileOf === assistant.id ||
                 (assistant.threadId !== null && routeThreadId === assistant.threadId)
@@ -102,21 +102,19 @@ function ArchivedAssistants(props: {
     <>
       <SidebarMenuItem>
         <SidebarMenuButton
-          size="sm"
+          className="h-9 text-sm"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
           <ChevronRightIcon className={cn("transition-transform", open && "rotate-90")} />
           <span className="min-w-0 flex-1 truncate text-sidebar-muted-foreground">Archived</span>
-          <span className="me-1 text-xs text-sidebar-muted-foreground">
-            {props.archived.length}
-          </span>
+          <span className="me-1 text-sidebar-muted-foreground">{props.archived.length}</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
       {open
         ? props.archived.map((assistant) => (
             <SidebarMenuItem key={assistant.id}>
-              <div className="flex h-7 items-center gap-2 ps-2 pe-1 text-xs text-sidebar-muted-foreground">
+              <div className="flex h-9 items-center gap-2 ps-2 pe-1 text-sm text-sidebar-muted-foreground">
                 <AssistantMark
                   name={assistant.name}
                   id={assistant.id}

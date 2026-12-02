@@ -1,8 +1,7 @@
-// Patchy prototype: the company's tools in the sidebar. Tier 2 patches under Tools, tier 1 under a
-// collapsed Pages, and the portal's Home as "All patches". Clicking one opens it full-window, and
-// the one that is open is marked. The list refreshes when an agent turn settles,
-// when the window regains focus and on the query's slow interval, so a patch shows up once it is
-// published; one that was not in an earlier list carries a dot until it is first opened.
+// Patchy prototype: the company's tools in the sidebar: tier 2 under Tools, tier 1 under Pages,
+// "All patches" the portal's Home; each opens full-window. The list refreshes as turns settle, on
+// focus and slowly, a newly listed patch dotted until opened. Rows (`h-9 text-sm`) match Recent's,
+// as the assistants' rows do, so the sidebar reads as one list.
 import type { PatchyPatch } from "@patchy-desktop/contracts";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -46,11 +45,10 @@ function PatchRow(props: {
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        size="sm"
+        className="h-9 text-sm text-sidebar-foreground"
         isActive={props.isOpen}
         title={props.patch.description || props.patch.title}
         onClick={() => props.onOpen(props.patch.address)}
-        className="text-sidebar-foreground"
       >
         <PatchMark name={props.patch.name} />
         <span className="min-w-0 flex-1 truncate">{props.patch.title}</span>
@@ -104,7 +102,10 @@ export function PatchySidebarTools() {
         <SectionLabel>Tools</SectionLabel>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="sm" onClick={() => void navigate({ to: "/welcome" })}>
+            <SidebarMenuButton
+              className="h-9 text-sm"
+              onClick={() => void navigate({ to: "/welcome" })}
+            >
               <LogInIcon />
               <span>Sign in to Patchy</span>
             </SidebarMenuButton>
@@ -146,7 +147,7 @@ export function PatchySidebarTools() {
         {status.homeUrl ? (
           <SidebarMenuItem>
             <SidebarMenuButton
-              size="sm"
+              className="h-9 text-sm"
               isActive={openUrl === status.homeUrl}
               onClick={() => openPage(status.homeUrl!)}
             >
@@ -158,7 +159,7 @@ export function PatchySidebarTools() {
         {pages.length > 0 ? (
           <SidebarMenuItem>
             <SidebarMenuButton
-              size="sm"
+              className="h-9 text-sm"
               aria-expanded={pagesOpen}
               onClick={() => setPagesOpen((open) => !open)}
             >

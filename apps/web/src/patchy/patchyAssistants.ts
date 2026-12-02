@@ -7,7 +7,6 @@ import {
   createEnvironmentRpcQueryAtomFamily,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
-import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
 import { type Assistant, WS_METHODS } from "@patchy-desktop/contracts";
 import { Atom } from "effect/reactivity";
 
@@ -18,6 +17,7 @@ import { environmentThreadShells } from "~/state/threads";
 
 import { useDeveloperMode } from "./patchyState";
 import { useWithoutRunThreads } from "./patchyRunThreads";
+import { mayWait } from "./patchyToday.logic";
 
 // Making an assistant makes its conversation, so the list is asked again when a thread is added.
 const threadCount = Atom.make((get) => get(environmentThreadShells.threadShellsAtom).length);
@@ -25,7 +25,7 @@ const threadCount = Atom.make((get) => get(environmentThreadShells.threadShellsA
 // A run starting, ending or stopping to ask changes what Today shows, so runs are asked again then.
 const runActivity = Atom.make((get) => {
   const shells = get(environmentThreadShells.threadShellsAtom);
-  return shells.filter((shell) => isThreadWorking(shell) || isWaiting(shell)).length;
+  return shells.filter((shell) => isThreadWorking(shell) || mayWait(shell)).length;
 });
 
 export const assistantsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
@@ -47,6 +47,7 @@ export const assistantSchedulesQuery = createEnvironmentRpcQueryAtomFamily(conne
   label: "environment-data:patchy:assistant-schedules",
   tag: WS_METHODS.listAssistantSchedules,
   staleTimeMs: 5_000,
+  refreshIntervalMs: 30_000,
   refreshTrigger: () => runActivity,
 });
 
@@ -102,11 +103,6 @@ export const runAssistantScheduleNow = createEnvironmentRpcCommand(connectionAto
   tag: WS_METHODS.runAssistantScheduleNow,
 });
 
-/** A thread waits on the person while it holds an approval or a question for them. */
-export function isWaiting(shell: EnvironmentThreadShell): boolean {
-  return shell.archivedAt === null && (shell.hasPendingApprovals || shell.hasPendingUserInput);
-}
-
 /** The assistants list and its refresh; `assistants` is null until it first loads. */
 export function useAssistants() {
   const environmentId = usePrimaryEnvironmentId();
@@ -116,11 +112,19 @@ export function useAssistants() {
   return { assistants: query.data?.assistants ?? null, refresh: query.refresh };
 }
 
-/** Every assistant's runs, newest first, and each schedule's missed occurrences. */
-export function useAssistantRuns() {
+/** Every assistant's schedules, each with its newest run and its missed occurrences. */
+export function useAllSchedules() {
   const environmentId = usePrimaryEnvironmentId();
   return useEnvironmentQuery(
-    environmentId === null ? null : assistantRunsQuery({ environmentId, input: { limit: 50 } }),
+    environmentId === null ? null : assistantSchedulesQuery({ environmentId, input: {} }),
+  );
+}
+
+/** Every assistant's runs that started or ended since `since` (an ISO time), newest first. */
+export function useRunsSince(since: string) {
+  const environmentId = usePrimaryEnvironmentId();
+  return useEnvironmentQuery(
+    environmentId === null ? null : assistantRunsQuery({ environmentId, input: { since } }),
   );
 }
 

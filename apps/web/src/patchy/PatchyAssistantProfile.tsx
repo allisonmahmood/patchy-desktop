@@ -9,16 +9,17 @@ import {
   type AtomCommandResult,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import type {
-  Assistant,
-  AssistantFileName,
-  AssistantReachLevel,
-  EnvironmentId,
-  RuntimeMode,
+import {
+  type Assistant,
+  type AssistantFileName,
+  type AssistantReachLevel,
+  type EnvironmentId,
+  type PatchyAssistantError,
+  type RuntimeMode,
 } from "@patchy-desktop/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, ClockIcon, PencilIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useReducer, useRef, useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { ComposerContextPermissions } from "~/components/ComposerContextPermissions";
@@ -38,7 +39,7 @@ import { serverEnvironment } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useOpenThread } from "./openAssistant";
+import { useOpenOwnThread } from "./openAssistant";
 import {
   archiveAssistant,
   assistantFileQuery,
@@ -54,7 +55,13 @@ import {
   writeAssistantFile,
 } from "./patchyAssistants";
 import { AssistantMark, PatchyGlyph } from "./PatchyMark";
-import { runResult, scheduleWhen, withRemembered } from "./patchyProfile.logic";
+import {
+  FILE_VIEW,
+  fileEditor,
+  runResult,
+  scheduleWhen,
+  withRemembered,
+} from "./patchyProfile.logic";
 import { usePatchyStatus } from "./patchyState";
 
 const SECTIONS = [
@@ -73,11 +80,34 @@ export function PatchyAssistantProfile(props: { readonly assistantId: string }) 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         {assistant !== null && environmentId !== null ? (
           <Profile assistant={assistant} environmentId={environmentId} onChange={refresh} />
-        ) : isElectron ? (
-          <WorkspacePageHeader electron />
-        ) : null}
+        ) : (
+          <>
+            {isElectron ? <WorkspacePageHeader electron /> : null}
+            {assistants !== null ? <Gone /> : null}
+          </>
+        )}
       </div>
     </SidebarInset>
+  );
+}
+
+/** The server refused a save because the file changed since it was read. */
+const isStale = (failure: unknown) =>
+  typeof failure === "object" &&
+  failure !== null &&
+  (failure as Partial<PatchyAssistantError>)._tag === "PatchyAssistantError" &&
+  (failure as PatchyAssistantError).reason === "stale_file";
+
+/** A profile link to an assistant that was deleted, or never existed here. */
+function Gone() {
+  const navigate = useNavigate();
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+      <p className="text-sm text-muted-foreground">This assistant is gone.</p>
+      <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/" })}>
+        Back to Today
+      </Button>
+    </div>
   );
 }
 
@@ -87,7 +117,7 @@ function Profile(props: {
   readonly onChange: () => void;
 }) {
   const { assistant } = props;
-  const openThread = useOpenThread();
+  const openThread = useOpenOwnThread();
   const navigate = useNavigate();
   const body = useRef<HTMLDivElement>(null);
   const archived = assistant.archivedAt !== null;
@@ -238,7 +268,10 @@ function Head(props: {
   );
 }
 
-/** IDENTITY.md or MEMORY.md, shown and edited whole; a save refused as stale reloads the file. */
+/**
+ * IDENTITY.md or MEMORY.md, shown and edited whole (the rules in `fileEditor`): a draft saves against
+ * the hash it was read with; refused because the file moved on, it shows the newer text and asks.
+ */
 function AssistantFile(props: {
   readonly assistant: Assistant;
   readonly environmentId: EnvironmentId;
@@ -251,51 +284,84 @@ function AssistantFile(props: {
     assistantFileQuery({ environmentId, input: { id: assistant.id, file } }),
   );
   const write = useAtomCommand(writeAssistantFile, { reportFailure: false });
-  const [draft, setDraft] = useState<string | null>(null);
+  const [editor, dispatch] = useReducer(fileEditor, FILE_VIEW);
   const [line, setLine] = useState("");
-  const [saving, setSaving] = useState(false);
   const loaded = query.data;
-  const save = async (content: string) => {
-    if (loaded === null) return false;
-    setSaving(true);
+  /** Saves `content` against `expectedHash`; says whether it was refused because the file moved on. */
+  const save = async (content: string, expectedHash: string) => {
     const result = await write({
       environmentId,
-      input: { id: assistant.id, file, content, expectedHash: loaded.hash },
+      input: { id: assistant.id, file, content, expectedHash },
     });
-    setSaving(false);
     query.refresh();
-    if (result._tag === "Success") return true;
-    const description = failureMessage(result);
+    if (result._tag === "Success") return "saved" as const;
+    const failure = squashAtomCommandFailure(result);
+    if (isStale(failure)) return "stale" as const;
     toastManager.add({
       type: "error",
       title: `${file} wasn't saved`,
-      ...(description ? { description } : {}),
+      ...(failure instanceof Error ? { description: failure.message } : {}),
     });
-    return false;
+    return "failed" as const;
+  };
+  const saveDraft = async (draft: string, expectedHash: string) => {
+    const outcome = await save(draft, expectedHash);
+    if (outcome === "saved") dispatch({ type: "saved" });
+    else if (outcome === "stale") dispatch({ type: "refused" });
   };
 
-  if (draft !== null) {
+  if (editor.mode === "edit" || editor.mode === "conflict") {
+    const conflict = editor.mode === "conflict";
     return (
       <div className="flex flex-col gap-2">
+        {conflict ? (
+          <>
+            <p className="text-sm text-foreground">
+              {file} changed while you were editing. It now says:
+            </p>
+            <FileView
+              content={loaded?.content ?? ""}
+              assistant={assistant}
+              environmentId={environmentId}
+            />
+            <p className="text-sm text-foreground">Your version:</p>
+          </>
+        ) : null}
         <Textarea
           aria-label={props.label}
-          value={draft}
+          value={editor.draft}
           rows={8}
-          onChange={(event) => setDraft(event.currentTarget.value)}
+          onChange={(event) => dispatch({ type: "type", draft: event.currentTarget.value })}
         />
         <div className="flex gap-2">
-          <Button
-            size="sm"
-            disabled={saving}
-            onClick={async () => {
-              if (await save(draft)) setDraft(null);
-            }}
-          >
-            Save
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setDraft(null)}>
-            Cancel
-          </Button>
+          {conflict ? (
+            <>
+              <Button
+                size="sm"
+                disabled={loaded === null}
+                onClick={() => {
+                  if (loaded === null) return;
+                  // Kept over the newer text just shown: saved against that text's hash.
+                  dispatch({ type: "keepMine", theirHash: loaded.hash });
+                  void saveDraft(editor.draft, loaded.hash);
+                }}
+              >
+                Keep mine
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => dispatch({ type: "takeTheirs" })}>
+                Take the new one
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button size="sm" onClick={() => void saveDraft(editor.draft, editor.baseHash)}>
+                Save
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => dispatch({ type: "cancel" })}>
+                Cancel
+              </Button>
+            </>
+          )}
         </div>
       </div>
     );
@@ -306,17 +372,18 @@ function AssistantFile(props: {
       {loaded === null ? null : content.trim() === "" ? (
         <p className="text-sm text-muted-foreground">Nothing yet.</p>
       ) : (
-        <div className="min-w-0 rounded-lg border border-border bg-card px-3.5 py-3 text-sm text-secondary-foreground">
-          <ChatMarkdown text={content} cwd={assistant.folder} environmentId={environmentId} />
-        </div>
+        <FileView content={content} assistant={assistant} environmentId={environmentId} />
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           variant="ghost"
           className="-ms-2"
-          disabled={loaded === null}
-          onClick={() => setDraft(content)}
+          disabled={loaded === null || editor.mode !== "view"}
+          onClick={() => {
+            if (loaded !== null)
+              dispatch({ type: "open", content: loaded.content, hash: loaded.hash });
+          }}
         >
           <PencilIcon className="size-3" />
           Edit
@@ -327,8 +394,19 @@ function AssistantFile(props: {
           className="flex gap-2"
           onSubmit={async (event) => {
             event.preventDefault();
-            if (!line.trim()) return;
-            if (await save(withRemembered(content, line))) setLine("");
+            if (!line.trim() || loaded === null || editor.mode !== "view") return;
+            // Added to the text shown, against its hash: a file that moved on refuses it.
+            dispatch({ type: "add", hash: loaded.hash });
+            const outcome = await save(withRemembered(content, line), loaded.hash);
+            dispatch({ type: outcome === "saved" ? "added" : "refused" });
+            if (outcome === "saved") setLine("");
+            if (outcome === "stale") {
+              toastManager.add({
+                type: "warning",
+                title: `${file} changed, so the line wasn't added`,
+                description: "It shows the newer text now. Add it again if it still belongs.",
+              });
+            }
           }}
         >
           <Input
@@ -337,12 +415,33 @@ function AssistantFile(props: {
             aria-label="Add something to remember"
             onChange={(event) => setLine(event.currentTarget.value)}
           />
-          <Button type="submit" size="sm" variant="outline" disabled={!line.trim() || saving}>
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            disabled={!line.trim() || editor.mode !== "view"}
+          >
             Add
           </Button>
         </form>
       ) : null}
     </>
+  );
+}
+
+function FileView(props: {
+  readonly content: string;
+  readonly assistant: Assistant;
+  readonly environmentId: EnvironmentId;
+}) {
+  return (
+    <div className="min-w-0 rounded-lg border border-border bg-card px-3.5 py-3 text-sm text-secondary-foreground">
+      <ChatMarkdown
+        text={props.content}
+        cwd={props.assistant.folder}
+        environmentId={props.environmentId}
+      />
+    </div>
   );
 }
 
@@ -385,6 +484,11 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
   );
   const set = useAtomCommand(setAssistantReach, { reportFailure: false });
   const company = usePatchyStatus()?.company ?? null;
+  // A run in progress keeps the tools its session started with; a change reaches it next run.
+  const going =
+    useEnvironmentQuery(
+      assistantRunsQuery({ environmentId, input: { assistantId: assistant.id, active: true } }),
+    ).data?.runs ?? [];
   const reach = query.data;
   const patchy = reach?.mcpServers.find((server) => server.definedBy === "builtin");
   const servers = reach?.mcpServers.filter((server) => server.definedBy !== "builtin") ?? [];
@@ -448,6 +552,11 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
       {reach && !reach.applied ? (
         <p className="text-xs text-muted-foreground">Applies on next turn.</p>
       ) : null}
+      {going.map((run) => (
+        <p key={run.id} className="text-xs text-muted-foreground">
+          {run.scheduleTitle} is running: a change applies to it from its next run.
+        </p>
+      ))}
       {reach?.readOnlyCovers === "patchy-tools" && patchy && patchy.level !== "all" ? (
         <p className="text-xs text-muted-foreground">
           Its agent keeps the patchy command, so shell commands can still change company data.

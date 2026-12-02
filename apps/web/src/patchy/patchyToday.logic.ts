@@ -1,10 +1,14 @@
 // Patchy prototype: what Today shows, as plain functions over the server's records, so the rules
-// read in one place: what waits on the person, what This morning folds, and how missed runs read.
-import type { AssistantRun } from "@patchy-desktop/contracts";
+// read in one place: what waits on the person, what This morning folds, how missed runs read, and
+// when the day turns.
+import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
 import type {
+  PendingThreadRequests,
+  ThreadPendingApproval,
   ThreadPendingUserInput,
   ThreadUserInputQuestion,
 } from "@patchy-desktop/client-runtime/state/thread-requests";
+import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts";
 
 /** How dates and times are written; the person's own locale and zone unless a test fixes them. */
 export interface Clock {
@@ -13,19 +17,56 @@ export interface Clock {
 }
 
 /**
- * Runs that wait on the person: a schedule whose newest run failed or gave up. It stops waiting
- * once the schedule runs again (Run again), whatever that run does.
+ * Threads whose details are worth reading for what waits: any request open on them, as their
+ * shells say (a waiting run covers requests the shell names no flag for, such as a sign-in).
  */
-export function failedRuns(runs: ReadonlyArray<AssistantRun>): ReadonlyArray<AssistantRun> {
-  const newest = new Map<string, AssistantRun>();
-  for (const run of runs) {
-    if (run.status === "missed") continue;
-    const seen = newest.get(run.scheduleId);
-    if (seen === undefined || run.startedAt > seen.startedAt) newest.set(run.scheduleId, run);
-  }
-  return [...newest.values()]
-    .filter((run) => run.status === "failed" || run.status === "timed_out")
-    .toSorted(byFinishedDesc);
+export function mayWait(
+  shell: Pick<
+    EnvironmentThreadShell,
+    "archivedAt" | "hasPendingApprovals" | "hasPendingUserInput" | "runtime"
+  >,
+): boolean {
+  return (
+    shell.archivedAt === null &&
+    (shell.hasPendingApprovals || shell.hasPendingUserInput || shell.runtime?.status === "waiting")
+  );
+}
+
+export type Answerable =
+  | { readonly kind: "approval"; readonly approval: ThreadPendingApproval }
+  | { readonly kind: "question"; readonly input: ThreadPendingUserInput };
+
+/**
+ * What a thread waits on the person for, one at a time as its conversation shows them: its
+ * requests as the conversation derives them (`derivePendingThreadRequests`), which leaves out what
+ * the person can't answer (a sign-in refresh, a tool the agent runs itself).
+ */
+export function firstAnswerable(requests: PendingThreadRequests | null): Answerable | null {
+  const approval = requests?.approvals[0];
+  if (approval !== undefined) return { kind: "approval", approval };
+  const input = requests?.userInputs[0];
+  return input === undefined ? null : { kind: "question", input };
+}
+
+/** The request's own id, so a card made for one request is never reused for another. */
+export const answerableId = (answerable: Answerable) =>
+  answerable.kind === "approval" ? answerable.approval.requestId : answerable.input.requestId;
+
+/**
+ * Schedules that wait on the person: their newest run failed or gave up. One stops waiting once the
+ * schedule runs again (Run again), whatever that run does.
+ */
+export function failedSchedules(
+  schedules: ReadonlyArray<AssistantSchedule>,
+): ReadonlyArray<AssistantSchedule & { readonly lastRun: AssistantRun }> {
+  return schedules
+    .flatMap((schedule) =>
+      schedule.lastRun !== null &&
+      (schedule.lastRun.status === "failed" || schedule.lastRun.status === "timed_out")
+        ? [{ ...schedule, lastRun: schedule.lastRun }]
+        : [],
+    )
+    .toSorted((a, b) => byFinishedDesc(a.lastRun, b.lastRun));
 }
 
 /**
@@ -51,6 +92,13 @@ export function startOfDay(now: Date): Date {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
   return start;
+}
+
+/** The next local midnight after `now`: when Today's date and This morning turn over. */
+export function nextMidnight(now: Date): Date {
+  const next = startOfDay(now);
+  next.setDate(next.getDate() + 1);
+  return next;
 }
 
 /**
