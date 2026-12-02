@@ -43,23 +43,32 @@ export const AssistantScheduleDaily = Schema.Struct({
 const INSTANT =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
 
+const daysInMonth = (year: number, month: number) =>
+  month === 2
+    ? year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+      ? 29
+      : 28
+    : month === 4 || month === 6 || month === 9 || month === 11
+      ? 30
+      : 31;
+
 /** Whether `value` names a real instant: a date on the calendar, a time and an offset in range. */
 export function isInstant(value: string): boolean {
   const match = INSTANT.exec(value);
   if (match === null) return false;
-  const [year, month, day, hour, minute, second = 0, offsetHours = 0, offsetMinutes = 0] = match
-    .slice(1)
-    .map((part) => (part === undefined ? undefined : Number(part)));
-  const at = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!, second));
+  const part = (group: number) => Number(match[group] ?? 0);
+  const month = part(2);
+  const day = part(3);
   return (
-    at.getUTCFullYear() === year &&
-    at.getUTCMonth() === month! - 1 &&
-    at.getUTCDate() === day &&
-    at.getUTCHours() === hour &&
-    at.getUTCMinutes() === minute &&
-    at.getUTCSeconds() === second &&
-    offsetHours <= 23 &&
-    offsetMinutes <= 59
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= daysInMonth(part(1), month) &&
+    part(4) <= 23 &&
+    part(5) <= 59 &&
+    part(6) <= 59 &&
+    part(7) <= 23 &&
+    part(8) <= 59
   );
 }
 
