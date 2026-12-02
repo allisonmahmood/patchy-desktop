@@ -11,6 +11,7 @@ import {
   CommandId,
   type CreateAssistantScheduleInput,
   DEFAULT_RUN_TIMEOUT_MINUTES,
+  isRuntimeModeAbove,
   type ListAssistantCardsInput,
   type ListAssistantRunsInput,
   ModelSelection,
@@ -20,6 +21,7 @@ import {
   PatchyAssistantError,
   ProjectId,
   RunId,
+  type RuntimeMode,
   type ScheduledTask,
   ScheduledTaskError,
   ScheduledTaskId,
@@ -54,6 +56,7 @@ import {
   clearRunThreads,
   runThreadFor,
   setReportHook,
+  setRunModeHook,
   setRunThreads,
 } from "./AssistantRegistry.ts";
 import {
@@ -197,6 +200,30 @@ const toCard = (row: RunRow): AssistantCard => ({
 const runThreadTitle = (assistant: Pick<AssistantRow, "name">, link: Pick<LinkRow, "title">) =>
   `${assistant.name} · ${link.title}`;
 
+/** What a Run now card showed: the run it was about, or the missed record exactly as listed. */
+type RunNowSeen = {
+  readonly ifLastRun?: string;
+  readonly ifMissed?: { readonly runId: string; readonly count: number; readonly lastAt: string };
+};
+
+/**
+ * Whether the base holds a run on the run thread newer than `card`, which our history hasn't caught
+ * up with yet: one after the card's own base run, or (a card for a run that never started) one
+ * requested after it.
+ */
+const newerBaseRun = (
+  card: AssistantRun,
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal" | "requestedAt">>,
+) => {
+  const own = card.baseRunId === null ? undefined : runs.find((run) => run.id === card.baseRunId);
+  const since = DateTime.toEpochMillis(DateTime.makeUnsafe(card.startedAt));
+  return runs.some((run) =>
+    own === undefined
+      ? DateTime.toEpochMillis(run.requestedAt) > since
+      : run.id !== own.id && run.ordinal > own.ordinal,
+  );
+};
+
 const jobOf = (link: Pick<LinkRow, "title" | "skill" | "instruction" | "timeout_minutes">) => ({
   title: link.title,
   skill: link.skill,
@@ -224,12 +251,12 @@ export class AssistantSchedules extends Context.Service<
     readonly remove: (id: string) => Effect.Effect<void, PatchyAssistantError>;
     /**
      * Refused (`busy`) while a run of it is going, and (`invalid`) when what the person saw has
-     * changed: its newest run is no longer `ifLastRun`, or its open missed record no longer `ifMissed`.
-     * A paused schedule still runs by hand.
+     * changed: its newest run, ours or the base's, is no longer `ifLastRun`, or its open missed
+     * record is no longer exactly `ifMissed`. A paused schedule still runs by hand.
      */
     readonly runNow: (
       id: string,
-      seen?: { readonly ifLastRun?: string; readonly ifMissed?: string },
+      seen?: RunNowSeen,
     ) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
     readonly listRuns: (input: ListAssistantRunsInput) => Effect.Effect<
       {
@@ -446,10 +473,53 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  /**
+   * Every schedule's newest run and open missed record (of one schedule, or all), in two queries
+   * whatever the number of schedules, for a listing.
+   */
+  const latestOfAll = Effect.fn("AssistantSchedules.latestOfAll")(function* (scheduleId?: string) {
+    const only = scheduleId === undefined ? sql`1 = 1` : sql`schedule_id = ${scheduleId}`;
+    const newest = (missed: boolean) =>
+      sql<RunRow>`
+        SELECT r.*, l.title FROM assistant_runs r
+        JOIN assistant_schedule_links l ON l.id = r.schedule_id
+        WHERE r.rowid IN (
+          SELECT rowid FROM (
+            SELECT rowid, ROW_NUMBER() OVER (
+              PARTITION BY schedule_id ORDER BY started_at DESC, rowid DESC
+            ) AS rank
+            FROM assistant_runs
+            WHERE ${only} AND ${missed ? sql`1 = 1` : sql`status <> 'missed'`}
+          ) WHERE rank = 1
+        )
+      `.pipe(Effect.mapError(dbFailed));
+    const lastRuns = new Map((yield* newest(false)).map((row) => [row.schedule_id, toRun(row)]));
+    const missed = new Map(
+      (yield* newest(true)).flatMap((row) =>
+        row.status === "missed"
+          ? [
+              [
+                row.schedule_id,
+                {
+                  runId: row.id,
+                  firstAt: row.started_at,
+                  lastAt: row.missed_last_at ?? row.started_at,
+                  count: row.missed_count ?? 1,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+    );
+    return { lastRuns, missed };
+  });
+
   const present = Effect.fn("AssistantSchedules.present")(function* (
     link: LinkRow,
     known?: ReadonlyArray<ScheduledTask>,
+    latest?: Effect.Success<ReturnType<typeof latestOfAll>>,
   ) {
+    const newest = latest ?? (yield* latestOfAll(link.id));
     const task = (known ?? (yield* allTasks)).find((candidate) => candidate.id === link.task_id);
     const when = decodeWhen(link.when_json);
     const enabled = task?.enabled ?? link.enabled === 1;
@@ -467,8 +537,8 @@ export const make = Effect.gen(function* () {
       nextRunAt: task?.nextRunAt ?? null,
       runThreadId: link.run_thread_id === null ? null : ThreadId.make(link.run_thread_id),
       createdAt: link.created_at,
-      missed: yield* latestMissed(link.id),
-      lastRun: yield* lastRun(link.id),
+      missed: newest.missed.get(link.id) ?? null,
+      lastRun: newest.lastRuns.get(link.id) ?? null,
       problem: problems.get(link.id) ?? null,
     } satisfies AssistantSchedule;
   });
@@ -764,6 +834,13 @@ export const make = Effect.gen(function* () {
           `,
         );
         row = yield* recorded();
+        // The scheduler can read a task before an archive pauses it and dispatch after: a run of an
+        // archived assistant, first seen here, is cancelled as Cancel does.
+        const owner = yield* findAssistant(link.assistant_id);
+        if (row !== undefined && (owner === undefined || owner.archived_at !== null)) {
+          yield* requestStop(row, "cancelled");
+          return;
+        }
       }
       if (row === undefined || (row.status !== "running" && row.status !== "waiting")) return;
       const move = runMove(run.status);
@@ -1345,27 +1422,36 @@ export const make = Effect.gen(function* () {
    */
   const runNow = Effect.fn("AssistantSchedules.runNow")(function* (
     id: string,
-    seen: { readonly ifLastRun?: string; readonly ifMissed?: string } = {},
+    seen: RunNowSeen = {},
   ) {
     const outcome = yield* locked(
       Effect.gen(function* () {
         const link = yield* requireLink(id);
         const assistant = yield* requireAssistant(link.assistant_id);
         yield* refuseArchived(assistant);
-        // What the person saw must still be so: a run since, or a missed record settled, refuses.
-        if (seen.ifLastRun !== undefined && (yield* lastRun(link.id))?.id !== seen.ifLastRun) {
-          return yield* refused("invalid", "This schedule has run since. Look at it again.");
-        }
-        if (
-          seen.ifMissed !== undefined &&
-          (yield* latestMissed(link.id))?.runId !== seen.ifMissed
-        ) {
-          return yield* refused("invalid", "Those missed runs are settled. Look at it again.");
-        }
         const thread = yield* ensureRunThread(link, assistant);
         const { runs } = yield* projections
           .getThreadRecords(thread.id, ["runs"])
           .pipe(Effect.mapError(failed("The run thread could not be read")));
+        // What the person saw must still be so, in our history and in the base's, which our history
+        // can trail: a newer run of the schedule, or a missed record that changed, refuses.
+        if (seen.ifLastRun !== undefined) {
+          const ours = yield* lastRun(link.id);
+          if (ours === null || ours.id !== seen.ifLastRun || newerBaseRun(ours, runs)) {
+            return yield* refused("invalid", "This schedule has run since. Look at it again.");
+          }
+        }
+        if (seen.ifMissed !== undefined) {
+          const open = yield* latestMissed(link.id);
+          if (
+            open === null ||
+            open.runId !== seen.ifMissed.runId ||
+            open.count !== seen.ifMissed.count ||
+            open.lastAt !== seen.ifMissed.lastAt
+          ) {
+            return yield* refused("invalid", "Those missed runs have changed. Look at them again.");
+          }
+        }
         const busy =
           runs.some((run) => !TERMINAL_BASE_RUN.has(run.status)) ||
           (yield* activeRuns(sql`r.schedule_id = ${link.id} AND r.stop_requested IS NULL`)).length >
@@ -1419,13 +1505,19 @@ export const make = Effect.gen(function* () {
       ...(input.assistantId === undefined ? [] : [sql`r.assistant_id = ${input.assistantId}`]),
       ...(input.scheduleId === undefined ? [] : [sql`r.schedule_id = ${input.scheduleId}`]),
       ...(input.active === true ? [sql`r.status IN ('running', 'waiting')`] : []),
+      // Instants, compared as instants whatever offset `since` was written with.
       ...(input.since === undefined
         ? []
-        : [sql`(r.started_at >= ${input.since} OR r.finished_at >= ${input.since})`]),
+        : [
+            sql`(julianday(r.started_at) >= julianday(${input.since})
+              OR julianday(r.finished_at) >= julianday(${input.since}))`,
+          ]),
     ];
     const where = filters.length === 0 ? sql`1 = 1` : sql.and(filters);
-    // With `since`, every run in that window: a day holds at most a few per schedule.
-    const limit = input.limit ?? (input.since === undefined ? DEFAULT_RUNS_LISTED : -1);
+    // Every run going, or every run of a window: a day holds at most a few per schedule.
+    const limit =
+      input.limit ??
+      (input.since === undefined && input.active !== true ? DEFAULT_RUNS_LISTED : -1);
     const runs = yield* sql<RunRow>`
       SELECT r.*, l.title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
       WHERE ${where} AND l.deleted_at IS NULL
@@ -1500,8 +1592,9 @@ export const make = Effect.gen(function* () {
         (assistantId === undefined || link.assistant_id === assistantId) &&
         link.deleted_at === null,
     );
+    const latest = yield* latestOfAll();
     return {
-      schedules: yield* Effect.forEach(own, (link) => present(link, known)),
+      schedules: yield* Effect.forEach(own, (link) => present(link, known, latest)),
       timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()),
     };
   });
@@ -1753,9 +1846,25 @@ export const make = Effect.gen(function* () {
       : Effect.void;
   });
   setReportHook(report);
+  // Where the base resolves a run's policy, before its agent gets the prompt: a run thread whose
+  // conversation narrowed meanwhile (its sync hasn't landed yet) starts in the conversation's mode,
+  // and an archived assistant's run, or one whose conversation can't be read, starts Supervised.
+  setRunModeHook((thread) =>
+    Effect.gen(function* () {
+      const owner = runThreadFor(thread.id);
+      const assistant = owner === undefined ? undefined : yield* findAssistant(owner.assistantId);
+      if (assistant === undefined || assistant.archived_at !== null) return "approval-required";
+      const conversation = yield* findThread(assistant.thread_id);
+      if (conversation === null) return "approval-required";
+      return isRuntimeModeAbove(thread.runtimeMode, conversation.runtimeMode)
+        ? conversation.runtimeMode
+        : thread.runtimeMode;
+    }).pipe(Effect.orElseSucceed((): RuntimeMode => "approval-required")),
+  );
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       setReportHook(undefined);
+      setRunModeHook(undefined);
       clearRunThreads();
       setScheduleBoundThreads([]);
     }),

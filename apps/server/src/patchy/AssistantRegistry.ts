@@ -2,7 +2,11 @@
 // terminals, `report`) know about assistants, kept by the assistants and schedules services. Keyed by
 // thread: its conversation and its schedules' run threads are the assistant; another thread in its
 // folder is not, though threads launched from one of them resolve their tools under its record.
-import type { AssistantReachLevel, ThreadToolOverrides } from "@patchy-desktop/contracts";
+import type {
+  AssistantReachLevel,
+  RuntimeMode,
+  ThreadToolOverrides,
+} from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
@@ -302,6 +306,35 @@ export interface AssistantPrompt {
   readonly message: { readonly createdBy: string; readonly scheduledTaskId?: string | undefined };
   readonly text: string;
 }
+
+/**
+ * The mode a schedule's run may start in: never above its assistant's conversation at that moment,
+ * and Supervised when its assistant is archived or its conversation can't be read. Registered by the
+ * schedules service; any other thread keeps its own mode.
+ */
+let runModeHook:
+  | ((thread: {
+      readonly id: string;
+      readonly runtimeMode: RuntimeMode;
+    }) => Effect.Effect<RuntimeMode>)
+  | undefined;
+
+export function setRunModeHook(hook: typeof runModeHook): void {
+  runModeHook = hook;
+}
+
+/**
+ * Hook: RuntimePolicy.ts, where the base resolves each turn's policy before the agent gets it. A run
+ * thread whose own mode is still the old one, because the conversation's change hasn't reached it
+ * yet, starts in the conversation's mode instead.
+ */
+export const runThreadRuntimeMode = (thread: {
+  readonly id: string;
+  readonly runtimeMode: RuntimeMode;
+}): Effect.Effect<RuntimeMode> =>
+  runModeHook === undefined || runThreadFor(thread.id) === undefined
+    ? Effect.succeed(thread.runtimeMode)
+    : runModeHook(thread);
 
 let promptHook: ((prompt: AssistantPrompt) => Effect.Effect<string>) | undefined;
 

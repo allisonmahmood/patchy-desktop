@@ -40,12 +40,15 @@ export const AssistantScheduleDaily = Schema.Struct({
   ),
 });
 
+/** An instant: an ISO date and time with its offset (or `Z`). */
+const Instant = TrimmedNonEmptyString.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/),
+);
+
 /** An ISO date and time with an offset, in the future when saved. */
 export const AssistantScheduleOnce = Schema.Struct({
   type: Schema.Literal("once"),
-  runAt: TrimmedNonEmptyString.check(
-    Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/),
-  ),
+  runAt: Instant,
 });
 
 export const AssistantScheduleWhen = Schema.Union([AssistantScheduleDaily, AssistantScheduleOnce]);
@@ -144,8 +147,11 @@ export const AssistantSchedule = Schema.Struct({
   runThreadId: Schema.NullOr(ThreadId),
   createdAt: Schema.String,
   missed: Schema.NullOr(AssistantMissedRuns),
-  /** Its newest run, going or ended (never a missed record); null before it first runs. */
-  lastRun: Schema.NullOr(AssistantRun),
+  /**
+   * Its newest run, going or ended (never a missed record); null before it first runs. Absent from
+   * servers before it, which a client reads as unknown.
+   */
+  lastRun: Schema.optionalKey(Schema.NullOr(AssistantRun)),
   /** Why its run thread or trigger couldn't be repaired, in a few plain words; null when fine. */
   problem: Schema.NullOr(Schema.String),
 });
@@ -167,13 +173,16 @@ export const ListAssistantSchedulesInput = Schema.Struct({
 export type ListAssistantSchedulesInput = typeof ListAssistantSchedulesInput.Type;
 
 /**
- * Run now, as the person saw the schedule: refused (`invalid`) unless its newest run is still
- * `ifLastRun`, or its open missed record is still `ifMissed`, so a stale card can't start a run.
+ * Run now, as the person saw the schedule: refused (`invalid`) unless its newest run, in our
+ * history and the base's, is still `ifLastRun`, or its open missed record is still exactly
+ * `ifMissed` (the same record, count and last occurrence), so a stale card can't start a run.
  */
 export const RunAssistantScheduleNowInput = Schema.Struct({
   id: AssistantScheduleId,
   ifLastRun: Schema.optionalKey(AssistantRunId),
-  ifMissed: Schema.optionalKey(AssistantRunId),
+  ifMissed: Schema.optionalKey(
+    Schema.Struct({ runId: AssistantRunId, count: Schema.Int, lastAt: Schema.String }),
+  ),
 });
 export type RunAssistantScheduleNowInput = typeof RunAssistantScheduleNowInput.Type;
 
@@ -202,15 +211,15 @@ export const UpdateAssistantScheduleInput = Schema.Struct({
 export type UpdateAssistantScheduleInput = typeof UpdateAssistantScheduleInput.Type;
 
 /**
- * Newest first. Without an assistant, every assistant's; `active` keeps only runs still going;
- * `since` (an ISO time) keeps runs that started or ended then or later, every one of them.
+ * Newest first. Without an assistant, every assistant's; `active` keeps only runs still going, every
+ * one of them; `since` (an instant) keeps runs that started or ended then or later, every one.
  */
 export const ListAssistantRunsInput = Schema.Struct({
   assistantId: Schema.optionalKey(AssistantId),
   scheduleId: Schema.optionalKey(AssistantScheduleId),
   active: Schema.optionalKey(Schema.Boolean),
-  since: Schema.optionalKey(Schema.String),
-  /** Default 10, or every run with `since`. */
+  since: Schema.optionalKey(Instant),
+  /** Default 10, or every run with `active` or `since`. */
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
 });
 export type ListAssistantRunsInput = typeof ListAssistantRunsInput.Type;

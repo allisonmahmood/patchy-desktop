@@ -59,6 +59,7 @@ import {
   contextForThread,
   reportForThread,
   runThreadFor,
+  runThreadRuntimeMode,
 } from "./AssistantRegistry.ts";
 import { missedSince, SUMMARY_MAX_CHARS } from "./AssistantRunRules.ts";
 import * as Assistants from "./Assistants.ts";
@@ -428,7 +429,7 @@ const makeWorld = Effect.gen(function* () {
       const services = Layer.effect(Assistants.Assistants, Assistants.make).pipe(
         Layer.provideMerge(AssistantSchedules.layer),
         Layer.provideMerge(scheduledTasks),
-        Layer.provide(shared),
+        Layer.provideMerge(shared),
       );
       const context = yield* Layer.buildWithScope(services, scope);
       yield* Deferred.succeed(activation, undefined);
@@ -440,6 +441,8 @@ const makeWorld = Effect.gen(function* () {
         assistants,
         schedules,
         tasks: Context.get(context, ScheduledTasks.ScheduledTaskService),
+        /** Our own database, to set up history the base wouldn't produce on cue. */
+        sql: Context.get(context, AssistantsDatabase.AssistantsDatabase).sql,
       };
     });
 
@@ -961,6 +964,63 @@ describe("archiving an assistant", () => {
       }),
     ),
   );
+
+  it.effect("cancels a run the scheduler dispatched after the archive paused its task", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        yield* services.assistants.create({ name: "Wren" });
+        const scout = yield* services.assistants.create({ name: "Scout" });
+        const schedule = yield* services.schedules.create({
+          assistantId: scout.id,
+          when: daily(9, 0),
+          instruction: "Check the calendar.",
+        });
+        // The archive lands first, with nothing going; the scheduler, which read the enabled task
+        // before it, dispatches only now.
+        yield* services.assistants.archive(scout.id);
+        const late = yield* world.addRun(schedule.runThreadId!, "running", taskIdFor(schedule.id));
+        yield* world.moveRun(late, "running");
+        const [cancelled] = yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "cancelled",
+          "the late run cancelled",
+        );
+        assert.equal(cancelled?.trigger, "scheduled");
+        assert.include(world.interrupts, late);
+      }),
+    ),
+  );
+});
+
+describe("a run's permissions", () => {
+  it.effect("start no broader than its conversation, before its run thread catches up", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        yield* services.assistants.create({ name: "Wren" });
+        const scout = yield* services.assistants.create({ name: "Scout" });
+        const schedule = yield* services.schedules.create({
+          assistantId: scout.id,
+          when: daily(9, 0),
+          instruction: "Check the calendar.",
+        });
+        const runThread = { id: schedule.runThreadId!, runtimeMode: "full-access" as const };
+        // The conversation narrows; no event tells the run thread, as in the gap before its sync.
+        world.threads.get(scout.threadId!)!.runtimeMode = "approval-required";
+        assert.equal(yield* runThreadRuntimeMode(runThread), "approval-required");
+        // A run thread already narrower than its conversation keeps its own mode.
+        world.threads.get(scout.threadId!)!.runtimeMode = "full-access";
+        assert.equal(yield* runThreadRuntimeMode({ ...runThread, runtimeMode: "auto" }), "auto");
+        // Archived, its runs start Supervised whatever either thread says.
+        yield* services.assistants.archive(scout.id);
+        assert.equal(yield* runThreadRuntimeMode(runThread), "approval-required");
+        // Any other thread keeps its own mode.
+        assert.equal(
+          yield* runThreadRuntimeMode({ id: scout.threadId!, runtimeMode: "full-access" }),
+          "full-access",
+        );
+      }),
+    ),
+  );
 });
 
 describe("repair", () => {
@@ -1375,43 +1435,87 @@ describe("Run now", () => {
 });
 
 describe("Run now as the person saw it", () => {
-  it.effect("is refused once the run its card showed is no longer the schedule's newest", () =>
+  it.effect("runs a paused schedule by hand for the card's own run", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
         const { schedule, baseRunId, run } = yield* scheduleWithRun(services, world, "running");
         yield* world.moveRun(baseRunId, "failed");
         yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "failed", "failed");
-        // A paused schedule still runs by hand, and the listing carries its newest run.
         yield* services.schedules.pause(schedule.id);
         const listed = (yield* services.schedules.list()).schedules[0]!;
         assert.equal(listed.state, "paused");
         assert.equal(listed.lastRun?.id, run.id);
         assert.equal(listed.lastRun?.status, "failed");
-
         yield* services.schedules.runNow(schedule.id, { ifLastRun: run.id });
-        const sent = yield* world.nextSend;
-        yield* world.moveRun(sent.runId, "completed");
-        yield* waitFor(
-          runsOf(services, schedule.id),
-          (r) => r.length === 2 && r[0]?.status === "unreported",
-          "the second run",
-        );
-        // The same card clicked again, after that run: refused, nothing sent.
+        assert.equal((yield* world.nextSend).threadId, schedule.runThreadId);
+      }),
+    ),
+  );
+
+  it.effect("is refused when the base already holds a newer run our history hasn't seen", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, baseRunId, run } = yield* scheduleWithRun(services, world, "running");
+        yield* world.moveRun(baseRunId, "failed");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "failed", "failed");
+        // The base runs the schedule again and finishes it; nothing tells our history yet.
+        yield* world.holdRunEvents();
+        const newer = yield* world.addRun(schedule.runThreadId!, "running", taskIdFor(schedule.id));
+        yield* world.setRunQuietly(newer, "completed");
+        assert.equal((yield* runsOf(services, schedule.id))[0]?.id, run.id);
+        // The card still showing the failure is refused, and nothing is sent.
         assert.equal(
           reason(yield* Effect.flip(services.schedules.runNow(schedule.id, { ifLastRun: run.id }))),
           "invalid",
         );
-        assert.equal((yield* runsOf(services, schedule.id)).length, 2);
+        assert.equal(yield* world.pendingSends, 0);
+        yield* world.releaseRunEvents;
+      }),
+    ),
+  );
+
+  it.effect("is refused when another occurrence joined the missed record since the card", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const wren = yield* services.assistants.create({ name: "Wren" });
+        const schedule = yield* services.schedules.create({
+          assistantId: wren.id,
+          when: daily(9, 0),
+          instruction: "Check the calendar.",
+        });
+        const missedId = "11111111-1111-4111-8111-111111111111";
+        const first = iso(START - 2 * 24 * 60 * 60_000);
+        const second = iso(START - 24 * 60 * 60_000);
+        yield* services.sql`
+          INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
+            started_at, missed_count, missed_last_at)
+          VALUES (${missedId}, ${schedule.id}, ${wren.id}, ${schedule.runThreadId!}, 'missed',
+            'missed', ${first}, 1, ${first})
+        `;
+        const seen = (yield* services.schedules.list(wren.id)).schedules[0]!.missed!;
+        assert.equal(seen.count, 1);
+        // A second occurrence coalesces into the same record before the click.
+        yield* services.sql`
+          UPDATE assistant_runs SET missed_count = 2, missed_last_at = ${second} WHERE id = ${missedId}
+        `;
+        assert.equal(
+          reason(yield* Effect.flip(services.schedules.runNow(schedule.id, { ifMissed: seen }))),
+          "invalid",
+        );
+        assert.equal(yield* world.pendingSends, 0);
+        const current = (yield* services.schedules.list(wren.id)).schedules[0]!.missed!;
+        yield* services.schedules.runNow(schedule.id, { ifMissed: current });
+        assert.equal((yield* world.nextSend).threadId, schedule.runThreadId);
       }),
     ),
   );
 });
 
 describe("listing for Today", () => {
-  it.effect("gives every assistant's schedules, and every run of the day by time", () =>
+  it.effect("gives every assistant's schedules, and every run of a window by instant", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
-        const { schedule, baseRunId } = yield* scheduleWithRun(services, world, "running");
+        const { wren, schedule, baseRunId } = yield* scheduleWithRun(services, world, "running");
         yield* world.moveRun(baseRunId, "completed");
         yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status !== "running", "end");
         const scout = yield* services.assistants.create({ name: "Scout" });
@@ -1425,8 +1529,23 @@ describe("listing for Today", () => {
           null,
           "unreported",
         ]);
+        // Sixty more runs of the day: every one comes back, past the default ten and the cap of 50.
+        for (let index = 0; index < 60; index += 1) {
+          const at = iso(START + (index + 1) * 60_000);
+          yield* services.sql`
+            INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger,
+              status, started_at, finished_at, reported)
+            VALUES (${`20000000-0000-4000-8000-${String(index).padStart(12, "0")}`}, ${schedule.id},
+              ${wren.id}, ${schedule.runThreadId!}, 'manual', 'quiet', ${at}, ${at}, 1)
+          `;
+        }
+        assert.lengthOf((yield* services.schedules.listRuns({ since: iso(START) })).runs, 61);
+        // The same instant written with another offset compares as that instant.
+        const offset = DateTime.formatIsoOffset(
+          DateTime.makeZonedUnsafe(START + 30 * 60_000, { timeZone: "+05:00" }),
+        );
+        assert.lengthOf((yield* services.schedules.listRuns({ since: offset })).runs, 31);
         const later = iso(START + 24 * 60 * 60_000);
-        assert.lengthOf((yield* services.schedules.listRuns({ since: iso(START) })).runs, 1);
         assert.lengthOf((yield* services.schedules.listRuns({ since: later })).runs, 0);
       }),
     ),
