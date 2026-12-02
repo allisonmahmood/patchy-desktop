@@ -1,10 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - the window's mark is kept in a real database file.
 // Recent tidying itself: the base's own settling sweep (ThreadSettlementService.make), run against
-// stand-in services with the clock held, with what `keptInRecent` keeps; and the window set once.
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-
+// stand-in services with the clock held, with what `keptInRecent` keeps.
 import {
   DEFAULT_SERVER_SETTINGS,
   type OrchestrationV2Command,
@@ -13,7 +8,6 @@ import {
   type ServerSettings as ContractServerSettings,
   ThreadId,
 } from "@patchy-desktop/contracts";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -45,10 +39,8 @@ import {
   setAssistants,
   setRunThreads,
 } from "./AssistantRegistry.ts";
-import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { RecentReads, setScheduleBoundThreads } from "./PatchyRecent.ts";
 import * as PatchyRecentReads from "./PatchyRecentReads.ts";
-import { setRecentWindowOnce } from "./PatchyRecentWindow.ts";
 
 const NOW_MS = Date.parse("2026-11-30T12:00:00.000Z");
 const HOUR_MS = 60 * 60 * 1_000;
@@ -256,76 +248,6 @@ describe("Recent's window", () => {
       assert.deepEqual(yield* sweep(threads, { sidebarAutoSettleAfterDays: 2 }), ["30d", "48h01"]);
       assert.deepEqual(yield* sweep(threads, { sidebarAutoSettleAfterDays: null }), []);
     }),
-  );
-
-  /**
-   * Runs `use` on a home with a real database and settings at the base's defaults; `start` opens the
-   * home again and sets the window as a server start does.
-   */
-  const withHome = <A, E>(
-    use: (home: {
-      readonly settings: { current: ContractServerSettings };
-      readonly start: Effect.Effect<void>;
-    }) => Effect.Effect<A, E>,
-  ) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const folder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "patchy-recent-"));
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true })),
-        );
-        const settings = { current: DEFAULT_SERVER_SETTINGS };
-        const service = {
-          getSettings: Effect.sync(() => settings.current),
-          updateSettings: (patch: Partial<ContractServerSettings>) =>
-            Effect.sync(() => {
-              settings.current = { ...settings.current, ...patch };
-              return settings.current;
-            }),
-        } as unknown as ServerSettings.ServerSettingsService["Service"];
-        const start = setRecentWindowOnce().pipe(
-          Effect.provide(
-            Layer.merge(
-              AssistantsDatabase.layerFromPath(NodePath.join(folder, "assistants.sqlite")).pipe(
-                Layer.provide(NodeServices.layer),
-              ),
-              Layer.succeed(ServerSettings.ServerSettingsService, service),
-            ),
-          ),
-          Effect.orDie,
-        );
-        return yield* use({ settings, start });
-      }),
-    );
-
-  it.effect("starts at a day once per home, and a person's later choice survives restarts", () =>
-    withHome(({ settings, start }) =>
-      Effect.gen(function* () {
-        assert.equal(settings.current.sidebarAutoSettleAfterDays, 7);
-        yield* start;
-        assert.equal(settings.current.sidebarAutoSettleAfterDays, 1);
-        // The base's own "reset to default" gives a week, and it stays a week.
-        settings.current = { ...settings.current, sidebarAutoSettleAfterDays: 7 };
-        yield* start;
-        assert.equal(settings.current.sidebarAutoSettleAfterDays, 7);
-        settings.current = { ...settings.current, sidebarAutoSettleAfterDays: null };
-        yield* start;
-        assert.isNull(settings.current.sidebarAutoSettleAfterDays);
-      }),
-    ),
-  );
-
-  it.effect("leaves a window a home already had", () =>
-    withHome(({ settings, start }) =>
-      Effect.gen(function* () {
-        settings.current = { ...settings.current, sidebarAutoSettleAfterDays: 3 };
-        yield* start;
-        assert.equal(settings.current.sidebarAutoSettleAfterDays, 3);
-        settings.current = { ...settings.current, sidebarAutoSettleAfterDays: 7 };
-        yield* start;
-        assert.equal(settings.current.sidebarAutoSettleAfterDays, 7);
-      }),
-    ),
   );
 });
 

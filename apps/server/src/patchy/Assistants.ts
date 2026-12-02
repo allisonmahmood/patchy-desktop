@@ -115,7 +115,7 @@ import {
 import * as PatchyApps from "./PatchyApps.ts";
 import * as PatchyAppsTools from "./PatchyAppsTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
-import { setRecentWindowOnce } from "./PatchyRecentWindow.ts";
+import { setAutoModeOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
 
 export { ASSISTANTS_DIR };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -1743,6 +1743,9 @@ export const make = Effect.gen(function* () {
       yield* repair;
       yield* setRecentWindowOnce().pipe(
         Effect.catchCause((cause) => Effect.logWarning("Recent's window was not set", cause)),
+      );
+      yield* setAutoModeOnce().pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Auto was not made the default", cause)),
       );
       yield* healClaims().pipe(
         Effect.catchCause((cause) =>

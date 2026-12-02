@@ -295,7 +295,7 @@ leaves the list by itself, through the base app's own settling (`apps/server/src
 
 - **The window** is the base's server setting `sidebarAutoSettleAfterDays`, in days; `null` is never.
   The base's default stays a week; Patchy sets a day once on each home, at start-up, through the
-  base's settings service, and marks that in `assistants.sqlite` (`PatchyRecentWindow.ts`), so a
+  base's settings service, and marks that in `assistants.sqlite` (`PatchyHomeDefaults.ts`), so a
   person's later choice is never overridden. A home whose window already differed from the base's
   default keeps it. The base's own Settings › Threads › Auto-settle offers whole days and off, and
   its "reset to default" gives a week, which then stays. Quiet means no message, run start or run
@@ -318,6 +318,24 @@ leaves the list by itself, through the base app's own settling (`apps/server/src
   and for older ones the base's search returns their rows. One action brings one back: Un-settle in
   its menu, in the palette's actions for the open thread, or its shortcut; any message sent to it
   does too, and it then waits for a whole new quiet window. Nothing is archived or deleted.
+
+## Auto by default
+
+New chats and new assistants start in the base's `auto` mode, where the base starts them in full
+access. Patchy sets the base's `defaultRuntimeMode` to `auto` once on each home, at start-up, and
+marks it in `assistants.sqlite` like Recent's window (`PatchyHomeDefaults.ts`), so a person's later
+choice holds, and a home whose default already differed keeps it. The base's own default and its
+tests are untouched. A conversation keeps the mode it was made with until the composer's picker
+changes it. An agent without Auto runs in what the base's own rule gives it
+(`providerRuntimeMode`: Supervised):
+
+- Auto as the agent's own: Claude (its auto permission mode; when the person's Claude settings or
+  account turn it off, Claude asks and the conversation says why), Codex (approvals reviewed by its
+  auto reviewer, in a workspace-write sandbox), Cursor (its auto-review, sandboxed), Grok and fx
+  (which list Auto among their modes), and Antigravity when its session offers an auto mode;
+- Auto taken as asking: OpenCode, which asks before shell commands and edits as in Supervised;
+- Supervised: Kiro, Pi, Muse, and Antigravity without an auto mode. An ACP Registry agent lists no
+  modes, so its conversation keeps Auto and asks as its own permission requests do (not tried).
 
 ## Assistants
 
