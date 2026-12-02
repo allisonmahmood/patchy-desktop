@@ -56,6 +56,7 @@ import {
   morningRuns,
   nextMidnight,
   oneClickQuestion,
+  shownDescription,
   startOfDay,
   timeOfDay,
 } from "./patchyToday.logic";
@@ -366,19 +367,31 @@ function WaitingQuestion(props: {
   return (
     <Card>
       <CardHead assistant={props.assistant} title={props.title} at={input.createdAt} />
-      {asked ? <p className="text-foreground">{asked.question}</p> : null}
+      {asked ? (
+        <div className="flex flex-col gap-0.5">
+          <p className="text-xs font-semibold text-muted-foreground">{asked.header}</p>
+          <p className="text-foreground">{asked.question}</p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {question?.options.map((option) => (
-          <Button
-            key={option.value ?? option.label}
-            size="xs"
-            variant="outline"
-            disabled={responding || !canRespond}
-            onClick={() => void answer(option.value ?? option.label)}
-          >
-            {option.label}
-          </Button>
-        ))}
+        {question?.options.map((option) => {
+          const description = shownDescription(option);
+          return (
+            <Button
+              key={option.value ?? option.label}
+              size="xs"
+              variant="outline"
+              className="h-auto min-h-7 flex-col items-start gap-0 py-1 text-start"
+              disabled={responding || !canRespond}
+              onClick={() => void answer(option.value ?? option.label)}
+            >
+              <span>{option.label}</span>
+              {description ? (
+                <span className="font-normal text-muted-foreground">{description}</span>
+              ) : null}
+            </Button>
+          );
+        })}
         <Button
           size="xs"
           variant={question === null ? "outline" : "ghost"}

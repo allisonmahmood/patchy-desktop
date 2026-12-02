@@ -2,6 +2,7 @@ import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts"
 import {
   derivePendingThreadRequests,
   type ThreadPendingUserInput,
+  type ThreadUserInputQuestion,
 } from "@patchy-desktop/client-runtime/state/thread-requests";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
@@ -17,6 +18,7 @@ import {
   nextMidnight,
   oneClickQuestion,
   sameWaiting,
+  shownDescription,
   startOfDay,
 } from "./patchyToday.logic.ts";
 
@@ -237,5 +239,33 @@ describe("a question answered in place", () => {
     expect(oneClickQuestion(input({ questions: [{ ...question, options: [] }] }))).toBe(null);
     expect(oneClickQuestion(input({ responseCapability: "not_resumable" }))).toBe(null);
     expect(oneClickQuestion(input({ responseMode: "message", dismissible: true }))).toBe(null);
+  });
+
+  it("opens the conversation when it would show more than the card: a preview, a field to write in", () => {
+    const withQuestion = (fields: Partial<ThreadUserInputQuestion>) =>
+      input({ questions: [{ ...question, ...fields }] });
+    const preview = { ...question.options[0]!, preview: "Draft:\n- Kestrel Health" };
+    expect(oneClickQuestion(withQuestion({ options: [preview, question.options[1]!] }))).toBe(null);
+    expect(oneClickQuestion(withQuestion({ allowCustomAnswer: true }))).toBe(null);
+    expect(oneClickQuestion(withQuestion({ initialAnswer: "Post it" }))).toBe(null);
+  });
+
+  it("shows each choice's description, unless it only repeats the label", () => {
+    expect(shownDescription(question.options[0]!)).toBe("Post it now");
+    expect(shownDescription({ label: "Post it", description: "Post it" })).toBe(null);
+  });
+
+  it("is a card keyed by what it shows: a change the person wouldn't see keeps it", () => {
+    const key = (fields: Partial<ThreadPendingUserInput>) =>
+      answerableKey({ kind: "question", input: input(fields) });
+    const shown = key({});
+    // The values sent and whether an answer is required aren't drawn.
+    const quiet = { ...question, options: question.options.map((o) => ({ ...o, value: "x" })) };
+    expect(key({ questions: [{ ...quiet, required: true }] })).toBe(shown);
+    // A description is.
+    const reworded = { ...question.options[0]!, description: "Post it to #sales now" };
+    expect(
+      key({ questions: [{ ...question, options: [reworded, question.options[1]!] }] }),
+    ).not.toBe(shown);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   fileEditorKey,
+  forgetFileEditors,
   readFileEditor,
   sendFileEditor,
   setFileEditorLine,
@@ -33,5 +34,17 @@ describe("a file's editor, outside its page", () => {
     expect(readFileEditor(fileEditorKey("env", "assistant-c", "MEMORY.md")).editor.mode).toBe(
       "view",
     );
+  });
+
+  it("goes with its assistant when the person deletes it, and no other's does", () => {
+    const gone = fileEditorKey("env", "assistant-d", "MEMORY.md");
+    const kept = fileEditorKey("env", "assistant-d2", "MEMORY.md");
+    sendFileEditor(gone, { type: "open", content: "Old", hash: "h1" });
+    sendFileEditor(kept, { type: "open", content: "Old", hash: "h1" });
+    setFileEditorLine(fileEditorKey("env", "assistant-d", "IDENTITY.md"), "typed");
+    forgetFileEditors("env", "assistant-d");
+    expect(readFileEditor(gone).editor.mode).toBe("view");
+    expect(readFileEditor(fileEditorKey("env", "assistant-d", "IDENTITY.md")).line).toBe("");
+    expect(readFileEditor(kept).editor.mode).toBe("edit");
   });
 });

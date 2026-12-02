@@ -64,6 +64,7 @@ import {
 } from "./patchyProfile.logic";
 import {
   fileEditorKey,
+  forgetFileEditors,
   sendFileEditor,
   setFileEditorLine,
   useFileEditor,
@@ -319,7 +320,8 @@ function AssistantFile(props: {
   const { editor, line } = useFileEditor(key);
   const dispatch = (event: FileEditorEvent) => sendFileEditor(key, event);
   const setLine = (next: string) => setFileEditorLine(key, next);
-  const loaded = query.data;
+  // A read that failed shows its error, never an older copy of the file.
+  const loaded = query.error === null ? query.data : null;
   /**
    * Sends `content` against `expectedHash` as attempt `attempt`, and hands its answer to that attempt
    * only, even once the page is gone; the file is read again either way.
@@ -793,11 +795,11 @@ function Lifecycle(props: {
             variant="destructive"
             disabled={busy}
             onClick={() =>
-              void act(
-                remove,
-                `Couldn't delete ${assistant.name}`,
-                () => void navigate({ to: "/" }),
-              )
+              void act(remove, `Couldn't delete ${assistant.name}`, () => {
+                // Its drafts go with it.
+                forgetFileEditors(environmentId, assistant.id);
+                void navigate({ to: "/" });
+              })
             }
           >
             Delete

@@ -53,10 +53,30 @@ export const answerableId = (answerable: Answerable) =>
   answerable.kind === "approval" ? answerable.approval.requestId : answerable.input.requestId;
 
 /**
- * Everything a card shows of its request, as one string: a request whose detail or choices changed
- * under the same id is another card, so the person never answers what they no longer see.
+ * Exactly what a card shows of its request, as one string, with the request's id (an answer goes to
+ * that id): a change the person would see is another card, and one they wouldn't see isn't, so a
+ * card never remounts under their cursor for nothing.
  */
-export const answerableKey = (answerable: Answerable) => JSON.stringify(answerable);
+export function answerableKey(answerable: Answerable): string {
+  if (answerable.kind === "approval") {
+    // Everything the conversation's row and the buttons draw; a feedback flag draws nothing here.
+    return JSON.stringify(["approval", { ...answerable.approval, supportsFeedback: undefined }]);
+  }
+  const { input } = answerable;
+  const asked = input.questions[0];
+  const choices = oneClickQuestion(input)?.options.map((option) => [
+    option.label,
+    shownDescription(option),
+  ]);
+  return JSON.stringify([
+    "question",
+    input.requestId,
+    input.createdAt,
+    asked?.header,
+    asked?.question,
+    choices ?? null,
+  ]);
+}
 
 /** Equal while each thread waits on what its card already shows, so the list keeps its identity. */
 export const sameWaiting = (
@@ -146,16 +166,25 @@ export function timeOfDay(iso: string, clock: Clock = {}): string {
 
 /**
  * The question Today can answer in place: a single question picked from its options, which the
- * agent is still waiting on. Anything else (several questions, several picks, text, attachments, an
- * answer by message) opens its conversation instead.
+ * agent is still waiting on, and nothing the conversation would show that the card doesn't. Anything
+ * else (several questions, several picks, text, attachments, an answer by message, a preview under a
+ * choice, a field for an answer of one's own or one already written in) opens its conversation.
  */
 export function oneClickQuestion(input: ThreadPendingUserInput): ThreadUserInputQuestion | null {
   const [question, ...rest] = input.questions;
   if (question === undefined || rest.length > 0) return null;
   if (input.responseCapability !== "live" || input.responseMode === "message") return null;
   if (question.multiSelect || question.options.length === 0) return null;
+  if (question.allowCustomAnswer || question.initialAnswer !== undefined) return null;
+  if (question.options.some((option) => option.preview)) return null;
   return question;
 }
+
+/** A choice's description as the conversation shows it: none when it only repeats the label. */
+export const shownDescription = (option: {
+  readonly label: string;
+  readonly description: string;
+}) => (option.description && option.description !== option.label ? option.description : null);
 
 const byFinishedDesc = (a: AssistantRun, b: AssistantRun) =>
   (b.finishedAt ?? b.startedAt).localeCompare(a.finishedAt ?? a.startedAt);

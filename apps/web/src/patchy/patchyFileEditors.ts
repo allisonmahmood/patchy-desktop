@@ -34,6 +34,16 @@ export function sendFileEditor(key: string, event: FileEditorEvent): void {
   });
 }
 
+/** Drops every editor of an assistant the person deleted, drafts and all. */
+export function forgetFileEditors(environmentId: string, assistantId: string): void {
+  const prefix = fileEditorKey(environmentId, assistantId, "");
+  fileEditors.setState(
+    (entries) =>
+      Object.fromEntries(Object.entries(entries).filter(([key]) => !key.startsWith(prefix))),
+    true,
+  );
+}
+
 export function setFileEditorLine(key: string, line: string): void {
   fileEditors.setState((entries) => ({
     ...entries,
