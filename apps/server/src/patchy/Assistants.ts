@@ -837,6 +837,8 @@ export const make = Effect.gen(function* () {
     readonly launch: RequestedLaunch | undefined;
     /** Never the default, even while none is marked. */
     readonly neverDefault?: boolean;
+    /** Only as the default: when one exists, nothing is made and it is answered instead. */
+    readonly onlyAsDefault?: boolean;
     readonly refuse?: (facts: ProposalFacts) => string | undefined;
     readonly scopes?: (known: AgentToolsList) => ReadonlyArray<AssistantScope>;
     /** Its connections' levels; without them, as settings have Patchy (on is everything). */
@@ -851,6 +853,10 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const all = yield* rows;
         const hasDefault = all.some((existing) => existing.is_default === 1);
+        const existingDefault = all.find((existing) => existing.is_default === 1);
+        if (input.onlyAsDefault === true && existingDefault !== undefined) {
+          return { row: existingDefault, existing: true };
+        }
         const row: AssistantRow = {
           id,
           name: input.name,
@@ -931,7 +937,7 @@ export const make = Effect.gen(function* () {
               Effect.mapError(failed("The assistant's IDENTITY.md could not be written")),
             );
           }
-          return yield* ensureConversation(row, input.launch);
+          return { row: yield* ensureConversation(row, input.launch), existing: false };
         }).pipe(
           Effect.tapError(() =>
             Effect.gen(function* () {
@@ -943,10 +949,11 @@ export const make = Effect.gen(function* () {
         );
       }),
     );
+    if (made.existing) return toAssistant(made.row);
     // Its conversation starts out told about the files as they are now.
-    const read = yield* refreshContext(made);
-    if (Option.isSome(read)) yield* markAnnounced(made.id, read.value.keys);
-    return toAssistant(made);
+    const read = yield* refreshContext(made.row);
+    if (Option.isSome(read)) yield* markAnnounced(made.row.id, read.value.keys);
+    return toAssistant(made.row);
   });
 
   const create = Effect.fn("Assistants.create")((input: CreateAssistantInput) =>
@@ -955,6 +962,7 @@ export const make = Effect.gen(function* () {
       avatar: input.avatar ?? null,
       launch:
         input.modelSelection === undefined ? undefined : { modelSelection: input.modelSelection },
+      onlyAsDefault: input.asDefault === true,
     }),
   );
 
@@ -1735,18 +1743,19 @@ export const make = Effect.gen(function* () {
   const outOfStep = yield* Queue.unbounded<string>();
   setOutOfStepHook((assistantId) => Queue.offerUnsafe(outOfStep, assistantId));
   yield* Effect.addFinalizer(() => Effect.sync(() => setOutOfStepHook(undefined)));
+  // Before the server takes commands, so the first conversation of a home already starts in Auto.
+  yield* setRecentWindowOnce().pipe(
+    Effect.catchCause((cause) => Effect.logWarning("Recent's window was not set", cause)),
+  );
+  yield* setAutoModeOnce().pipe(
+    Effect.catchCause((cause) => Effect.logWarning("Auto was not made the default", cause)),
+  );
   // After the orchestration activates: the repair and the appliers dispatch to it. A run that
   // settles, or a settings change, applies records that waited.
   const started = yield* Deferred.make<void>();
   yield* forkParked(
     Effect.gen(function* () {
       yield* repair;
-      yield* setRecentWindowOnce().pipe(
-        Effect.catchCause((cause) => Effect.logWarning("Recent's window was not set", cause)),
-      );
-      yield* setAutoModeOnce().pipe(
-        Effect.catchCause((cause) => Effect.logWarning("Auto was not made the default", cause)),
-      );
       yield* healClaims().pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Open fresh starts were not settled", cause),

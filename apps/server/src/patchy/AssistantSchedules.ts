@@ -207,8 +207,9 @@ const jobOf = (link: Pick<LinkRow, "title" | "skill" | "instruction" | "timeout_
 export class AssistantSchedules extends Context.Service<
   AssistantSchedules,
   {
+    /** Without an assistant, every assistant's schedules. */
     readonly list: (
-      assistantId: string,
+      assistantId?: string,
     ) => Effect.Effect<AssistantScheduleList, PatchyAssistantError>;
     readonly create: (
       input: CreateAssistantScheduleInput,
@@ -221,8 +222,15 @@ export class AssistantSchedules extends Context.Service<
     readonly resume: (id: string) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
     /** Its active run is cancelled, its task deleted, its run thread archived, its rows removed. */
     readonly remove: (id: string) => Effect.Effect<void, PatchyAssistantError>;
-    /** Refused (`busy`) while a run of it is going. */
-    readonly runNow: (id: string) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
+    /**
+     * Refused (`busy`) while a run of it is going, and (`invalid`) when what the person saw has
+     * changed: its newest run is no longer `ifLastRun`, or its open missed record no longer `ifMissed`.
+     * A paused schedule still runs by hand.
+     */
+    readonly runNow: (
+      id: string,
+      seen?: { readonly ifLastRun?: string; readonly ifMissed?: string },
+    ) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
     readonly listRuns: (input: ListAssistantRunsInput) => Effect.Effect<
       {
         readonly runs: ReadonlyArray<AssistantRun>;
@@ -245,7 +253,10 @@ export class AssistantSchedules extends Context.Service<
       }>,
       PatchyAssistantError
     >;
-    /** For an archive: every schedule of the assistant paused; a restore leaves them paused. */
+    /**
+     * For an archive: every schedule of the assistant paused, and its runs in progress cancelled as
+     * Cancel does; a restore leaves them paused.
+     */
     readonly pauseAll: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
     /** For a delete: every schedule of the assistant removed, as `remove` does. */
     readonly removeAll: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
@@ -405,6 +416,17 @@ export const make = Effect.gen(function* () {
     Date.parse(when.runAt) <= nowMs &&
     (task === undefined || task.nextRunAt === null);
 
+  /** A schedule's newest run, going or ended, never a missed record. */
+  const lastRun = (scheduleId: string) =>
+    sql<RunRow>`
+      SELECT r.*, l.title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
+      WHERE r.schedule_id = ${scheduleId} AND r.status <> 'missed'
+      ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1
+    `.pipe(
+      Effect.mapError(dbFailed),
+      Effect.map((found) => (found[0] === undefined ? null : toRun(found[0]))),
+    );
+
   const latestMissed = (scheduleId: string) =>
     sql<RunRow>`
       SELECT r.*, '' AS title FROM assistant_runs r WHERE r.schedule_id = ${scheduleId}
@@ -446,6 +468,7 @@ export const make = Effect.gen(function* () {
       runThreadId: link.run_thread_id === null ? null : ThreadId.make(link.run_thread_id),
       createdAt: link.created_at,
       missed: yield* latestMissed(link.id),
+      lastRun: yield* lastRun(link.id),
       problem: problems.get(link.id) ?? null,
     } satisfies AssistantSchedule;
   });
@@ -1320,12 +1343,25 @@ export const make = Effect.gen(function* () {
    * base's queue on its run thread. A dispatch the base couldn't make is recorded, with a card, and
    * the caller is told.
    */
-  const runNow = Effect.fn("AssistantSchedules.runNow")(function* (id: string) {
+  const runNow = Effect.fn("AssistantSchedules.runNow")(function* (
+    id: string,
+    seen: { readonly ifLastRun?: string; readonly ifMissed?: string } = {},
+  ) {
     const outcome = yield* locked(
       Effect.gen(function* () {
         const link = yield* requireLink(id);
         const assistant = yield* requireAssistant(link.assistant_id);
         yield* refuseArchived(assistant);
+        // What the person saw must still be so: a run since, or a missed record settled, refuses.
+        if (seen.ifLastRun !== undefined && (yield* lastRun(link.id))?.id !== seen.ifLastRun) {
+          return yield* refused("invalid", "This schedule has run since. Look at it again.");
+        }
+        if (
+          seen.ifMissed !== undefined &&
+          (yield* latestMissed(link.id))?.runId !== seen.ifMissed
+        ) {
+          return yield* refused("invalid", "Those missed runs are settled. Look at it again.");
+        }
         const thread = yield* ensureRunThread(link, assistant);
         const { runs } = yield* projections
           .getThreadRecords(thread.id, ["runs"])
@@ -1383,12 +1419,17 @@ export const make = Effect.gen(function* () {
       ...(input.assistantId === undefined ? [] : [sql`r.assistant_id = ${input.assistantId}`]),
       ...(input.scheduleId === undefined ? [] : [sql`r.schedule_id = ${input.scheduleId}`]),
       ...(input.active === true ? [sql`r.status IN ('running', 'waiting')`] : []),
+      ...(input.since === undefined
+        ? []
+        : [sql`(r.started_at >= ${input.since} OR r.finished_at >= ${input.since})`]),
     ];
     const where = filters.length === 0 ? sql`1 = 1` : sql.and(filters);
+    // With `since`, every run in that window: a day holds at most a few per schedule.
+    const limit = input.limit ?? (input.since === undefined ? DEFAULT_RUNS_LISTED : -1);
     const runs = yield* sql<RunRow>`
       SELECT r.*, l.title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
       WHERE ${where} AND l.deleted_at IS NULL
-      ORDER BY r.started_at DESC, r.rowid DESC LIMIT ${input.limit ?? DEFAULT_RUNS_LISTED}
+      ORDER BY r.started_at DESC, r.rowid DESC LIMIT ${limit}
     `.pipe(Effect.mapError(dbFailed));
     const scheduleFilter = [
       ...(input.assistantId === undefined ? [] : [sql`assistant_id = ${input.assistantId}`]),
@@ -1451,11 +1492,13 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const list = Effect.fn("AssistantSchedules.list")(function* (assistantId: string) {
-    yield* requireAssistant(assistantId);
+  const list = Effect.fn("AssistantSchedules.list")(function* (assistantId?: string) {
+    if (assistantId !== undefined) yield* requireAssistant(assistantId);
     const known = yield* allTasks;
     const own = (yield* links).filter(
-      (link) => link.assistant_id === assistantId && link.deleted_at === null,
+      (link) =>
+        (assistantId === undefined || link.assistant_id === assistantId) &&
+        link.deleted_at === null,
     );
     return {
       schedules: yield* Effect.forEach(own, (link) => present(link, known)),
@@ -1492,6 +1535,10 @@ export const make = Effect.gen(function* () {
           yield* sql`
             UPDATE assistant_schedule_links SET enabled = 0, expected_at = NULL WHERE id = ${link.id}
           `.pipe(Effect.mapError(dbFailed));
+        }
+        // Nothing of an archived assistant keeps working or waiting on the person.
+        for (const row of yield* activeRuns(sql`r.assistant_id = ${assistantId}`)) {
+          yield* requestStop(row, "cancelled");
         }
       }),
     ).pipe(Effect.withSpan("AssistantSchedules.pauseAll"));

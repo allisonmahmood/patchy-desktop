@@ -15,6 +15,8 @@ import {
   type CreateAssistantScheduleInput,
   type ListAssistantCardsInput,
   type ListAssistantRunsInput,
+  type ListAssistantSchedulesInput,
+  type RunAssistantScheduleNowInput,
   type UpdateAssistantScheduleInput,
   PATCHY_WS_METHODS,
   PatchyAssistantError,
@@ -216,7 +218,7 @@ export const patchyRpcHandlers = {
   [M.listAssistantResets]: use((a, input: AssistantRefInput) =>
     Effect.map(a.listResets(input.id), (resets) => ({ resets })),
   ),
-  [M.listAssistantSchedules]: useSchedules((s, input: { readonly assistantId: string }) =>
+  [M.listAssistantSchedules]: useSchedules((s, input: ListAssistantSchedulesInput) =>
     s.list(input.assistantId),
   ),
   [M.createAssistantSchedule]: useSchedules((s, input: CreateAssistantScheduleInput) =>
@@ -230,7 +232,9 @@ export const patchyRpcHandlers = {
   [M.deleteAssistantSchedule]: useSchedules((s, input: ScheduleRefInput) =>
     Effect.as(s.remove(input.id), {}),
   ),
-  [M.runAssistantScheduleNow]: useSchedules((s, input: ScheduleRefInput) => s.runNow(input.id)),
+  [M.runAssistantScheduleNow]: useSchedules((s, input: RunAssistantScheduleNowInput) =>
+    s.runNow(input.id, input),
+  ),
   [M.listAssistantRuns]: useSchedules((s, input: ListAssistantRunsInput) => s.listRuns(input)),
   [M.cancelAssistantRun]: useSchedules((s, input: RunRefInput) => s.cancelRun(input.id)),
   [M.listAssistantCards]: useSchedules((s, input: ListAssistantCardsInput) =>

@@ -80,61 +80,6 @@ export const AssistantMissedRuns = Schema.Struct({
 });
 export type AssistantMissedRuns = typeof AssistantMissedRuns.Type;
 
-export const AssistantSchedule = Schema.Struct({
-  id: AssistantScheduleId,
-  assistantId: AssistantId,
-  title: Schema.String,
-  when: AssistantScheduleWhen,
-  /** The skill a run does (its folder under skills/); null when it follows `instruction`. */
-  skill: Schema.NullOr(Schema.String),
-  instruction: Schema.NullOr(Schema.String),
-  timeoutMinutes: Schema.Int,
-  enabled: Schema.Boolean,
-  /** `done`: a once schedule whose time has come and gone. */
-  state: Schema.Literals(["scheduled", "paused", "done"]),
-  nextRunAt: Schema.NullOr(Schema.String),
-  /** Where its runs happen. Open it read-only; never list it as a conversation. */
-  runThreadId: Schema.NullOr(ThreadId),
-  createdAt: Schema.String,
-  missed: Schema.NullOr(AssistantMissedRuns),
-  /** Why its run thread or trigger couldn't be repaired, in a few plain words; null when fine. */
-  problem: Schema.NullOr(Schema.String),
-});
-export type AssistantSchedule = typeof AssistantSchedule.Type;
-
-export const AssistantScheduleList = Schema.Struct({
-  schedules: Schema.Array(AssistantSchedule),
-  /** The zone `timeOfDay` is read in. */
-  timeZone: Schema.String,
-});
-export type AssistantScheduleList = typeof AssistantScheduleList.Type;
-
-export const AssistantScheduleRef = Schema.Struct({ id: AssistantScheduleId });
-
-/** Exactly one of `skill` and `instruction`. The title defaults to the skill's name or the instruction. */
-export const CreateAssistantScheduleInput = Schema.Struct({
-  assistantId: AssistantId,
-  when: AssistantScheduleWhen,
-  title: Schema.optionalKey(Title),
-  skill: Schema.optionalKey(SkillSlug),
-  instruction: Schema.optionalKey(Instruction),
-  timeoutMinutes: Schema.optionalKey(AssistantRunTimeoutMinutes),
-  /** False makes it paused. */
-  enabled: Schema.optionalKey(Schema.Boolean),
-});
-export type CreateAssistantScheduleInput = typeof CreateAssistantScheduleInput.Type;
-
-/** Fields left out keep their value; a skill replaces the instruction and the other way round. */
-export const UpdateAssistantScheduleInput = Schema.Struct({
-  id: AssistantScheduleId,
-  when: Schema.optionalKey(AssistantScheduleWhen),
-  title: Schema.optionalKey(Title),
-  skill: Schema.optionalKey(SkillSlug),
-  instruction: Schema.optionalKey(Instruction),
-  timeoutMinutes: Schema.optionalKey(AssistantRunTimeoutMinutes),
-});
-export type UpdateAssistantScheduleInput = typeof UpdateAssistantScheduleInput.Type;
-
 /**
  * Going: `running`, `waiting` (on an approval or a question), `stopping` (until the agent has).
  * Ended: `quiet` (nothing for the person), `attention` (something to read), `unreported`, `failed`,
@@ -182,12 +127,90 @@ export const AssistantRun = Schema.Struct({
 });
 export type AssistantRun = typeof AssistantRun.Type;
 
-/** Newest first. Without an assistant, every assistant's; `active` keeps only runs still going. */
+export const AssistantSchedule = Schema.Struct({
+  id: AssistantScheduleId,
+  assistantId: AssistantId,
+  title: Schema.String,
+  when: AssistantScheduleWhen,
+  /** The skill a run does (its folder under skills/); null when it follows `instruction`. */
+  skill: Schema.NullOr(Schema.String),
+  instruction: Schema.NullOr(Schema.String),
+  timeoutMinutes: Schema.Int,
+  enabled: Schema.Boolean,
+  /** `done`: a once schedule whose time has come and gone. */
+  state: Schema.Literals(["scheduled", "paused", "done"]),
+  nextRunAt: Schema.NullOr(Schema.String),
+  /** Where its runs happen. Open it read-only; never list it as a conversation. */
+  runThreadId: Schema.NullOr(ThreadId),
+  createdAt: Schema.String,
+  missed: Schema.NullOr(AssistantMissedRuns),
+  /** Its newest run, going or ended (never a missed record); null before it first runs. */
+  lastRun: Schema.NullOr(AssistantRun),
+  /** Why its run thread or trigger couldn't be repaired, in a few plain words; null when fine. */
+  problem: Schema.NullOr(Schema.String),
+});
+export type AssistantSchedule = typeof AssistantSchedule.Type;
+
+export const AssistantScheduleList = Schema.Struct({
+  schedules: Schema.Array(AssistantSchedule),
+  /** The zone `timeOfDay` is read in. */
+  timeZone: Schema.String,
+});
+export type AssistantScheduleList = typeof AssistantScheduleList.Type;
+
+export const AssistantScheduleRef = Schema.Struct({ id: AssistantScheduleId });
+
+/** Without an assistant, every assistant's schedules. */
+export const ListAssistantSchedulesInput = Schema.Struct({
+  assistantId: Schema.optionalKey(AssistantId),
+});
+export type ListAssistantSchedulesInput = typeof ListAssistantSchedulesInput.Type;
+
+/**
+ * Run now, as the person saw the schedule: refused (`invalid`) unless its newest run is still
+ * `ifLastRun`, or its open missed record is still `ifMissed`, so a stale card can't start a run.
+ */
+export const RunAssistantScheduleNowInput = Schema.Struct({
+  id: AssistantScheduleId,
+  ifLastRun: Schema.optionalKey(AssistantRunId),
+  ifMissed: Schema.optionalKey(AssistantRunId),
+});
+export type RunAssistantScheduleNowInput = typeof RunAssistantScheduleNowInput.Type;
+
+/** Exactly one of `skill` and `instruction`. The title defaults to the skill's name or the instruction. */
+export const CreateAssistantScheduleInput = Schema.Struct({
+  assistantId: AssistantId,
+  when: AssistantScheduleWhen,
+  title: Schema.optionalKey(Title),
+  skill: Schema.optionalKey(SkillSlug),
+  instruction: Schema.optionalKey(Instruction),
+  timeoutMinutes: Schema.optionalKey(AssistantRunTimeoutMinutes),
+  /** False makes it paused. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+});
+export type CreateAssistantScheduleInput = typeof CreateAssistantScheduleInput.Type;
+
+/** Fields left out keep their value; a skill replaces the instruction and the other way round. */
+export const UpdateAssistantScheduleInput = Schema.Struct({
+  id: AssistantScheduleId,
+  when: Schema.optionalKey(AssistantScheduleWhen),
+  title: Schema.optionalKey(Title),
+  skill: Schema.optionalKey(SkillSlug),
+  instruction: Schema.optionalKey(Instruction),
+  timeoutMinutes: Schema.optionalKey(AssistantRunTimeoutMinutes),
+});
+export type UpdateAssistantScheduleInput = typeof UpdateAssistantScheduleInput.Type;
+
+/**
+ * Newest first. Without an assistant, every assistant's; `active` keeps only runs still going;
+ * `since` (an ISO time) keeps runs that started or ended then or later, every one of them.
+ */
 export const ListAssistantRunsInput = Schema.Struct({
   assistantId: Schema.optionalKey(AssistantId),
   scheduleId: Schema.optionalKey(AssistantScheduleId),
   active: Schema.optionalKey(Schema.Boolean),
-  /** Default 10. */
+  since: Schema.optionalKey(Schema.String),
+  /** Default 10, or every run with `since`. */
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
 });
 export type ListAssistantRunsInput = typeof ListAssistantRunsInput.Type;
@@ -254,7 +277,7 @@ const M = PATCHY_SCHEDULE_WS_METHODS;
 
 export const PATCHY_SCHEDULE_RPCS = [
   Rpc.make(M.listAssistantSchedules, {
-    payload: Schema.Struct({ assistantId: AssistantId }),
+    payload: ListAssistantSchedulesInput,
     success: AssistantScheduleList,
     error: errors,
   }),
@@ -284,7 +307,7 @@ export const PATCHY_SCHEDULE_RPCS = [
     error: errors,
   }),
   Rpc.make(M.runAssistantScheduleNow, {
-    payload: AssistantScheduleRef,
+    payload: RunAssistantScheduleNowInput,
     success: AssistantSchedule,
     error: errors,
   }),

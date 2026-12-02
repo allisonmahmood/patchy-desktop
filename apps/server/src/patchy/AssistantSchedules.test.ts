@@ -932,6 +932,37 @@ describe("an assistant's lifecycle", () => {
   );
 });
 
+describe("archiving an assistant", () => {
+  it.effect("cancels its run in progress, so nothing of it waits on the person", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        yield* services.assistants.create({ name: "Wren" });
+        const scout = yield* services.assistants.create({ name: "Scout" });
+        const schedule = yield* services.schedules.create({
+          assistantId: scout.id,
+          when: daily(9, 0),
+          instruction: "Check the calendar.",
+        });
+        const baseRunId = yield* world.addRun(
+          schedule.runThreadId!,
+          "running",
+          taskIdFor(schedule.id),
+        );
+        yield* world.moveRun(baseRunId, "running");
+        yield* world.request(baseRunId, "pending");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "waiting", "waiting");
+        yield* services.assistants.archive(scout.id);
+        const [cancelled] = yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "cancelled",
+          "the cancel",
+        );
+        assert.isNull(cancelled?.error);
+      }),
+    ),
+  );
+});
+
 describe("repair", () => {
   it.effect(
     "remakes what is missing, deletes a task of ours without a schedule, settles stranded runs",
@@ -1338,6 +1369,65 @@ describe("Run now", () => {
         yield* world.moveRun(other, "completed");
         yield* services.schedules.runNow(schedule.id);
         assert.equal((yield* world.nextSend).threadId, schedule.runThreadId);
+      }),
+    ),
+  );
+});
+
+describe("Run now as the person saw it", () => {
+  it.effect("is refused once the run its card showed is no longer the schedule's newest", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, baseRunId, run } = yield* scheduleWithRun(services, world, "running");
+        yield* world.moveRun(baseRunId, "failed");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "failed", "failed");
+        // A paused schedule still runs by hand, and the listing carries its newest run.
+        yield* services.schedules.pause(schedule.id);
+        const listed = (yield* services.schedules.list()).schedules[0]!;
+        assert.equal(listed.state, "paused");
+        assert.equal(listed.lastRun?.id, run.id);
+        assert.equal(listed.lastRun?.status, "failed");
+
+        yield* services.schedules.runNow(schedule.id, { ifLastRun: run.id });
+        const sent = yield* world.nextSend;
+        yield* world.moveRun(sent.runId, "completed");
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r.length === 2 && r[0]?.status === "unreported",
+          "the second run",
+        );
+        // The same card clicked again, after that run: refused, nothing sent.
+        assert.equal(
+          reason(yield* Effect.flip(services.schedules.runNow(schedule.id, { ifLastRun: run.id }))),
+          "invalid",
+        );
+        assert.equal((yield* runsOf(services, schedule.id)).length, 2);
+      }),
+    ),
+  );
+});
+
+describe("listing for Today", () => {
+  it.effect("gives every assistant's schedules, and every run of the day by time", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, baseRunId } = yield* scheduleWithRun(services, world, "running");
+        yield* world.moveRun(baseRunId, "completed");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status !== "running", "end");
+        const scout = yield* services.assistants.create({ name: "Scout" });
+        yield* services.schedules.create({
+          assistantId: scout.id,
+          when: daily(10, 0),
+          instruction: "Look at the inbox.",
+        });
+        const all = (yield* services.schedules.list()).schedules;
+        assert.deepEqual(all.map((entry) => entry.lastRun?.status ?? null).toSorted(), [
+          null,
+          "unreported",
+        ]);
+        const later = iso(START + 24 * 60 * 60_000);
+        assert.lengthOf((yield* services.schedules.listRuns({ since: iso(START) })).runs, 1);
+        assert.lengthOf((yield* services.schedules.listRuns({ since: later })).runs, 0);
       }),
     ),
   );

@@ -82,6 +82,11 @@ export const AssistantRef = Schema.Struct({ id: AssistantId });
 
 export const CreateAssistantInput = Schema.Struct({
   name: AssistantName,
+  /**
+   * First open: made the default when none exists; otherwise nothing is made and the existing
+   * default is answered, so two windows naming one at once end with one default.
+   */
+  asDefault: Schema.optionalKey(Schema.Literal(true)),
   avatar: Schema.optionalKey(AssistantAvatar),
   /** The conversation's model; the app's default model when absent. */
   modelSelection: Schema.optionalKey(ModelSelection),

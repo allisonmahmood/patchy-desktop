@@ -223,6 +223,7 @@ const makeWorld = Effect.gen(function* () {
     runThreadId: null,
     createdAt: "2026-11-30T10:00:00.000Z",
     missed: null,
+    lastRun: null,
     problem: null,
   });
   const schedules = Layer.mock(AssistantSchedules.AssistantSchedules)({

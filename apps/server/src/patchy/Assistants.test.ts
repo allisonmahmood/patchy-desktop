@@ -366,6 +366,23 @@ const prompt = (
 ) => assistantPrompt({ id: runId, threadId }, { driver }, { createdBy }, text);
 
 describe("the default assistant", () => {
+  it.effect("named at first open is made once: a second window naming one gets the first", () =>
+    withAssistants((assistants) =>
+      Effect.gen(function* () {
+        const [one, two] = yield* Effect.all(
+          [
+            assistants.create({ name: "Wren", asDefault: true }),
+            assistants.create({ name: "Scout", asDefault: true }),
+          ],
+          { concurrency: 2 },
+        );
+        assert.equal(one.id, two.id);
+        assert.isTrue(one.isDefault);
+        assert.lengthOf(yield* assistants.list, 1);
+      }),
+    ),
+  );
+
   it.effect("is the first one made, renamed only, never archived or deleted", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
