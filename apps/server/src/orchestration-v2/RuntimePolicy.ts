@@ -192,8 +192,8 @@ export const layerFromProjectStore: Layer.Layer<
             ),
           );
         return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-          // Patchy: a schedule's run starts no broader than its assistant's conversation.
-          runtimeMode: providerRuntimeMode(yield* runMode(input.thread), supportedRuntimeModes),
+          // Patchy: a schedule's run starts no broader than its conversation, never once archived.
+          runtimeMode: providerRuntimeMode(yield* runMode(input), supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),

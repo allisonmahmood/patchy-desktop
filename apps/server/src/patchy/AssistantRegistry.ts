@@ -10,6 +10,8 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
+import type { RuntimePolicyResolveError } from "../orchestration-v2/RuntimePolicy.ts";
+
 export interface AssistantScope {
   readonly kind: "mcp" | "skill";
   readonly name: string;
@@ -307,34 +309,36 @@ export interface AssistantPrompt {
   readonly text: string;
 }
 
+/** What the base resolves a turn's policy from, as far as a run's mode needs it. */
+export interface RunModeInput {
+  readonly thread: {
+    readonly id: string;
+    readonly projectId: string;
+    readonly runtimeMode: RuntimeMode;
+  };
+  readonly modelSelection: { readonly instanceId: string };
+}
+
 /**
- * The mode a schedule's run may start in: never above its assistant's conversation at that moment,
- * and Supervised when its assistant is archived or its conversation can't be read. Registered by the
- * schedules service; any other thread keeps its own mode.
+ * The mode a schedule's run may start in: never above its assistant's conversation at that moment
+ * as each agent would run it; a refusal (an archived assistant) fails the start before the agent
+ * gets the prompt. Registered by the schedules service; any other thread keeps its own mode.
  */
 let runModeHook:
-  | ((thread: {
-      readonly id: string;
-      readonly runtimeMode: RuntimeMode;
-    }) => Effect.Effect<RuntimeMode>)
+  | ((input: RunModeInput) => Effect.Effect<RuntimeMode, RuntimePolicyResolveError>)
   | undefined;
 
 export function setRunModeHook(hook: typeof runModeHook): void {
   runModeHook = hook;
 }
 
-/**
- * Hook: RuntimePolicy.ts, where the base resolves each turn's policy before the agent gets it. A run
- * thread whose own mode is still the old one, because the conversation's change hasn't reached it
- * yet, starts in the conversation's mode instead.
- */
-export const runThreadRuntimeMode = (thread: {
-  readonly id: string;
-  readonly runtimeMode: RuntimeMode;
-}): Effect.Effect<RuntimeMode> =>
-  runModeHook === undefined || runThreadFor(thread.id) === undefined
-    ? Effect.succeed(thread.runtimeMode)
-    : runModeHook(thread);
+/** Hook: RuntimePolicy.ts, where the base resolves each turn's policy before the agent gets it. */
+export const runThreadRuntimeMode = (
+  input: RunModeInput,
+): Effect.Effect<RuntimeMode, RuntimePolicyResolveError> =>
+  runModeHook === undefined || runThreadFor(input.thread.id) === undefined
+    ? Effect.succeed(input.thread.runtimeMode)
+    : runModeHook(input);
 
 let promptHook: ((prompt: AssistantPrompt) => Effect.Effect<string>) | undefined;
 

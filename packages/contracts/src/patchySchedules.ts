@@ -40,9 +40,34 @@ export const AssistantScheduleDaily = Schema.Struct({
   ),
 });
 
-/** An instant: an ISO date and time with its offset (or `Z`). */
+const INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+/** Whether `value` names a real instant: a date on the calendar, a time and an offset in range. */
+export function isInstant(value: string): boolean {
+  const match = INSTANT.exec(value);
+  if (match === null) return false;
+  const [year, month, day, hour, minute, second = 0, offsetHours = 0, offsetMinutes = 0] = match
+    .slice(1)
+    .map((part) => (part === undefined ? undefined : Number(part)));
+  const at = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!, second));
+  return (
+    at.getUTCFullYear() === year &&
+    at.getUTCMonth() === month! - 1 &&
+    at.getUTCDate() === day &&
+    at.getUTCHours() === hour &&
+    at.getUTCMinutes() === minute &&
+    at.getUTCSeconds() === second &&
+    offsetHours <= 23 &&
+    offsetMinutes <= 59
+  );
+}
+
+/** An instant: an ISO date and time that exists, with its offset (or `Z`). */
 const Instant = TrimmedNonEmptyString.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/),
+  Schema.makeFilter((value: string) =>
+    isInstant(value) ? true : "An instant: a real date and time, with its offset.",
+  ),
 );
 
 /** An ISO date and time with an offset, in the future when saved. */
@@ -175,14 +200,13 @@ export type ListAssistantSchedulesInput = typeof ListAssistantSchedulesInput.Typ
 /**
  * Run now, as the person saw the schedule: refused (`invalid`) unless its newest run, in our
  * history and the base's, is still `ifLastRun`, or its open missed record is still exactly
- * `ifMissed` (the same record, count and last occurrence), so a stale card can't start a run.
+ * `ifMissed` (the same record, its first and last occurrence and count) with no run of the schedule
+ * after it, so a stale card can't start a run.
  */
 export const RunAssistantScheduleNowInput = Schema.Struct({
   id: AssistantScheduleId,
   ifLastRun: Schema.optionalKey(AssistantRunId),
-  ifMissed: Schema.optionalKey(
-    Schema.Struct({ runId: AssistantRunId, count: Schema.Int, lastAt: Schema.String }),
-  ),
+  ifMissed: Schema.optionalKey(AssistantMissedRuns),
 });
 export type RunAssistantScheduleNowInput = typeof RunAssistantScheduleNowInput.Type;
 

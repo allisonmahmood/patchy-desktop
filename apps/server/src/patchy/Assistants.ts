@@ -165,6 +165,21 @@ const describe = (cause: unknown) =>
 const failed = (what: string) => (cause: unknown) =>
   new PatchyAssistantError({ reason: "failed", message: `${what}: ${describe(cause)}` });
 
+/**
+ * What the person calls each editable file, for the messages the profile shows: never a file name or
+ * a path. What went wrong underneath is logged instead.
+ */
+const FILE_WORDS = {
+  "IDENTITY.md": { noun: "Its instructions", is: "are" },
+  "MEMORY.md": { noun: "Its memory", is: "is" },
+} satisfies Record<AssistantFileName, { readonly noun: string; readonly is: string }>;
+
+/** A failure the profile shows as `message`, with `cause` logged. */
+const failedPlainly = (message: string) => (cause: unknown) =>
+  Effect.logWarning(message, { cause: describe(cause) }).pipe(
+    Effect.andThen(new PatchyAssistantError({ reason: "failed", message })),
+  );
+
 const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 const isAssistantError = Schema.is(PatchyAssistantError);
 /** A run in one of these got its prompt to the agent; one in REFUSED_RUN may never have. */
@@ -506,24 +521,21 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.map(Hex.encode), Effect.orDie);
 
   /** A whole file for the editor: a plain file inside the folder, at most EDITABLE_MAX_BYTES. */
-  const readEditable = (target: string) =>
+  const readEditable = (target: string, file: AssistantFileName) =>
     Effect.scoped(
       Effect.gen(function* () {
+        const words = FILE_WORDS[file];
         if (!(yield* fs.exists(target))) return "";
         const size = yield* withFiles(regularFileSize(target)).pipe(
-          Effect.mapError(
-            (cause) =>
-              new PatchyAssistantError({
-                reason: "failed",
-                message: cause._tag === "UnsafeAssistantPath" ? cause.message : String(cause),
-              }),
+          Effect.catch(
+            failedPlainly(`${words.noun} ${words.is} not a plain file Patchy can open.`),
           ),
         );
         const handle = yield* fs.open(target, { flag: "r" });
         if (size > EDITABLE_MAX_BYTES) {
           return yield* new PatchyAssistantError({
             reason: "failed",
-            message: `${path.basename(target)} is larger than ${EDITABLE_MAX_BYTES / 1024} KB, too large to edit here.`,
+            message: `${words.noun} ${words.is} larger than ${EDITABLE_MAX_BYTES / 1024} KB, too large to edit here.`,
           });
         }
         const bytes = yield* handle.readAlloc(size);
@@ -1160,8 +1172,10 @@ export const make = Effect.gen(function* () {
 
   const editableFile = (id: string, file: AssistantFileName) =>
     withFiles(assistantFile(root, id, file)).pipe(
-      Effect.mapError(
-        (cause) => new PatchyAssistantError({ reason: "failed", message: cause.message }),
+      Effect.catch(
+        failedPlainly(
+          `${FILE_WORDS[file].noun} ${FILE_WORDS[file].is} not a plain file Patchy can open.`,
+        ),
       ),
     );
 
@@ -1170,8 +1184,10 @@ export const make = Effect.gen(function* () {
     file: AssistantFileName,
   ) {
     yield* requireRow(id);
-    const content = yield* readEditable(yield* editableFile(id, file)).pipe(
-      Effect.catchTags({ PlatformError: failed(`${file} could not be read`) }),
+    const content = yield* readEditable(yield* editableFile(id, file), file).pipe(
+      Effect.catchTags({
+        PlatformError: failedPlainly(`${FILE_WORDS[file].noun} couldn't be read.`),
+      }),
     );
     return { content, hash: yield* hashOf(content) };
   });
@@ -1181,11 +1197,11 @@ export const make = Effect.gen(function* () {
       yield* requireRow(input.id);
       const target = yield* editableFile(input.id, input.file);
       const staleUnless = Effect.gen(function* () {
-        const currentHash = yield* hashOf(yield* readEditable(target));
+        const currentHash = yield* hashOf(yield* readEditable(target, input.file));
         if (currentHash !== input.expectedHash) {
           return yield* new PatchyAssistantError({
             reason: "stale_file",
-            message: `${input.file} changed since it was read, perhaps by the assistant itself. Read it again before saving.`,
+            message: `${FILE_WORDS[input.file].noun} changed in the meantime, perhaps by the assistant itself. Look at the newer version before saving.`,
             currentHash,
           });
         }
@@ -1203,7 +1219,13 @@ export const make = Effect.gen(function* () {
           const row = yield* findRow(input.id);
           if (row !== undefined) yield* refreshContext(row);
           return { content: input.content, hash: yield* hashOf(input.content) };
-        }).pipe(Effect.catchTags({ PlatformError: failed(`${input.file} could not be saved`) })),
+        }).pipe(
+          Effect.catchTags({
+            PlatformError: failedPlainly(
+              `${FILE_WORDS[input.file].noun} couldn't be written to disk.`,
+            ),
+          }),
+        ),
       );
     },
   );

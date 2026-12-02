@@ -13,6 +13,7 @@ import {
   type OrchestrationV2DomainEvent,
   type PatchyAssistantError,
   type ProjectId,
+  type RuntimeMode,
   ProviderInstanceId,
   ScheduledTaskId,
   type ServerSettings,
@@ -162,8 +163,20 @@ const makeWorld = Effect.gen(function* () {
   const sends = yield* Queue.unbounded<{ readonly threadId: string; readonly runId: string }>();
   const interrupts: Array<string> = [];
   // While set, sends fail as a disabled provider makes them, and the base won't dequeue a run.
-  // `interrupt`: the base won't interrupt; `startFailed`: a sent run fails as it starts.
-  const refuse = { sends: false, dequeue: false, interrupt: false, startFailed: false };
+  // `interrupt`: the base won't interrupt; `startFailed`: a sent run fails as it starts; `reads`:
+  // reading a thread's records fails.
+  const refuse = {
+    sends: false,
+    dequeue: false,
+    interrupt: false,
+    startFailed: false,
+    reads: false,
+  };
+  // The agents the base knows, with the modes each supports.
+  const providers: Array<{
+    readonly instanceId: ProviderInstanceId;
+    readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode>;
+  }> = [];
   // While held, run events wait here until `releaseRunEvents`, as a slow follower would see them.
   const heldRunEvents: { held: boolean; events: Array<OrchestrationV2DomainEvent> } = {
     held: false,
@@ -320,7 +333,9 @@ const makeWorld = Effect.gen(function* () {
   const projections = {
     findThread: (id: string) => Effect.succeed(threads.get(id) ?? null),
     getThreadRecords: (threadId: string, _fields: unknown, filter?: { runIds?: string[] }) =>
-      Effect.succeed(records(threadId, filter)),
+      refuse.reads
+        ? Effect.fail("The projection is unavailable.")
+        : Effect.succeed(records(threadId, filter)),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
 
   // What the base scheduler calls to send an occurrence to a bound thread.
@@ -406,7 +421,7 @@ const makeWorld = Effect.gen(function* () {
         Layer.succeed(ProjectService.ProjectService, projectService),
         Layer.succeed(ServerSettingsService.ServerSettingsService, settingsService),
         Layer.succeed(ProviderRegistry.ProviderRegistry, {
-          getProviders: Effect.succeed([]),
+          getProviders: Effect.succeed(providers),
         } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
         AssistantsDatabase.layerFromPath(NodePath.join(home, "assistants.sqlite")),
         IdAllocator.layer,
@@ -499,6 +514,7 @@ const makeWorld = Effect.gen(function* () {
     runs,
     request,
     refuse,
+    providers,
     launchGate,
     holdRunEvents: () =>
       Effect.sync(() => {
@@ -1003,21 +1019,34 @@ describe("a run's permissions", () => {
           when: daily(9, 0),
           instruction: "Check the calendar.",
         });
-        const runThread = { id: schedule.runThreadId!, runtimeMode: "full-access" as const };
+        // What the base's runtime policy asks as a turn starts on a thread.
+        const starting = (id: string, runtimeMode: RuntimeMode) =>
+          runThreadRuntimeMode({
+            thread: { id, projectId: "project-patchy", runtimeMode },
+            modelSelection: { instanceId: "claudeAgent" },
+          });
+        const runThread = schedule.runThreadId!;
         // The conversation narrows; no event tells the run thread, as in the gap before its sync.
         world.threads.get(scout.threadId!)!.runtimeMode = "approval-required";
-        assert.equal(yield* runThreadRuntimeMode(runThread), "approval-required");
+        assert.equal(yield* starting(runThread, "full-access"), "approval-required");
         // A run thread already narrower than its conversation keeps its own mode.
         world.threads.get(scout.threadId!)!.runtimeMode = "full-access";
-        assert.equal(yield* runThreadRuntimeMode({ ...runThread, runtimeMode: "auto" }), "auto");
-        // Archived, its runs start Supervised whatever either thread says.
-        yield* services.assistants.archive(scout.id);
-        assert.equal(yield* runThreadRuntimeMode(runThread), "approval-required");
+        assert.equal(yield* starting(runThread, "auto"), "auto");
+        // Its conversation's agent has no Auto: the conversation is in fact Supervised, and so is
+        // the run, though both threads say Auto.
+        const conversation = world.threads.get(scout.threadId!)!;
+        conversation.runtimeMode = "auto";
+        world.providers.push({
+          instanceId: conversation.modelSelection.instanceId,
+          supportedRuntimeModes: ["approval-required", "full-access"],
+        });
+        assert.equal(yield* starting(runThread, "auto"), "approval-required");
         // Any other thread keeps its own mode.
-        assert.equal(
-          yield* runThreadRuntimeMode({ id: scout.threadId!, runtimeMode: "full-access" }),
-          "full-access",
-        );
+        assert.equal(yield* starting(scout.threadId!, "full-access"), "full-access");
+        // Archived, its run's turn is refused as it starts, so the prompt never reaches the agent.
+        yield* services.assistants.archive(scout.id);
+        const refusedStart = yield* Effect.flip(starting(runThread, "full-access"));
+        assert.equal(refusedStart._tag, "RuntimePolicyResolveError");
       }),
     ),
   );
@@ -1474,6 +1503,56 @@ describe("Run now as the person saw it", () => {
     ),
   );
 
+  it.effect("isn't held back by another message's run on the run thread", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, baseRunId, run } = yield* scheduleWithRun(services, world, "running");
+        yield* world.moveRun(baseRunId, "failed");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "failed", "failed");
+        // A run of a message the schedule didn't send (a fork's, a person's) ends on its thread.
+        const other = yield* world.addRun(schedule.runThreadId!, "running");
+        yield* world.moveRun(other, "completed");
+        assert.equal((yield* runsOf(services, schedule.id))[0]?.id, run.id);
+        // The card still shows the schedule's own newest run, so Run again goes through.
+        yield* services.schedules.runNow(schedule.id, { ifLastRun: run.id });
+        assert.equal((yield* world.nextSend).threadId, schedule.runThreadId);
+      }),
+    ),
+  );
+
+  it.effect("for a missed card is refused when the base already ran the schedule since", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const wren = yield* services.assistants.create({ name: "Wren" });
+        const schedule = yield* services.schedules.create({
+          assistantId: wren.id,
+          when: daily(9, 0),
+          instruction: "Check the calendar.",
+        });
+        const first = iso(START - 24 * 60 * 60_000);
+        yield* services.sql`
+          INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
+            started_at, missed_count, missed_last_at)
+          VALUES ('22222222-2222-4222-8222-222222222222', ${schedule.id}, ${wren.id},
+            ${schedule.runThreadId!}, 'missed', 'missed', ${first}, 1, ${first})
+        `;
+        const seen = (yield* services.schedules.list(wren.id)).schedules[0]!.missed!;
+        // The base runs the schedule and finishes it; nothing tells our history yet.
+        yield* world.holdRunEvents();
+        const newer = yield* world.addRun(schedule.runThreadId!, "running", taskIdFor(schedule.id));
+        yield* world.setRunQuietly(newer, "completed");
+        world.threads.get(schedule.runThreadId!)!.activeRunId = null;
+        assert.isDefined((yield* services.schedules.list(wren.id)).schedules[0]!.missed);
+        assert.equal(
+          reason(yield* Effect.flip(services.schedules.runNow(schedule.id, { ifMissed: seen }))),
+          "invalid",
+        );
+        assert.equal(yield* world.pendingSends, 0);
+        yield* world.releaseRunEvents;
+      }),
+    ),
+  );
+
   it.effect("is refused when another occurrence joined the missed record since the card", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
@@ -1885,6 +1964,28 @@ describe("a stopped run", () => {
           runsOf(services, schedule.id),
           (r) => r[0]?.status === "cancelled",
           "the check to stop it",
+        );
+        assert.include(world.interrupts, baseRunId);
+      }),
+    ),
+  );
+
+  it.effect("whose run can't be read stays stopping, and is stopped once it can", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, baseRunId, run } = yield* scheduleWithRun(services, world, "running");
+        // The base's state can't be read as the stop is asked, nor at the next check.
+        world.refuse.reads = true;
+        assert.equal((yield* services.schedules.cancelRun(run.id)).status, "stopping");
+        yield* advance(15_000);
+        assert.equal((yield* runsOf(services, schedule.id))[0]?.status, "stopping");
+        assert.equal(world.runs.get(baseRunId)?.status, "running");
+        world.refuse.reads = false;
+        yield* advance(15_000);
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "cancelled",
+          "the stop once the run can be read",
         );
         assert.include(world.interrupts, baseRunId);
       }),

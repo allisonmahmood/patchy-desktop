@@ -20,7 +20,9 @@ import {
   type OrchestrationV2RuntimeRequest,
   PatchyAssistantError,
   ProjectId,
+  ProviderInstanceId,
   RunId,
+  type RunAssistantScheduleNowInput,
   type RuntimeMode,
   type ScheduledTask,
   ScheduledTaskError,
@@ -46,6 +48,11 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import {
+  providerRuntimeMode,
+  RuntimePolicyResolveError,
+} from "../orchestration-v2/RuntimePolicy.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -201,10 +208,7 @@ const runThreadTitle = (assistant: Pick<AssistantRow, "name">, link: Pick<LinkRo
   `${assistant.name} · ${link.title}`;
 
 /** What a Run now card showed: the run it was about, or the missed record exactly as listed. */
-type RunNowSeen = {
-  readonly ifLastRun?: string;
-  readonly ifMissed?: { readonly runId: string; readonly count: number; readonly lastAt: string };
-};
+type RunNowSeen = Omit<RunAssistantScheduleNowInput, "id">;
 
 /**
  * Whether the base holds a run on the run thread newer than `card`, which our history hasn't caught
@@ -316,6 +320,7 @@ export const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
   const ids = yield* IdAllocator.IdAllocatorV2;
 
   const root = path.join(config.baseDir, ASSISTANTS_DIR);
@@ -656,13 +661,37 @@ export const make = Effect.gen(function* () {
   const command = (what: string) =>
     Effect.map(uuid, (nonce) => CommandId.make(`${TASK_COMMAND_PREFIX}${what}:${nonce}`));
 
+  /**
+   * The base's run, `undefined` once the base no longer has it; a read that fails is an error, never
+   * taken for a run that is gone, so nothing is settled on a failed read.
+   */
   const baseRunOf = (threadId: string, runId: string) =>
     projections
       .getThreadRecords(ThreadId.make(threadId), ["runs"], { runIds: [RunId.make(runId)] })
       .pipe(
         Effect.map(({ runs }) => runs.find((candidate) => candidate.id === runId)),
-        Effect.orElseSucceed(() => undefined),
+        Effect.mapError(failed("The run thread could not be read")),
       );
+
+  /**
+   * The base's runs on a run thread that the observer would record as the schedule's: those of a
+   * message its own task sent. Another message's run there (a fork, a person's) is not the schedule's.
+   */
+  const scheduleRunsOf = Effect.fn("AssistantSchedules.scheduleRunsOf")(function* (
+    link: LinkRow,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+  ) {
+    if (runs.length === 0 || link.run_thread_id === null) return [];
+    const { messages } = yield* projections
+      .getThreadRecords(ThreadId.make(link.run_thread_id), ["messages"], {
+        messageIds: runs.map((run) => run.userMessageId),
+      })
+      .pipe(Effect.mapError(failed("The run thread could not be read")));
+    const own = new Set(
+      messages.filter((message) => message.scheduledTaskId === link.task_id).map((m) => m.id),
+    );
+    return runs.filter((run) => own.has(run.userMessageId));
+  });
 
   /**
    * Asks the base to stop a run: a queued one is taken off the queue, a going one is interrupted,
@@ -672,7 +701,10 @@ export const make = Effect.gen(function* () {
   const stopBaseRun = Effect.fn("AssistantSchedules.stopBaseRun")(
     function* (row: Pick<RunRow, "run_thread_id" | "base_run_id">, reason: string) {
       if (row.base_run_id === null) return;
-      const run = yield* baseRunOf(row.run_thread_id, row.base_run_id);
+      // Unreadable now: the next check sends the stop again.
+      const run = yield* baseRunOf(row.run_thread_id, row.base_run_id).pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
       if (run === undefined) return;
       if (TERMINAL_BASE_RUN.has(run.status)) return yield* observeRun(run);
       const threadId = ThreadId.make(row.run_thread_id);
@@ -743,8 +775,13 @@ export const make = Effect.gen(function* () {
    */
   const pressStop = Effect.fn("AssistantSchedules.pressStop")(function* (row: RunRow) {
     if (row.stop_requested === null) return;
-    const run =
-      row.base_run_id === null ? undefined : yield* baseRunOf(row.run_thread_id, row.base_run_id);
+    const read =
+      row.base_run_id === null
+        ? undefined
+        : yield* baseRunOf(row.run_thread_id, row.base_run_id).pipe(Effect.result);
+    // A read that failed is not a stopped run: it stays stopping and the next check tries again.
+    if (read?._tag === "Failure") return;
+    const run = read?.success;
     if (run === undefined) {
       yield* finish(row.id, row.stop_requested, stopError(row, row.stop_requested));
     } else if (TERMINAL_BASE_RUN.has(run.status)) {
@@ -1074,8 +1111,11 @@ export const make = Effect.gen(function* () {
       }
       const limit = row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES;
       if (Date.parse(row.started_at) + limit * 60_000 > nowMs) continue;
-      const run =
-        row.base_run_id === null ? undefined : yield* baseRunOf(row.run_thread_id, row.base_run_id);
+      const read =
+        row.base_run_id === null
+          ? undefined
+          : yield* baseRunOf(row.run_thread_id, row.base_run_id).pipe(Effect.result);
+      const run = read?._tag === "Success" ? read.success : undefined;
       if (run !== undefined && TERMINAL_BASE_RUN.has(run.status)) {
         yield* observeRun(run);
         continue;
@@ -1434,20 +1474,29 @@ export const make = Effect.gen(function* () {
           .getThreadRecords(thread.id, ["runs"])
           .pipe(Effect.mapError(failed("The run thread could not be read")));
         // What the person saw must still be so, in our history and in the base's, which our history
-        // can trail: a newer run of the schedule, or a missed record that changed, refuses.
+        // can trail: a newer run of the schedule, or a missed record that changed, refuses. Only the
+        // runs the observer would record as the schedule's count: its own scheduled messages.
+        const scheduleRuns =
+          seen.ifLastRun === undefined && seen.ifMissed === undefined
+            ? []
+            : yield* scheduleRunsOf(link, runs);
         if (seen.ifLastRun !== undefined) {
           const ours = yield* lastRun(link.id);
-          if (ours === null || ours.id !== seen.ifLastRun || newerBaseRun(ours, runs)) {
+          if (ours === null || ours.id !== seen.ifLastRun || newerBaseRun(ours, scheduleRuns)) {
             return yield* refused("invalid", "This schedule has run since. Look at it again.");
           }
         }
         if (seen.ifMissed !== undefined) {
           const open = yield* latestMissed(link.id);
+          // A run after the record's first occurrence settles it, though our history may not say yet.
+          const firstAt = DateTime.toEpochMillis(DateTime.makeUnsafe(seen.ifMissed.firstAt));
           if (
             open === null ||
             open.runId !== seen.ifMissed.runId ||
             open.count !== seen.ifMissed.count ||
-            open.lastAt !== seen.ifMissed.lastAt
+            open.lastAt !== seen.ifMissed.lastAt ||
+            open.firstAt !== seen.ifMissed.firstAt ||
+            scheduleRuns.some((run) => DateTime.toEpochMillis(run.requestedAt) >= firstAt)
           ) {
             return yield* refused("invalid", "Those missed runs have changed. Look at them again.");
           }
@@ -1716,8 +1765,13 @@ export const make = Effect.gen(function* () {
       }
     }
     for (const row of yield* activeRuns(sql`1 = 1`)) {
-      const run =
-        row.base_run_id === null ? undefined : yield* baseRunOf(row.run_thread_id, row.base_run_id);
+      const read =
+        row.base_run_id === null
+          ? undefined
+          : yield* baseRunOf(row.run_thread_id, row.base_run_id).pipe(Effect.result);
+      // Unreadable now, it is left going: the time limit's checks settle it later.
+      if (read?._tag === "Failure") continue;
+      const run = read?.success;
       if (run === undefined) yield* finish(row.id, "failed", "Patchy stopped before it finished.");
       else yield* observeRun(run);
     }
@@ -1846,20 +1900,36 @@ export const make = Effect.gen(function* () {
       : Effect.void;
   });
   setReportHook(report);
-  // Where the base resolves a run's policy, before its agent gets the prompt: a run thread whose
-  // conversation narrowed meanwhile (its sync hasn't landed yet) starts in the conversation's mode,
-  // and an archived assistant's run, or one whose conversation can't be read, starts Supervised.
-  setRunModeHook((thread) =>
+  // Where the base resolves a run's policy, before the agent gets the prompt: an archived
+  // assistant's run fails its start (the observer's cancel is the second line); otherwise it starts
+  // no broader than its conversation as that agent runs it (a mode it lacks is Supervised, as in the
+  // base), and Supervised when the conversation can't be read.
+  setRunModeHook((input) =>
     Effect.gen(function* () {
-      const owner = runThreadFor(thread.id);
+      const owner = runThreadFor(input.thread.id);
       const assistant = owner === undefined ? undefined : yield* findAssistant(owner.assistantId);
-      if (assistant === undefined || assistant.archived_at !== null) return "approval-required";
+      if (assistant === undefined || assistant.archived_at !== null) {
+        return yield* new RuntimePolicyResolveError({
+          projectId: ProjectId.make(input.thread.projectId),
+          providerInstanceId: ProviderInstanceId.make(input.modelSelection.instanceId),
+          cause: "Its assistant is archived or gone, so the run isn't started.",
+        });
+      }
       const conversation = yield* findThread(assistant.thread_id);
-      if (conversation === null) return "approval-required";
-      return isRuntimeModeAbove(thread.runtimeMode, conversation.runtimeMode)
-        ? conversation.runtimeMode
-        : thread.runtimeMode;
-    }).pipe(Effect.orElseSucceed((): RuntimeMode => "approval-required")),
+      if (conversation === null) return "approval-required" as const;
+      const agent = (yield* providers.getProviders).find(
+        (provider) => provider.instanceId === conversation.modelSelection.instanceId,
+      );
+      const allowed = providerRuntimeMode(conversation.runtimeMode, agent?.supportedRuntimeModes);
+      return isRuntimeModeAbove(input.thread.runtimeMode, allowed)
+        ? allowed
+        : input.thread.runtimeMode;
+    }).pipe(
+      Effect.catchIf(
+        (error) => error._tag !== "RuntimePolicyResolveError",
+        () => Effect.succeed<RuntimeMode>("approval-required"),
+      ),
+    ),
   );
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {

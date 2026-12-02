@@ -1126,6 +1126,9 @@ describe("files", () => {
           assistants.writeFile({ id, file: "MEMORY.md", content: "mine", expectedHash: seen.hash }),
         );
         assert.equal(stale.reason, "stale_file");
+        // The person reads what it is to the assistant, never its file name.
+        assert.match(stale.message, /^Its memory changed/);
+        assert.notInclude(stale.message, "MEMORY.md");
         assert.equal(read(NodePath.join(folder, "MEMORY.md")), "- The agent remembered this.");
 
         const current = yield* assistants.readFile(id, "MEMORY.md");
@@ -1157,6 +1160,12 @@ describe("files", () => {
           failureReason(yield* Effect.flip(assistants.readFile(id, "MEMORY.md"))),
           "failed",
         );
+        // Too large to edit, said of its instructions rather than its file.
+        NodeFS.writeFileSync(NodePath.join(folder, "IDENTITY.md"), "x".repeat(256 * 1024 + 1));
+        assert.equal(
+          (yield* Effect.flip(assistants.readFile(id, "IDENTITY.md"))).message,
+          "Its instructions are larger than 256 KB, too large to edit here.",
+        );
         // A symlinked skills folder isn't listed.
         NodeFS.rmSync(NodePath.join(folder, "skills"), { recursive: true });
         NodeFS.symlinkSync("/etc", NodePath.join(folder, "skills"));
@@ -1179,10 +1188,10 @@ describe("files", () => {
           NodePath.join(outside, "secret"),
           NodePath.join(scout.folder, "MEMORY.md"),
         );
-        assert.equal(
-          failureReason(yield* Effect.flip(assistants.readFile(scout.id, "MEMORY.md"))),
-          "failed",
-        );
+        const unsafe = yield* Effect.flip(assistants.readFile(scout.id, "MEMORY.md"));
+        assert.equal(failureReason(unsafe), "failed");
+        // Said in plain words, with no path in them.
+        assert.equal(unsafe.message, "Its memory is not a plain file Patchy can open.");
         const refused = yield* Effect.flip(
           assistants.writeFile({ id: scout.id, file: "MEMORY.md", content: "x", expectedHash: "" }),
         );
