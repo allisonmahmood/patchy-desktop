@@ -18,16 +18,19 @@ import { SKILL_FILE, SKILLS_DIR } from "./AssistantContext.ts";
 export const STILL_WORKING = "It is still working. Stop it first, then delete.";
 
 /**
- * Whether a thread has delegated work still acting, a worker it started that hasn't ended: the base
- * won't archive a thread over one (`thread.archive`), and a delete waits for it.
+ * Whether a thread has delegated work still acting, a worker it started that hasn't ended, here or
+ * on a linked computer (which has no child thread here). The base won't archive a thread over a
+ * local one (`thread.archive`) and doesn't look at a remote one; a delete waits for either.
  */
 export const hasWorkingDelegates = (
-  subagents: ReadonlyArray<Pick<OrchestrationV2Subagent, "origin" | "childThreadId" | "status">>,
+  subagents: ReadonlyArray<
+    Pick<OrchestrationV2Subagent, "origin" | "childThreadId" | "remoteChild" | "status">
+  >,
 ) =>
   subagents.some(
     (task) =>
       task.origin === "app_owned" &&
-      task.childThreadId !== null &&
+      (task.childThreadId !== null || task.remoteChild !== undefined) &&
       isOrchestrationV2WorkActive(task.status),
   );
 

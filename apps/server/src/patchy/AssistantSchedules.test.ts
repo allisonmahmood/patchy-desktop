@@ -175,7 +175,12 @@ const makeWorld = Effect.gen(function* () {
   // Work each thread delegated to a worker of its own, as the base records it.
   const delegates = new Map<
     string,
-    Array<{ readonly origin: string; readonly childThreadId: string | null; status: string }>
+    Array<{
+      readonly origin: string;
+      readonly childThreadId: string | null;
+      readonly remoteChild?: object;
+      status: string;
+    }>
   >();
   // The agents the base knows, with the modes each supports.
   const providers: Array<{
@@ -272,10 +277,13 @@ const makeWorld = Effect.gen(function* () {
         if (thread === undefined) return yield* Effect.fail("Thread not found.");
         if (command.type === "thread.tool-overrides.set")
           thread.toolOverrides = command.toolOverrides;
-        // As the base does, a thread isn't archived over work it delegated that still acts.
+        // As the base does, a thread isn't archived over work it delegated that still acts here;
+        // a worker on a linked computer has no thread here and doesn't hold the base back.
         if (
           command.type === "thread.archive" &&
-          (delegates.get(thread.id) ?? []).some((task) => task.status === "running")
+          (delegates.get(thread.id) ?? []).some(
+            (task) => task.status === "running" && task.childThreadId !== null,
+          )
         ) {
           return yield* Effect.fail("The thread has running delegated tasks.");
         }
@@ -984,26 +992,42 @@ describe("deleting an assistant", () => {
       Effect.gen(function* () {
         yield* services.assistants.create({ name: "Wren" });
         const scout = yield* services.assistants.create({ name: "Scout" });
-        const schedule = yield* services.schedules.create({
-          assistantId: scout.id,
-          when: daily(9, 0),
-          instruction: "Check the calendar.",
-        });
-        const runThread = schedule.runThreadId!;
+        const [before, schedule, after] = yield* Effect.forEach([8, 9, 10], (hour) =>
+          services.schedules.create({
+            assistantId: scout.id,
+            when: daily(hour, 0),
+            instruction: "Check the calendar.",
+          }),
+        );
+        const runThread = schedule!.runThreadId!;
         // The run handed work to a worker in the background and finished its own turn.
-        const run = yield* world.addRun(runThread, "running", taskIdFor(schedule.id));
-        const worker = { origin: "app_owned", childThreadId: "thread-worker", status: "running" };
+        const run = yield* world.addRun(runThread, "running", taskIdFor(schedule!.id));
+        const worker: { origin: string; childThreadId: string | null; status: string } = {
+          origin: "app_owned",
+          childThreadId: "thread-worker",
+          status: "running",
+        };
         world.delegates.set(runThread, [worker]);
         yield* world.moveRun(run, "completed");
-        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "unreported", "end");
+        yield* waitFor(runsOf(services, schedule!.id), (r) => r[0]?.status === "unreported", "end");
         const refused = yield* Effect.flip(services.assistants.remove(scout.id));
         assert.equal(refused.reason, "busy");
         assert.equal(refused.message, "It is still working. Stop it first, then delete.");
         // Nothing of it is removed or archived.
         assert.isDefined((yield* services.assistants.list).find((entry) => entry.id === scout.id));
-        assert.lengthOf((yield* services.schedules.list(scout.id)).schedules, 1);
-        assert.isNull(world.threads.get(runThread)!.archivedAt);
-        assert.isNull(world.threads.get(scout.threadId!)!.archivedAt);
+        assert.lengthOf((yield* services.schedules.list(scout.id)).schedules, 3);
+        for (const thread of [
+          runThread,
+          before!.runThreadId!,
+          after!.runThreadId!,
+          scout.threadId!,
+        ]) {
+          assert.isNull(world.threads.get(thread)!.archivedAt);
+        }
+        // A worker on a linked computer, which has no thread here, holds it the same way.
+        world.delegates.set(runThread, [{ ...worker, childThreadId: null, remoteChild: {} }]);
+        assert.equal((yield* Effect.flip(services.assistants.remove(scout.id))).reason, "busy");
+        world.delegates.set(runThread, [worker]);
         // Work its conversation delegated refuses it the same way.
         worker.status = "completed";
         world.delegates.set(scout.threadId!, [{ ...worker, status: "running" }]);

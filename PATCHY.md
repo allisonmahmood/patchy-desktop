@@ -747,9 +747,11 @@ for missed ones; the profile lists schedules and last runs read only; nothing ma
   and run now are refused while it is archived. **Delete** stops its runs, deletes its tasks,
   archives its run threads and removes the rows, before the assistant's own rows go. While work its
   conversation or one of its run threads delegated still acts (a run handed work to a worker and
-  finished its own turn), the delete is refused, "It is still working. Stop it first, then delete.",
-  before anything is removed: every run thread is archived first, and the conversation is put back
-  if one of them refuses. The schedules'
+  finished its own turn), here or on a linked computer, the delete is refused, "It is still working.
+  Stop it first, then delete.", before anything is touched: the conversation and every run thread
+  are asked first, since archiving a thread cancels what it has queued. If removing the schedules
+  then fails for another reason, a conversation the delete archived is opened again; one already
+  archived with its assistant stays archived. The schedules'
   lock is nested strictly inside the assistants' lifecycle lock: an archive marks its row, then pauses
   schedules under the schedules' lock, and a schedule is made only after reading the row under that
   lock, so it is either refused or paused.

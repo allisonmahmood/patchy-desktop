@@ -273,6 +273,7 @@ const makeWorld = Effect.gen(function* () {
         schedulesSeen.push("remove all");
       }),
     pauseAll: () => Effect.void,
+    refuseWhileWorking: () => Effect.void,
   });
 
   const shared = Layer.mergeAll(

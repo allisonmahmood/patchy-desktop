@@ -293,6 +293,11 @@ export class AssistantSchedules extends Context.Service<
      * Cancel does; a restore leaves them paused.
      */
     readonly pauseAll: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
+    /**
+     * Before a delete touches anything: refused while work any of the assistant's run threads
+     * delegated still acts. It only reads.
+     */
+    readonly refuseWhileWorking: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
     /** For a delete: every schedule of the assistant removed, as `remove` does. */
     readonly removeAll: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
     /**
@@ -1472,18 +1477,27 @@ export const make = Effect.gen(function* () {
     );
 
   /**
-   * Archives a run thread before its schedule is deleted, refused while work it delegated still acts
-   * (the base won't archive over it), so a refused delete has removed nothing.
+   * A schedule's run thread, when a delete has to archive it: refused while work it delegated still
+   * acts. It only reads, so every schedule can be asked before anything of any of them is touched.
    */
-  const archiveForDelete = Effect.fn("AssistantSchedules.archiveForDelete")(function* (
+  const threadToArchive = Effect.fn("AssistantSchedules.threadToArchive")(function* (
     link: LinkRow,
   ) {
     const thread = yield* findThread(link.run_thread_id);
-    if (thread === null || thread.archivedAt !== null) return;
+    if (thread === null || thread.archivedAt !== null) return null;
     const { subagents } = yield* projections
       .getThreadRecords(thread.id, ["subagents"])
       .pipe(Effect.mapError(failed("The run thread could not be read")));
     if (hasWorkingDelegates(subagents)) return yield* refused("busy", STILL_WORKING);
+    return thread;
+  });
+
+  /** Archives a run thread before its schedule is deleted, refused as `threadToArchive` refuses. */
+  const archiveForDelete = Effect.fn("AssistantSchedules.archiveForDelete")(function* (
+    link: LinkRow,
+  ) {
+    const thread = yield* threadToArchive(link);
+    if (thread === null) return;
     yield* orchestrator
       .dispatch({
         type: "thread.archive",
@@ -1743,11 +1757,21 @@ export const make = Effect.gen(function* () {
       }),
     ).pipe(Effect.withSpan("AssistantSchedules.pauseAll"));
 
+  const refuseWhileWorking = (assistantId: string) =>
+    locked(
+      Effect.gen(function* () {
+        const own = (yield* links).filter((link) => link.assistant_id === assistantId);
+        for (const link of own) yield* threadToArchive(link);
+      }),
+    ).pipe(Effect.withSpan("AssistantSchedules.refuseWhileWorking"));
+
   const removeAll = (assistantId: string) =>
     locked(
       Effect.gen(function* () {
         const own = (yield* links).filter((link) => link.assistant_id === assistantId);
-        // Every run thread first: one still working refuses before any schedule is removed.
+        // Every run thread is asked first: one still working refuses before any thread is archived
+        // (which cancels what it has queued) or any schedule removed.
+        for (const link of own) yield* threadToArchive(link);
         for (const link of own) yield* archiveForDelete(link);
         for (const link of own) yield* startDelete(link);
       }),
@@ -2041,6 +2065,7 @@ export const make = Effect.gen(function* () {
     cardReplyContext,
     runThreads,
     pauseAll,
+    refuseWhileWorking,
     removeAll,
     repair,
     started: Deferred.await(started),

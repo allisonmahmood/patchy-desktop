@@ -1167,13 +1167,23 @@ export const make = Effect.gen(function* () {
         if (hasWorkingDelegates(subagents)) {
           return yield* new PatchyAssistantError({ reason: "busy", message: STILL_WORKING });
         }
+        // Its run threads are asked too before anything is touched: archiving cancels what a thread
+        // has queued, which couldn't be put back.
+        yield* withSchedules((service) => service.refuseWhileWorking(id));
         yield* setThreadArchived(row, true);
-        // Its schedules go next, their runs stopped and tasks deleted, so nothing fires for it; one
-        // refused puts its conversation back as it was.
+        // Its schedules go next, their runs stopped and tasks deleted, so nothing fires for it. If
+        // that fails, a conversation this delete archived is opened again; one already archived
+        // with its assistant stays so.
         yield* withSchedules((service) =>
           service
             .removeAll(id)
-            .pipe(Effect.tapError(() => setThreadArchived(row, false).pipe(Effect.ignore))),
+            .pipe(
+              Effect.tapError(() =>
+                row.archived_at === null
+                  ? setThreadArchived(row, false).pipe(Effect.ignore)
+                  : Effect.void,
+              ),
+            ),
         );
         // Rows first: a crash before the folder goes leaves a folder without a row, which the
         // repair leaves alone rather than reviving the assistant.
