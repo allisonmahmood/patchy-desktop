@@ -1261,6 +1261,18 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - Moving a conversation to Plan just as one of its runs starts can leave that one run outside Plan.
 - A deletion made in another window can leave a profile open there showing that assistant's draft
   until it is closed or refreshed.
+- A delete asks whether anything of the assistant still works, then acts: work delegated in the
+  moment between the two can be cancelled by a delete that is then refused, or outlive one that
+  succeeds.
+- A delete looks at the assistant's conversation and its run threads. Work delegated from another
+  chat started in its folder, or from a run thread already archived, isn't looked at.
+- A worker on a linked computer that can't be reached counts as stopped once it is cancelled here,
+  though it may still be running there; one that finished there while unreachable holds a delete
+  until the two computers talk again.
+- A delete that fails after it has started (a schedule's trigger that can't be deleted, say) leaves
+  what it had already removed removed; the start-up repair finishes a schedule's delete.
+- A schedule made in the instant its assistant is being deleted can leave a trigger without an
+  assistant; its run is refused at the start, and the start-up repair removes it.
 - A base override edit landing between the reach applier's read and its write is replaced by the
   mirror; the record still holds at resolution.
 - `tools.list` shows the configured switches; a live session keeps what it started with until its
