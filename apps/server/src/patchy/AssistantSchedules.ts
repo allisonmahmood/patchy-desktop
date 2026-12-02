@@ -72,11 +72,13 @@ import {
   CARD_STATUSES,
   cleanSummary,
   defaultTitle,
+  hasWorkingDelegates,
   missedSince,
   renderCardReplyContext,
   renderRunInstructions,
   renderRunPrompt,
   runMove,
+  STILL_WORKING,
 } from "./AssistantRunRules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { setScheduleBoundThreads } from "./PatchyRecent.ts";
@@ -1469,10 +1471,36 @@ export const make = Effect.gen(function* () {
       Effect.andThen(finishDelete(link)),
     );
 
+  /**
+   * Archives a run thread before its schedule is deleted, refused while work it delegated still acts
+   * (the base won't archive over it), so a refused delete has removed nothing.
+   */
+  const archiveForDelete = Effect.fn("AssistantSchedules.archiveForDelete")(function* (
+    link: LinkRow,
+  ) {
+    const thread = yield* findThread(link.run_thread_id);
+    if (thread === null || thread.archivedAt !== null) return;
+    const { subagents } = yield* projections
+      .getThreadRecords(thread.id, ["subagents"])
+      .pipe(Effect.mapError(failed("The run thread could not be read")));
+    if (hasWorkingDelegates(subagents)) return yield* refused("busy", STILL_WORKING);
+    yield* orchestrator
+      .dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make(`${TASK_COMMAND_PREFIX}archive:${yield* uuid}`),
+        threadId: thread.id,
+      })
+      .pipe(Effect.mapError(failed("The run thread could not be archived")));
+  });
+
   const remove = (id: string) =>
-    locked(Effect.flatMap(requireLink(id), startDelete)).pipe(
-      Effect.withSpan("AssistantSchedules.remove"),
-    );
+    locked(
+      Effect.gen(function* () {
+        const link = yield* requireLink(id);
+        yield* archiveForDelete(link);
+        yield* startDelete(link);
+      }),
+    ).pipe(Effect.withSpan("AssistantSchedules.remove"));
 
   /**
    * Runs a schedule now, all under the lock: refused while a run of it is going, by our record or the
@@ -1718,9 +1746,10 @@ export const make = Effect.gen(function* () {
   const removeAll = (assistantId: string) =>
     locked(
       Effect.gen(function* () {
-        for (const link of yield* links) {
-          if (link.assistant_id === assistantId) yield* startDelete(link);
-        }
+        const own = (yield* links).filter((link) => link.assistant_id === assistantId);
+        // Every run thread first: one still working refuses before any schedule is removed.
+        for (const link of own) yield* archiveForDelete(link);
+        for (const link of own) yield* startDelete(link);
       }),
     ).pipe(Effect.withSpan("AssistantSchedules.removeAll"));
 

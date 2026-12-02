@@ -54,7 +54,7 @@ const daysInMonth = (year: number, month: number) =>
 
 /**
  * Whether `value` names a real instant: a date on the calendar, a time, and an offset a zone can have
- * (at most 14 hours).
+ * (at most 14:00 either way).
  */
 export function isInstant(value: string): boolean {
   const match = INSTANT.exec(value);
@@ -70,8 +70,8 @@ export function isInstant(value: string): boolean {
     part(4) <= 23 &&
     part(5) <= 59 &&
     part(6) <= 59 &&
-    part(7) <= 14 &&
-    part(8) <= 59
+    part(8) <= 59 &&
+    (part(7) < 14 || (part(7) === 14 && part(8) === 0))
   );
 }
 

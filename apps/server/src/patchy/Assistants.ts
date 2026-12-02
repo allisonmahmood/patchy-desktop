@@ -101,6 +101,7 @@ import {
   setIntakeHook,
   setPromptHook,
 } from "./AssistantRegistry.ts";
+import { hasWorkingDelegates, STILL_WORKING } from "./AssistantRunRules.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { listAgentTools } from "./PatchyAgentTools.ts";
@@ -1154,9 +1155,26 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const row = yield* requireRow(id);
         yield* refuseDefault(row, "deleted");
+        // Nothing of it may act on once it is gone: work its conversation delegated refuses the
+        // delete, as work its run threads delegated does (removeAll), before anything is removed.
+        const conversation = row.thread_id === null ? null : ThreadId.make(row.thread_id);
+        const { subagents } =
+          conversation === null
+            ? { subagents: [] }
+            : yield* projections
+                .getThreadRecords(conversation, ["subagents"])
+                .pipe(Effect.mapError(failed("The conversation could not be read")));
+        if (hasWorkingDelegates(subagents)) {
+          return yield* new PatchyAssistantError({ reason: "busy", message: STILL_WORKING });
+        }
         yield* setThreadArchived(row, true);
-        // Its schedules go first, their runs stopped and tasks deleted, so nothing fires for it.
-        yield* withSchedules((service) => service.removeAll(id));
+        // Its schedules go next, their runs stopped and tasks deleted, so nothing fires for it; one
+        // refused puts its conversation back as it was.
+        yield* withSchedules((service) =>
+          service
+            .removeAll(id)
+            .pipe(Effect.tapError(() => setThreadArchived(row, false).pipe(Effect.ignore))),
+        );
         // Rows first: a crash before the folder goes leaves a folder without a row, which the
         // repair leaves alone rather than reviving the assistant.
         yield* sql`DELETE FROM assistants WHERE id = ${id}`.pipe(Effect.mapError(dbFailed));

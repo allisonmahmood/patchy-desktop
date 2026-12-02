@@ -172,6 +172,11 @@ const makeWorld = Effect.gen(function* () {
     startFailed: false,
     reads: false,
   };
+  // Work each thread delegated to a worker of its own, as the base records it.
+  const delegates = new Map<
+    string,
+    Array<{ readonly origin: string; readonly childThreadId: string | null; status: string }>
+  >();
   // The agents the base knows, with the modes each supports.
   const providers: Array<{
     readonly instanceId: ProviderInstanceId;
@@ -267,6 +272,13 @@ const makeWorld = Effect.gen(function* () {
         if (thread === undefined) return yield* Effect.fail("Thread not found.");
         if (command.type === "thread.tool-overrides.set")
           thread.toolOverrides = command.toolOverrides;
+        // As the base does, a thread isn't archived over work it delegated that still acts.
+        if (
+          command.type === "thread.archive" &&
+          (delegates.get(thread.id) ?? []).some((task) => task.status === "running")
+        ) {
+          return yield* Effect.fail("The thread has running delegated tasks.");
+        }
         if (command.type === "thread.archive") thread.archivedAt = "2026-11-30T00:00:00.000Z";
         if (command.type === "thread.unarchive") thread.archivedAt = null;
         // Settings changes are reported as the orchestration reports them.
@@ -327,6 +339,7 @@ const makeWorld = Effect.gen(function* () {
         (filter?.messageIds === undefined || filter.messageIds.includes(message.id)),
     ),
     turnItems: [],
+    subagents: delegates.get(threadId) ?? [],
     runtimeRequests: [...requests.values()].filter((request) => request.threadId === threadId),
   });
 
@@ -367,6 +380,19 @@ const makeWorld = Effect.gen(function* () {
         runs.set(run.id, run);
         thread.activeRunId = run.id;
         yield* publishRun(run, "run.created");
+        // As the base starts the turn it resolves its policy (the run-mode hook); a refusal fails the
+        // run before the agent gets the prompt, as the base does once it gives up on the start.
+        const policy = yield* Effect.result(
+          runThreadRuntimeMode({
+            thread: { id: thread.id, projectId: thread.projectId, runtimeMode: "auto" },
+            modelSelection: { instanceId: thread.modelSelection.instanceId },
+          }),
+        );
+        if (policy._tag === "Failure") {
+          run.status = "failed";
+          thread.activeRunId = null;
+          yield* publishRun(run, "run.updated");
+        }
         yield* Queue.offer(sends, { threadId: input.threadId, runId: run.id });
         return {};
       }),
@@ -515,6 +541,7 @@ const makeWorld = Effect.gen(function* () {
     request,
     refuse,
     providers,
+    delegates,
     launchGate,
     holdRunEvents: () =>
       Effect.sync(() => {
@@ -951,6 +978,48 @@ describe("an assistant's lifecycle", () => {
   );
 });
 
+describe("deleting an assistant", () => {
+  it.effect("is refused while work one of its runs delegated still acts, removing nothing", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        yield* services.assistants.create({ name: "Wren" });
+        const scout = yield* services.assistants.create({ name: "Scout" });
+        const schedule = yield* services.schedules.create({
+          assistantId: scout.id,
+          when: daily(9, 0),
+          instruction: "Check the calendar.",
+        });
+        const runThread = schedule.runThreadId!;
+        // The run handed work to a worker in the background and finished its own turn.
+        const run = yield* world.addRun(runThread, "running", taskIdFor(schedule.id));
+        const worker = { origin: "app_owned", childThreadId: "thread-worker", status: "running" };
+        world.delegates.set(runThread, [worker]);
+        yield* world.moveRun(run, "completed");
+        yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "unreported", "end");
+        const refused = yield* Effect.flip(services.assistants.remove(scout.id));
+        assert.equal(refused.reason, "busy");
+        assert.equal(refused.message, "It is still working. Stop it first, then delete.");
+        // Nothing of it is removed or archived.
+        assert.isDefined((yield* services.assistants.list).find((entry) => entry.id === scout.id));
+        assert.lengthOf((yield* services.schedules.list(scout.id)).schedules, 1);
+        assert.isNull(world.threads.get(runThread)!.archivedAt);
+        assert.isNull(world.threads.get(scout.threadId!)!.archivedAt);
+        // Work its conversation delegated refuses it the same way.
+        worker.status = "completed";
+        world.delegates.set(scout.threadId!, [{ ...worker, status: "running" }]);
+        assert.equal((yield* Effect.flip(services.assistants.remove(scout.id))).reason, "busy");
+        // Once nothing of it acts, it goes.
+        world.delegates.delete(scout.threadId!);
+        yield* services.assistants.remove(scout.id);
+        assert.isUndefined(
+          (yield* services.assistants.list).find((entry) => entry.id === scout.id),
+        );
+        assert.isNotNull(world.threads.get(runThread)!.archivedAt);
+      }),
+    ),
+  );
+});
+
 describe("archiving an assistant", () => {
   it.effect("cancels its run in progress, so nothing of it waits on the person", () =>
     withServer((services, world) =>
@@ -1082,30 +1151,39 @@ describe("a run's permissions", () => {
   it.effect("refuse the start when its assistant can't be read or is archived", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
-        const { scout, schedule, runThread } = yield* scheduled(services);
-        const agent = world.threads.get(scout.threadId!)!.modelSelection.instanceId;
-        world.providers.push({ instanceId: agent });
-        // The assistants can't be read as the turn starts: whether it is archived is unknown.
+        yield* services.assistants.create({ name: "Wren" });
+        const scout = yield* services.assistants.create({ name: "Scout" });
+        const schedule = yield* services.schedules.create({
+          assistantId: scout.id,
+          when: at(START + 60_000),
+          instruction: "Check the calendar.",
+        });
+        const runThread = schedule.runThreadId!;
+        // The assistants can't be read while the base starts the scheduled run's turn, so whether
+        // it is archived is unknown: the start is refused, and the base fails the run.
+        yield* world.holdRunEvents();
         yield* services.sql`ALTER TABLE assistants RENAME TO assistants_away`;
-        const unread = yield* Effect.flip(starting(runThread, "auto", agent));
+        yield* advance(75_000);
+        assert.equal((yield* world.nextSend).threadId, runThread);
         yield* services.sql`ALTER TABLE assistants_away RENAME TO assistants`;
-        assert.equal(unread._tag, "RuntimePolicyResolveError");
-        // The base gives up on that start: the run is recorded as not run, with why, and runs again.
-        const gaveUp = yield* world.addRun(runThread, "running", taskIdFor(schedule.id));
-        yield* world.moveRun(gaveUp, "failed");
+        yield* world.releaseRunEvents;
+        // What the person sees: the run as not run, with why, and Run again works.
         const [recorded] = yield* waitFor(
           runsOf(services, schedule.id),
           (r) => r[0]?.status === "failed",
-          "the start recorded",
+          "the refused start recorded",
         );
         assert.equal(
           recorded?.error,
           "Its assistant couldn't be read, so the run didn't start. Run it again.",
         );
+        const listed = (yield* services.schedules.list(scout.id)).schedules[0]!;
+        assert.equal(listed.lastRun?.id, recorded?.id);
         yield* services.schedules.runNow(schedule.id, { ifLastRun: recorded!.id });
         assert.equal((yield* world.nextSend).threadId, runThread);
         // Archived, its run's turn is refused as it starts, so the prompt never reaches the agent.
         yield* services.assistants.archive(scout.id);
+        const agent = world.threads.get(scout.threadId!)!.modelSelection.instanceId;
         const archived = yield* Effect.flip(starting(runThread, "full-access", agent));
         assert.equal(archived._tag, "RuntimePolicyResolveError");
       }),

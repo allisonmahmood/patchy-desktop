@@ -246,10 +246,11 @@ const makeWorld = Effect.gen(function* () {
     },
     getMessagesById: (_threadId: ThreadId, ids: ReadonlyArray<string>) =>
       Effect.succeed(new Map(ids.filter((id) => known.has(id)).map((id) => [id, { id }] as const))),
-    getThreadRecords: (threadId: ThreadId, _fields: unknown, filter: { runIds?: string[] }) =>
+    getThreadRecords: (threadId: ThreadId, _fields: unknown, filter?: { runIds?: string[] }) =>
       Effect.succeed({
         contextTransfers: transfers.get(threadId) ?? [],
-        runs: (filter.runIds ?? []).flatMap((id, ordinal) => {
+        subagents: [],
+        runs: (filter?.runIds ?? []).flatMap((id, ordinal) => {
           const status = runs.get(id);
           return status === undefined ? [] : [{ id, ordinal, status }];
         }),

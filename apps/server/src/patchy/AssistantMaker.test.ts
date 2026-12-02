@@ -182,6 +182,8 @@ const makeWorld = Effect.gen(function* () {
 
   const projections = {
     findThread: (id: ThreadId) => Effect.succeed(threads.get(id) ?? null),
+    // No thread here delegates work to a worker.
+    getThreadRecords: () => Effect.succeed({ subagents: [] }),
   } as unknown as ProjectionStore.ProjectionStoreV2["Service"];
 
   const settingsService = {

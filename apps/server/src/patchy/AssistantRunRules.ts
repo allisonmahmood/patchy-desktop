@@ -1,16 +1,35 @@
 // Patchy prototype: the rules of an assistant's scheduled runs that need no service: what a run is
 // told, the prompt its trigger sends, how a base run's status maps to how our run went, which
 // occurrences were missed, and what a reply to a card starts with. AssistantSchedules.ts applies them.
-import type {
-  AssistantCard,
-  AssistantRunStatus,
-  AssistantScheduleWhen,
-  OrchestrationV2RunStatus,
+import {
+  type AssistantCard,
+  type AssistantRunStatus,
+  type AssistantScheduleWhen,
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2RunStatus,
+  type OrchestrationV2Subagent,
 } from "@patchy-desktop/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { SKILL_FILE, SKILLS_DIR } from "./AssistantContext.ts";
+
+/** Why a delete is refused while something of the assistant still acts. */
+export const STILL_WORKING = "It is still working. Stop it first, then delete.";
+
+/**
+ * Whether a thread has delegated work still acting, a worker it started that hasn't ended: the base
+ * won't archive a thread over one (`thread.archive`), and a delete waits for it.
+ */
+export const hasWorkingDelegates = (
+  subagents: ReadonlyArray<Pick<OrchestrationV2Subagent, "origin" | "childThreadId" | "status">>,
+) =>
+  subagents.some(
+    (task) =>
+      task.origin === "app_owned" &&
+      task.childThreadId !== null &&
+      isOrchestrationV2WorkActive(task.status),
+  );
 
 /** What a run does: a skill from the assistant's folder, or the person's own instruction. */
 export interface RunJob {
