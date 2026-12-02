@@ -60,12 +60,13 @@ export function failedSchedules(
   schedules: ReadonlyArray<AssistantSchedule>,
 ): ReadonlyArray<AssistantSchedule & { readonly lastRun: AssistantRun }> {
   return schedules
-    .flatMap((schedule) =>
-      schedule.lastRun !== null &&
-      (schedule.lastRun.status === "failed" || schedule.lastRun.status === "timed_out")
-        ? [{ ...schedule, lastRun: schedule.lastRun }]
-        : [],
-    )
+    .flatMap((schedule) => {
+      // Absent (an older server) is unknown: never counted as failed.
+      const last = schedule.lastRun ?? null;
+      return last !== null && (last.status === "failed" || last.status === "timed_out")
+        ? [{ ...schedule, lastRun: last }]
+        : [];
+    })
     .toSorted((a, b) => byFinishedDesc(a.lastRun, b.lastRun));
 }
 
@@ -87,18 +88,17 @@ export function morningRuns(
   };
 }
 
-/** The start of the day `now` is in, in the person's zone. */
+/**
+ * The start of the day `now` is in, in the person's zone, by calendar: midnight, or the first
+ * instant of the day where a clock change skips midnight.
+ */
 export function startOfDay(now: Date): Date {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  return start;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-/** The next local midnight after `now`: when Today's date and This morning turn over. */
+/** When the next calendar day starts after `now`: when Today's date and This morning turn over. */
 export function nextMidnight(now: Date): Date {
-  const next = startOfDay(now);
-  next.setDate(next.getDate() + 1);
-  return next;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 }
 
 /**

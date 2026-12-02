@@ -18,14 +18,16 @@ import {
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, PlayIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { ApprovalText } from "~/components/chat/ApprovalText";
 import { ComposerPendingApprovalActions } from "~/components/chat/ComposerPendingApprovalActions";
+import { TimelinePendingApprovalRow } from "~/components/chat/TimelinePendingApprovalRow";
+import { TimelineRowCtx, type TimelineRowSharedState } from "~/components/chat/timelineRowContext";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
+import { useTheme } from "~/hooks/useTheme";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { cn } from "~/lib/utils";
 import { questionAttachmentDraftId, usePendingUserInputAnswers } from "~/questionAttachments";
@@ -66,15 +68,20 @@ function useToday(): Date {
   const [now, setNow] = useState(() => new Date());
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the clock and the window's focus are outside React
   useEffect(() => {
-    const turn = () => {
+    // Every firing reads the clock again, which re-arms the timer, even on the same day (a clock
+    // set back fires it early). Focus reads it again only when the day has changed.
+    const timer = window.setTimeout(
+      () => setNow(new Date()),
+      nextMidnight(now).getTime() - now.getTime() + 1_000,
+    );
+    const onFocus = () => {
       const fresh = new Date();
       if (startOfDay(fresh).getTime() !== startOfDay(now).getTime()) setNow(fresh);
     };
-    const timer = window.setTimeout(turn, nextMidnight(now).getTime() - now.getTime() + 1_000);
-    window.addEventListener("focus", turn);
+    window.addEventListener("focus", onFocus);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("focus", turn);
+      window.removeEventListener("focus", onFocus);
     };
   }, [now]);
   return now;
@@ -250,14 +257,31 @@ function WaitingApproval(props: {
   const respond = useAtomCommand(threadEnvironment.respondToApproval, { reportFailure: false });
   const openThread = useOpenThread();
   const [responding, setResponding] = useState(false);
+  const { resolvedTheme } = useTheme();
+  // The conversation's own row draws the request (its detail, a push's branch, hook files and
+  // commands, the app asking, the reason, a safety check's note), so Today never shows less than
+  // the conversation. It reads only these from its context; it gets no answer handler, so its own
+  // inline answers stay hidden for the buttons below.
+  const rowContext: Pick<
+    TimelineRowSharedState,
+    | "respondingRequestIds"
+    | "canOperateThread"
+    | "onRespondToApproval"
+    | "resolvedTheme"
+    | "activeThreadEnvironmentId"
+  > = {
+    respondingRequestIds: responding ? [approval.requestId] : [],
+    canOperateThread: canRespond,
+    onRespondToApproval: undefined,
+    resolvedTheme,
+    activeThreadEnvironmentId: shell.environmentId,
+  };
   return (
     <Card>
       <CardHead assistant={props.assistant} title={props.title} at={approval.createdAt} />
-      {approval.appName ? (
-        <p className="text-xs text-muted-foreground">{approval.appName}</p>
-      ) : null}
-      <ApprovalText text={approval.detail || approval.requestKind} />
-      {approval.reason ? <p className="text-muted-foreground">{approval.reason}</p> : null}
+      <TimelineRowCtx value={rowContext as TimelineRowSharedState}>
+        <TimelinePendingApprovalRow approval={approval} />
+      </TimelineRowCtx>
       <div className="flex flex-wrap items-center gap-2">
         {approval.responseCapability === "live" ? (
           <ComposerPendingApprovalActions
@@ -378,7 +402,15 @@ function useRunNow() {
   const schedules = useAllSchedules();
   return async (
     scheduleId: string,
-    seen: { readonly ifLastRun: string } | { readonly ifMissed: string },
+    seen:
+      | { readonly ifLastRun: string }
+      | {
+          readonly ifMissed: {
+            readonly runId: string;
+            readonly count: number;
+            readonly lastAt: string;
+          };
+        },
   ) => {
     if (environmentId === null) return false;
     const result = await run({ environmentId, input: { id: scheduleId, ...seen } });
@@ -552,7 +584,8 @@ function MissedRow(props: {
         disabled={starting}
         onClick={async () => {
           setStarting(true);
-          if (!(await runNow(props.schedule.id, { ifMissed: props.missed.runId }))) {
+          const { runId, count, lastAt } = props.missed;
+          if (!(await runNow(props.schedule.id, { ifMissed: { runId, count, lastAt } }))) {
             setStarting(false);
           }
         }}

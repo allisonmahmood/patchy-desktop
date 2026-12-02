@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  conflictReady,
   FILE_VIEW,
+  type FileEditor,
   fileEditor,
   type FileEditorEvent,
-  saveHash,
   scheduleWhen,
   withRemembered,
 } from "./patchyProfile.logic.ts";
@@ -41,35 +42,84 @@ describe("adding something to remember", () => {
 });
 
 describe("editing an assistant's file", () => {
-  const apply = (events: ReadonlyArray<FileEditorEvent>) => events.reduce(fileEditor, FILE_VIEW);
+  const apply = (events: ReadonlyArray<FileEditorEvent>, from: FileEditor = FILE_VIEW) =>
+    events.reduce(fileEditor, from);
 
-  it("saves a draft against the hash it was read with, and asks when the file moved on", () => {
-    // Opened at h1; the agent rewrites the file to h2 meanwhile; the save still sends h1.
-    const editing = apply([
+  it("keeps what was sent while a save is in flight, and closes only on that save's answer", () => {
+    // Type A, Save, then try to type B before the answer: the draft stays A (the field is read-only).
+    const saving = apply([
       { type: "open", content: "Old", hash: "h1" },
-      { type: "type", draft: "Mine" },
+      { type: "type", draft: "A" },
+      { type: "save" },
+      { type: "type", draft: "AB" },
     ]);
-    expect(saveHash(editing)).toBe("h1");
-    const conflict = fileEditor(editing, { type: "refused" });
-    expect(conflict).toEqual({ mode: "conflict", draft: "Mine", baseHash: "h1" });
-    // A refresh can't rebase it: opening or adding does nothing until the person chooses.
-    expect(fileEditor(conflict, { type: "open", content: "New", hash: "h2" })).toBe(conflict);
-    expect(fileEditor(conflict, { type: "add", hash: "h2" })).toBe(conflict);
-    // Keep mine: saved against the newer text shown (h2); refused again if it moved again.
-    const kept = fileEditor(conflict, { type: "keepMine", theirHash: "h2" });
-    expect(kept).toEqual({ mode: "edit", draft: "Mine", baseHash: "h2" });
-    expect(fileEditor(kept, { type: "refused" }).mode).toBe("conflict");
-    // Take the new one: the draft goes.
-    expect(fileEditor(conflict, { type: "takeTheirs" })).toEqual(FILE_VIEW);
+    expect(saving).toMatchObject({ mode: "saving", draft: "A", baseHash: "h1" });
+    // An answer for another attempt changes nothing; this save's closes the editor.
+    expect(fileEditor(saving, { type: "saved", attempt: saving.attempt - 1 })).toBe(saving);
+    expect(fileEditor(saving, { type: "saved", attempt: saving.attempt }).mode).toBe("view");
   });
 
-  it("never opens an edit while an add is unsettled, nor adds while editing", () => {
+  it("never lets a late answer close an editor opened after it", () => {
+    // Save, refused, the person takes the new text and opens a new draft; the first save's answer
+    // arrives again late: the new draft stays open.
+    const first = apply([
+      { type: "open", content: "Old", hash: "h1" },
+      { type: "type", draft: "Mine" },
+      { type: "save" },
+    ]);
+    const reopened = apply(
+      [
+        { type: "refused", attempt: first.attempt, at: 100 },
+        { type: "takeTheirs" },
+        { type: "open", content: "New", hash: "h2" },
+        { type: "type", draft: "Mine again" },
+      ],
+      first,
+    );
+    expect(fileEditor(reopened, { type: "saved", attempt: first.attempt })).toBe(reopened);
+    expect(fileEditor(reopened, { type: "refused", attempt: first.attempt, at: 200 })).toBe(
+      reopened,
+    );
+  });
+
+  it("asks only once the file was read again, and keeps the draft over the text shown", () => {
+    const conflict = apply([
+      { type: "open", content: "Old", hash: "h1" },
+      { type: "type", draft: "Mine" },
+      { type: "save" },
+      { type: "refused", attempt: 1, at: 100 },
+    ]);
+    expect(conflict).toMatchObject({ mode: "conflict", draft: "Mine", baseHash: "h1" });
+    // The read on screen is from before the refusal: the choice waits for the refreshed one.
+    expect(conflictReady(conflict, 90)).toBe(false);
+    expect(conflictReady(conflict, 120)).toBe(true);
+    // Nothing else opens or adds until the person chooses.
+    expect(fileEditor(conflict, { type: "open", content: "New", hash: "h2" })).toBe(conflict);
+    expect(fileEditor(conflict, { type: "add", hash: "h2" })).toBe(conflict);
+    const kept = fileEditor(conflict, { type: "keepMine", theirHash: "h2" });
+    expect(kept).toMatchObject({ mode: "saving", draft: "Mine", baseHash: "h2" });
+    expect(fileEditor(kept, { type: "refused", attempt: kept.attempt, at: 300 }).mode).toBe(
+      "conflict",
+    );
+    expect(fileEditor(conflict, { type: "takeTheirs" }).mode).toBe("view");
+  });
+
+  it("never opens an edit while an add is in flight, and an old add's answer is ignored", () => {
     const adding = apply([{ type: "add", hash: "h1" }]);
-    expect(saveHash(adding)).toBe("h1");
+    expect(adding).toMatchObject({ mode: "adding", baseHash: "h1" });
     expect(fileEditor(adding, { type: "open", content: "Old", hash: "h1" })).toBe(adding);
-    expect(fileEditor(adding, { type: "added" })).toEqual(FILE_VIEW);
-    // A refused add shows the newer file; the line stays typed to add again on purpose.
-    expect(fileEditor(adding, { type: "refused" })).toEqual(FILE_VIEW);
+    // The first add lands; a second is asked; the first's answer arrives again late.
+    const second = apply(
+      [
+        { type: "saved", attempt: adding.attempt },
+        { type: "add", hash: "h2" },
+      ],
+      adding,
+    );
+    expect(fileEditor(second, { type: "refused", attempt: adding.attempt, at: 1 })).toBe(second);
+    expect(fileEditor(second, { type: "refused", attempt: second.attempt, at: 1 }).mode).toBe(
+      "view",
+    );
     const editing = apply([{ type: "open", content: "Old", hash: "h1" }]);
     expect(fileEditor(editing, { type: "add", hash: "h1" })).toBe(editing);
   });

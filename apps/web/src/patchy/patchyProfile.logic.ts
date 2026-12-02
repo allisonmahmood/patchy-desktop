@@ -78,56 +78,85 @@ export function withRemembered(memory: string, line: string): string {
 }
 
 /**
- * Editing IDENTITY.md or MEMORY.md: a draft saves against the hash it was read with, so a file that
- * moved on refuses it; the person then sees the newer text and keeps theirs or takes the new one,
- * never a silent rebase. An add saves against the hash shown, and never overlaps an edit.
+ * Editing its instructions or memory: a draft saves against the hash it was read with, and while a
+ * save or an add is in flight its field is read-only; each response is applied only to the attempt
+ * that sent it. A save refused because the file moved on asks: keep the draft or take the new text.
  */
-export type FileEditor =
+export type FileEditor = { readonly attempt: number } & (
   | { readonly mode: "view" }
   | { readonly mode: "edit"; readonly draft: string; readonly baseHash: string }
-  | { readonly mode: "conflict"; readonly draft: string; readonly baseHash: string }
-  | { readonly mode: "adding"; readonly baseHash: string };
+  | { readonly mode: "saving"; readonly draft: string; readonly baseHash: string }
+  | {
+      readonly mode: "conflict";
+      readonly draft: string;
+      readonly baseHash: string;
+      /** When the refusal came back: the choice waits for a read of the file made after it. */
+      readonly refusedAt: number;
+    }
+  | { readonly mode: "adding"; readonly baseHash: string }
+);
 
 export type FileEditorEvent =
   | { readonly type: "open"; readonly content: string; readonly hash: string }
   | { readonly type: "type"; readonly draft: string }
-  | { readonly type: "refused" }
-  | { readonly type: "saved" }
+  | { readonly type: "save" }
   | { readonly type: "keepMine"; readonly theirHash: string }
-  | { readonly type: "takeTheirs" }
-  | { readonly type: "cancel" }
   | { readonly type: "add"; readonly hash: string }
-  | { readonly type: "added" };
+  | { readonly type: "saved"; readonly attempt: number }
+  | { readonly type: "refused"; readonly attempt: number; readonly at: number }
+  | { readonly type: "failed"; readonly attempt: number }
+  | { readonly type: "takeTheirs" }
+  | { readonly type: "cancel" };
 
-export const FILE_VIEW: FileEditor = { mode: "view" };
+export const FILE_VIEW: FileEditor = { mode: "view", attempt: 0 };
 
 export function fileEditor(state: FileEditor, event: FileEditorEvent): FileEditor {
+  const { attempt } = state;
   switch (event.type) {
     case "open":
       return state.mode === "view"
-        ? { mode: "edit", draft: event.content, baseHash: event.hash }
+        ? { mode: "edit", attempt, draft: event.content, baseHash: event.hash }
         : state;
     case "type":
+      // Only a draft that isn't being saved changes: what is in flight is what was sent.
       return state.mode === "edit" || state.mode === "conflict"
         ? { ...state, draft: event.draft }
         : state;
-    case "refused":
-      // An add that was refused leaves nothing to keep: the newer file is shown, the line stays typed.
-      return state.mode === "edit" ? { ...state, mode: "conflict" } : FILE_VIEW;
+    case "save":
+      return state.mode === "edit"
+        ? { mode: "saving", attempt: attempt + 1, draft: state.draft, baseHash: state.baseHash }
+        : state;
     case "keepMine":
-      // Saved next against the newer text the person was shown, never a hash fetched later.
+      // Saved against the newer text the person was shown, never a hash fetched later.
       return state.mode === "conflict"
-        ? { mode: "edit", draft: state.draft, baseHash: event.theirHash }
+        ? { mode: "saving", attempt: attempt + 1, draft: state.draft, baseHash: event.theirHash }
         : state;
     case "add":
-      return state.mode === "view" ? { mode: "adding", baseHash: event.hash } : state;
+      return state.mode === "view"
+        ? { mode: "adding", attempt: attempt + 1, baseHash: event.hash }
+        : state;
     case "saved":
+      return event.attempt === attempt && (state.mode === "saving" || state.mode === "adding")
+        ? { mode: "view", attempt }
+        : state;
+    case "refused":
+      if (event.attempt !== attempt) return state;
+      if (state.mode === "saving") {
+        return { ...state, mode: "conflict", refusedAt: event.at };
+      }
+      // A refused add shows the newer file; the line stays typed, to add again on purpose.
+      return state.mode === "adding" ? { mode: "view", attempt } : state;
+    case "failed":
+      if (event.attempt !== attempt) return state;
+      if (state.mode === "saving") return { ...state, mode: "edit" };
+      return state.mode === "adding" ? { mode: "view", attempt } : state;
     case "takeTheirs":
+      return state.mode === "conflict" ? { mode: "view", attempt } : state;
     case "cancel":
-    case "added":
-      return FILE_VIEW;
+      return state.mode === "edit" ? { mode: "view", attempt } : state;
   }
 }
 
-/** The hash a save sends: the draft's own, or the add's; none while nothing is being saved. */
-export const saveHash = (state: FileEditor) => (state.mode === "view" ? null : state.baseHash);
+/** Whether the conflict's choice can be shown: the file has been read again since the refusal. */
+export const conflictReady = (state: FileEditor, readAt: number) =>
+  state.mode === "conflict" && readAt >= state.refusedAt;

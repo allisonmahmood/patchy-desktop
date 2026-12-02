@@ -281,8 +281,8 @@ export function WelcomePage({
     void projectImport.runImport(selected);
   };
 
-  // Patchy: once an agent is ready, first open outside developer mode is naming the assistant.
-  if (!patchyDeveloperMode && agentReady) return <PatchyFirstOpen onDone={() => finish()} />;
+  // Patchy: on the primary computer, once its agent is ready, first open is naming the assistant.
+  if (!patchyDeveloperMode && isPrimary && agentReady) return <PatchyFirstOpen onDone={finish} />;
   return (
     <SidebarInset
       {...workspaceAreaProps("home", 1, gt("Welcome"))}

@@ -1,10 +1,13 @@
 // Patchy prototype: outside developer mode, an assistant's conversation is headed by the assistant:
-// its sticker and name, which open its profile. Rendered by ChatHeader.tsx in place of the base's
-// breadcrumb, with the same room kept on the right for the panel controls.
+// its sticker and name, which open its profile, and the base's guest sharing indicator with its
+// Stop sharing while a share is on. Rendered by ChatHeader.tsx in place of its breadcrumb row.
+import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { Assistant } from "@patchy-desktop/contracts";
 
+import { GuestShareIndicator } from "~/components/chat/GuestShareControls";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { useOpenProfile } from "./openAssistant";
 import { useConversationAssistant } from "./patchyAssistants";
@@ -17,6 +20,9 @@ export function PatchyAssistantHeader(props: {
   readonly rightPanelOpen: boolean;
 }) {
   const openProfile = useOpenProfile();
+  // An assistant's conversation is always on this app's own server.
+  const environmentId = usePrimaryEnvironmentId();
+  const { threadId } = props.assistant;
   return (
     <div
       className={cn(
@@ -44,6 +50,10 @@ export function PatchyAssistantHeader(props: {
           {props.assistant.name}
         </span>
       </SharedTooltipTrigger>
+      <span className="flex-1" />
+      {environmentId !== null && threadId !== null ? (
+        <GuestShareIndicator threadRef={scopeThreadRef(environmentId, threadId)} />
+      ) : null}
     </div>
   );
 }

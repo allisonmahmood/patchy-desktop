@@ -56,6 +56,7 @@ import {
 } from "./patchyAssistants";
 import { AssistantMark, PatchyGlyph } from "./PatchyMark";
 import {
+  conflictReady,
   FILE_VIEW,
   fileEditor,
   runResult,
@@ -210,6 +211,8 @@ function Head(props: {
   const { assistant, environmentId } = props;
   const rename = useAtomCommand(updateAssistant, { reportFailure: false });
   const [draft, setDraft] = useState<string | null>(null);
+  // Escape restores the name: the blur that follows must not save what was typed.
+  const restoring = useRef(false);
   const shell = useThreadShell(
     assistant.threadId === null ? null : scopeThreadRef(environmentId, assistant.threadId),
   );
@@ -252,10 +255,18 @@ function Head(props: {
           value={draft ?? assistant.name}
           maxLength={60}
           onChange={(event) => setDraft(event.currentTarget.value)}
-          onBlur={() => void commit()}
+          onBlur={() => {
+            if (restoring.current) {
+              restoring.current = false;
+              setDraft(null);
+              return;
+            }
+            void commit();
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur();
             if (event.key === "Escape") {
+              restoring.current = true;
               setDraft(null);
               event.currentTarget.blur();
             }
@@ -268,9 +279,22 @@ function Head(props: {
   );
 }
 
+/** How the page names each file to the person, who needn't know its name. */
+const FILE_WORDS: Record<
+  AssistantFileName,
+  { readonly noun: string; readonly nowSays: string; readonly notSaved: string }
+> = {
+  "IDENTITY.md": {
+    noun: "Its instructions",
+    nowSays: "They now say:",
+    notSaved: "Its instructions weren't saved",
+  },
+  "MEMORY.md": { noun: "Its memory", nowSays: "It now says:", notSaved: "Its memory wasn't saved" },
+};
+
 /**
- * IDENTITY.md or MEMORY.md, shown and edited whole (the rules in `fileEditor`): a draft saves against
- * the hash it was read with; refused because the file moved on, it shows the newer text and asks.
+ * Its instructions (IDENTITY.md) or memory (MEMORY.md), shown and edited whole, as `fileEditor`
+ * rules: a save or an add in flight keeps its field read-only, and only its own answer lands.
  */
 function AssistantFile(props: {
   readonly assistant: Assistant;
@@ -280,6 +304,7 @@ function AssistantFile(props: {
   readonly remember?: boolean;
 }) {
   const { assistant, environmentId, file } = props;
+  const words = FILE_WORDS[file];
   const query = useEnvironmentQuery(
     assistantFileQuery({ environmentId, input: { id: assistant.id, file } }),
   );
@@ -287,43 +312,51 @@ function AssistantFile(props: {
   const [editor, dispatch] = useReducer(fileEditor, FILE_VIEW);
   const [line, setLine] = useState("");
   const loaded = query.data;
-  /** Saves `content` against `expectedHash`; says whether it was refused because the file moved on. */
-  const save = async (content: string, expectedHash: string) => {
+  /**
+   * Sends `content` against `expectedHash` as attempt `attempt`, and hands its answer to that attempt
+   * only; the file is read again either way.
+   */
+  const send = async (attempt: number, content: string, expectedHash: string) => {
     const result = await write({
       environmentId,
       input: { id: assistant.id, file, content, expectedHash },
     });
     query.refresh();
-    if (result._tag === "Success") return "saved" as const;
+    if (result._tag === "Success") {
+      dispatch({ type: "saved", attempt });
+      return "saved" as const;
+    }
     const failure = squashAtomCommandFailure(result);
-    if (isStale(failure)) return "stale" as const;
+    if (isStale(failure)) {
+      dispatch({ type: "refused", attempt, at: Date.now() });
+      return "stale" as const;
+    }
+    dispatch({ type: "failed", attempt });
     toastManager.add({
       type: "error",
-      title: `${file} wasn't saved`,
+      title: words.notSaved,
       ...(failure instanceof Error ? { description: failure.message } : {}),
     });
     return "failed" as const;
   };
-  const saveDraft = async (draft: string, expectedHash: string) => {
-    const outcome = await save(draft, expectedHash);
-    if (outcome === "saved") dispatch({ type: "saved" });
-    else if (outcome === "stale") dispatch({ type: "refused" });
-  };
 
-  if (editor.mode === "edit" || editor.mode === "conflict") {
+  if (editor.mode === "edit" || editor.mode === "saving" || editor.mode === "conflict") {
     const conflict = editor.mode === "conflict";
+    const ready = conflictReady(editor, query.dataUpdatedAt) && loaded !== null;
     return (
       <div className="flex flex-col gap-2">
         {conflict ? (
           <>
             <p className="text-sm text-foreground">
-              {file} changed while you were editing. It now says:
+              {words.noun} changed while you were editing.{ready ? ` ${words.nowSays}` : ""}
             </p>
-            <FileView
-              content={loaded?.content ?? ""}
-              assistant={assistant}
-              environmentId={environmentId}
-            />
+            {ready ? (
+              <FileView
+                content={loaded.content}
+                assistant={assistant}
+                environmentId={environmentId}
+              />
+            ) : null}
             <p className="text-sm text-foreground">Your version:</p>
           </>
         ) : null}
@@ -331,6 +364,7 @@ function AssistantFile(props: {
           aria-label={props.label}
           value={editor.draft}
           rows={8}
+          readOnly={editor.mode === "saving"}
           onChange={(event) => dispatch({ type: "type", draft: event.currentTarget.value })}
         />
         <div className="flex gap-2">
@@ -338,26 +372,44 @@ function AssistantFile(props: {
             <>
               <Button
                 size="sm"
-                disabled={loaded === null}
+                disabled={!ready}
                 onClick={() => {
-                  if (loaded === null) return;
+                  if (!ready) return;
                   // Kept over the newer text just shown: saved against that text's hash.
                   dispatch({ type: "keepMine", theirHash: loaded.hash });
-                  void saveDraft(editor.draft, loaded.hash);
+                  void send(editor.attempt + 1, editor.draft, loaded.hash);
                 }}
               >
                 Keep mine
               </Button>
-              <Button size="sm" variant="outline" onClick={() => dispatch({ type: "takeTheirs" })}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!ready}
+                onClick={() => dispatch({ type: "takeTheirs" })}
+              >
                 Take the new one
               </Button>
             </>
           ) : (
             <>
-              <Button size="sm" onClick={() => void saveDraft(editor.draft, editor.baseHash)}>
+              <Button
+                size="sm"
+                disabled={editor.mode === "saving"}
+                onClick={() => {
+                  if (editor.mode !== "edit") return;
+                  dispatch({ type: "save" });
+                  void send(editor.attempt + 1, editor.draft, editor.baseHash);
+                }}
+              >
                 Save
               </Button>
-              <Button size="sm" variant="outline" onClick={() => dispatch({ type: "cancel" })}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={editor.mode === "saving"}
+                onClick={() => dispatch({ type: "cancel" })}
+              >
                 Cancel
               </Button>
             </>
@@ -367,6 +419,7 @@ function AssistantFile(props: {
     );
   }
   const content = loaded?.content ?? "";
+  const adding = editor.mode === "adding";
   return (
     <>
       {loaded === null ? null : content.trim() === "" ? (
@@ -397,20 +450,24 @@ function AssistantFile(props: {
             if (!line.trim() || loaded === null || editor.mode !== "view") return;
             // Added to the text shown, against its hash: a file that moved on refuses it.
             dispatch({ type: "add", hash: loaded.hash });
-            const outcome = await save(withRemembered(content, line), loaded.hash);
-            dispatch({ type: outcome === "saved" ? "added" : "refused" });
+            const outcome = await send(
+              editor.attempt + 1,
+              withRemembered(content, line),
+              loaded.hash,
+            );
             if (outcome === "saved") setLine("");
             if (outcome === "stale") {
               toastManager.add({
                 type: "warning",
-                title: `${file} changed, so the line wasn't added`,
-                description: "It shows the newer text now. Add it again if it still belongs.",
+                title: `${words.noun} changed, so the line wasn't added`,
+                description: "It shows the newer version now. Add it again if it still belongs.",
               });
             }
           }}
         >
           <Input
             value={line}
+            readOnly={adding}
             placeholder="Add something to remember"
             aria-label="Add something to remember"
             onChange={(event) => setLine(event.currentTarget.value)}
@@ -484,7 +541,7 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
   );
   const set = useAtomCommand(setAssistantReach, { reportFailure: false });
   const company = usePatchyStatus()?.company ?? null;
-  // A run in progress keeps the tools its session started with; a change reaches it next run.
+  // Every run in progress (the server lists them all): a change may not reach one until it ends.
   const going =
     useEnvironmentQuery(
       assistantRunsQuery({ environmentId, input: { assistantId: assistant.id, active: true } }),
@@ -554,7 +611,7 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
       ) : null}
       {going.map((run) => (
         <p key={run.id} className="text-xs text-muted-foreground">
-          {run.scheduleTitle} is running: a change applies to it from its next run.
+          {run.scheduleTitle} is running and may keep its current access until it ends.
         </p>
       ))}
       {reach?.readOnlyCovers === "patchy-tools" && patchy && patchy.level !== "all" ? (

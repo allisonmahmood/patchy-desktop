@@ -285,9 +285,9 @@ included; with developer mode on, only Patchy addresses do.
 project-import sections, and has a Patchy row ("<person> at <company>", "Signed in" once the app has
 signed its profile in). Only when that could not happen by itself does the row offer Sign in, which
 opens the sign-in address in an embedded Patchy view on the shared profile. The machine-name line
-("Setting up <host>") shows only in developer mode. Outside developer mode, once an agent is ready the
-welcome page is Patchy's own card instead (`PatchyFirstOpen.tsx`, below); before that it is the base
-page above, where an agent is set up. Outside developer mode the patch folders listed from the
+("Setting up <host>") shows only in developer mode. Outside developer mode, on the primary computer
+once its own agent is ready, the welcome page is Patchy's own card instead (`PatchyFirstOpen.tsx`,
+below); before that, and for a linked computer, it is the base page above, where an agent is set up. Outside developer mode the patch folders listed from the
 projects folder don't count as signs the home was used before; only conversations do.
 
 ## Today and the assistant screens
@@ -316,9 +316,11 @@ Outside developer mode only; developer mode keeps every base screen as it is.
     and a question behind a sign-in still does. Only threads whose shells say a request is open (a
     flag, or a waiting run) have their details read. One request per thread, as its conversation
     shows them, keyed by the request so a replaced one gets a fresh card; named by its assistant (its
-    conversation or a run thread) or the chat's title. An approval shows which app asks, when the
-    request names one, and is answered with the base's own approval buttons (Approve the primary
-    one); a single question picked from its options, while the agent waits on it, takes one click,
+    conversation or a run thread) or the chat's title. An approval is drawn by the conversation's
+    own row (`TimelinePendingApprovalRow`: its detail, a push's branch, hook files and commands, the
+    app asking, the reason, a safety check's note on Full access), given only the context it reads
+    and no answer handler, so Today never shows less than the conversation; it is answered with the
+    base's approval buttons below it (Approve the primary one). A single question picked from its options, while the agent waits on it, takes one click,
     unless the conversation holds a started answer (picks, text or attachments) to it, then only
     Open. Both are checked for the person's right to answer. Every item has Open, on the computer
     the thread lives on. Then each schedule whose newest run (`lastRun`) failed or timed out, of an
@@ -332,28 +334,35 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   - _Tools_: tier 2 tools as tiles, each opening full-window as from the sidebar.
 
   Run again and Run now carry what the card showed (the failed run, or the missed record), and the
-  server refuses either once that is no longer the schedule's state. The date and This morning's
-  cutoff turn over at the next local midnight (one timer) and when the window regains focus on a new
-  day. Schedules and runs are asked again when a thread starts or stops working or waiting, and every
+  server refuses either once that is no longer the schedule's state, in our history or the base's
+  (the missed record must match exactly: the same record, count and last occurrence). The date and
+  This morning's cutoff turn over at the start of the next calendar day (one timer, re-armed after
+  every firing, so a clock set back still turns it; a night whose midnight a clock change skips turns
+  at its first instant) and when the window regains focus on a new day. Schedules and runs are asked again when a thread starts or stops working or waiting, and every
   30 s.
 
 - **An assistant's conversation** is the base's chat view. Its header (`PatchyAssistantHeader.tsx`,
-  in `ChatHeader.tsx`) is the assistant's sticker and name, which open its profile.
+  in `ChatHeader.tsx`) is the assistant's sticker and name, which open its profile, and the base's
+  guest sharing indicator with its Stop sharing while a share is on.
 - **Profile** (`PatchyAssistantProfile.tsx`, `/patchy?assistant=<id>`, the route's own file): a page
-  with an index (hidden on a narrow window). The name, editable. What it does: `IDENTITY.md`,
-  rendered, and its skills under Knows how to. What it remembers: `MEMORY.md`, and Add appends one
-  line as a list item. Edit and Add follow `fileEditor` (`patchyProfile.logic.ts`, with tests): a
-  draft saves against the hash it was read with for its whole life; refused because the file moved
-  on, the page shows the newer text above the draft, and the person keeps theirs (saved against the
-  text just shown, refused again if it moved again) or takes the new one. An add saves against the
-  text shown, and a refused one keeps the line typed; an edit and an add never overlap. What it can
+  with an index (hidden on a narrow window). The name, editable; Escape puts the old one back. What
+  it does: `IDENTITY.md`, rendered, and its skills under Knows how to. What it remembers:
+  `MEMORY.md`, and Add appends one line as a list item. The page calls them its instructions and its
+  memory, never by file name. Edit and Add follow `fileEditor` (`patchyProfile.logic.ts`, with
+  tests): a draft saves against the hash it was read with for its whole life; while a save or an add
+  is in flight its field is read-only, and each answer lands only on the attempt that sent it.
+  Refused because the file moved on, the page says so, and once the file has been read again it
+  shows the newer text above the draft and the person keeps theirs (saved against the text just
+  shown, refused again if it moved again) or takes the new one. A refused add keeps the line typed;
+  an edit and an add never overlap. What it can
   reach: Patchy's level (Off, Read only, Everything), each other server Patchy adds with a switch,
   the base's own permissions picker for its conversation, "Applies on next turn." while the record
-  waits, a line for each of its runs in progress (it keeps the tools it started with; a change
-  reaches it from its next run), the patchy-command line where read-only can't cover the shell, and
+  waits, a line for each of its runs in progress, every one ("… is running and may keep its current
+  access until it ends": a run reaching Patchy natively keeps that server until its session ends,
+  while the apps door checks reach on each call), the patchy-command line where read-only can't cover the shell, and
   "Your own agent settings and connections still apply." A permissions change reaches the
-  assistant's idle run threads at once and a busy one when its run ends (`syncRunThread`), so each
-  run starts in its conversation's mode. When it runs: its schedules and last ten runs, read only.
+  assistant's idle run threads at once and a busy one when its run ends (`syncRunThread`); a run
+  dispatched before that lands still starts no broader than its conversation (below, Schedules). When it runs: its schedules and last ten runs, read only.
   For any assistant but the default: Archive or Restore, and Delete after a confirmation. A profile
   link to an assistant that is gone says so, with Back to Today.
 
@@ -644,6 +653,11 @@ for missed ones; the profile lists schedules and last runs read only; nothing ma
   want to know today (never the assistant's own files). Threads launched from a run thread follow its
   reach. The record isn't mirrored onto run threads' overrides: each run starts a fresh session,
   which resolves it.
+- **A run starts no broader than its conversation.** Where the base resolves each turn's policy
+  (`RuntimePolicy.ts`, before the agent gets the prompt), a run thread's mode is laid against its
+  assistant's conversation's mode at that moment (`runThreadRuntimeMode`): narrower wins, so a run
+  dispatched before a narrowed conversation reached its run thread starts in the conversation's mode.
+  An archived assistant's run, or one whose conversation can't be read, starts Supervised.
 - **Only schedules start turns there.** Outside Developer mode the sidebar and the command palette
   leave run threads out (`apps/web/src/patchy/patchyRunThreads.ts`, from `patchy.listRunThreads`,
   asked again whenever a thread is added); a card opens one. A message a person sends to a run thread
@@ -703,7 +717,8 @@ for missed ones; the profile lists schedules and last runs read only; nothing ma
   machine's time zone changes, the next occurrence fires at the old zone's instant; later ones are
   right.
 - **Archive** pauses an assistant's schedules (row and task) and cancels its runs in progress as
-  Cancel does, so nothing of it keeps waiting on the person; **restore** leaves them paused; resume
+  Cancel does, so nothing of it keeps waiting on the person; a run the scheduler dispatches after
+  the archive (having read the task before it) is cancelled the same way where it is first recorded; **restore** leaves them paused; resume
   and run now are refused while it is archived. **Delete** stops its runs, deletes its tasks,
   archives its run threads and removes the rows, before the assistant's own rows go. The schedules'
   lock is nested strictly inside the assistants' lifecycle lock: an archive marks its row, then pauses
@@ -722,16 +737,19 @@ The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssi
 - `patchy.listAssistantSchedules {assistantId?}` (without one, every assistant's): `{schedules,
   timeZone}`, each with `id`, `title`, `when`, `skill`, `instruction`, `timeoutMinutes`, `enabled`,
   `state` (`scheduled`, `paused`, `done`), `nextRunAt`, `runThreadId`, `missed`, `lastRun` (its
-  newest run, going or ended, never a missed record; null before it first runs) and `problem`;
+  newest run, going or ended, never a missed record; null before it first runs; absent from older
+  servers, read as unknown) and `problem`; every schedule's newest run and missed record come from
+  two queries, however many schedules there are;
 - `patchy.createAssistantSchedule {assistantId, when, skill or instruction, title?, timeoutMinutes?,
   enabled?}`, `patchy.updateAssistantSchedule {id, ...}`, `patchy.pauseAssistantSchedule`,
   `patchy.resumeAssistantSchedule`, `patchy.deleteAssistantSchedule`, `patchy.runAssistantScheduleNow
-  {id, ifLastRun?, ifMissed?}` (refused, `invalid`, once the schedule's newest run is no longer
-  `ifLastRun` or its open missed record no longer `ifMissed`; a paused schedule still runs by hand);
+  {id, ifLastRun?, ifMissed?: {runId, count, lastAt}}` (refused, `invalid`, once the schedule's
+  newest run, in our history or the base's, is no longer `ifLastRun`, or its open missed record is
+  no longer exactly `ifMissed`; a paused schedule still runs by hand);
 - `patchy.listAssistantRuns {assistantId?, scheduleId?, active?, since?, limit?}`: `{runs, missed}`,
   newest first, the last ten by default, each run with its `baseRunId` and `timeLimitMinutes`;
-  `active` keeps runs still going; `since` (an ISO time) keeps every run that started or ended then
-  or later, not cut to ten; `patchy.cancelAssistantRun {id}` (answers `stopping` until
+  `active` keeps every run still going; `since` (an instant, compared as an instant whatever its
+  offset) keeps every run that started or ended then or later; neither is cut to ten; `patchy.cancelAssistantRun {id}` (answers `stopping` until
   the run has stopped);
 - `patchy.listAssistantCards {assistantId, includeAcknowledged?}` (each with its `baseRunId`),
   `patchy.acknowledgeAssistantCard {id}`, `patchy.getAssistantCardReplyContext {id}`: `{text}`;
@@ -1046,8 +1064,10 @@ Today and the assistant screens
 - `apps/web/src/components/Sidebar.tsx` Today and the assistants above Recent; Recent without
   assistants' conversations (`useRecentThreads`, the run-thread hook changed); no empty-list line
 - `apps/web/src/components/chat/ChatHeader.tsx` an assistant's conversation gets its own header
-- `apps/web/src/components/onboarding/WelcomePage.tsx` once an agent is ready, first open is
-  `PatchyFirstOpen`
+- `apps/web/src/components/onboarding/WelcomePage.tsx` on the primary computer, once its agent is
+  ready, first open is `PatchyFirstOpen`
+- `apps/server/src/orchestration-v2/RuntimePolicy.ts` a run thread's mode goes through
+  `runThreadRuntimeMode`, never broader than its conversation
 - `apps/web/src/routes/_chat.patchy.tsx` (the one file of ours outside `patchy/`, counted by the
   guard as a new file) also takes `?assistant=<id>`, the profile page
 

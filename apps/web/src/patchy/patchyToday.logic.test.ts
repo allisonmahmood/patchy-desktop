@@ -117,6 +117,23 @@ describe("what waits on the person", () => {
 });
 
 describe("the day turning", () => {
+  it("is the next calendar midnight across a night whose midnight a clock change skips", () => {
+    const zone = process.env.TZ;
+    // Havana skips 00:00 to 01:00 on 8 March 2026.
+    process.env.TZ = "America/Havana";
+    try {
+      const gapDay = new Date(2026, 2, 8, 10, 0);
+      expect(nextMidnight(gapDay).toString()).toContain("Mon Mar 09 2026 00:00:00");
+      // The night of the gap: the day starts at its first instant, 01:00.
+      const eve = new Date(2026, 2, 7, 23, 0);
+      expect(nextMidnight(eve).toString()).toContain("Sun Mar 08 2026 01:00:00");
+      expect(startOfDay(gapDay).getTime()).toBe(nextMidnight(eve).getTime());
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it("is the next local midnight, a millisecond after the day's last", () => {
     const late = new Date(2026, 11, 2, 23, 59, 59, 999);
     const midnight = nextMidnight(late);
