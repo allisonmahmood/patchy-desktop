@@ -104,6 +104,7 @@ import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { CodexSetupSection } from "../settings/CodexSetupSection";
 import { PatchyWelcomeSection } from "~/patchy/PatchyWelcomeSection";
+import { PatchyFirstOpen } from "~/patchy/PatchyFirstOpen";
 import { useDeveloperMode } from "~/patchy/patchyState";
 import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
@@ -280,6 +281,8 @@ export function WelcomePage({
     void projectImport.runImport(selected);
   };
 
+  // Patchy: once an agent is ready, first open outside developer mode is naming the assistant.
+  if (!patchyDeveloperMode && agentReady) return <PatchyFirstOpen onDone={() => finish()} />;
   return (
     <SidebarInset
       {...workspaceAreaProps("home", 1, gt("Welcome"))}

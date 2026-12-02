@@ -1,7 +1,7 @@
 // Patchy prototype: outside developer mode, schedules' run threads (where an assistant's scheduled
 // runs happen) stay out of the sidebar and the command palette; a card opens one. The list comes
 // from the primary environment's server (patchy.listRunThreads), asked again when its threads change.
-// Hooks: Sidebar.tsx, CommandPalette.tsx.
+// Hooks: Sidebar.tsx (through useRecentThreads), CommandPalette.tsx.
 import { createEnvironmentRpcQueryAtomFamily } from "@patchy-desktop/client-runtime/state/runtime";
 import { WS_METHODS } from "@patchy-desktop/contracts";
 import { Atom } from "effect/reactivity";
@@ -23,6 +23,16 @@ const runThreadsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntim
       (get) => get(environmentThreadShells.environmentThreadRefsAtom(environmentId)).length,
     ),
 });
+
+/** Every run thread with its assistant and schedule, whatever the mode (Today names who asks). */
+export function useRunThreadList() {
+  const environmentId = usePrimaryEnvironmentId();
+  return (
+    useEnvironmentQuery(
+      environmentId === null ? null : runThreadsQuery({ environmentId, input: {} }),
+    ).data?.threads ?? []
+  );
+}
 
 /** `<environment>:<thread>` of every run thread to leave out; none in developer mode. */
 function useHiddenRunThreadKeys(): ReadonlySet<string> {

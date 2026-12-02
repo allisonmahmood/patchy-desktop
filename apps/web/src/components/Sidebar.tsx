@@ -267,7 +267,8 @@ import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { PatchySidebarTools } from "~/patchy/PatchySidebarTools";
 import { useDeveloperMode } from "~/patchy/patchyState";
-import { useWithoutRunThreads } from "~/patchy/patchyRunThreads";
+import { useRecentThreads } from "~/patchy/patchyAssistants";
+import { PatchySidebarAssistants } from "~/patchy/PatchySidebarAssistants";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -1165,7 +1166,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ),
         );
-  const threads = useWithoutRunThreads(useQuietThreadShells()); // Patchy: no run threads
+  const threads = useRecentThreads(useQuietThreadShells()); // Patchy: no run threads or assistants
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3416,6 +3417,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        {/* Patchy: Today and the assistants above Recent, the plain list below. */}
+        {patchyDeveloperMode || isSearchingThreads ? null : <PatchySidebarAssistants />}
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
@@ -3495,6 +3498,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {!isSearchingThreads &&
+          patchyDeveloperMode && // Patchy: an empty Recent says nothing
           !hasProjectFolders &&
           visibleDraftSessionCount === 0 &&
           pinnedThreads.length +

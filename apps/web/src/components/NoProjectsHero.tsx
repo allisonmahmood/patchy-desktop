@@ -11,7 +11,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 import { useDeveloperMode } from "~/patchy/patchyState";
-import { PatchyStartChat } from "~/patchy/startPatchyChat";
+import { PatchyToday } from "~/patchy/PatchyToday";
 
 export function NoProjectsHero() {
   const gt = useGT();
@@ -19,9 +19,9 @@ export function NoProjectsHero() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
   const scratchTargetEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
-  // Patchy: outside developer mode there are no projects to add; open a chat straight away.
+  // Patchy: outside developer mode there are no projects to add; home is Today.
   const patchyDeveloperMode = useDeveloperMode();
-  if (!patchyDeveloperMode) return <PatchyStartChat />;
+  if (!patchyDeveloperMode) return <PatchyToday />;
 
   return (
     <SidebarInset

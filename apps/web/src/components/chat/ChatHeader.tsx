@@ -5,6 +5,7 @@ import {
   type ThreadId,
 } from "@patchy-desktop/contracts";
 import { isPatchProjectRoot, useDeveloperMode, usePatchyStatus } from "~/patchy/patchyState";
+import { PatchyAssistantHeader, useConversationAssistant } from "~/patchy/PatchyAssistantHeader";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
@@ -88,9 +89,10 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const gt = useGT();
   // Patchy: outside developer mode the breadcrumb is the conversation's title, after its patch's
-  // name when it belongs to one.
+  // name when it belongs to one; an assistant's conversation gets the assistant's own header.
   const patchyDeveloperMode = useDeveloperMode();
   const patchyProjectsFolder = usePatchyStatus()?.projectsFolder ?? null;
+  const patchyAssistant = useConversationAssistant(patchyDeveloperMode ? null : activeThreadId);
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -255,6 +257,9 @@ export const ChatHeader = memo(function ChatHeader({
       setRenaming(null);
     }
   };
+  // Patchy: an assistant's conversation is headed by the assistant, which opens its profile.
+  if (patchyAssistant)
+    return <PatchyAssistantHeader assistant={patchyAssistant} rightPanelOpen={rightPanelOpen} />;
   return (
     <div
       ref={breadcrumbContainerRef}

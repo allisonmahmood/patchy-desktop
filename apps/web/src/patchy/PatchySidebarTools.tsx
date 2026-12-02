@@ -23,7 +23,7 @@ import { useOpenPatchyPage } from "./openPatchyPage";
 import { PatchMark } from "./PatchyMark";
 import { notePatchyList, usePatchyPatches, usePatchySeen, usePatchyStatus } from "./patchyState";
 
-function SectionLabel(props: {
+export function SectionLabel(props: {
   readonly children: React.ReactNode;
   readonly action?: React.ReactNode;
 }) {

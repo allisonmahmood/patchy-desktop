@@ -25,9 +25,10 @@ pnpm patchy:desktop                                     # the Electron app (pnpm
 
 Five things to try:
 
-1. On the welcome page, Start. The Patchy row already says who you are, signed in.
-2. Ask "How are sales doing?". The agent reads Brightline's patches as Jordan and opens one beside
-   the chat.
+1. On the first open, name your assistant and Open Today. Your agent and Patchy already say signed
+   in. The app opens on Today.
+2. Open your assistant from the sidebar (or New chat) and ask "How are sales doing?". The agent
+   reads Brightline's patches as Jordan and opens one beside the chat.
 3. Open a tool from the sidebar, or press Ctrl/Cmd+K and type its name: it fills the window.
    Its header switches it to beside the chat and back; Ctrl/Cmd+Enter opens it beside the chat.
 4. Click New patch (beside New chat), name it and describe the tool you want. When the preview
@@ -222,10 +223,11 @@ be reached", "turned this app's sign-in down"), never the error's own text.
 
 **The shell.** A Developer mode switch (Settings › General › Patchy, off by default). Off:
 
-- New chat, and the home screen, start a no-project conversation straight away; no project picker,
+- home is Today (below); New chat starts a no-project conversation straight away; no project picker,
   no branch toolbar;
-- the sidebar lists conversations plainly: no Working shelf, and settled ones left out but the
-  open one (Recent tidies itself, below);
+- the sidebar opens with a Today row and the assistants, then Recent: conversations listed plainly,
+  without assistants' conversations or run threads, no Working shelf, and settled ones left out but
+  the open one (Recent tidies itself, below);
 - hidden: thread details card and its toggles, terminal toggle and drawers, sidebar Pull requests
   and Issues, the project scope picker, project/machine/branch/PR details on sidebar rows (rows are
   one line), the project crumb, and the Diffs, Projects, Source control and Worktrees settings;
@@ -283,10 +285,55 @@ included; with developer mode on, only Patchy addresses do.
 project-import sections, and has a Patchy row ("<person> at <company>", "Signed in" once the app has
 signed its profile in). Only when that could not happen by itself does the row offer Sign in, which
 opens the sign-in address in an embedded Patchy view on the shared profile. The machine-name line
-("Setting up <host>") shows only in developer mode. The auto-started new chat waits until first-run
-setup is done, so the welcome page opens on a fresh home. Outside developer mode the patch folders
-listed from the projects folder don't count as signs the home was used before; only conversations
-do.
+("Setting up <host>") shows only in developer mode. Outside developer mode, once an agent is ready the
+welcome page is Patchy's own card instead (`PatchyFirstOpen.tsx`, below); before that it is the base
+page above, where an agent is set up. Outside developer mode the patch folders listed from the
+projects folder don't count as signs the home was used before; only conversations do.
+
+## Today and the assistant screens
+
+Outside developer mode only; developer mode keeps every base screen as it is.
+
+- **First open** (`PatchyFirstOpen.tsx`): one card, three steps: the agents that are ready ("Signed
+  in"), Patchy ("<person> at <company>", "Signed in to Patchy"; while the app's own sign-in hasn't
+  finished, the base welcome's Patchy row with its Sign in), and naming the assistant (a sticker that
+  takes the initial, four suggestions). Open Today makes it the default assistant with
+  `createAssistant` and finishes setup. A home that finished setup without one (before these
+  screens, or through the base page's Start without an agent) gets the same card as its Today; its
+  agent step then offers Settings.
+- **Sidebar** (`PatchySidebarAssistants.tsx`, in `Sidebar.tsx`): Today with a count of what waits;
+  Assistants, each opening its one conversation, no status tags, archived ones folded under Archived
+  with Restore; Recent, the base's list without assistants' conversations or run threads
+  (`useRecentThreads`); Tools as before.
+- **Today** (`PatchyToday.tsx`, home at `/`, through `NoProjectsHero.tsx`): the date, then
+  - _Needs you_ (`patchyNeedsYou.ts`; the rules in `patchyToday.logic.ts`): every thread holding an
+    approval or a question (an assistant's conversation, one of its run threads, a Recent chat), one
+    request per thread as its conversation shows them, named by its assistant or the chat's title;
+    and every schedule whose newest run failed or timed out. An approval is answered in place with
+    the base's own approval actions; a single question picked from its options, while the agent
+    waits on it, takes one click; every item has Open. A failed run offers Run again (Run now on its
+    schedule). Empty: "Nothing waits on you." The sidebar's count is the same list.
+  - _This morning_: runs that ended today. A report worth reading (`attention`) or a run that ended
+    without reporting (`unreported`) is a card with View run (its run thread); quiet runs fold into
+    "N runs had nothing to say", which opens to who, which and when; each schedule's missed
+    occurrences ("Spend check: Missed Mon 30 and Tue 1.", never why) offer Run now. Left out when
+    empty.
+  - _Tools_: tier 2 tools as tiles, each opening full-window as from the sidebar.
+
+  Runs are asked again when a thread starts or stops working or waiting, and every 30 s.
+
+- **An assistant's conversation** is the base's chat view. Its header (`PatchyAssistantHeader.tsx`,
+  in `ChatHeader.tsx`) is the assistant's sticker and name, which open its profile.
+- **Profile** (`PatchyAssistantProfile.tsx`, `/patchy?assistant=<id>`, the route's own file): a page
+  with an index (hidden on a narrow window). The name, editable. What it does: `IDENTITY.md`,
+  rendered; Edit saves it whole and is refused (the file reloads) when it changed since it was read;
+  its skills under Knows how to. What it remembers: `MEMORY.md` the same, and Add appends one line as
+  a list item (`patchyProfile.logic.ts`). What it can reach: Patchy's level (Off, Read only,
+  Everything), each other server Patchy adds with a switch, the base's own permissions picker for its
+  conversation, "Applies on next turn." while the record waits, the patchy-command line where
+  read-only can't cover the shell, and "Your own agent settings and connections still apply." When it
+  runs: its schedules and last ten runs, read only. For any assistant but the default: Archive or
+  Restore, and Delete after a confirmation.
 
 ## Recent tidies itself
 
@@ -325,8 +372,8 @@ New chats and new assistants start in the base's `auto` mode, where the base sta
 access. Patchy sets the base's `defaultRuntimeMode` to `auto` once on each home, at start-up, and
 marks it in `assistants.sqlite` like Recent's window (`PatchyHomeDefaults.ts`), so a person's later
 choice holds, and a home whose default already differed keeps it. The base's own default and its
-tests are untouched. A conversation keeps the mode it was made with until the composer's picker
-changes it. An agent without Auto runs in what the base's own rule gives it
+tests are untouched. A conversation keeps the mode it was made with until the composer's picker,
+or the profile's, changes it. An agent without Auto runs in what the base's own rule gives it
 (`providerRuntimeMode`: Supervised):
 
 - Auto as the agent's own: Claude (its auto permission mode; when the person's Claude settings or
@@ -340,7 +387,7 @@ changes it. An agent without Auto runs in what the base's own rule gives it
 ## Assistants
 
 An assistant is one continuous conversation with its own files (`apps/server/src/patchy/Assistants.ts`).
-It has no screens yet; a client drives it over the calls below.
+Its screens are below (Today and the assistant screens); the calls follow.
 
 - **Made by naming it** (1 to 60 characters on one line), or by asking the default one (below). The
   first one made is the default:
@@ -553,7 +600,8 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 A schedule is a time trigger on an assistant (`apps/server/src/patchy/AssistantSchedules.ts`): a time
 of day on chosen days (`fixed_time`), or once. It runs one of the assistant's skills, or a short
 instruction the person wrote. Nothing else comes through our calls: no webhook or interval schedules
-(the base's own automations keep them, in Developer mode). It has no screens yet.
+(the base's own automations keep them, in Developer mode). Today shows its runs and offers Run now
+for missed ones; the profile lists schedules and last runs read only; nothing makes or edits one yet.
 
 - **Three parts.** A row in `assistant_schedule_links`; a base scheduled task that fires it, in
   `fresh_session` mode, its id derived from the row's (`patchy-schedule:<id>`) and recorded before it
@@ -869,7 +917,8 @@ Shell (stage 3)
 - `apps/web/src/components/chat/ChatHeader.tsx` project crumb
 - `apps/web/src/components/chat/ChatComposer.tsx` placeholder
 - `apps/web/src/components/chat/DraftHeroHeadline.tsx` no project picker
-- `apps/web/src/components/NoProjectsHero.tsx` starts a chat instead
+- `apps/web/src/components/NoProjectsHero.tsx` home outside developer mode (Today since the Today
+  screens, below)
 - `apps/web/src/components/settings/SettingsSidebarNav.tsx` code settings pages
 - `apps/web/src/components/preview/PreviewView.tsx`, `PreviewChromeRow.tsx` reduced Patchy header
 - `apps/web/src/components/preview/agentOpenedPreviews.ts` agent-opened Patchy pages beside the chat
@@ -961,6 +1010,16 @@ Recent and fresh starts (stage 1C)
 - `apps/server/src/server.ts` provides `RecentReads` (`patchy/PatchyRecentReads.ts`) to the settling
   worker
 
+Today and the assistant screens
+
+- `apps/web/src/components/NoProjectsHero.tsx` home is Today, where it started a chat
+- `apps/web/src/routes/_chat.index.tsx` its comment says so
+- `apps/web/src/components/Sidebar.tsx` Today and the assistants above Recent; Recent without
+  assistants' conversations (`useRecentThreads`, the run-thread hook changed); no empty-list line
+- `apps/web/src/components/chat/ChatHeader.tsx` an assistant's conversation gets its own header
+- `apps/web/src/components/onboarding/WelcomePage.tsx` once an agent is ready, first open is
+  `PatchyFirstOpen`
+
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
@@ -1015,7 +1074,24 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - Fonts stay the base app's (Inter); only the default light theme is restyled; dark mode is the base app's.
 - The stretch "Publish" button for local dev previews is not built; publishing is asked of the
   agent.
-- Assistants and their schedules have no screens yet; the calls above are the whole surface.
+- The screens leave out what the mock shows but the app can't do or know yet: a live line of what a
+  working assistant is doing, Reply on a report and run cards in a conversation (#1644), the "+" for
+  a new assistant, the app's own card for a proposed assistant and `@` mentions (#1645), fresh-start
+  dividers (#1646), Run now beside each skill (no call runs a skill by itself), a switch per tool
+  under Patchy (reach is per connection), Forget beside each memory (Edit covers it), status tags
+  and the phone tab bar. A narrow window gets the base's own collapsed sidebar.
+- Making and editing schedules has no screen yet; the profile lists them read only.
+- Today's approvals use the base's inline approval actions (Decline, Approve, More), not the mock's
+  Allow and Not now. A question Today can't answer in one click opens its conversation.
+- A thread with several requests shows on Today one at a time, as its conversation does. Child
+  threads that wait (a worker's approval) are listed under their own title.
+- This morning means since midnight; a report from yesterday is only in the profile's last runs.
+  Failed runs wait until the schedule runs again, whatever their age; there is no dismiss.
+- Runs are listed 50 at a time across assistants; a failure older than that drops off Today.
+- The composer's placeholder in an assistant's conversation is still "Ask, or describe a tool to
+  build", not "Ask <name>".
+- Copy in the new screens is plain English, like the rest of the layer: the base's i18n and
+  design-token lint rules aren't followed there.
 - The apps door: an agent client that lists the app's own server in a deferred mode (an ACP agent
   with deferred tools, Antigravity's proxy) finds the door's tools through its `tool_search`, not
   listed up front; Antigravity cuts a result near 10 KB, below the door's 40 KB bound. Claude's

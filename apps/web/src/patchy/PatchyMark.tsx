@@ -1,5 +1,6 @@
-// Patchy's glyph (a green patch with an offset shadow), the "Patchy" wordmark used in the shell, and
-// the small tinted square that marks each patch in the sidebar and the command palette.
+// Patchy's glyph (a green patch with an offset shadow), the "Patchy" wordmark used in the shell, the
+// small tinted square that marks each patch, and the round sticker with an initial that marks each
+// assistant, so the two never mix.
 import { cn } from "~/lib/utils";
 
 export function PatchyGlyph(props: { readonly className?: string | undefined }) {
@@ -56,18 +57,43 @@ export function PatchyWordmark(props: { readonly className?: string | undefined 
 
 const MARK_TINTS = ["#ffd76e", "#cdeebb", "#cfe4ff", "#f6d3e4"] as const;
 
-function markTint(name: string): string {
+function markTint(name: string, tints: ReadonlyArray<string> = MARK_TINTS): string {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return MARK_TINTS[hash % MARK_TINTS.length]!;
+  return tints[hash % tints.length]!;
 }
 
-export function PatchMark(props: { readonly name: string }) {
+export function PatchMark(props: { readonly name: string; readonly size?: number }) {
+  const size = props.size ?? 16;
   return (
     <span
       aria-hidden="true"
-      className="size-4 shrink-0 rounded-[4px] border-[1.5px] border-foreground"
-      style={{ background: markTint(props.name) }}
+      className="shrink-0 rounded-[4px] border-[1.5px] border-foreground"
+      style={{ width: size, height: size, background: markTint(props.name) }}
     />
+  );
+}
+
+/** An assistant's sticker: its initial on a tint; the default assistant's is yellow. */
+export function AssistantMark(props: {
+  readonly name: string;
+  readonly id: string;
+  readonly isDefault: boolean;
+  readonly size?: number;
+}) {
+  const size = props.size ?? 20;
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-grid shrink-0 place-items-center rounded-full border-[1.5px] border-foreground font-extrabold text-foreground"
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.round(size * 0.46),
+        background: props.isDefault ? MARK_TINTS[0] : markTint(props.id, MARK_TINTS.slice(1)),
+      }}
+    >
+      {props.name.trim().charAt(0).toUpperCase() || "?"}
+    </span>
   );
 }

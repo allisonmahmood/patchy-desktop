@@ -40,10 +40,13 @@ export function useOpenPatchyPage(): (
     if (patch) notePatchyOpened(patch.id);
     const here = router.state.location;
     const cameFrom = usePatchyCameFrom.getState();
+    // `/patchy` is also an assistant's profile; only a page there is the full-window view.
+    const inFullView =
+      here.pathname === "/patchy" && (here.search as { url?: string }).url !== undefined;
     // In the full-window view the conversation is the one the person came from.
-    const threadRef = here.pathname === "/patchy" ? cameFrom.threadRef : routeThreadRef;
+    const threadRef = inFullView ? cameFrom.threadRef : routeThreadRef;
     if (threadRef === null || options?.besideChat !== true) {
-      if (here.pathname !== "/patchy") {
+      if (!inFullView) {
         usePatchyCameFrom.setState({ href: here.href, threadRef: routeThreadRef });
       }
       void navigate({ to: "/patchy", search: { url } });

@@ -46,8 +46,8 @@ function IndexDraftLanding() {
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
 
-  // Patchy: outside developer mode home is a new no-project chat (NoProjectsHero starts it), never
-  // a draft in a patch's project.
+  // Patchy: outside developer mode home is Today (NoProjectsHero shows it), never a draft in a
+  // patch's project.
   const developerMode = useDeveloperMode();
   const mostRecentProject = !developerMode
     ? null
