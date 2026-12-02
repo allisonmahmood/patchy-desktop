@@ -6,6 +6,7 @@ import {
   AssistantName,
   type AssistantReachLevel,
   AssistantScheduleWhen,
+  isInstant,
   type ModelSelection,
   PATCHY_MCP_SERVER_NAME,
   type ProviderInteractionMode,
@@ -184,27 +185,6 @@ const isOnTheMinute = (iso: string) => {
   return parts !== null && (parts[6] === undefined || parts[6] === "00") && parts[7] === undefined;
 };
 
-/** Whether an ISO time names a real moment: a month that exists, a day in it, an hour before 24. */
-const isRealTime = (iso: string) => {
-  const parts = ISO_PARTS.exec(iso);
-  if (parts === null) return false;
-  const [year, month, day, hour, minute, second, , offsetHours, offsetMinutes] = parts
-    .slice(1)
-    .map((part) => (part === undefined ? 0 : Number(part)));
-  const leap = year! % 4 === 0 && (year! % 100 !== 0 || year! % 400 === 0);
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month! - 1];
-  return (
-    days !== undefined &&
-    day! >= 1 &&
-    day! <= days &&
-    hour! <= 23 &&
-    minute! <= 59 &&
-    second! <= 59 &&
-    offsetHours! <= 14 &&
-    offsetMinutes! <= 59
-  );
-};
-
 const deepFreeze = <A>(value: A): A => {
   if (typeof value === "object" && value !== null) {
     for (const inner of Object.values(value)) deepFreeze(inner);
@@ -236,14 +216,14 @@ const normalizeSchedule = (
   if (
     Option.isSome(decoded) &&
     decoded.value.type === "once" &&
-    isRealTime(decoded.value.runAt) &&
+    isInstant(decoded.value.runAt) &&
     !isOnTheMinute(decoded.value.runAt)
   ) {
     return { refused: `${which} is to the minute: leave out its seconds.` };
   }
   if (
     Option.isNone(decoded) ||
-    (decoded.value.type === "once" && !isRealTime(decoded.value.runAt))
+    (decoded.value.type === "once" && !isInstant(decoded.value.runAt))
   ) {
     return {
       refused:

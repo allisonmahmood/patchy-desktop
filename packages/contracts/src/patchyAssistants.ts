@@ -114,11 +114,17 @@ export const AssistantFile = Schema.Struct({
 });
 export type AssistantFile = typeof AssistantFile.Type;
 
-/** Refused with `stale_file` unless the file still has `expectedHash`, so an agent's edit isn't lost. */
+/** The most an assistant's instructions or memory may hold to be read or saved here, in UTF-8 bytes. */
+export const ASSISTANT_FILE_MAX_BYTES = 256 * 1024;
+
+/**
+ * Refused with `stale_file` unless the file still has `expectedHash`, so an agent's edit isn't lost,
+ * and with `invalid` past ASSISTANT_FILE_MAX_BYTES.
+ */
 export const WriteAssistantFileInput = Schema.Struct({
   id: AssistantId,
   file: AssistantFileName,
-  content: Schema.String.check(Schema.isMaxLength(256 * 1024)),
+  content: Schema.String,
   expectedHash: Schema.String,
 });
 export type WriteAssistantFileInput = typeof WriteAssistantFileInput.Type;

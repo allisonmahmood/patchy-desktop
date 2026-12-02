@@ -52,7 +52,10 @@ const daysInMonth = (year: number, month: number) =>
       ? 30
       : 31;
 
-/** Whether `value` names a real instant: a date on the calendar, a time and an offset in range. */
+/**
+ * Whether `value` names a real instant: a date on the calendar, a time, and an offset a zone can have
+ * (at most 14 hours).
+ */
 export function isInstant(value: string): boolean {
   const match = INSTANT.exec(value);
   if (match === null) return false;
@@ -67,7 +70,7 @@ export function isInstant(value: string): boolean {
     part(4) <= 23 &&
     part(5) <= 59 &&
     part(6) <= 59 &&
-    part(7) <= 23 &&
+    part(7) <= 14 &&
     part(8) <= 59
   );
 }
@@ -79,14 +82,23 @@ const Instant = TrimmedNonEmptyString.check(
   ),
 );
 
-/** An ISO date and time with an offset, in the future when saved. */
+/**
+ * An ISO date and time with an offset, in the future when saved. As stored and listed it is read back
+ * as written, so a time saved before the calendar check (29 February of a common year) still reads.
+ */
 export const AssistantScheduleOnce = Schema.Struct({
   type: Schema.Literal("once"),
-  runAt: Instant,
+  runAt: TrimmedNonEmptyString.check(Schema.isPattern(INSTANT)),
 });
 
 export const AssistantScheduleWhen = Schema.Union([AssistantScheduleDaily, AssistantScheduleOnce]);
 export type AssistantScheduleWhen = typeof AssistantScheduleWhen.Type;
+
+/** When a create or an update sets: a once schedule's time must be a real instant. */
+const AssistantScheduleWhenInput = Schema.Union([
+  AssistantScheduleDaily,
+  Schema.Struct({ type: Schema.Literal("once"), runAt: Instant }),
+]);
 
 /**
  * How long a run may take from its start, waiting on an approval or a question included, before it
@@ -215,14 +227,16 @@ export type ListAssistantSchedulesInput = typeof ListAssistantSchedulesInput.Typ
 export const RunAssistantScheduleNowInput = Schema.Struct({
   id: AssistantScheduleId,
   ifLastRun: Schema.optionalKey(AssistantRunId),
-  ifMissed: Schema.optionalKey(AssistantMissedRuns),
+  ifMissed: Schema.optionalKey(
+    Schema.Struct({ ...AssistantMissedRuns.fields, firstAt: Instant, lastAt: Instant }),
+  ),
 });
 export type RunAssistantScheduleNowInput = typeof RunAssistantScheduleNowInput.Type;
 
 /** Exactly one of `skill` and `instruction`. The title defaults to the skill's name or the instruction. */
 export const CreateAssistantScheduleInput = Schema.Struct({
   assistantId: AssistantId,
-  when: AssistantScheduleWhen,
+  when: AssistantScheduleWhenInput,
   title: Schema.optionalKey(Title),
   skill: Schema.optionalKey(SkillSlug),
   instruction: Schema.optionalKey(Instruction),
@@ -235,7 +249,7 @@ export type CreateAssistantScheduleInput = typeof CreateAssistantScheduleInput.T
 /** Fields left out keep their value; a skill replaces the instruction and the other way round. */
 export const UpdateAssistantScheduleInput = Schema.Struct({
   id: AssistantScheduleId,
-  when: Schema.optionalKey(AssistantScheduleWhen),
+  when: Schema.optionalKey(AssistantScheduleWhenInput),
   title: Schema.optionalKey(Title),
   skill: Schema.optionalKey(SkillSlug),
   instruction: Schema.optionalKey(Instruction),

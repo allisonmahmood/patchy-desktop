@@ -3,6 +3,7 @@
 // is the app's own record, enforced where tools resolve (AssistantRegistry.ts) and mirrored onto the
 // thread; its schedules (AssistantSchedules.ts) pause when it is archived and go when it is deleted.
 import {
+  ASSISTANT_FILE_MAX_BYTES,
   type AgentToolsList,
   type Assistant,
   type AssistantFile,
@@ -119,8 +120,6 @@ import { setAutoModeOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
 
 export { ASSISTANTS_DIR };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** What the editor may read or write; the files the agent keeps are far smaller. */
-const EDITABLE_MAX_BYTES = 256 * 1024;
 /**
  * Agents whose sessions keep the standing instructions they started with (Claude Code pins a
  * session's system prompt); the others resend changed instructions themselves. Pi gets none yet.
@@ -520,7 +519,7 @@ export const make = Effect.gen(function* () {
       .digest(Digest.sha256, new TextEncoder().encode(content))
       .pipe(Effect.map(Hex.encode), Effect.orDie);
 
-  /** A whole file for the editor: a plain file inside the folder, at most EDITABLE_MAX_BYTES. */
+  /** A whole file for the editor: a plain file inside the folder, at most ASSISTANT_FILE_MAX_BYTES. */
   const readEditable = (target: string, file: AssistantFileName) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -532,10 +531,10 @@ export const make = Effect.gen(function* () {
           ),
         );
         const handle = yield* fs.open(target, { flag: "r" });
-        if (size > EDITABLE_MAX_BYTES) {
+        if (size > ASSISTANT_FILE_MAX_BYTES) {
           return yield* new PatchyAssistantError({
             reason: "failed",
-            message: `${words.noun} ${words.is} larger than ${EDITABLE_MAX_BYTES / 1024} KB, too large to edit here.`,
+            message: `${words.noun} ${words.is} larger than ${ASSISTANT_FILE_MAX_BYTES / 1024} KB, too large to edit here.`,
           });
         }
         const bytes = yield* handle.readAlloc(size);
@@ -1195,13 +1194,21 @@ export const make = Effect.gen(function* () {
   const writeFile: Assistants["Service"]["writeFile"] = Effect.fn("Assistants.writeFile")(
     function* (input) {
       yield* requireRow(input.id);
+      const words = FILE_WORDS[input.file];
+      // The same limit as reading, in bytes, so nothing is saved that the editor can't open again.
+      if (new TextEncoder().encode(input.content).byteLength > ASSISTANT_FILE_MAX_BYTES) {
+        return yield* new PatchyAssistantError({
+          reason: "invalid",
+          message: `${words.noun} would be larger than ${ASSISTANT_FILE_MAX_BYTES / 1024} KB, too large to save here.`,
+        });
+      }
       const target = yield* editableFile(input.id, input.file);
       const staleUnless = Effect.gen(function* () {
         const currentHash = yield* hashOf(yield* readEditable(target, input.file));
         if (currentHash !== input.expectedHash) {
           return yield* new PatchyAssistantError({
             reason: "stale_file",
-            message: `${FILE_WORDS[input.file].noun} changed in the meantime, perhaps by the assistant itself. Look at the newer version before saving.`,
+            message: `${words.noun} changed in the meantime, perhaps by the assistant itself. Look at the newer version before saving.`,
             currentHash,
           });
         }
@@ -1221,9 +1228,7 @@ export const make = Effect.gen(function* () {
           return { content: input.content, hash: yield* hashOf(input.content) };
         }).pipe(
           Effect.catchTags({
-            PlatformError: failedPlainly(
-              `${FILE_WORDS[input.file].noun} couldn't be written to disk.`,
-            ),
+            PlatformError: failedPlainly(`${words.noun} couldn't be written to disk.`),
           }),
         ),
       );

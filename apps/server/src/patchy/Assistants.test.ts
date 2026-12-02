@@ -1144,6 +1144,26 @@ describe("files", () => {
     ),
   );
 
+  it.effect("refuse a save larger than they are read back, counted in bytes", () =>
+    withAssistants((assistants) =>
+      Effect.gen(function* () {
+        const { id, folder } = yield* assistants.create({ name: "Wren" });
+        const seen = yield* assistants.readFile(id, "MEMORY.md");
+        // Fewer characters than the limit, but three bytes each.
+        const content = "€".repeat(100 * 1024);
+        const refused = yield* Effect.flip(
+          assistants.writeFile({ id, file: "MEMORY.md", content, expectedHash: seen.hash }),
+        );
+        assert.equal(refused.reason, "invalid");
+        assert.equal(
+          refused.message,
+          "Its memory would be larger than 256 KB, too large to save here.",
+        );
+        assert.equal(read(NodePath.join(folder, "MEMORY.md")), seen.content);
+      }),
+    ),
+  );
+
   it.effect("are read only when they are plain files, never opening anything else", () =>
     withAssistants((assistants) =>
       Effect.gen(function* () {

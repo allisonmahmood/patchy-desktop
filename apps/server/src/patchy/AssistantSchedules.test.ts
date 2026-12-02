@@ -175,7 +175,7 @@ const makeWorld = Effect.gen(function* () {
   // The agents the base knows, with the modes each supports.
   const providers: Array<{
     readonly instanceId: ProviderInstanceId;
-    readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode>;
+    readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   }> = [];
   // While held, run events wait here until `releaseRunEvents`, as a slow follower would see them.
   const heldRunEvents: { held: boolean; events: Array<OrchestrationV2DomainEvent> } = {
@@ -1009,44 +1009,105 @@ describe("archiving an assistant", () => {
 });
 
 describe("a run's permissions", () => {
+  // What the base's runtime policy asks as a turn starts on a thread, on `agent`.
+  const starting = (id: string, runtimeMode: RuntimeMode, agent: string) =>
+    runThreadRuntimeMode({
+      thread: { id, projectId: "project-patchy", runtimeMode },
+      modelSelection: { instanceId: agent },
+    });
+  const scheduled = (services: Services) =>
+    Effect.gen(function* () {
+      yield* services.assistants.create({ name: "Wren" });
+      const scout = yield* services.assistants.create({ name: "Scout" });
+      const schedule = yield* services.schedules.create({
+        assistantId: scout.id,
+        when: daily(9, 0),
+        instruction: "Check the calendar.",
+      });
+      return { scout, schedule, runThread: schedule.runThreadId! };
+    });
+
   it.effect("start no broader than its conversation, before its run thread catches up", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
-        yield* services.assistants.create({ name: "Wren" });
-        const scout = yield* services.assistants.create({ name: "Scout" });
-        const schedule = yield* services.schedules.create({
-          assistantId: scout.id,
-          when: daily(9, 0),
-          instruction: "Check the calendar.",
-        });
-        // What the base's runtime policy asks as a turn starts on a thread.
-        const starting = (id: string, runtimeMode: RuntimeMode) =>
-          runThreadRuntimeMode({
-            thread: { id, projectId: "project-patchy", runtimeMode },
-            modelSelection: { instanceId: "claudeAgent" },
-          });
-        const runThread = schedule.runThreadId!;
+        const { scout, runThread } = yield* scheduled(services);
+        const conversation = world.threads.get(scout.threadId!)!;
+        const agent = conversation.modelSelection.instanceId;
+        // An agent that lists no modes runs every mode, as the base reads it.
+        world.providers.push({ instanceId: agent });
         // The conversation narrows; no event tells the run thread, as in the gap before its sync.
-        world.threads.get(scout.threadId!)!.runtimeMode = "approval-required";
-        assert.equal(yield* starting(runThread, "full-access"), "approval-required");
+        conversation.runtimeMode = "approval-required";
+        assert.equal(yield* starting(runThread, "full-access", agent), "approval-required");
         // A run thread already narrower than its conversation keeps its own mode.
-        world.threads.get(scout.threadId!)!.runtimeMode = "full-access";
-        assert.equal(yield* starting(runThread, "auto"), "auto");
-        // Its conversation's agent has no Auto: the conversation is in fact Supervised, and so is
-        // the run, though both threads say Auto.
+        conversation.runtimeMode = "full-access";
+        assert.equal(yield* starting(runThread, "auto", agent), "auto");
+        // Its agent has no Auto: the conversation is in fact Supervised, and so is the run, though
+        // both threads say Auto.
+        conversation.runtimeMode = "auto";
+        world.providers[0] = {
+          instanceId: agent,
+          supportedRuntimeModes: ["approval-required", "full-access"],
+        };
+        assert.equal(yield* starting(runThread, "auto", agent), "approval-required");
+        // Any other thread keeps its own mode.
+        assert.equal(yield* starting(scout.threadId!, "full-access", agent), "full-access");
+      }),
+    ),
+  );
+
+  it.effect("start Supervised on another agent than the conversation's, or one not known", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { scout, runThread } = yield* scheduled(services);
         const conversation = world.threads.get(scout.threadId!)!;
         conversation.runtimeMode = "auto";
-        world.providers.push({
-          instanceId: conversation.modelSelection.instanceId,
-          supportedRuntimeModes: ["approval-required", "full-access"],
-        });
-        assert.equal(yield* starting(runThread, "auto"), "approval-required");
-        // Any other thread keeps its own mode.
-        assert.equal(yield* starting(scout.threadId!, "full-access"), "full-access");
+        const agent = conversation.modelSelection.instanceId;
+        const other = ProviderInstanceId.make("claudeAgent");
+        const modes: ReadonlyArray<RuntimeMode> = ["approval-required", "auto", "full-access"];
+        world.providers.push(
+          { instanceId: agent, supportedRuntimeModes: modes },
+          { instanceId: other, supportedRuntimeModes: modes },
+        );
+        // The conversation moved to another agent and the run thread hasn't followed: both say Auto,
+        // and both agents list Auto, but it means something else on each.
+        assert.equal(yield* starting(runThread, "auto", other), "approval-required");
+        assert.equal(yield* starting(runThread, "auto", agent), "auto");
+        // An agent the base doesn't know yet.
+        world.providers.length = 0;
+        assert.equal(yield* starting(runThread, "auto", agent), "approval-required");
+      }),
+    ),
+  );
+
+  it.effect("refuse the start when its assistant can't be read or is archived", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { scout, schedule, runThread } = yield* scheduled(services);
+        const agent = world.threads.get(scout.threadId!)!.modelSelection.instanceId;
+        world.providers.push({ instanceId: agent });
+        // The assistants can't be read as the turn starts: whether it is archived is unknown.
+        yield* services.sql`ALTER TABLE assistants RENAME TO assistants_away`;
+        const unread = yield* Effect.flip(starting(runThread, "auto", agent));
+        yield* services.sql`ALTER TABLE assistants_away RENAME TO assistants`;
+        assert.equal(unread._tag, "RuntimePolicyResolveError");
+        // The base gives up on that start: the run is recorded as not run, with why, and runs again.
+        const gaveUp = yield* world.addRun(runThread, "running", taskIdFor(schedule.id));
+        yield* world.moveRun(gaveUp, "failed");
+        const [recorded] = yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "failed",
+          "the start recorded",
+        );
+        assert.equal(
+          recorded?.error,
+          "Its assistant couldn't be read, so the run didn't start. Run it again.",
+        );
+        yield* services.schedules.runNow(schedule.id, { ifLastRun: recorded!.id });
+        assert.equal((yield* world.nextSend).threadId, runThread);
         // Archived, its run's turn is refused as it starts, so the prompt never reaches the agent.
         yield* services.assistants.archive(scout.id);
-        const refusedStart = yield* Effect.flip(starting(runThread, "full-access"));
-        assert.equal(refusedStart._tag, "RuntimePolicyResolveError");
+        const archived = yield* Effect.flip(starting(runThread, "full-access", agent));
+        assert.equal(archived._tag, "RuntimePolicyResolveError");
       }),
     ),
   );
@@ -1577,6 +1638,15 @@ describe("Run now as the person saw it", () => {
         yield* services.sql`
           UPDATE assistant_runs SET missed_count = 2, missed_last_at = ${second} WHERE id = ${missedId}
         `;
+        // What was seen isn't even a time: the ordinary refusal.
+        assert.equal(
+          reason(
+            yield* Effect.flip(
+              services.schedules.runNow(schedule.id, { ifMissed: { ...seen, firstAt: "soon" } }),
+            ),
+          ),
+          "invalid",
+        );
         assert.equal(
           reason(yield* Effect.flip(services.schedules.runNow(schedule.id, { ifMissed: seen }))),
           "invalid",
@@ -1624,6 +1694,11 @@ describe("listing for Today", () => {
           DateTime.makeZonedUnsafe(START + 30 * 60_000, { timeZone: "+05:00" }),
         );
         assert.lengthOf((yield* services.schedules.listRuns({ since: offset })).runs, 31);
+        // An offset SQLite can't read is read here, as one UTC instant: 10:31 at +23:59.
+        const far = DateTime.formatIsoOffset(
+          DateTime.makeZonedUnsafe(START + 30 * 60_000, { timeZone: "+23:59" }),
+        );
+        assert.lengthOf((yield* services.schedules.listRuns({ since: far })).runs, 31);
         const later = iso(START + 24 * 60 * 60_000);
         assert.lengthOf((yield* services.schedules.listRuns({ since: later })).runs, 0);
       }),
@@ -1700,6 +1775,53 @@ describe("archive against create", () => {
         yield* advance(15_000);
         assert.equal(yield* world.pendingSends, 0);
         assert.isFalse((yield* services.schedules.list(scout.id)).schedules[0]?.enabled);
+        yield* Scope.close(second, Exit.void);
+      }),
+    ),
+  );
+});
+
+describe("a once time saved before the calendar check", () => {
+  it.effect("is listed as written, with why, and start-up reads past it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const world = yield* makeWorld;
+        const first = yield* Scope.make();
+        const before = yield* world.start(first);
+        const wren = yield* before.assistants.create({ name: "Wren" });
+        const odd = yield* before.schedules.create({
+          assistantId: wren.id,
+          when: at(START + 24 * 60 * 60_000),
+          instruction: "Send the digest.",
+        });
+        // An older version took any date of the right shape.
+        const runAt = "2027-02-29T09:00:00Z";
+        yield* before.sql`
+          UPDATE assistant_schedule_links SET when_json = ${JSON.stringify({ type: "once", runAt })}
+          WHERE id = ${odd.id}
+        `;
+        // After it, an archived assistant's task that start-up must still pause.
+        const scout = yield* before.assistants.create({ name: "Scout" });
+        const schedule = yield* before.schedules.create({
+          assistantId: scout.id,
+          when: at(START + 60_000),
+          instruction: "Check the calendar.",
+        });
+        yield* before.assistants.archive(scout.id);
+        yield* before.tasks.setEnabled({
+          id: ScheduledTaskId.make(taskIdFor(schedule.id)),
+          enabled: true,
+        });
+        yield* Scope.close(first, Exit.void);
+        const second = yield* Scope.make();
+        const services = yield* world.start(second);
+        yield* advance(15_000);
+        const listed = (yield* services.schedules.list()).schedules;
+        const shown = listed.find((entry) => entry.id === odd.id);
+        assert.deepEqual(shown?.when, { type: "once", runAt });
+        assert.include(shown?.problem ?? "", "isn't on the calendar");
+        assert.isFalse(listed.find((entry) => entry.id === schedule.id)?.enabled);
         yield* Scope.close(second, Exit.void);
       }),
     ),

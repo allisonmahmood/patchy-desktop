@@ -11,6 +11,7 @@ import {
   CommandId,
   type CreateAssistantScheduleInput,
   DEFAULT_RUN_TIMEOUT_MINUTES,
+  isInstant,
   isRuntimeModeAbove,
   type ListAssistantCardsInput,
   type ListAssistantRunsInput,
@@ -39,6 +40,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -338,6 +340,7 @@ export const make = Effect.gen(function* () {
   const locked = <A, E, R>(effect: Effect.Effect<A, E, R>) => bookkeeping.withPermits(1)(effect);
   // Why a schedule's last repair failed, for the client; cleared by one that works.
   const problems = new Map<string, string>();
+  const loggedOffCalendar = new Set<string>();
   let publication = 0;
 
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
@@ -527,6 +530,15 @@ export const make = Effect.gen(function* () {
     const newest = latest ?? (yield* latestOfAll(link.id));
     const task = (known ?? (yield* allTasks)).find((candidate) => candidate.id === link.task_id);
     const when = decodeWhen(link.when_json);
+    // A once time saved before the calendar check is shown as written, with why, and logged once.
+    const offCalendar = when.type === "once" && !isInstant(when.runAt);
+    if (offCalendar && !loggedOffCalendar.has(link.id)) {
+      loggedOffCalendar.add(link.id);
+      yield* Effect.logWarning("A once schedule's time isn't on the calendar", {
+        scheduleId: link.id,
+        runAt: when.runAt,
+      });
+    }
     const enabled = task?.enabled ?? link.enabled === 1;
     const done = isDone(when, task, DateTime.toEpochMillis(yield* DateTime.now));
     return {
@@ -544,7 +556,9 @@ export const make = Effect.gen(function* () {
       createdAt: link.created_at,
       missed: newest.missed.get(link.id) ?? null,
       lastRun: newest.lastRuns.get(link.id) ?? null,
-      problem: problems.get(link.id) ?? null,
+      problem:
+        problems.get(link.id) ??
+        (offCalendar ? "Its date isn't on the calendar, so it may run on another day." : null),
     } satisfies AssistantSchedule;
   });
 
@@ -660,6 +674,9 @@ export const make = Effect.gen(function* () {
 
   const command = (what: string) =>
     Effect.map(uuid, (nonce) => CommandId.make(`${TASK_COMMAND_PREFIX}${what}:${nonce}`));
+
+  /** Why the run-mode hook refused a run thread's start, in plain words, for the run's record. */
+  const refusedStarts = new Map<string, string>();
 
   /**
    * The base's run, `undefined` once the base no longer has it; a read that fails is an error, never
@@ -917,8 +934,10 @@ export const make = Effect.gen(function* () {
           WHERE id = ${row.id} AND status IN ('running', 'waiting')
         `.pipe(Effect.mapError(dbFailed));
       } else {
+        const refusal = refusedStarts.get(run.threadId);
+        refusedStarts.delete(run.threadId);
         const error =
-          run.status === "failed" ? ((yield* failureOf(run)) ?? move.error) : move.error;
+          run.status !== "failed" ? move.error : (refusal ?? (yield* failureOf(run)) ?? move.error);
         yield* finish(row.id, move.status, error);
       }
       // Idle again: it takes up whatever changed in its assistant meanwhile.
@@ -1488,15 +1507,18 @@ export const make = Effect.gen(function* () {
         }
         if (seen.ifMissed !== undefined) {
           const open = yield* latestMissed(link.id);
-          // A run after the record's first occurrence settles it, though our history may not say yet.
-          const firstAt = DateTime.toEpochMillis(DateTime.makeUnsafe(seen.ifMissed.firstAt));
+          // A run since the record's first occurrence settles it, though our history may not say yet;
+          // that occurrence is read from our record, which matched what was seen.
+          const firstAt =
+            open === null ? undefined : Option.getOrUndefined(DateTime.make(open.firstAt));
           if (
             open === null ||
             open.runId !== seen.ifMissed.runId ||
             open.count !== seen.ifMissed.count ||
             open.lastAt !== seen.ifMissed.lastAt ||
             open.firstAt !== seen.ifMissed.firstAt ||
-            scheduleRuns.some((run) => DateTime.toEpochMillis(run.requestedAt) >= firstAt)
+            firstAt === undefined ||
+            scheduleRuns.some((run) => DateTime.isGreaterThanOrEqualTo(run.requestedAt, firstAt))
           ) {
             return yield* refused("invalid", "Those missed runs have changed. Look at them again.");
           }
@@ -1550,16 +1572,24 @@ export const make = Effect.gen(function* () {
   const listRuns = Effect.fn("AssistantSchedules.listRuns")(function* (
     input: ListAssistantRunsInput,
   ) {
+    const since =
+      input.since === undefined
+        ? undefined
+        : Option.match(DateTime.make(input.since), {
+            onNone: () => null,
+            onSome: DateTime.formatIso,
+          });
+    if (since === null) return yield* refused("invalid", "That isn't a time Patchy can read.");
     const filters = [
       ...(input.assistantId === undefined ? [] : [sql`r.assistant_id = ${input.assistantId}`]),
       ...(input.scheduleId === undefined ? [] : [sql`r.schedule_id = ${input.scheduleId}`]),
       ...(input.active === true ? [sql`r.status IN ('running', 'waiting')`] : []),
-      // Instants, compared as instants whatever offset `since` was written with.
-      ...(input.since === undefined
+      // One UTC instant, as the rows are written, so nothing hangs on SQLite reading an offset.
+      ...(since === undefined
         ? []
         : [
-            sql`(julianday(r.started_at) >= julianday(${input.since})
-              OR julianday(r.finished_at) >= julianday(${input.since}))`,
+            sql`(julianday(r.started_at) >= julianday(${since})
+              OR julianday(r.finished_at) >= julianday(${since}))`,
           ]),
     ];
     const where = filters.length === 0 ? sql`1 = 1` : sql.and(filters);
@@ -1900,27 +1930,44 @@ export const make = Effect.gen(function* () {
       : Effect.void;
   });
   setReportHook(report);
-  // Where the base resolves a run's policy, before the agent gets the prompt: an archived
-  // assistant's run fails its start (the observer's cancel is the second line); otherwise it starts
-  // no broader than its conversation as that agent runs it (a mode it lacks is Supervised, as in the
-  // base), and Supervised when the conversation can't be read.
+  // Where the base resolves a run's policy, before the agent gets the prompt: an archived or
+  // unreadable assistant's run fails its start (the observer's cancel is the second line for an
+  // archive). Otherwise it starts no broader than its conversation, comparing modes only on one agent
+  // whose modes the base knows; anything else starts Supervised.
   setRunModeHook((input) =>
     Effect.gen(function* () {
       const owner = runThreadFor(input.thread.id);
-      const assistant = owner === undefined ? undefined : yield* findAssistant(owner.assistantId);
-      if (assistant === undefined || assistant.archived_at !== null) {
-        return yield* new RuntimePolicyResolveError({
+      const refuse = (reason: string) => {
+        refusedStarts.set(input.thread.id, reason);
+        return new RuntimePolicyResolveError({
           projectId: ProjectId.make(input.thread.projectId),
           providerInstanceId: ProviderInstanceId.make(input.modelSelection.instanceId),
-          cause: "Its assistant is archived or gone, so the run isn't started.",
+          cause: reason,
         });
+      };
+      const read =
+        owner === undefined ? undefined : yield* Effect.result(findAssistant(owner.assistantId));
+      if (read?._tag === "Failure") {
+        return yield* refuse(
+          "Its assistant couldn't be read, so the run didn't start. Run it again.",
+        );
       }
+      const assistant = read?.success;
+      if (assistant === undefined || assistant.archived_at !== null) {
+        return yield* refuse("Its assistant is archived or gone, so the run didn't start.");
+      }
+      refusedStarts.delete(input.thread.id);
       const conversation = yield* findThread(assistant.thread_id);
-      if (conversation === null) return "approval-required" as const;
-      const agent = (yield* providers.getProviders).find(
-        (provider) => provider.instanceId === conversation.modelSelection.instanceId,
-      );
-      const allowed = providerRuntimeMode(conversation.runtimeMode, agent?.supportedRuntimeModes);
+      // The same mode names mean different things on different agents (Auto on one writes and
+      // reviews by itself, on another it asks before edits), so they are never compared across two.
+      const agentId = conversation?.modelSelection.instanceId;
+      if (conversation === null || agentId !== input.modelSelection.instanceId) {
+        return "approval-required" as const;
+      }
+      const agent = (yield* providers.getProviders).find((known) => known.instanceId === agentId);
+      if (agent === undefined) return "approval-required" as const;
+      // An agent that lists no modes runs every mode, as the base reads it (`providerRuntimeMode`).
+      const allowed = providerRuntimeMode(conversation.runtimeMode, agent.supportedRuntimeModes);
       return isRuntimeModeAbove(input.thread.runtimeMode, allowed)
         ? allowed
         : input.thread.runtimeMode;
