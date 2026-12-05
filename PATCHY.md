@@ -1316,7 +1316,8 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   set up, connected or not. A conversation follows a connection change at its next message only:
   one busy then (a running turn, or background work) keeps its old session, its Patchy calls refused,
   until a quiet one. The bound generation lives in memory, so after a restart every session is set
-  up afresh. The window's door is told by its 401 at `/`: a navigation's headers aren't readable in
+  up afresh. A conversation carried across a sign-in as someone else keeps its earlier turns, which
+  name the earlier person, so the agent may remark on the change. The window's door is told by its 401 at `/`: a navigation's headers aren't readable in
   the view, so the confirmation can't see `x-patchy-sign-in-url` itself. The consent page
   inside the first-open card's Patchy row is a short scroll box. Patchy's Home shows its own
   "Final step" (set up a CLI agent) inside the app, which is patchy-cloud's onboarding, not the
