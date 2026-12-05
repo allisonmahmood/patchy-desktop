@@ -60,17 +60,24 @@ export class DoorRoutes extends Context.Service<
   }
 >()("patchy-desktop/patchy/PatchyAppsTools/DoorRoutes") {}
 
-/** Live routes over the projection and the settings, for a connection (the app's own by default). */
+/**
+ * Live routes over the projection and the settings, for a connection: the app's own as it is at each
+ * call by default, so signing in or out reaches the door at once.
+ */
 export const makeDoorRoutes = Effect.fn("PatchyAppsTools.makeDoorRoutes")(function* (
-  connection: PatchyConnection | undefined = readPatchyConnection(),
+  connection:
+    | PatchyConnection
+    | undefined
+    | (() => PatchyConnection | undefined) = readPatchyConnection,
 ) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* SettingsService.ServerSettingsService;
+  const connectionNow = () => (typeof connection === "function" ? connection() : connection);
   return DoorRoutes.of({
     routeOf: Effect.fn("DoorRoutes.routeOf")(function* (threadId, providerInstanceId) {
       return yield* Effect.all([projections.getThread(threadId), settings.getSettings]).pipe(
         Effect.map(([thread, current]) =>
-          routeNow(current, { ...thread, providerInstanceId }, connection),
+          routeNow(current, { ...thread, providerInstanceId }, connectionNow()),
         ),
         Effect.orElseSucceed((): PatchyRoute => "off"),
       );

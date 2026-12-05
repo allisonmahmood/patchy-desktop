@@ -1,10 +1,10 @@
-// Patchy prototype: the company's tools in the sidebar: tier 2 under Tools, tier 1 under Pages,
-// "All patches" the portal's Home; each opens full-window. The list refreshes as turns settle, on
-// focus and slowly, a newly listed patch dotted until opened. Rows (`h-9 text-sm`) match Recent's,
-// as the assistants' rows do, so the sidebar reads as one list.
+// Patchy prototype: the company's tools in the sidebar (tier 2 under Tools, the rest under Pages, All
+// patches), each opening full-window, refreshed on activity and on every connection change. Not
+// connected, it is one Sign in (or Reconnect) row; anything else to know is one line under it
+// (patchySignIn.logic.ts). Rows match Recent's, so the sidebar reads as one list.
 import type { PatchyPatch } from "@patchy-desktop/contracts";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { ChevronRightIcon, LayoutGridIcon, LogInIcon, RotateCwIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -20,7 +20,35 @@ import { useVisibleThreadShells } from "~/state/entities";
 
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { PatchMark } from "./PatchyMark";
-import { notePatchyList, usePatchyPatches, usePatchySeen, usePatchyStatus } from "./patchyState";
+import { usePatchySignInView } from "./patchySignIn";
+import { actionLabel, type PatchyAction, patchyLine, signInPageOf } from "./patchySignIn.logic";
+import {
+  notePatchyList,
+  usePatchyPatches,
+  usePatchySeen,
+  usePatchySession,
+  usePatchyStatus,
+  windowSignIn,
+} from "./patchyState";
+import { runPatchyAction } from "./PatchyWelcomeSection";
+
+/** One quiet line under the section, with its way out when it has one. */
+function StateLine(props: {
+  readonly text: string;
+  readonly action: PatchyAction | null;
+  readonly onAction: (action: PatchyAction) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 px-[var(--sidebar-row-content-inset)] py-1">
+      <p className="min-w-0 flex-1 text-2xs text-sidebar-muted-foreground">{props.text}</p>
+      {props.action !== null ? (
+        <Button size="xs" variant="ghost" onClick={() => props.onAction(props.action!)}>
+          {actionLabel[props.action]}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 export function SectionLabel(props: {
   readonly children: React.ReactNode;
@@ -80,7 +108,6 @@ export function PatchySidebarTools() {
   const status = usePatchyStatus();
   const patchesQuery = usePatchyPatches();
   const openPage = useOpenPatchyPage();
-  const navigate = useNavigate();
   // The address open full-window, if any.
   const openUrl = useLocation({
     select: (location) =>
@@ -88,6 +115,8 @@ export function PatchySidebarTools() {
   });
   const [pagesOpen, setPagesOpen] = useState(false);
   const unopened = usePatchySeen((state) => state.unopened);
+  const session = usePatchySession();
+  const pageTitle = usePatchySignInView((state) => state.pageTitle);
   const patchList = patchesQuery.data;
   useRefreshPatchesOnActivity(patchesQuery.refresh);
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- records the list in local storage for the new dots
@@ -95,8 +124,21 @@ export function PatchySidebarTools() {
     if (patchList && patchList.error === null) notePatchyList(patchList.patches);
   }, [patchList]);
   if (status === null) return null;
+  const line = patchyLine(
+    status,
+    windowSignIn(session, status.person),
+    session.account?.name ?? null,
+    signInPageOf(pageTitle),
+  );
+  // Patchy's pages open full-window from here: a sign-in's consent page, or the window's sign-in.
+  const act = (action: PatchyAction) =>
+    void runPatchyAction(action, "page").then((url) => {
+      if (url !== null) openPage(url);
+    });
 
   if (!status.connected) {
+    const start: PatchyAction | null =
+      status.state === "unavailable" ? null : status.state === "ended" ? "reconnect" : "signIn";
     return (
       <SidebarGroup className="shrink-0 border-t border-sidebar-border">
         <SectionLabel>Tools</SectionLabel>
@@ -104,13 +146,17 @@ export function PatchySidebarTools() {
           <SidebarMenuItem>
             <SidebarMenuButton
               className="h-9 text-sm"
-              onClick={() => void navigate({ to: "/welcome" })}
+              disabled={start === null || status.signingIn}
+              onClick={() => (start === null ? undefined : act(start))}
             >
               <LogInIcon />
-              <span>Sign in to Patchy</span>
+              <span>{start === "reconnect" ? "Reconnect to Patchy" : "Sign in to Patchy"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+        {line.text !== "Not signed in to Patchy" ? (
+          <StateLine text={line.text} action={null} onAction={act} />
+        ) : null}
       </SidebarGroup>
     );
   }
@@ -183,10 +229,10 @@ export function PatchySidebarTools() {
             ))
           : null}
       </SidebarMenu>
-      {patchList?.error ? (
-        <p className="px-[var(--sidebar-row-content-inset)] py-1 text-2xs text-sidebar-muted-foreground">
-          {patchList.error}
-        </p>
+      {!line.ok && session.state !== "checking" ? (
+        <StateLine text={line.text} action={line.action} onAction={act} />
+      ) : patchList?.error ? (
+        <StateLine text={patchList.error} action={null} onAction={act} />
       ) : null}
     </SidebarGroup>
   );

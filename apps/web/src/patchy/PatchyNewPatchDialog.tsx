@@ -1,6 +1,6 @@
-// Patchy prototype: New patch. Asks for a name, makes the patch's project (an empty folder in the
-// projects folder, through the base app's projects.createNew) and opens a new conversation in it.
-// Opened from the sidebar's New patch button and the command palette (requestNewPatch).
+// Patchy prototype: New patch (requestNewPatch, from the sidebar and the palette). Makes the patch's
+// project, an empty folder through the base's projects.createNew, and opens a conversation in it.
+// While the app provides no `patchy` command to build with, it says so in one line instead.
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -26,6 +26,8 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { usePatchyStatus } from "./patchyState";
+
 const useNewPatchRequest = create<{ readonly open: boolean }>(() => ({ open: false }));
 
 export function requestNewPatch() {
@@ -43,6 +45,33 @@ export function PatchyNewPatchDialogHost() {
 }
 
 function PatchyNewPatchDialog() {
+  const building = usePatchyStatus()?.building === true;
+  return building ? <NewPatchForm /> : <BuildingNotSetUp />;
+}
+
+function BuildingNotSetUp() {
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
+      <DialogPopup className="sm:max-w-sm" showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>New patch</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <p className="text-sm text-muted-foreground">
+            Building patches from the app isn't set up yet.
+          </p>
+        </DialogPanel>
+        <DialogFooter>
+          <Button type="button" onClick={close}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function NewPatchForm() {
   const environmentId = usePrimaryEnvironmentId();
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const { handleNewThread } = useHandleNewThread();

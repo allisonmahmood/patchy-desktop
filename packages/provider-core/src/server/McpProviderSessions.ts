@@ -15,6 +15,7 @@ import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 
 import type { McpProviderSessionConfig } from "./mcpSession.ts";
+import { withLocalPatchy } from "./patchy.ts";
 import { randomUuidV4 } from "./randomUuid.ts";
 
 // Other providers may never consume these references.
@@ -300,7 +301,9 @@ const make = Effect.gen(function* () {
         );
         yield* Ref.update(approvalRequests, (kept) => withoutThread(kept, config.threadId));
       }
-      yield* Ref.update(sessions, (current) => new Map(current).set(config.threadId, config));
+      // Patchy: its `patchy` server is the app's own endpoint, with this session's credential.
+      const stored = withLocalPatchy(config);
+      yield* Ref.update(sessions, (current) => new Map(current).set(config.threadId, stored));
     }),
     read: Effect.fn("McpProviderSessions.read")(function (threadId) {
       return Ref.get(sessions).pipe(Effect.map((current) => current.get(threadId)));

@@ -28,6 +28,7 @@ import { resolveAgentTools } from "./PatchyAgentTools.ts";
 import { patchySession } from "./PatchyConnection.ts";
 
 const url = testConnection.instanceUrl;
+const LOCAL = "http://127.0.0.1:43123/patchy/mcp";
 const settings = DEFAULT_SERVER_SETTINGS satisfies ServerSettings;
 // The server's environment: the CLI applied process-wide, as at startup.
 const server = { PATH: "/opt/patchy/bin:/usr/bin", PATCHY_API_URL: url, PATCHY_STATE_DIR: "/s" };
@@ -37,16 +38,22 @@ const steps: ReadonlyArray<readonly [boolean, ThreadToolOverrides | undefined]> 
   [true, { mcpServers: {} }],
 ];
 
-const session = (overrides: ThreadToolOverrides | undefined): McpProviderSessionConfig => ({
-  environmentId: EnvironmentId.make("environment-switch"),
-  threadId: ThreadId.make("thread-switch"),
-  providerSessionId: "mcp-session-switch",
-  providerInstanceId: ProviderInstanceId.make("any"),
-  endpoint: "http://127.0.0.1:43123/mcp",
-  authorizationHeader: "Bearer app-token",
-  browserToolsAvailable: true,
-  tools: resolveAgentTools(settings, { projectId: null, toolOverrides: overrides }, testConnection),
-});
+// As McpProviderSessions stores it: the session's `patchy` server is the app's own endpoint.
+const session = (overrides: ThreadToolOverrides | undefined): McpProviderSessionConfig =>
+  Patchy.withLocalPatchy({
+    environmentId: EnvironmentId.make("environment-switch"),
+    threadId: ThreadId.make("thread-switch"),
+    providerSessionId: "mcp-session-switch",
+    providerInstanceId: ProviderInstanceId.make("any"),
+    endpoint: "http://127.0.0.1:43123/mcp",
+    authorizationHeader: "Bearer app-token",
+    browserToolsAvailable: true,
+    tools: resolveAgentTools(
+      settings,
+      { projectId: null, toolOverrides: overrides },
+      testConnection,
+    ),
+  });
 
 beforeEach(() =>
   Patchy.setPatchySession({ ...patchySession(testConnection)!, serverEnvironment: () => server }),
@@ -62,6 +69,9 @@ describe("on, off, on", () => {
       });
       expect(mcp.mcpServers?.patchy !== undefined).toBe(on);
       expect(mcp.allowedTools?.includes("mcp__patchy__*")).toBe(on);
+      // Claude reaches Patchy at the app's own endpoint with its session's credential, never Patchy's.
+      if (on) expect(JSON.stringify(mcp.mcpServers?.patchy)).toContain(LOCAL);
+      expect(JSON.stringify(mcp.mcpServers ?? {})).not.toContain(testConnection.mcp.url);
       const query = makeClaudeQueryOptions({
         modelSelection: {
           instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -93,6 +103,8 @@ describe("on, off, on", () => {
         const mcpSession = session(overrides);
         const { config } = codexThreadRuntimeParams({ threadId: mcpSession.threadId, mcpSession });
         expect(Object.hasOwn(config, "mcp_servers.patchy")).toBe(on);
+        if (on) expect(JSON.stringify(config["mcp_servers.patchy"])).toContain(LOCAL);
+        expect(JSON.stringify(config)).not.toContain(testConnection.mcp.url);
         expect(config["shell_environment_policy.set.PATCHY_API_URL"]).toBe(on ? url : "");
         // Codex shells inherit the app-server's PATH, which already has the CLI first.
         expect(config["shell_environment_policy.set.PATH"]).toBe(on ? undefined : "/usr/bin");
@@ -123,9 +135,7 @@ describe("on, off, on", () => {
       );
       expect(JSON.stringify(bridged ?? {})).not.toContain('"args":["Bearer');
       const direct = context.httpServers.find((entry) => entry.name === "patchy");
-      expect(direct !== undefined && "url" in direct && direct.url).toBe(
-        on ? testConnection.mcp.url : false,
-      );
+      expect(direct !== undefined && "url" in direct && direct.url).toBe(on ? LOCAL : false);
       expect(context.processEnvironment?.PATCHY_API_URL).toBe(on ? url : "");
       const spawned = Patchy.acpRuntimeOptions({
         spawn: { command: "agent", args: [], env: registry },

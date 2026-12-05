@@ -1,8 +1,9 @@
-// Patchy prototype: the welcome page's Patchy row. Shows who this app acts for and at which
-// company, and that the app has signed its browser profile in to Patchy (PatchySessionHost). Only
-// when that could not happen by itself does the row offer Sign in, in an embedded Patchy view.
+// Patchy prototype: the welcome page's Patchy row, also the first-open card's Patchy step. One line
+// says where the connection stands (patchySignIn.logic.ts) with its one way out; Sign in opens
+// Patchy's consent page in an embedded Patchy view right here, on the shared browser profile, and
+// the view folds once the app is connected and its own window is checked signed in.
 import { CheckIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { Button } from "~/components/ui/button";
 import { isElectron } from "~/env";
@@ -11,22 +12,69 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { PatchyGlyph } from "./PatchyMark";
 import { PatchyPageHeader } from "./PatchyPageHeader";
 import { openInSystemBrowser, type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
-import { usePatchySession, usePatchyStatus } from "./patchyState";
+import {
+  closePatchySignIn,
+  signInWindow,
+  signOutOfPatchy,
+  startPatchySignIn,
+  usePatchySignInProgress,
+  usePatchySignInView,
+} from "./patchySignIn";
+import { actionLabel, type PatchyAction, patchyLine, signInPageOf } from "./patchySignIn.logic";
+import {
+  recheckPatchyWindow,
+  refreshPatchyStatus,
+  usePatchySession,
+  usePatchyStatus,
+  windowSignIn,
+} from "./patchyState";
+
+/** Runs a line's way out; the welcome row shows Patchy's pages inline. */
+export async function runPatchyAction(action: PatchyAction, where: "inline" | "page") {
+  switch (action) {
+    case "signIn":
+    case "reconnect": {
+      const url = await startPatchySignIn(isElectron ? where : "page");
+      // The browser client has no window of its own: Patchy's page opens in the system browser.
+      if (url !== null && !isElectron) openInSystemBrowser(url);
+      return url;
+    }
+    case "signInWindow":
+      return signInWindow(where);
+    case "signOut":
+      await signOutOfPatchy();
+      return null;
+    case "retry":
+      refreshPatchyStatus();
+      return null;
+  }
+}
 
 export function PatchyWelcomeSection() {
   const status = usePatchyStatus();
   const environmentId = usePrimaryEnvironmentId();
   const webviewRef = useRef<PatchyWebview | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
-  const session = usePatchySession((state) => state.state);
-  const signedIn = session === "signedIn";
-  const signInUrl = status?.signInUrl ?? null;
+  const session = usePatchySession();
+  const { view, attemptOver } = usePatchySignInProgress();
+  const pageTitle = usePatchySignInView((state) => state.pageTitle);
+  const windowState = windowSignIn(session, status?.person ?? null);
+  const inline = view?.where === "inline" && isElectron && environmentId !== null ? view : null;
+  const line =
+    status === null
+      ? null
+      : patchyLine(status, windowState, session.account?.name ?? null, signInPageOf(pageTitle));
+  const connected = status?.connected === true;
+  const done =
+    inline !== null &&
+    ((inline.attempt && attemptOver && (!connected || windowState === "signedIn")) ||
+      (!inline.attempt && windowState === "signedIn"));
 
-  const startSignIn = () => {
-    if (signInUrl === null) return;
-    if (isElectron && environmentId !== null) setSigningIn(true);
-    else openInSystemBrowser(signInUrl);
-  };
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- folds the view once the server and the window agree
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => void closePatchySignIn(), connected ? 1200 : 0);
+    return () => window.clearTimeout(timer);
+  }, [done, connected]);
 
   return (
     <section className="grid gap-x-10 border-b border-border/60 py-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
@@ -35,42 +83,53 @@ export function PatchyWelcomeSection() {
         <div className="flex h-10 items-center gap-3">
           <PatchyGlyph className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-            {status === null
-              ? "Checking Patchy…"
-              : status.connected
-                ? `${status.person ?? "You"} at ${status.company ?? "your company"}`
-                : "Not connected to Patchy"}
+            {line?.text ?? "Checking Patchy…"}
           </span>
-          {signedIn ? (
+          {line?.ok ? (
             <span className="inline-flex items-center gap-1 text-xs text-success-foreground">
               <CheckIcon className="size-3.5" />
               Signed in
             </span>
-          ) : session === "signedOut" && signInUrl !== null && !signingIn ? (
-            <Button size="xs" variant="outline" onClick={startSignIn}>
-              Sign in
+          ) : line?.action != null && inline === null ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => void runPatchyAction(line.action!, "inline")}
+            >
+              {actionLabel[line.action]}
             </Button>
           ) : null}
         </div>
-        {signingIn && environmentId !== null && signInUrl !== null ? (
+        {inline !== null && environmentId !== null ? (
           <div className="mt-2 flex h-96 flex-col overflow-hidden rounded-lg border border-border">
             <PatchyPageHeader
               title="Sign in to Patchy"
               onReload={() => webviewRef.current?.reload()}
-              onClose={() => setSigningIn(false)}
+              onClose={() => void closePatchySignIn()}
             />
             <PatchyWebviewFrame
+              key={inline.url}
               environmentId={environmentId}
-              url={signInUrl}
+              url={inline.url}
               onWebview={(webview) => {
                 webviewRef.current = webview;
               }}
-              onNavigate={(url) => {
-                if (new URL(url).pathname.includes("sign-in")) return;
-                usePatchySession.setState({ state: "signedIn" });
-                // Signed in: the embedded view has done its job; leave the tick a moment, then fold it.
-                window.setTimeout(() => setSigningIn(false), 1200);
-              }}
+              onTitle={(title) => usePatchySignInView.setState({ pageTitle: title })}
+              onNavigate={
+                inline.attempt
+                  ? undefined
+                  : (url) => {
+                      // Past Patchy's sign-in pages: check who the window is signed in as now.
+                      const path = new URL(url).pathname;
+                      if (
+                        !["/login", "/dev/sign-in", "/join", "/terms"].some((p) =>
+                          path.startsWith(p),
+                        )
+                      ) {
+                        recheckPatchyWindow();
+                      }
+                    }
+              }
             />
           </div>
         ) : null}

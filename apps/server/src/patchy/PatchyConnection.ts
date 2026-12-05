@@ -1,11 +1,11 @@
-// Patchy prototype: the connection to a Patchy instance, read once from the JSON file named by
-// PATCHY_DESKTOP_CONNECTION. Missing or invalid means "not connected" and every hook is a no-op.
-//
-// Hooks that use it: server startup (startPatchySession) and every later PATH rewrite
-// (applyPatchyEnvironment, from os-jank's login-shell re-read and the desktop's shell snapshot),
-// every session's MCP servers (PatchyAgentTools), what a session gets with Patchy on or off
-// (patchySession, through provider-core's setPatchySession) and named project folders.
-// @effect-diagnostics nodeBuiltinImport:off -- read once, synchronously, before any layer exists
+// Patchy prototype: the app's live connection to a Patchy instance, for the readers that ask
+// synchronously: every session's MCP servers (PatchyAgentTools), what a session gets with Patchy on
+// or off (patchySession, through provider-core's setPatchySession), named project folders and the
+// turn header. PatchyAccount.ts owns it and sets it on every sign-in, sign-out and ending; it holds
+// no credential. Before that layer starts, the test-only connection file named by
+// PATCHY_DESKTOP_CONNECTION is read once (startPatchySession): its bearer goes to PatchyAccount, and
+// its `cli` is the only way the app provides the `patchy` command until building lands.
+// @effect-diagnostics nodeBuiltinImport:off -- the file is read once, synchronously, before any layer exists
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 
 import { sessionRoute } from "./PatchyReach.ts";
 
+/** The test-only connection file (scripts/patchy-dev-connection.sh writes it). */
 export const PatchyConnectionFile = Schema.Struct({
   instanceUrl: Schema.String,
   homeUrl: Schema.String,
@@ -31,7 +32,27 @@ export const PatchyConnectionFile = Schema.Struct({
   cli: Schema.Struct({ binDir: Schema.String, stateDir: Schema.String }),
   devSignInUrl: Schema.optionalKey(Schema.String),
 });
-export type PatchyConnection = typeof PatchyConnectionFile.Type;
+export type PatchyConnectionFile = typeof PatchyConnectionFile.Type;
+
+/**
+ * Where the app reaches Patchy and as whom, without any credential: those stay with
+ * PatchyAccount. `person` fields are null until the connection reports them. `cli` is present
+ * only when the app provides a signed-in `patchy` command (the test file, until building lands).
+ */
+export interface PatchyConnection {
+  readonly source: "signIn" | "file";
+  readonly instanceUrl: string;
+  readonly homeUrl: string;
+  readonly person: {
+    readonly name: string | null;
+    readonly company: string | null;
+    readonly email: string | null;
+  };
+  /** Patchy's own MCP door, which only the app's server calls. */
+  readonly mcp: { readonly url: string };
+  readonly cli?: { readonly binDir: string; readonly stateDir: string } | undefined;
+  readonly devSignInUrl?: string | undefined;
+}
 
 const decodeConnection = Schema.decodeUnknownOption(Schema.fromJsonString(PatchyConnectionFile));
 
@@ -39,57 +60,91 @@ const decodeConnection = Schema.decodeUnknownOption(Schema.fromJsonString(Patchy
 // control characters. A value that isn't would surface verbatim in a failed request's error.
 const HEADER_TOKEN = /^[\x21-\x7E]{1,4096}$/;
 
-/** A connection file's text, read: the connection, or why it was refused (never naming the token). */
+/** A connection file's text, read: the file, or why it was refused (never naming the token). */
 export function parsePatchyConnection(
   text: string,
-): { readonly connection: PatchyConnection } | { readonly problem: string } {
-  const connection = Option.getOrUndefined(decodeConnection(text));
-  if (connection === undefined) return { problem: "isn't a valid connection file" };
-  if (!HEADER_TOKEN.test(connection.mcp.token)) {
+): { readonly file: PatchyConnectionFile } | { readonly problem: string } {
+  const file = Option.getOrUndefined(decodeConnection(text));
+  if (file === undefined) return { problem: "isn't a valid connection file" };
+  if (!HEADER_TOKEN.test(file.mcp.token)) {
     return { problem: "has a malformed MCP token (not a valid HTTP header value; not shown)" };
   }
-  return { connection };
+  return { file };
 }
 
-let cached: { readonly connection?: PatchyConnection; readonly problem?: string } | undefined;
+/** The file as a connection: everything but its bearer. */
+export function connectionFromFile(file: PatchyConnectionFile): PatchyConnection {
+  return {
+    source: "file",
+    instanceUrl: file.instanceUrl,
+    homeUrl: file.homeUrl,
+    person: file.person,
+    mcp: { url: file.mcp.url },
+    cli: file.cli,
+    ...(file.devSignInUrl === undefined ? {} : { devSignInUrl: file.devSignInUrl }),
+  };
+}
 
-function readOnce(): NonNullable<typeof cached> {
-  if (cached === undefined) {
-    const file = process.env.PATCHY_DESKTOP_CONNECTION?.trim();
-    if (!file) {
-      cached = {};
+let fileRead: { readonly file?: PatchyConnectionFile; readonly problem?: string } | undefined;
+
+/** The test connection file, read once per process; empty when none is named. */
+export function readConnectionFile(): {
+  readonly file?: PatchyConnectionFile;
+  readonly problem?: string;
+} {
+  if (fileRead === undefined) {
+    const path = process.env.PATCHY_DESKTOP_CONNECTION?.trim();
+    if (!path) {
+      fileRead = {};
     } else {
       let text: string | undefined;
       try {
-        text = NodeFS.readFileSync(file, "utf8");
+        text = NodeFS.readFileSync(path, "utf8");
       } catch {
         text = undefined;
       }
       const parsed =
         text === undefined ? { problem: "can't be read" } : parsePatchyConnection(text);
-      cached =
-        "connection" in parsed
+      fileRead =
+        "file" in parsed
           ? parsed
           : {
-              problem: `The Patchy connection file ${file} ${parsed.problem}; starting not connected.`,
+              problem: `The Patchy connection file ${path} ${parsed.problem}; starting not connected.`,
             };
     }
   }
-  return cached;
+  return fileRead;
 }
 
-/** The connection, or undefined when the app is not connected to Patchy. Read once per process. */
+let current: PatchyConnection | undefined;
+
+/** The connection now, or undefined while the app isn't connected to Patchy. */
 export function readPatchyConnection(): PatchyConnection | undefined {
-  return readOnce().connection;
+  return current;
 }
 
 /**
- * Startup, after the base app fixes PATH: the CLI in the server's environment, what sessions get,
- * and a warning when a connection file was named but refused.
+ * Makes `next` the connection every reader sees, and what sessions get from it: the CLI's
+ * environment when it brings one (taken back out when it goes) and the standing instructions.
+ */
+export function setPatchyConnection(next: PatchyConnection | undefined): void {
+  const before = current;
+  current = next;
+  if (before?.cli !== undefined && before.cli.binDir !== next?.cli?.binDir) {
+    removePatchyEnvironment(process.env, before.cli.binDir);
+  }
+  applyPatchyEnvironment(process.env);
+  setPatchySession(patchySession(next));
+}
+
+/**
+ * Startup, after the base app fixes PATH: the test file's connection when one is named, and a
+ * warning when it was refused. PatchyAccount takes over from here.
  */
 export const startPatchySession = Effect.gen(function* () {
-  const { problem } = readOnce();
+  const { file, problem } = readConnectionFile();
   if (problem !== undefined) yield* Effect.logWarning(problem);
+  if (file !== undefined) current = connectionFromFile(file);
   applyPatchyEnvironment(yield* HostProcess.Environment);
   setPatchySession(patchySession());
 });
@@ -114,28 +169,44 @@ export function isPatchyProjectFolder(folder: string): boolean {
  * PATH refreshes would drop the CLI. A session with Patchy off sets the off values over it.
  */
 export function applyPatchyEnvironment(env: NodeJS.ProcessEnv): void {
-  const connection = readPatchyConnection();
-  if (connection === undefined) return;
-  Object.assign(env, patchyCliVariables(connection, true));
-  const key =
-    NodePath.delimiter === ";"
-      ? (Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "Path")
-      : "PATH";
+  const cli = readPatchyConnection()?.cli;
+  if (cli === undefined) return;
+  Object.assign(env, patchyCliVariables(readPatchyConnection(), true));
+  const key = pathKey(env);
   const rest = (env[key] ?? "")
     .split(NodePath.delimiter)
-    .filter((entry) => entry.length > 0 && entry !== connection.cli.binDir);
-  env[key] = [connection.cli.binDir, ...rest].join(NodePath.delimiter);
+    .filter((entry) => entry.length > 0 && entry !== cli.binDir);
+  env[key] = [cli.binDir, ...rest].join(NodePath.delimiter);
 }
 
+/** Takes the CLI back out of an environment once its connection is gone. */
+function removePatchyEnvironment(env: NodeJS.ProcessEnv, binDir: string): void {
+  delete env.PATCHY_API_URL;
+  delete env.PATCHY_STATE_DIR;
+  delete env.PATCHY_API_TOKEN;
+  const key = pathKey(env);
+  env[key] = (env[key] ?? "")
+    .split(NodePath.delimiter)
+    .filter((entry) => entry.length > 0 && entry !== binDir)
+    .join(NodePath.delimiter);
+}
+
+const pathKey = (env: NodeJS.ProcessEnv) =>
+  NodePath.delimiter === ";"
+    ? (Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "Path")
+    : "PATH";
+
 /**
- * The CLI's own variables. On: its instance and signed-in state, and an empty PATCHY_API_TOKEN (the
- * CLI reads an empty variable as unset; an ambient token would outrank its signed-in state). Off:
- * both emptied. Its bin dir on PATH is provider-core's withCliPath.
+ * The CLI's own variables, only when the app provides it. On: its instance and signed-in state, and
+ * an empty PATCHY_API_TOKEN (the CLI reads an empty variable as unset; an ambient token would
+ * outrank its signed-in state). Off: both emptied. Without an app-provided CLI, none: scopes govern
+ * only what the app injects. Its bin dir on PATH is provider-core's withCliPath.
  */
 export function patchyCliVariables(
-  connection: PatchyConnection,
+  connection: PatchyConnection | undefined,
   on: boolean,
 ): Record<string, string> {
+  if (connection?.cli === undefined) return {};
   return on
     ? {
         PATCHY_API_URL: connection.instanceUrl,
@@ -156,16 +227,16 @@ export function patchySession(
           patchyStandingInstructions(connection, cwd, wording, shellStays),
         route: sessionRoute,
         variables: (on) => patchyCliVariables(connection, on),
-        binDir: connection.cli.binDir,
+        binDir: connection.cli?.binDir,
         windows: NodePath.delimiter === ";",
         serverEnvironment: () => process.env,
       };
 }
 
 /**
- * The standing instructions while connected, in the wording provider-core's `wording` picks. `cwd` is
- * the session's working folder. Read-only says so plainly and leaves out building; `shellStays` (an
- * agent that keeps the CLI whatever the reach) adds that the `patchy` command must not change anything.
+ * The standing instructions in provider-core's chosen `wording`, for the session's folder `cwd`.
+ * Read-only leaves out building; `shellStays` forbids changes through a CLI the agent keeps. Building
+ * is described only when the app provides the `patchy` command, else said not to be set up.
  */
 export function patchyStandingInstructions(
   connection: PatchyConnection,
@@ -173,12 +244,14 @@ export function patchyStandingInstructions(
   wording: PatchyWording,
   shellStays = false,
 ): string {
-  const person = connection.person.name;
-  const company = connection.person.company;
+  const person = connection.person.name ?? "the person";
+  const company = connection.person.company ?? "their company";
+  const companys = connection.person.company === null ? "their company's" : `${company}'s`;
+  const builds = connection.cli !== undefined;
   const noShell =
     "The `patchy` command is still installed here, but you must not use it to change anything.";
   if (wording === "off") {
-    return `<patchy>\nPatchy, where ${company}'s internal tools live, is off in this conversation: don't use ${company}'s tools. ${noShell}\n</patchy>`;
+    return `<patchy>\nPatchy, where ${companys} internal tools live, is off in this conversation: don't use ${companys} tools.${builds ? ` ${noShell}` : ""}\n</patchy>`;
   }
   const projects = patchyProjectsFolder();
   const { search, describe, call } = PATCHY_APPS_TOOLS;
@@ -187,26 +260,42 @@ export function patchyStandingInstructions(
       ? `Your working folder is the repo of the patch "${NodePath.basename(cwd)}". Build that patch here, in this folder itself. If it is still empty, start it with \`patchy init\` (with --tier and --purpose, and no folder argument): init needs an empty folder and names the patch after it.`
       : `To build a new patch, give it its own folder in ${projects}: \`patchy init ${projects}/<name>\` (with --tier and --purpose), where <name> is short, lowercase and hyphenated; it becomes the patch's name. Then work inside that folder.`;
   const door = `Patchy reaches you through this app's own tools, acting as ${person}: ${search} finds a tool in the apps you can use, ${describe} shows what one takes, and ${call} runs one with { app, tool, input }. Patchy is the app "${PATCHY_MCP_SERVER_NAME}"`;
+  const mcp = `Using tools: the \`${PATCHY_MCP_SERVER_NAME}\` MCP server acts as ${person}. Find a patch with find_patches, see its tools with open_patch, then read with read_patch or change with change_patch. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy.`;
   const using = {
-    mcp: `Using tools: the \`${PATCHY_MCP_SERVER_NAME}\` MCP server acts as ${person}. Find a patch with find_patches, see its tools with open_patch, then read with read_patch or change with change_patch. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy.`,
-    cli: `Using tools: \`patchy list\` shows the patches ${person} can open, with their addresses, and \`patchy list <patch>\` describes one.`,
+    mcp,
+    // A harness that describes only the CLI: without the app's CLI, Patchy's own tools are all it has.
+    cli: builds
+      ? `Using tools: \`patchy list\` shows the patches ${person} can open, with their addresses, and \`patchy list <patch>\` describes one.`
+      : `Using tools: Patchy's MCP tools act as ${person}. Find a patch with find_patches, see its tools with open_patch, then read with read_patch or change with change_patch. Every change is logged as them.`,
     "door-all": `Using tools: ${door}. Its tools are find_patches (find a patch), open_patch (see a patch's own tools and what they take), read_patch (run a read) and change_patch (run a change), so you can start with ${call} on find_patches. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy, the same way.`,
-    "door-read": `Using tools: ${door}. Its tools are find_patches (find a patch), open_patch (see a patch's own tools and what they take) and read_patch (run a read), so you can start with ${call} on find_patches. You can read ${company}'s tools but not change anything, and you can't build or publish patches here. When they ask for a change, say plainly that you can only read, and that they can give you full access to Patchy.${shellStays ? ` ${noShell}` : ""}`,
+    "door-read": `Using tools: ${door}. Its tools are find_patches (find a patch), open_patch (see a patch's own tools and what they take) and read_patch (run a read), so you can start with ${call} on find_patches. You can read ${companys} tools but not change anything${builds ? ", and you can't build or publish patches here" : ""}. When they ask for a change, say plainly that you can only read, and that they can give you full access to Patchy.${shellStays && builds ? ` ${noShell}` : ""}`,
   }[wording];
   const address =
-    wording === "cli" ? "its address from `patchy list`" : "its address from find_patches";
+    wording === "cli" && builds
+      ? "its address from `patchy list`"
+      : "its address from find_patches";
   const building =
     wording === "door-read"
       ? []
-      : [
-          `Building tools: the \`patchy\` command is installed and signed in. Follow the patchy skill, or \`patchy --help\` if it isn't loaded. ${where} While you build, run its dev loop and show it; publish when they say so. A published patch is listed under Tools in this app's sidebar, so point them there rather than to its name or address.`,
-        ];
-  const show = `Show, don't describe: when you use a patch, open it beside the conversation with preview_open (${address})${wording === "door-read" ? "" : "; while you build one, open the dev loop's url"}.`;
+      : builds
+        ? [
+            `Building tools: the \`patchy\` command is installed and signed in. Follow the patchy skill, or \`patchy --help\` if it isn't loaded. ${where} While you build, run its dev loop and show it; publish when they say so. A published patch is listed under Tools in this app's sidebar, so point them there rather than to its name or address.`,
+          ]
+        : [
+            "Building new patches isn't set up in this app yet. If they ask for a new tool, say so plainly, and don't try to build or publish one another way.",
+          ];
+  const show = `Show, don't describe: when you use a patch, open it beside the conversation with preview_open (${address})${wording === "door-read" || !builds ? "" : "; while you build one, open the dev loop's url"}.`;
+  const can =
+    wording === "door-read"
+      ? "In this conversation you can use them to read."
+      : builds
+        ? "In this conversation you can use them and build new ones."
+        : "In this conversation you can use them.";
   return [
     "<patchy>",
     `You are running inside Patchy, a desktop app, for ${person} at ${company}. They may not be technical: say what you did and what they can do next in plain words, and keep commands, file paths, code and tables of data out of your replies unless they ask.`,
     "",
-    `Patchy is where ${company}'s internal tools, called patches, live. ${wording === "door-read" ? "In this conversation you can use them to read." : "In this conversation you can use them and build new ones."}`,
+    `Patchy is where ${companys} internal tools, called patches, live. ${can}`,
     "",
     using,
     "",

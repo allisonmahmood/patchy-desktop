@@ -51,10 +51,11 @@ describe("Patchy MCP in every session", () => {
     expect(names(resolveAgentTools(settings, thread(), undefined))).toEqual(["docs"]);
     const tools = resolveAgentTools(settings, thread(), connection);
     expect(names(tools)).toEqual(["docs", "patchy"]);
+    // No credential: the session's own endpoint and credential replace the marker (withLocalPatchy).
     expect(tools.servers[1]!.transport).toEqual({
       type: "http",
-      url: "http://brightline.localhost:4100/mcp",
-      headers: [{ name: "Authorization", value: "Bearer test-token", sensitive: true }],
+      url: Patchy.LOCAL_PATCHY_URL,
+      headers: [],
     });
     // A thread switches it off, and the fingerprint moves so a live process restarts.
     const switchedOff = resolveAgentTools(settings, thread(off), connection);
@@ -70,8 +71,8 @@ describe("Patchy MCP in every session", () => {
         connection,
       );
       expect(names(tools)).toEqual(["docs"]);
-      // Nothing an OpenCode server would be sent carries the bearer.
-      expect(JSON.stringify(tools)).not.toContain("test-token");
+      // Nothing an OpenCode server would be sent names Patchy.
+      expect(JSON.stringify(tools)).not.toContain("brightline.localhost");
     }
     for (const instance of ["opencode", "grok", "codex", "claudeAgent"]) {
       const tools = resolveAgentTools(
@@ -107,9 +108,7 @@ describe("Patchy MCP in every session", () => {
     const tools = resolveAgentTools(stored, thread(undefined, undefined, projectId), connection);
     expect(names(tools)).toEqual(["docs", "patchy", "tracker"]);
     const patchy = tools.servers.find((server) => server.name === "patchy");
-    expect(patchy?.transport.type === "http" && patchy.transport.url).toBe(
-      "http://brightline.localhost:4100/mcp",
-    );
+    expect(patchy?.transport.type === "http" && patchy.transport.url).toBe(Patchy.LOCAL_PATCHY_URL);
     // A project entry contributes only its switch.
     const projectOff = decodeSettings({
       projectSettingsOverrides: { [projectId]: { mcpServers: { patchy: { enabled: false } } } },

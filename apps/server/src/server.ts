@@ -47,6 +47,7 @@ import {
 import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import { startPatchySession } from "./patchy/PatchyConnection.ts";
+import * as PatchyForward from "./patchy/PatchyForward.ts";
 import * as AssistantsDatabase from "./patchy/AssistantsDatabase.ts";
 import * as Assistants from "./patchy/Assistants.ts";
 import * as Ws from "./ws.ts";
@@ -935,6 +936,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,
+    PatchyForward.routeLayer, // Patchy: agents' local `patchy` MCP endpoint
   ),
   McpHttpServer.layer.pipe(
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),

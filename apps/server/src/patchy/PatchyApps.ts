@@ -1,13 +1,11 @@
-// Patchy prototype: the apps behind the apps door (PatchyAppsTools.ts): Patchy Cloud's MCP endpoint,
-// called with the connection's token as a request header only. Every string that comes back is
-// scrubbed of the token, so an endpoint that echoes it can't hand it on. Provided with
-// Assistants.layer, so the server gains no line.
+// Patchy prototype: the apps behind the apps door (PatchyAppsTools.ts). Patchy itself is
+// PatchyAccount's, whose client adds the current token as a header only and refreshes once on a
+// refusal; every string that comes back is scrubbed of the token, so an echo can't hand it on.
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -15,8 +13,6 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { McpClient, McpClientError, McpProtocol, type McpSchema } from "effect/ai";
 import * as HttpClient from "effect/http/HttpClient";
-
-import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
 
 /** An app behind the door, by the id agents call it by. */
 export interface App {
@@ -45,6 +41,8 @@ export interface AppResult {
   readonly isError: boolean;
   readonly texts: ReadonlyArray<string>;
   readonly skipped: number;
+  /** Its structured content, scrubbed too; the app reads a refusal's code from it. */
+  readonly structured?: unknown;
 }
 
 /** Why an app couldn't answer, in words an agent can pass on. Never carries a credential. */
@@ -94,26 +92,16 @@ const CALL_TIMEOUT = Duration.minutes(2);
 const unreachable = (app: App, error: McpClientError.McpClientError) => {
   const reason = error.reason;
   const status = reason._tag === "HttpError" ? reason.status : undefined;
-  const why =
+  const name = app.name.split(",")[0];
+  const message =
     status === 401 || status === 403
-      ? "turned this app's sign-in down"
-      : reason._tag === "TimeoutError"
-        ? "took too long to answer"
-        : "couldn't be reached";
+      ? `${name}'s sign-in in this app has ended or was signed out. Tell the person to sign in to Patchy again from the app's sidebar, then try again.`
+      : `${name} ${reason._tag === "TimeoutError" ? "took too long to answer" : "couldn't be reached"}. Try again in a moment; if it keeps happening, tell the person.`;
   return Effect.logWarning("An app behind the apps door didn't answer", {
     app: app.app,
     reason: reason._tag,
     status,
-  }).pipe(
-    Effect.andThen(
-      Effect.fail(
-        new PatchyAppsError({
-          app: app.app,
-          message: `${app.name.split(",")[0]} ${why}. Try again in a moment; if it keeps happening, tell the person.`,
-        }),
-      ),
-    ),
-  );
+  }).pipe(Effect.andThen(Effect.fail(new PatchyAppsError({ app: app.app, message }))));
 };
 
 interface Open {
@@ -144,29 +132,38 @@ export const dropIfClosed = (
         ),
       );
 
-/** A value with every occurrence of `secret` replaced, in its strings and its keys at any depth. */
-export const scrubbed = (value: unknown, secret: string): unknown => {
-  if (typeof value === "string") return value.replaceAll(secret, "[hidden]");
-  if (Array.isArray(value)) return value.map((item) => scrubbed(item, secret));
+/** `text` with every occurrence of each secret replaced. */
+const hide = (text: string, secrets: ReadonlyArray<string>) =>
+  secrets.reduce(
+    (hidden, secret) => (secret === "" ? hidden : hidden.replaceAll(secret, "[hidden]")),
+    text,
+  );
+
+/** A value with every occurrence of each secret replaced, in its strings and its keys at any depth. */
+export const scrubbed = (value: unknown, secret: string | ReadonlyArray<string>): unknown => {
+  const secrets = typeof secret === "string" ? [secret] : secret;
+  if (typeof value === "string") return hide(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => scrubbed(item, secrets));
   if (typeof value === "object" && value !== null) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        key.replaceAll(secret, "[hidden]"),
-        scrubbed(item, secret),
-      ]),
+      Object.entries(value).map(([key, item]) => [hide(key, secrets), scrubbed(item, secrets)]),
     );
   }
   return value;
 };
 
 /**
- * One app over MCP's streamable HTTP: a client opened on first use and kept, dropped only once it
- * has closed, so one call's failure never cuts off the calls beside it. Nothing is retried by
- * itself, since a call may be a change.
+ * One app over MCP's streamable HTTP, its client kept and dropped only once closed; nothing retried
+ * (a call may be a change). A fixed `token` is sent as a header; without one the client in context
+ * adds it, and `secrets` names what to scrub.
  */
 export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
   app: App,
-  endpoint: { readonly url: string; readonly token: string },
+  endpoint: {
+    readonly url: string;
+    readonly token?: string | undefined;
+    readonly secrets?: (() => ReadonlyArray<string>) | undefined;
+  },
 ) {
   const http = yield* HttpClient.HttpClient;
   const layerScope = yield* Effect.scope;
@@ -177,7 +174,9 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
   const listed = yield* Ref.make<
     Option.Option<{ readonly raw: ReadonlyArray<McpSchema.Tool>; readonly at: number }>
   >(Option.none());
-  const scrub = (text: string) => text.replaceAll(endpoint.token, "[hidden]");
+  const secrets = () =>
+    endpoint.secrets?.() ?? (endpoint.token === undefined ? [] : [endpoint.token]);
+  const scrub = (text: string) => hide(text, secrets());
   const closeOpened = Ref.getAndSet(opened, Option.none()).pipe(
     Effect.flatMap(
       Option.match({
@@ -200,7 +199,8 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
         McpClient.http({
           url: endpoint.url,
           protocol: McpProtocol.v2025_11_25,
-          headers: { Authorization: `Bearer ${endpoint.token}` },
+          headers:
+            endpoint.token === undefined ? {} : { Authorization: `Bearer ${endpoint.token}` },
         }),
       ),
       Effect.provideService(HttpClient.HttpClient, http),
@@ -254,7 +254,7 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
         name: scrub(tool.name),
         title: tool.title === undefined ? undefined : scrub(tool.title),
         description: tool.description === undefined ? undefined : scrub(tool.description),
-        inputSchema: scrubbed(tool.inputSchema, endpoint.token),
+        inputSchema: scrubbed(tool.inputSchema, secrets()),
         annotations: { readOnlyHint: tool.annotations?.readOnlyHint },
       };
       sources.set(shown, tool);
@@ -305,6 +305,10 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
       isError: result.isError === true,
       texts,
       skipped: result.content.length - texts.length,
+      structured:
+        result.structuredContent === undefined
+          ? undefined
+          : scrubbed(result.structuredContent, secrets()),
     } satisfies AppResult;
   });
 
@@ -335,16 +339,3 @@ export const fromApps = (apps: ReadonlyArray<AppConnection>): PatchyApps["Servic
     }),
   });
 };
-
-/** The apps for a Patchy connection: Patchy itself while connected, none otherwise. */
-export const make = Effect.fn("PatchyApps.make")(function* (
-  connection: PatchyConnection | undefined,
-) {
-  if (connection === undefined) return fromApps([]);
-  return fromApps([yield* makeMcpApp(PATCHY_APP, connection.mcp)]);
-});
-
-export const layer = Layer.effect(
-  PatchyApps,
-  Effect.suspend(() => make(readPatchyConnection())),
-);

@@ -1,0 +1,297 @@
+// Patchy prototype: signing the app in to Patchy, as any agent connects (OAuth's authorization code
+// flow with PKCE at Patchy's own authorization server). PatchyAccount.ts runs one attempt at a time:
+//
+// 1. a one-shot listener on 127.0.0.1, any port, at CALLBACK_PATH, started first;
+// 2. Patchy's consent page, opened by the client as a top-level page in its embedded Patchy view on
+//    the app's shared browser profile, so signing in there also signs the app's own window in;
+// 3. the answer at the listener: its path, its random `state` and Patchy's exact `iss` checked
+//    (`readCallback`), then the code exchanged at once with the PKCE verifier and the exact redirect.
+//    A code lives 60 seconds and a replayed one ends its connection, so an exchange that fails is
+//    never retried: the person starts again.
+//
+// The app names itself with a Client ID Metadata Document at an https URL Patchy fetches. That URL
+// is one configured value: PATCHY_DESKTOP_CLIENT_ID, or PRODUCTION_CLIENT_ID below, which has no
+// address yet. Without one, sign-in isn't available and the app says so.
+// @effect-diagnostics nodeBuiltinImport:off -- the loopback listener is Node's http server, as the base's own sign-ins use
+import * as NodeHttp from "node:http";
+
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Schema from "effect/Schema";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+
+import type { Grant } from "./PatchyCredentials.ts";
+
+/** The Patchy every real launch signs in to. PATCHY_DESKTOP_INSTANCE points dev and tests elsewhere. */
+export const DEFAULT_INSTANCE = "https://cloud.patchyhq.com";
+
+/**
+ * NOT SET FOR PRODUCTION. The address of the app's Client ID Metadata Document on a stable public
+ * https URL with a non-root path; Patchy fetches it at every sign-in. Where it is hosted is the
+ * owner's call. Until it is set, a real launch says sign-in isn't available.
+ */
+export const PRODUCTION_CLIENT_ID: string | undefined = undefined;
+
+/** The loopback path the metadata document lists (`http://127.0.0.1/callback`); only the port varies. */
+export const CALLBACK_PATH = "/callback";
+
+/** How long the listener waits for an answer: as long as Patchy's consent page lasts. */
+export const ANSWER_WAIT_MS = 10 * 60_000;
+
+/** The instance's origin: PATCHY_DESKTOP_INSTANCE when it is an http(s) URL, else undefined. */
+export function configuredInstance(): string | undefined {
+  const configured = process.env.PATCHY_DESKTOP_INSTANCE;
+  if (configured === undefined) return DEFAULT_INSTANCE;
+  const url = URL.parse(configured.trim());
+  return url !== null && (url.protocol === "https:" || url.protocol === "http:")
+    ? url.origin
+    : undefined;
+}
+
+/** The app's client id: PATCHY_DESKTOP_CLIENT_ID, else the production one (not set yet). */
+export function configuredClientId(): string | undefined {
+  const configured = process.env.PATCHY_DESKTOP_CLIENT_ID?.trim();
+  return configured ? configured : PRODUCTION_CLIENT_ID;
+}
+
+/** Why a sign-in can't start or didn't finish. */
+export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFailed", {
+  reason: Schema.Literals(["unavailable", "unreachable", "listener"]),
+}) {
+  override get message() {
+    return {
+      unavailable: "Sign-in to Patchy isn't available here yet.",
+      unreachable: "Patchy can't be reached right now.",
+      listener: "Patchy's sign-in couldn't start on this computer.",
+    }[this.reason];
+  }
+}
+
+/** What the instance advertises: its issuer, where to send the person, where to exchange. */
+export interface Endpoints {
+  readonly issuer: string;
+  readonly authorizationEndpoint: string;
+  readonly tokenEndpoint: string;
+  /** Patchy MCP's door, as its protected resource metadata names it. */
+  readonly resource: string;
+}
+
+const ResourceMetadata = Schema.Struct({
+  resource: Schema.String,
+  authorization_servers: Schema.NonEmptyArray(Schema.String),
+});
+const ServerMetadata = Schema.Struct({
+  issuer: Schema.String,
+  authorization_endpoint: Schema.String,
+  token_endpoint: Schema.String,
+});
+const decodeResourceMetadata = Schema.decodeUnknownEffect(ResourceMetadata);
+const decodeServerMetadata = Schema.decodeUnknownEffect(ServerMetadata);
+
+/**
+ * The instance's OAuth metadata, read from the instance itself. The door and the authorization
+ * server must be on the instance's origin, and the issuer must be the server it was fetched for.
+ * A dev instance's token endpoint may sit on 127.0.0.1 while its issuer and door use its own host.
+ */
+export const discover = Effect.fn("PatchySignIn.discover")(function* (instance: string) {
+  const http = yield* HttpClient.HttpClient;
+  const unreachable = () => new SignInFailed({ reason: "unreachable" });
+  const getJson = Effect.fn("PatchySignIn.getJson")(function* (url: string) {
+    const response = yield* http.execute(
+      HttpClientRequest.get(url, { headers: { accept: "application/json" } }),
+    );
+    if (response.status !== 200) return yield* unreachable();
+    return yield* response.json;
+  }, Effect.mapError(unreachable));
+  const resource = yield* getJson(`${instance}/.well-known/oauth-protected-resource/mcp`).pipe(
+    Effect.flatMap((json) => decodeResourceMetadata(json).pipe(Effect.mapError(unreachable))),
+  );
+  const server = resource.authorization_servers[0];
+  const metadata = yield* getJson(`${server}/.well-known/oauth-authorization-server`).pipe(
+    Effect.flatMap((json) => decodeServerMetadata(json).pipe(Effect.mapError(unreachable))),
+  );
+  const sameOrigin = (url: string) => URL.parse(url)?.origin === instance;
+  if (
+    metadata.issuer !== server ||
+    !sameOrigin(metadata.issuer) ||
+    !sameOrigin(metadata.authorization_endpoint) ||
+    !sameOrigin(resource.resource) ||
+    URL.parse(metadata.token_endpoint) === null
+  ) {
+    return yield* unreachable();
+  }
+  return {
+    issuer: metadata.issuer,
+    authorizationEndpoint: metadata.authorization_endpoint,
+    tokenEndpoint: metadata.token_endpoint,
+    resource: resource.resource,
+  } satisfies Endpoints;
+});
+
+/** What one attempt was started with, which its answer is checked against. */
+export interface Expected {
+  readonly state: string;
+  readonly issuer: string;
+}
+
+/**
+ * A request to the listener: `other` (not the callback, 404) and `stray` (not this attempt's state)
+ * leave the attempt waiting; `denied` (a no), `failed` (not Patchy's exact `iss`, or no code) and
+ * `code` end it.
+ */
+export type Callback =
+  | { readonly kind: "other" }
+  | { readonly kind: "stray" }
+  | { readonly kind: "denied"; readonly error: string }
+  | { readonly kind: "failed" }
+  | { readonly kind: "code"; readonly code: string };
+
+export function readCallback(method: string | undefined, url: URL, expected: Expected): Callback {
+  if (method !== "GET" || url.pathname !== CALLBACK_PATH) return { kind: "other" };
+  const params = url.searchParams;
+  const single = (name: string) => (params.getAll(name).length === 1 ? params.get(name) : null);
+  if (single("state") !== expected.state) return { kind: "stray" };
+  // RFC 9207: the answer names its issuer exactly, an error included, or it isn't Patchy's.
+  if (single("iss") !== expected.issuer) return { kind: "failed" };
+  const error = single("error");
+  if (error !== null) return { kind: "denied", error };
+  const code = single("code");
+  return code === null || code === "" ? { kind: "failed" } : { kind: "code", code };
+}
+
+/** A verifier and its S256 challenge, and a state, each from 32 random bytes. */
+export const freshSecrets = Effect.gen(function* () {
+  const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
+  const verifier = Base64Url.encode(yield* random.randomBytes(32));
+  const challenge = Base64Url.encode(
+    yield* digest.digest(Digest.sha256, new TextEncoder().encode(verifier)),
+  );
+  const state = Base64Url.encode(yield* random.randomBytes(32));
+  return { verifier, challenge, state };
+});
+
+/** Patchy's consent page for this attempt. `resource` names the door, as every token request does. */
+export function authorizeUrl(
+  endpoints: Endpoints,
+  input: {
+    readonly clientId: string;
+    readonly redirectUri: string;
+    readonly challenge: string;
+    readonly state: string;
+  },
+): string {
+  const url = new URL(endpoints.authorizationEndpoint);
+  url.search = new URLSearchParams({
+    response_type: "code",
+    client_id: input.clientId,
+    redirect_uri: input.redirectUri,
+    code_challenge: input.challenge,
+    code_challenge_method: "S256",
+    state: input.state,
+    resource: endpoints.resource,
+    scope: "patches",
+  }).toString();
+  return url.href;
+}
+
+/** A grant from what discovery found, for refresh and the stored pair. */
+export function grantOf(instance: string, clientId: string, endpoints: Endpoints): Grant {
+  return {
+    instanceUrl: instance,
+    clientId,
+    issuer: endpoints.issuer,
+    tokenEndpoint: endpoints.tokenEndpoint,
+    resource: endpoints.resource,
+  };
+}
+
+/** How the listener answers the embedded view once an attempt settles. */
+export type Reply =
+  | { readonly kind: "home"; readonly url: string }
+  | { readonly kind: "page"; readonly text: string };
+
+/** An answer that arrived, and how to reply to the view that brought it. */
+export interface Arrived {
+  readonly callback: Exclude<Callback, { readonly kind: "other" } | { readonly kind: "stray" }>;
+  readonly reply: (reply: Reply) => void;
+}
+
+/**
+ * A one-shot listener on 127.0.0.1 for one attempt: its port, and the first answer to it, held open
+ * until `reply` (so the view lands on Patchy's Home once the exchange has worked). After that answer
+ * every request gets 410. Closed with the scope.
+ */
+export const listen = Effect.fn("PatchySignIn.listen")(function* (expected: Expected) {
+  const arrived = Promise.withResolvers<Arrived>();
+  let used = false;
+  const server = yield* Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () =>
+        new Promise<NodeHttp.Server>((resolve, reject) => {
+          const server = NodeHttp.createServer((request, response) => {
+            const url = URL.parse(request.url ?? "/", "http://127.0.0.1");
+            const callback =
+              url === null
+                ? ({ kind: "other" } as const)
+                : readCallback(request.method, url, expected);
+            response.setHeader("cache-control", "no-store");
+            response.setHeader("referrer-policy", "no-referrer");
+            if (callback.kind === "other") return void response.writeHead(404).end();
+            if (used) return void response.writeHead(410).end("This sign-in is over.");
+            if (callback.kind === "stray") {
+              return void response
+                .writeHead(400)
+                .end("This answer isn't for the sign-in in progress.");
+            }
+            used = true;
+            arrived.resolve({
+              callback,
+              reply: (reply) => {
+                if (reply.kind === "home") {
+                  response.writeHead(303, { location: reply.url }).end();
+                } else {
+                  response
+                    .writeHead(200, {
+                      "content-type": "text/html; charset=utf-8",
+                      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+                    })
+                    .end(
+                      `<!doctype html><meta charset="utf-8"><title>Patchy</title><body style="font:15px system-ui;margin:3rem;color:#222">${reply.text}</body>`,
+                    );
+                }
+              },
+            });
+          });
+          server.once("error", reject);
+          server.listen(0, "127.0.0.1", () => resolve(server));
+        }),
+      catch: () => new SignInFailed({ reason: "listener" }),
+    }),
+    (server) =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            server.closeAllConnections();
+            server.close(() => resolve());
+          }),
+      ),
+  );
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    return yield* new SignInFailed({ reason: "listener" });
+  }
+  return {
+    redirectUri: `http://127.0.0.1:${address.port}${CALLBACK_PATH}`,
+    arrived: Effect.promise(() => arrived.promise),
+  };
+});
+
+/** The person's words for how an attempt ended, for the page the view lands on when it failed. */
+export const replyText = {
+  cancelled: "Sign-in was cancelled. Go back to Patchy to try again.",
+  failed: "Sign-in didn't finish. Go back to Patchy and try again.",
+} as const;

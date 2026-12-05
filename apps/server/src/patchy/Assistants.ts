@@ -114,7 +114,7 @@ import {
   setOutOfStepHook,
   shellFollowsReach,
 } from "./PatchyReach.ts";
-import * as PatchyApps from "./PatchyApps.ts";
+import * as PatchyAccount from "./PatchyAccount.ts";
 import * as PatchyAppsTools from "./PatchyAppsTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
 import { setAutoModeOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
@@ -1887,7 +1887,8 @@ export const make = Effect.gen(function* () {
 export const layer = Layer.effect(Assistants, make).pipe(
   Layer.provideMerge(AssistantSchedules.layer),
   // The apps door's apps and live routes ride along, so the app's own MCP server has them with no
-  // server line.
-  Layer.provideMerge(Layer.merge(PatchyApps.layer, PatchyAppsTools.layerDoorRoutes)),
+  // server line, and so does the Patchy account they and the local `patchy` endpoint call through.
+  Layer.provideMerge(Layer.merge(PatchyAccount.layerApps, PatchyAppsTools.layerDoorRoutes)),
+  Layer.provideMerge(PatchyAccount.layer),
   Layer.provide(Layer.merge(ProjectionStore.layer, IdAllocator.layer)),
 );

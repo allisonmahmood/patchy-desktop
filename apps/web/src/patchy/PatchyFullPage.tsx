@@ -4,7 +4,7 @@
 // host a signed-in page outside a chat, so it offers the system browser instead.
 import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { usePreviewWebviewConfig } from "~/browser/previewWebviewConfigState";
 import { Button } from "~/components/ui/button";
@@ -16,11 +16,23 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { PatchyPageHeader } from "./PatchyPageHeader";
 import { useOpenPatchyPage } from "./openPatchyPage";
-import { usePatchyCameFrom, usePatchyPageTitle, usePatchySession } from "./patchyState";
+import { closePatchySignIn, usePatchySignInProgress, usePatchySignInView } from "./patchySignIn";
+import {
+  recheckPatchyWindow,
+  usePatchyCameFrom,
+  usePatchyPageTitle,
+  usePatchySession,
+  usePatchyStatus,
+} from "./patchyState";
+
+/** Patchy's sign-in pages, which a window sign-in passes through before it lands signed in. */
+const SIGN_IN_PATHS = ["/login", "/dev/sign-in", "/oauth/authorize", "/join", "/terms"];
 
 export interface PatchyWebview extends HTMLElement {
   reload: () => void;
   getURL: () => string;
+  getTitle: () => string;
+  executeJavaScript: (code: string) => Promise<unknown>;
 }
 
 export function openInSystemBrowser(url: string) {
@@ -33,12 +45,44 @@ export function PatchyFullPage(props: { readonly url: string }) {
   const router = useRouter();
   const openPage = useOpenPatchyPage();
   const cameFrom = usePatchyCameFrom();
-  const signingIn = usePatchySession((session) => session.state === "checking");
-  const title = usePatchyPageTitle(props.url) ?? "Patchy";
+  const status = usePatchyStatus();
+  const { view, attemptOver } = usePatchySignInProgress();
+  // Patchy's sign-in, opened here from the sidebar or Settings: it doesn't wait on the window's check.
+  const signIn = view?.where === "page" && view.url === props.url ? view : null;
+  // A page waits only for the window's first check; a later re-check never takes the page away.
+  const firstCheck = usePatchySession(
+    (session) => session.state === "checking" && !session.checked,
+  );
+  const signingIn = firstCheck && signIn === null;
+  const pageTitle = usePatchyPageTitle(props.url) ?? "Patchy";
+  const title = signIn !== null ? "Sign in to Patchy" : pageTitle;
   const environmentId = usePrimaryEnvironmentId();
   const webviewRef = useRef<PatchyWebview | null>(null);
   const [reloads, setReloads] = useState(0);
-  const close = () => router.history.push(cameFrom.href ?? "/");
+  const close = () => {
+    if (signIn !== null) void closePatchySignIn();
+    router.history.push(cameFrom.href ?? "/");
+  };
+  const homeUrl = status?.homeUrl ?? null;
+  const connected = status?.connected === true;
+
+  const windowSignedIn = usePatchySession((session) => session.state === "signedIn");
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the window's own check is outside React
+  useEffect(() => {
+    // The window's own sign-in is done once its check says signed in: on to All patches.
+    if (signIn === null || signIn.attempt || !windowSignedIn) return;
+    void closePatchySignIn();
+    if (homeUrl !== null) openPage(homeUrl);
+  }, [signIn, windowSignedIn, homeUrl, openPage]);
+
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server's sign-in attempt is outside React
+  useEffect(() => {
+    if (signIn === null || !attemptOver) return;
+    void closePatchySignIn();
+    // Signed in: the view becomes All patches; otherwise back, where the sidebar says why.
+    if (connected && homeUrl !== null) openPage(homeUrl);
+    else router.history.push(cameFrom.href ?? "/");
+  }, [signIn, attemptOver, connected, homeUrl, openPage, router, cameFrom.href]);
 
   return (
     <SidebarInset role="main" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -68,6 +112,25 @@ export function PatchyFullPage(props: { readonly url: string }) {
             onWebview={(webview) => {
               webviewRef.current = webview;
             }}
+            onTitle={
+              signIn === null
+                ? undefined
+                : (pageTitle) => usePatchySignInView.setState({ pageTitle })
+            }
+            onNavigate={(url) => {
+              const path = new URL(url).pathname;
+              const onSignInPage = SIGN_IN_PATHS.some((prefix) => path.startsWith(prefix));
+              // A tool Patchy sent to its sign-in, or the window's own sign-in past it: check the
+              // window again, so the sidebar says what is true (signed out, or someone else).
+              const openedAtSignIn = new URL(props.url).pathname.startsWith("/login");
+              if (
+                signIn === null
+                  ? path.startsWith("/login") && !openedAtSignIn
+                  : !signIn.attempt && !onSignInPage
+              ) {
+                recheckPatchyWindow();
+              }
+            }}
           />
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
@@ -84,25 +147,39 @@ export function PatchyFullPage(props: { readonly url: string }) {
   );
 }
 
-/** A Patchy page in Electron, on the default browser profile's partition. */
+/**
+ * A Patchy page in Electron, on the default browser profile's partition. `onTitle` hears each page
+ * title (Patchy's sign-in pages say their state in it), `onLoad` each finished load.
+ */
 export function PatchyWebviewFrame(props: {
   readonly environmentId: Parameters<typeof usePreviewWebviewConfig>[0];
   readonly url: string;
   readonly onWebview: (webview: PatchyWebview | null) => void;
   readonly onNavigate?: ((url: string) => void) | undefined;
+  readonly onTitle?: ((title: string) => void) | undefined;
+  readonly onLoad?: ((webview: PatchyWebview) => void) | undefined;
 }) {
   const config = usePreviewWebviewConfig(props.environmentId, DEFAULT_BROWSER_PROFILE_ID);
-  const { onNavigate, onWebview } = props;
+  const { onNavigate, onWebview, onTitle, onLoad } = props;
   if (config === null) return <div className="flex-1" />;
   return (
     <div className="relative min-h-0 flex-1">
       <webview
         ref={(node) => {
           onWebview(node as unknown as PatchyWebview | null);
-          if (node === null || onNavigate === undefined) return;
-          const listener = (event: Event) => onNavigate((event as Event & { url: string }).url);
-          node.addEventListener("did-navigate", listener);
-          return () => node.removeEventListener("did-navigate", listener);
+          if (node === null) return;
+          const webview = node as unknown as PatchyWebview;
+          const navigated = (event: Event) => onNavigate?.((event as Event & { url: string }).url);
+          const titled = (event: Event) => onTitle?.((event as Event & { title: string }).title);
+          const loaded = () => onLoad?.(webview);
+          node.addEventListener("did-navigate", navigated);
+          node.addEventListener("page-title-updated", titled);
+          node.addEventListener("did-finish-load", loaded);
+          return () => {
+            node.removeEventListener("did-navigate", navigated);
+            node.removeEventListener("page-title-updated", titled);
+            node.removeEventListener("did-finish-load", loaded);
+          };
         }}
         // Electron needs allowpopups at attachment. React drops boolean values for unknown attributes.
         {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}

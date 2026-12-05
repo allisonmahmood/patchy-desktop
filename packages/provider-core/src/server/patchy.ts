@@ -1,13 +1,57 @@
-// Patchy prototype: what a session gets from Patchy. The server registers its session while connected
-// (setPatchySession) and the assistants' context (setAssistantSource); each is a no-op unregistered.
-// The CLI follows the `patchy` server in a session's tools; the instructions follow the server's route
-// (`wording`). An assistant's identity and memory go to its conversation thread, connected or not.
+// Patchy prototype: what a session gets from Patchy: its `patchy` server (the app's own endpoint with
+// the session's credential, withLocalPatchy), the CLI where the app provides one, the instructions
+// for its route (`wording`), and an assistant's identity and memory. The server registers its session
+// (setPatchySession) and the assistants' context (setAssistantSource); unregistered, each is a no-op.
 import {
   type McpServerVariable,
   PATCHY_MCP_SERVER_NAME,
   type ResolvedMcpServer,
 } from "@patchy-desktop/contracts";
 import { type SelfInvocation, selfInvocationArgs } from "@patchy-desktop/shared/nodeRuntime";
+
+import type { McpProviderSessionConfig } from "./mcpSession.ts";
+
+/**
+ * Where a session's `patchy` server points until its session has a credential: no address anyone
+ * can reach and no header, so a list that skipped withLocalPatchy carries nothing usable.
+ */
+export const LOCAL_PATCHY_URL = "patchy-desktop-local:patchy";
+
+/** The path on the app's own server that forwards a session's Patchy MCP calls to Patchy. */
+export const LOCAL_PATCHY_PATH = "/patchy/mcp";
+
+/**
+ * A session's config with its `patchy` server made concrete: the app's own server at
+ * LOCAL_PATCHY_PATH, beside the endpoint the session already reaches, opened with the session's own
+ * credential. That credential is the app's, scoped to this session and revoked with it, so the
+ * agent, its config and its stored conversations never see Patchy's. Hook: McpProviderSessions.set.
+ */
+export function withLocalPatchy(config: McpProviderSessionConfig): McpProviderSessionConfig {
+  const servers = config.tools?.servers;
+  if (config.tools === undefined || servers === undefined) return config;
+  const local = servers.findIndex(
+    (server) =>
+      server.name === PATCHY_MCP_SERVER_NAME &&
+      server.transport.type === "http" &&
+      server.transport.url === LOCAL_PATCHY_URL,
+  );
+  if (local === -1) return config;
+  const concrete: ResolvedMcpServer = {
+    name: PATCHY_MCP_SERVER_NAME,
+    transport: {
+      type: "http",
+      url: new URL(LOCAL_PATCHY_PATH, config.endpoint).href,
+      headers: [{ name: "Authorization", value: config.authorizationHeader, sensitive: true }],
+    },
+  };
+  return {
+    ...config,
+    tools: {
+      ...config.tools,
+      servers: servers.map((server, i) => (i === local ? concrete : server)),
+    },
+  };
+}
 
 /**
  * Which standing instructions a session gets about Patchy: its own `patchy` server, the CLI only, the
@@ -37,10 +81,10 @@ export interface PatchySession {
   ) => string;
   /** How a thread's sessions reach Patchy, as the server decided it when their tools resolved. */
   readonly route: (threadId: string) => PatchySessionRoute;
-  /** The CLI's own variables with Patchy on or off. PATH is withCliPath's. */
+  /** The CLI's own variables with Patchy on or off; none when the app provides no CLI. PATH is withCliPath's. */
   readonly variables: (on: boolean) => Record<string, string>;
-  /** The folder holding the `patchy` CLI. */
-  readonly binDir: string;
+  /** The folder holding the `patchy` CLI the app provides; undefined when it provides none. */
+  readonly binDir: string | undefined;
   /** Windows spells PATH in any case and splits it on `;`. */
   readonly windows: boolean;
   /** The server's own environment, which every provider inherits. */
@@ -220,16 +264,16 @@ function pathKey(env: NodeJS.ProcessEnv, windows: boolean): string {
  */
 export function withCliPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const session = registered;
+  const binDir = session?.binDir;
   const url = env.PATCHY_API_URL;
-  if (session === undefined || url === undefined) return env;
+  if (session === undefined || binDir === undefined || url === undefined) return env;
   const key = pathKey(env, session.windows);
   const delimiter = session.windows ? ";" : ":";
   const entries = (env[key] ?? "").split(delimiter).filter((entry) => entry.length > 0);
-  const present = entries.includes(session.binDir);
+  const present = entries.includes(binDir);
   if (url === "" && !present) return env;
   if (url !== "" && present) return env;
-  const path =
-    url === "" ? entries.filter((entry) => entry !== session.binDir) : [session.binDir, ...entries];
+  const path = url === "" ? entries.filter((entry) => entry !== binDir) : [binDir, ...entries];
   return { ...env, [key]: path.join(delimiter) };
 }
 
@@ -325,9 +369,9 @@ export function acpRuntimeOptions<
 }
 
 /**
- * A session's servers with Patchy MCP over the app's own `acp-mcp-bridge` (stdio in, Patchy's HTTP
- * endpoint out), for the lists an ACP agent may take without HTTP MCP support. The endpoint and the
- * Authorization header ride in the bridge's environment, never in its argv.
+ * A session's servers with Patchy MCP over the app's own `acp-mcp-bridge` (stdio in, the app's local
+ * Patchy endpoint out), for the lists an ACP agent may take without HTTP MCP support. The endpoint
+ * and the session's Authorization header ride in the bridge's environment, never in its argv.
  */
 export function overStdio(
   servers: ReadonlyArray<ResolvedMcpServer>,

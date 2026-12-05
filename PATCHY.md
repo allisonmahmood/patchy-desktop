@@ -2,10 +2,12 @@
 
 A prototype of a Patchy desktop app. It is for trying the idea, not for merging or shipping.
 
-You talk to your own agent (Claude or Codex, with your own subscription). The agent is already
-connected to your company's Patchy: it can use the company's tools (patches), build new ones with
-the `patchy` CLI, and open what it used or built beside the conversation. The company's tools are
-listed in the sidebar and open full-window, already signed in as you.
+You talk to your own agent (Claude or Codex, with your own subscription). You sign in to Patchy once,
+inside the app, and every agent session is connected to your company's Patchy as you: it can use
+the company's tools (patches) and open what it used beside the conversation. The company's tools are
+listed in the sidebar and open full-window, already signed in as you. Building and publishing from
+the app is the next ticket; with the test connection file below, agents can build with the `patchy`
+CLI too.
 
 ## Try it
 
@@ -22,6 +24,19 @@ Then, from this repo:
 scripts/patchy-dev-connection.sh ~/code/patchy-cloud   # connects you as Jordan Lee; or add: priya, allison…
 pnpm patchy:desktop                                     # the Electron app (pnpm patchy:web: browser client)
 ```
+
+That runs on the test connection file. To try the real sign-in instead, against a local instance
+that serves the app's client metadata document (Signing in to Patchy, below, says what a dev
+instance needs), start with no file and point the app at the instance:
+
+```sh
+PATCHY_DESKTOP_CONNECTION= PATCHY_DESKTOP_INSTANCE=http://<label>.localhost:<port> \
+PATCHY_DESKTOP_CLIENT_ID=<the document's https URL> PATCHY_DESKTOP_HOME=<empty folder> pnpm patchy:desktop
+```
+
+For real use, `pnpm patchy:app` runs the app on its own home (`~/.patchy-desktop`), with patches'
+repos in `~/Patchy` and Patchy at `https://cloud.patchyhq.com`. Its sign-in needs the production
+client id, which has no address yet: until it does, the app says sign-in isn't available.
 
 Five things to try:
 
@@ -51,12 +66,20 @@ pins comes first on `PATH`.
 `scripts/patchy-dev.sh desktop|web` (`pnpm patchy:desktop`, `pnpm patchy:web`) sets:
 
 - the app's home to `~/.local/share/patchy-desktop-dev/home` (`PATCHY_DESKTOP_HOME` overrides),
-- `PATCHY_DESKTOP_CONNECTION` to `~/.local/share/patchy-desktop-dev/connection.json`,
+- `PATCHY_DESKTOP_CONNECTION` to `~/.local/share/patchy-desktop-dev/connection.json` (set it empty for
+  none),
 - `PATCHY_DESKTOP_PROJECTS`, the projects folder, to `~/.local/share/patchy-desktop-dev/Patchy`, so
   dev runs never touch the real `~/Patchy`,
+- `PATCHY_DESKTOP_INSTANCE` to `none` unless it is set, so a development run never signs in to
+  production: without a local instance named, sign-in says it isn't available,
 - `PATCHY_DESKTOP_USER_DATA`, Electron's profile (cookies, local storage), to `<home>/electron`, so a
   fresh home is a real first open,
 - no database seeding and no project bootstrapped from the working folder.
+
+`scripts/patchy-dev.sh app` (`pnpm patchy:app`) is the real use: home `~/.patchy-desktop`, no
+connection file, the projects folder and the instance left at their defaults (`~/Patchy`,
+`https://cloud.patchyhq.com`), and the same Electron profile, seeding and bootstrap rules. It runs
+the app from this checkout, as the dev launch does; an installable build is its own ticket.
 
 Each variable can be set before the command to override it. Extra arguments go to
 `scripts/dev-runner.ts` (for example `--port`). Without a connection file the app starts "not
@@ -79,9 +102,9 @@ repo, so don't commit while an agent turn you care about is running.
 }
 ```
 
-`devSignInUrl` is optional; without it, sign-in opens `homeUrl` (a normal Clerk sign-in in
-production). In a real product, signing in to Patchy would happen once, in the app's own browser
-profile, and write this file.
+`devSignInUrl` is optional; without it, the window's sign-in opens `homeUrl`. The file is the
+test-only path: with one named, the app uses its bearer (no refresh; a refusal ends it), offers no
+sign-in, and gives agents its signed-in CLI. Without one, the app signs in for real (below).
 
 ### Screenshot helpers
 
@@ -109,8 +132,8 @@ Patchy's mark replaces the base app's logos and wordmark; a light paper/ink/yell
 light theme; Remote access, the phone and project-import sections are hidden; product analytics are off
 unless `PATCHY_DESKTOP_TELEMETRY_ENABLED=true`.
 
-**Every agent session is connected to Patchy** (`apps/server/src/patchy/`). At startup the server
-reads the connection file. When connected:
+**Every agent session is connected to Patchy** (`apps/server/src/patchy/`), through the app's live
+connection: the sign-in (Signing in to Patchy, below), or the test file. When connected:
 
 - how a session reaches Patchy is decided once, in `PatchyReach.ts`, from the thread's reach (`off`,
   `read` or `all`: an assistant's record, or for any other thread its own switch, everything unless
@@ -121,13 +144,19 @@ reads the connection file. When connected:
   decision;
 - a session Patchy reaches natively gets Patchy MCP as an MCP server named `patchy`, through the base
   app's shared tools layer: `PatchyAgentTools.ts` adds it to the servers resolved from settings, the
-  project and the thread. Ours outranks a same-named server from the person's own agent config where the agent lets
+  project and the thread. No agent holds a Patchy token: the entry carries only a marker, which
+  `McpProviderSessions` turns into the app's own `/patchy/mcp` endpoint with the session's own
+  credential (provider-core's `withLocalPatchy`) where every adapter's config is stored, and the
+  app's server forwards each request to Patchy with the current access token (`PatchyForward.ts`), so
+  Patchy's own wire reaches the agent unchanged. The local endpoint answers only a session whose live
+  route is still native; a signed-out, ended or unreachable connection is answered in Patchy's own
+  shapes (a refused tool call in plain words, never Patchy's 401 or its OAuth challenge). Ours outranks a same-named server from the person's own agent config where the agent lets
   a session's servers win (Claude's SDK option, Codex's per-thread config), and a `patchy` entry
   stored in this app's own settings, globally or in a project (that one contributes only its on/off
   switch). Settings never fail to load over such an entry, and saving one is allowed: while
   connected it is ignored. Claude pre-approves its tools (`mcp__patchy__*`). An ACP agent without
-  HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), with the token in the
-  bridge's environment, not its arguments;
+  HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), which opens the local
+  endpoint with the session's credential in its environment, not its arguments;
 - the resolver decides, once per session, whether its agent may receive Patchy at all:
   - an agent server the person runs themselves (an OpenCode instance with a `serverUrl`, either
     generation) must not: it would be sent our server entry and its bearer, and it doesn't get the
@@ -153,8 +182,10 @@ reads the connection file. When connected:
   `all`: a read-only session gets the CLI's off values where the agent can switch them. A terminal
   decides as the thread's sessions do (settings, project, agent and record), so it keeps the CLI only
   at `all`, and a thread that can't be read opens without it;
-- every provider and terminal gets `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on
-  `PATH`, and an empty `PATCHY_API_TOKEN` (the CLI reads an empty variable as unset). The base app
+- only with the test file, which brings a signed-in CLI: every provider and terminal gets
+  `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on `PATH`, and an empty
+  `PATCHY_API_TOKEN` (the CLI reads an empty variable as unset). A sign-in brings no CLI yet, so none
+  of this is set and the person's own environment is left alone. The base app
   replaces `PATH` after startup (the desktop's shell snapshot, login-shell re-reads); each time, the
   Patchy environment is applied again. Where the base app gives a session its own environment, the
   session sets the CLI's variables for its switch (on, the values above; off, emptied) and the CLI's
@@ -169,7 +200,8 @@ reads the connection file. When connected:
   only while on, none while off); Cursor's describe only the CLI, the door below `all`, and nothing
   while off;
 - every session gets standing instructions built from the person, the company and the session's
-  working folder, unless Patchy is off for it. Their wording is chosen in one place (provider-core's
+  working folder, unless Patchy is off for it. Building is described only when the app provides the
+  `patchy` command (the test file); after a sign-in they say building isn't set up in this app yet. Their wording is chosen in one place (provider-core's
   `wording`, keyed on the same route as the tools): the `patchy` server's tools for a native session,
   the door's tools for one through the door (read-only says plainly that it can read but not change
   anything, and leaves building out), the CLI only where the harness describes only the CLI, and
@@ -180,9 +212,11 @@ reads the connection file. When connected:
   chat rather than draw its data, to reply in a few plain sentences, and to point to Tools in the
   sidebar once a patch is published. Claude passes the folder already; Codex now passes it too;
   harnesses that don't get the generic wording;
-- `patchy.status` (now with the projects folder) and `patchy.listPatches` feed the UI. The list
-  comes from `patchy list --json`, live patches only; the server only joins calls within 2 s and
-  the client refreshes it. Every Patchy call is declared in `packages/contracts/src/patchy*.ts` and
+- `patchy.status` and `patchy.listPatches` feed the UI. The status is live: the client asks for it
+  every two seconds while shown (the layer's own query atoms, `patchyState.ts`), and asks for the
+  list again whenever the connection's generation moves. The list comes from Patchy MCP's
+  `find_patches`, every page, keyed by address, so using tools never waits on a CLI; a patch with tools
+  for agents counts as tier 2, any other as a page. The server joins calls within 2 s. Every Patchy call is declared in `packages/contracts/src/patchy*.ts` and
   spread into the base's RPC group, method list, scopes and aggregates, so a new one needs no line
   in a base file.
 
@@ -213,8 +247,9 @@ that can't be read counts as off. A tool that doesn't declare itself read-only c
 and under read-only a call is judged against a listing fetched in the last 30 seconds (fetched again
 when older; refused if it can't be). The entry a call was authorised from is the entry sent, with no
 second lookup (the 30 seconds can lapse by the moment between check and send). Behind the door is
-one app, `patchy`: Patchy Cloud's MCP endpoint, called from the server with the connection's token
-as a request header only, over Effect's MCP client. The client is kept open and dropped only once it
+one app, `patchy`: Patchy Cloud's MCP endpoint, called from the server over Effect's MCP client
+through `PatchyAccount`, which adds the current access token as a request header only and refreshes
+once on a refusal. The client is kept open and dropped only once it
 has closed, and only if it is still the one in use, so one call's failure never cuts off the others;
 nothing is retried by itself. A full-reach listing is cached for
 five minutes. Every string that comes back (tool names, descriptions and schemas, answers, error
@@ -248,8 +283,12 @@ you came from, with the page beside it) and "Full view" from beside the chat. Ot
 the normal browser toolbar.
 
 **One sign-in.** Every Patchy page, opened by the person or the agent, uses the default browser
-profile, and the app signs that profile in itself at startup (`PatchySessionHost`: an unseen view
-loads the sign-in address; a page opened in that moment waits for it). The person is never asked.
+profile, which the sign-in signs in as a side effect (Patchy's consent page asks the person to sign
+in there). `PatchySessionHost` checks it rather than assuming it: while connected, an unseen view
+opens Patchy's Home and reads who it is signed in as from Patchy's own account menu, whenever the
+connection changes, when a tool lands on Patchy's sign-in, and when the window comes back after five
+minutes; a page opened during the first check waits for it. With the test file, its dev sign-in link
+signs the window in first.
 When the agent calls `preview_open` on a Patchy address, the page appears beside the conversation
 as an automatic panel change, so focus stays in the composer.
 
@@ -282,13 +321,76 @@ included; with developer mode on, only Patchy addresses do.
 (`WORKTREE_BRANCH_PREFIX`); pull request checkouts are `patchy-desktop/pr-…`.
 
 **First open.** The welcome page says Patchy, keeps the base app's agent rows, drops the phone and
-project-import sections, and has a Patchy row ("<person> at <company>", "Signed in" once the app has
-signed its profile in). Only when that could not happen by itself does the row offer Sign in, which
-opens the sign-in address in an embedded Patchy view on the shared profile. The machine-name line
+project-import sections, and has a Patchy row: one line for where the connection stands, with its one
+way out (Signing in to Patchy, below), and "Signed in" once the app is connected and its window is
+checked signed in as the connection's person. Sign in opens Patchy's consent page in an embedded
+Patchy view right in the row, which folds once that is true. The machine-name line
 ("Setting up <host>") shows only in developer mode. Outside developer mode, on the primary computer
 once its own agent is ready, the welcome page is Patchy's own card instead (`PatchyFirstOpen.tsx`,
 below); before that, and for a linked computer, it is the base page above, where an agent is set up. Outside developer mode the patch folders listed from the
 projects folder don't count as signs the home was used before; only conversations do.
+
+## Signing in to Patchy
+
+The app is an OAuth client of Patchy, as any connected agent is, with no patchy-cloud change
+(`PatchySignIn.ts`, `PatchyCredentials.ts`, `PatchyAccount.ts`; the client's `patchySignIn.ts` and
+`patchySignIn.logic.ts`).
+
+- **Where.** `https://cloud.patchyhq.com` unless `PATCHY_DESKTOP_INSTANCE` names another (an http(s)
+  origin; anything else, such as the dev launch's `none`, means sign-in isn't available). The app
+  names itself with a Client ID Metadata Document: `PATCHY_DESKTOP_CLIENT_ID`, or
+  `PRODUCTION_CLIENT_ID` in `PatchySignIn.ts`, which is **not set for production**: where the
+  document is hosted is the owner's call. Without one the app says sign-in isn't available.
+- **The document** must be served at a stable public https URL with a non-root path, as JSON with
+  `client_id` equal to that exact URL, `client_name` "Patchy Desktop", `redirect_uris`
+  `["http://127.0.0.1/callback"]` (only the port varies), `token_endpoint_auth_method` `"none"`,
+  `grant_types` `["authorization_code", "refresh_token"]`, `response_types` `["code"]` and
+  `application_type` `"native"`, at most 5 KB, answered 200 with no redirect. A dev instance fetches it
+  with production's rules (https, public addresses), so trying the flow locally needs a throwaway
+  instance whose launch provides the document through `@patchy/auth/testing`'s
+  `layerClientDocumentNetwork` (a local, uncommitted change); `pnpm dev mcp-token` skips consent.
+- **The flow.** Sign in discovers the instance's metadata (its door, issuer, authorization and token
+  endpoints, all checked against the instance's origin), starts a one-shot listener on
+  `127.0.0.1:<any port>/callback`, and hands the client Patchy's consent page, which opens as a
+  top-level page in the embedded Patchy view on the shared profile: Patchy's own sign-in if the
+  window isn't signed in, then consent. The listener takes only an answer with this attempt's
+  random `state` (another is refused and the attempt keeps waiting) and Patchy's exact `iss`, and
+  exchanges the code at once with the PKCE S256 verifier, the exact redirect and `resource` (the
+  door). An exchange that fails is never retried, since a replayed code ends its connection: the
+  person starts again. The view then lands on Patchy's Home. The person and company shown are what
+  the connection reports (`find_patches`' `actingFor`). An attempt waits ten minutes, as long as
+  the consent page lasts.
+- **One owner.** The server owns its home (the base's ownership lock), so it alone holds the pair
+  (`PatchyCredentials.ts`). Refresh is one at a time and re-reads what is held first; every change is
+  fenced by a generation, so a sign-out (or a sign-out and a new sign-in) while Patchy is answering
+  a refresh drops the late reply. The new pair is stored before the old one leaves memory; a crash
+  between Patchy rotating and the store finishing is recovered at the next start within Patchy's
+  one-minute replay window, and past it ends in Reconnect. An access token is refreshed a minute
+  before it expires, and a 401 gets one refresh and one retry (Patchy refuses a token before it
+  runs anything); a second 401, or a refresh token Patchy refuses, ends the connection here too.
+- **Storage.** The pair is in the server's own secret store (0600 in a 0700 folder, replaced
+  atomically), sealed with AES-256-GCM under a key the desktop keeps in the OS's encrypted storage
+  through Electron's `safeStorage` and hands the server over the bootstrap file descriptor
+  (`apps/desktop/src/patchy/patchyCredentialKey.ts`). Fallback: with no OS store (Electron reports
+  none, or Linux has only its plain-text backend) and in the browser client, there is no key and
+  the pair is the permission-protected file alone. A sealed pair this run can't open reads as
+  signed out and is left in place.
+- **Live.** Every change moves the connection's generation and is mirrored to the connection every
+  synchronous reader sees (`setPatchyConnection`): new sessions, the standing instructions, the door
+  and the local endpoint follow at once, and the client's status poll brings it to the screens.
+- **States**, each one line where the row, the sidebar or Settings already speaks, with its way out:
+  not signed in (Sign in); signing in, and while Patchy's page in the view says so: agent access off
+  at the company, no company yet, terms to accept, deactivated, the request ran out, Patchy refused
+  the app; connected as the person at the company; agent access off once connected (All patches
+  still opens); cancelled, ran out, or a callback or exchange that failed (Sign in); Patchy
+  unreachable (Try again); the connection ended (Reconnect, and a session's call is refused in plain
+  words); the window signed out (Sign in, for the window alone) or signed in as someone else (Sign
+  out); signed out here, with where the connection stays listed; and sign-in not available.
+- **Sign out** (Settings › General › Patchy › Account, or the sidebar's line) drops the pair on the
+  server at once, then ends the window's session through Patchy's same-origin `POST /logout` in an
+  unseen view, which clears Patchy's cookies and nothing else in the shared profile. Patchy keeps
+  listing the connection on Your agents until the person disconnects it there or it idles out; the
+  app says so.
 
 ## Today and the assistant screens
 
@@ -976,6 +1078,8 @@ Connection (stage 2)
 - `packages/provider-opencode/src/server/v2/adapter.ts` the instructions follow the switch per turn
 - `apps/server/src/mcp/AcpMcpStdioBridge.ts` (a base fix) once stdin closes, requests still open
   after 2 s are aborted so the bridge exits
+- `packages/provider-core/src/server/McpProviderSessions.ts` a stored session's `patchy` server is
+  made the app's own endpoint with the session's credential (`withLocalPatchy`)
 - `packages/provider-core/src/server/runtimeInstructions.ts` appends the Patchy instructions for the
   session's mode: with Patchy MCP, CLI only, or none while off
 - `packages/provider-core/package.json` export for `patchy`
@@ -985,7 +1089,6 @@ Connection (stage 2)
   connection; `apps/server/src/auth/RpcAuthorization.ts` and
   `apps/server/src/observability/RpcInstrumentation.ts` spread `PATCHY_RPC_SCOPES` and
   `PATCHY_RPC_AGGREGATES` (`apps/server/src/patchy/PatchyRpcPolicy.ts`)
-- `packages/client-runtime/src/state/server.ts` query atoms
 - `packages/provider-pi/src/server/mcpExtensionSource.ts` the apps door's tools among those Pi lists
   directly (Pi hides the rest behind its own search and gets no Patchy instructions); its test is
   `patchyAppsDoor.test.ts` beside it
@@ -1047,6 +1150,17 @@ Own database and guard (stage 0c)
 
 - `apps/server/src/server.ts` opens `assistants.sqlite` at startup (`AssistantsDatabase.layer`)
 - `package.json` `patchy:guard`, `patchy:base-tests`
+
+Signing in to Patchy (stage 1S)
+
+- `apps/server/src/server.ts` adds the local `patchy` endpoint's route (`PatchyForward.routeLayer`)
+- `packages/contracts/src/desktopBootstrap.ts` the bootstrap carries `patchyCredentialKey`
+- `apps/desktop/src/backend/DesktopBackendConfiguration.ts` the primary backend's bootstrap gets it
+  (`patchy/patchyCredentialKey.ts`)
+- `apps/server/src/cli/config.ts` hands it to `PatchyCredentials.setPatchyCredentialKey`
+- `package.json` `patchy:app`
+- the client's status and patch-list queries moved out of `packages/client-runtime/src/state/server.ts`
+  into `apps/web/src/patchy/patchyState.ts`, so that file is the base's again
 
 Base tests adjusted to a hook (each marked `Patchy:`)
 
@@ -1114,16 +1228,31 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 
 ## Rough or faked
 
-- The connection file comes from `scripts/patchy-dev-connection.sh` and a patchy-cloud dev
-  environment; nothing in the app signs in to Patchy and writes it. "Sign in to Patchy" (not
-  connected) only opens the welcome page.
+- **Sign-in.** The production client id has no address yet (`PRODUCTION_CLIENT_ID`), so a real
+  launch says sign-in isn't available until the owner hosts the document. Which sign-in methods
+  production's page offers in an embedded view is unverified: Google refuses embedded views, and a
+  route through the system browser would connect the app but leave its own window signed out.
+  Patchy has no revocation for one agent connection, so sign-out leaves it on Your agents. A crash
+  longer than a minute between Patchy rotating and the store finishing ends in Reconnect (closing
+  that needs a patchy-cloud change). If the disk refuses a rotated pair, it stays in memory (the old
+  one is spent) and a restart before the next save means Reconnect. The OAuth connection and the
+  window's sign-in are compared by name only (the connection reports no email). The consent page
+  inside the first-open card's Patchy row is a short scroll box. Patchy's Home shows its own
+  "Final step" (set up a CLI agent) inside the app, which is patchy-cloud's onboarding, not the
+  app's. A sign-out that can't reach Patchy's logout says the window couldn't sign out; it doesn't
+  retry. The browser client's Sign in opens Patchy in the system browser: agents connect, the tool
+  pages there aren't the app's.
+- **Tools from `find_patches`.** Its answer has no tier or title: a patch with tools for agents
+  is listed under Tools and any other under Pages (Brightline's Kudos and Design Review, tier 2
+  without an agent area, land under Pages), and names are the slug title-cased.
+- With a sign-in, the app provides no `patchy` command, so New patch says building isn't set up and
+  the agent is told so; building lands with the next ticket.
 - Browser client: full-window is a fallback, and the welcome page's Sign in opens a system browser
   tab, which does not sign in the server-hosted browser. There, the first Patchy page beside a chat
   shows Patchy's own sign-in, inside the panel, once.
-- "Signed in" on the welcome page is a heuristic (the embedded view left a sign-in path).
-- Readable names are the slug title-cased (`new-business` → New Business): neither `patchy list
-  --json` nor Patchy MCP's `find_patches` returns a patch's title (the server has one, and
-  `patchy publish --json` reports it). Panel tab labels show the page title, not the patch name.
+- Readable names are the slug title-cased (`new-business` → New Business): Patchy MCP's
+  `find_patches` returns no title (the server has one, and `patchy publish --json` reports it).
+  Panel tab labels show the page title, not the patch name.
 - New patch doesn't check that the name is free. Names collide with live patches and with every
   name a retired or deleted patch ever had, for 30 days. In the filmed run the agent hit
   `name_taken` at publish and renamed the patch itself, so the folder, the conversation's patch
@@ -1148,11 +1277,11 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   - off leaves the CLI in Cursor, OpenCode 2, Pi and Muse sessions;
   - the stdio bridge gives open requests two seconds after its agent closes stdin, then aborts
     them: a slow call can be cut off after the agent has gone (it may still complete on the server).
-- The connection file is read once at startup, so connecting needs a restart until sign-in is built.
-  A file whose MCP token isn't a valid HTTP header value is refused (not connected), with a log line
-  that doesn't print it.
-- Antigravity stores the MCP entries it is given, the bridge's environment and its token included,
-  in its own conversation database under the app's home.
+- The test connection file is read once at startup. A file whose MCP token isn't a valid HTTP header
+  value is refused (not connected), with a log line that doesn't print it.
+- Antigravity stores the MCP entries it is given, the bridge's environment included, in its own
+  conversation database under the app's home: since sign-in that is the session's own credential
+  for the local endpoint, never a Patchy token.
 - Developer mode hides UI, not keybindings or command palette entries (the terminal shortcut and
   "new thread in project" still exist). It also hides lineage, side chats and automations, which
   live in the thread details card.

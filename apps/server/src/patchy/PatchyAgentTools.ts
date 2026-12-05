@@ -33,17 +33,16 @@ import {
 
 export { agentTools } from "../mcp/resolveAgentTools.ts";
 
-/** Patchy MCP as a settings entry, on unless a thread turns it off. */
-function patchyServer(connection: PatchyConnection): McpServerConfig {
+/**
+ * Patchy MCP as a settings entry, on unless a thread turns it off. It carries no credential: its
+ * address is a marker that McpProviderSessions turns into the app's own endpoint with the session's
+ * credential (provider-core's withLocalPatchy), and the app's server forwards to Patchy
+ * (PatchyForward.ts).
+ */
+function patchyServer(): McpServerConfig {
   return {
     enabled: true,
-    transport: {
-      type: "http",
-      url: connection.mcp.url,
-      headers: [
-        { name: "Authorization", value: `Bearer ${connection.mcp.token}`, sensitive: true },
-      ],
-    },
+    transport: { type: "http", url: Patchy.LOCAL_PATCHY_URL, headers: [] },
   };
 }
 
@@ -71,7 +70,7 @@ function withPatchyServer(
   );
   return {
     ...settings,
-    mcpServers: { ...settings.mcpServers, [PATCHY_MCP_SERVER_NAME]: patchyServer(connection) },
+    mcpServers: { ...settings.mcpServers, [PATCHY_MCP_SERVER_NAME]: patchyServer() },
     projectSettingsOverrides,
   };
 }
@@ -190,23 +189,25 @@ export function listAgentTools(
   const family = assistantForTools(input.thread) !== undefined;
   const level = family && input.thread !== undefined ? reachLevel(input.thread) : undefined;
   const door = agentReach(input.settings, input.thread?.providerInstanceId) === "door";
+  // Ours is summarised by Patchy's own address, not the local marker its entry carries.
+  const address = ours.mcp.url;
   return {
     ...listed,
     mcpServers: listed.mcpServers.map((server) =>
       server.name !== PATCHY_MCP_SERVER_NAME
         ? server
         : level === undefined
-          ? { ...server, definedBy: "builtin" }
+          ? { ...server, definedBy: "builtin", summary: address }
           : {
               ...server,
               definedBy: "builtin",
               enabled: level !== "off",
               summary:
                 level === "read"
-                  ? `${server.summary} (read-only, through the apps door)`
+                  ? `${address} (read-only, through the apps door)`
                   : level === "all" && door
-                    ? `${server.summary} (through the apps door)`
-                    : server.summary,
+                    ? `${address} (through the apps door)`
+                    : address,
             },
     ),
   };

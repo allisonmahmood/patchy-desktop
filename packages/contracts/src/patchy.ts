@@ -1,7 +1,6 @@
-// Patchy prototype: the wire contract for the Patchy calls the UI makes, answered from the connection
-// file and the app's own assistants and schedules (apps/server/src/patchy). The base's RPC group,
-// method list, scopes and aggregates spread the lists below, so a new call here needs no new line
-// in a base file.
+// Patchy prototype: the wire contract for the Patchy calls the UI makes (apps/server/src/patchy
+// answers them). The base's RPC group, method list, scopes and aggregates spread the lists below, so
+// a new call here needs no new line in a base file.
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
@@ -31,33 +30,98 @@ export const PATCHY_APPS_TOOLS = {
 export const PATCHY_WS_METHODS = {
   patchyStatus: "patchy.status",
   patchyListPatches: "patchy.listPatches",
+  patchySignIn: "patchy.signIn",
+  patchyCancelSignIn: "patchy.cancelSignIn",
+  patchySignOut: "patchy.signOut",
   ...PATCHY_ASSISTANT_WS_METHODS,
   ...PATCHY_SCHEDULE_WS_METHODS,
 } as const;
 export type PatchyWsMethod = (typeof PATCHY_WS_METHODS)[keyof typeof PATCHY_WS_METHODS];
 
+/**
+ * Where the app's Patchy connection stands: `unavailable` (sign-in isn't set up in this build or
+ * launch), `signedOut`, `connected`, or `ended` (Patchy ended the connection; Reconnect signs in
+ * again). A test connection file reads as `connected` until Patchy refuses its token.
+ */
+export const PatchyConnectionState = Schema.Literals([
+  "unavailable",
+  "signedOut",
+  "connected",
+  "ended",
+]);
+export type PatchyConnectionState = typeof PatchyConnectionState.Type;
+
+/**
+ * Something the person should know about the connection, worded by the client: a sign-in that
+ * didn't finish (cancelled, ran out, a callback or code exchange that failed), Patchy unreachable,
+ * agent access off at the company (`message` is Patchy's own words, naming the admins), or signed
+ * out here while Patchy still lists the connection on Your agents.
+ */
+export const PatchyProblemKind = Schema.Literals([
+  "cancelled",
+  "expired",
+  "callbackFailed",
+  "exchangeFailed",
+  "offline",
+  "agentAccessOff",
+  "signedOutHere",
+]);
+export type PatchyProblemKind = typeof PatchyProblemKind.Type;
+
+export const PatchyProblem = Schema.Struct({
+  kind: PatchyProblemKind,
+  message: Schema.NullOr(Schema.String),
+});
+export type PatchyProblem = typeof PatchyProblem.Type;
+
 /** Whether this app is connected to Patchy, as whom, and where its pages live. */
 export const PatchyStatus = Schema.Struct({
+  /** True exactly while `state` is `connected`. */
   connected: Schema.Boolean,
+  state: PatchyConnectionState,
+  /** True while a sign-in waits for the person to finish it in the Patchy view. */
+  signingIn: Schema.Boolean,
+  problem: Schema.NullOr(PatchyProblem),
+  /** Moves on every sign-in, sign-out and ending, so a client can drop what it cached. */
+  generation: Schema.Number,
+  /** Whether the app can build and publish patches (a signed-in `patchy` command it provides). */
+  building: Schema.Boolean,
+  /** The person and company the connection itself reports, once it has. */
   person: Schema.NullOr(Schema.String),
   email: Schema.NullOr(Schema.String),
   company: Schema.NullOr(Schema.String),
   instanceUrl: Schema.NullOr(Schema.String),
   homeUrl: Schema.NullOr(Schema.String),
-  /** Where a browser profile signs in: a dev sign-in link locally, the portal's Home otherwise. */
+  /** Where a browser profile signs in: a dev sign-in link for a test file, the portal's Home otherwise. */
   signInUrl: Schema.NullOr(Schema.String),
   /** Where patches' repos live on this machine, one folder each. */
   projectsFolder: Schema.NullOr(Schema.String),
 });
 export type PatchyStatus = typeof PatchyStatus.Type;
 
+/** Why a sign-in couldn't start: not available here, or the local callback couldn't listen. */
+export class PatchySignInError extends Schema.TaggedError<PatchySignInError>()(
+  "PatchySignInError",
+  { message: Schema.String },
+) {}
+
+export const PatchySignInStarted = Schema.Struct({
+  /** Patchy's consent page for this app, opened as a top-level page in the embedded Patchy view. */
+  authorizeUrl: Schema.String,
+  /** Where Patchy sends the answer: the view closes once it navigates here. */
+  callbackUrl: Schema.String,
+});
+export type PatchySignInStarted = typeof PatchySignInStarted.Type;
+
 export const PatchyPatch = Schema.Struct({
+  /** A stable key: the patch's address from Patchy MCP, or its id from the test file's CLI. */
   id: Schema.String,
   /** The patch's slug, as in its address. */
   name: Schema.String,
   /** A readable name for the sidebar. */
   title: Schema.String,
   address: Schema.String,
+  /** From Patchy MCP, 2 when the patch has tools for agents and 1 otherwise. */
   tier: Schema.Number,
   description: Schema.String,
   owner: Schema.String,
@@ -89,10 +153,32 @@ export const WsPatchyListPatchesRpc = Rpc.make(PATCHY_WS_METHODS.patchyListPatch
   error: EnvironmentAuthorizationError,
 });
 
+export const WsPatchySignInRpc = Rpc.make(PATCHY_WS_METHODS.patchySignIn, {
+  payload: Schema.Struct({}),
+  success: PatchySignInStarted,
+  error: Schema.Union([PatchySignInError, EnvironmentAuthorizationError]),
+});
+
+export const WsPatchyCancelSignInRpc = Rpc.make(PATCHY_WS_METHODS.patchyCancelSignIn, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
+});
+
+/** Drops the connection here; the client ends the browser session and clears Patchy's cookies. */
+export const WsPatchySignOutRpc = Rpc.make(PATCHY_WS_METHODS.patchySignOut, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
+});
+
 /** Every Patchy call, for the base's RPC group. */
 export const PATCHY_RPCS = [
   WsPatchyStatusRpc,
   WsPatchyListPatchesRpc,
+  WsPatchySignInRpc,
+  WsPatchyCancelSignInRpc,
+  WsPatchySignOutRpc,
   ...PATCHY_ASSISTANT_RPCS,
   ...PATCHY_SCHEDULE_RPCS,
 ] as const;

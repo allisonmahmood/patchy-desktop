@@ -1779,19 +1779,6 @@ export function createServerEnvironmentAtoms<R, E>(
       refreshIntervalMs: 5_000,
       idleTtlMs: 0,
     }),
-    // Patchy prototype
-    patchyStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:patchy:status",
-      tag: WS_METHODS.patchyStatus,
-      staleTimeMs: 60_000,
-    }),
-    // Also refreshed by the sidebar when a turn settles and when the window regains focus.
-    patchyPatches: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:patchy:patches",
-      tag: WS_METHODS.patchyListPatches,
-      staleTimeMs: 10_000,
-      refreshIntervalMs: 30_000,
-    }),
     searchAcpRegistry: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:acp-registry:search",
       tag: WS_METHODS.serverSearchAcpRegistry,

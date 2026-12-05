@@ -1,11 +1,7 @@
-// Patchy prototype: answers the UI's Patchy calls: patchy.status, patchy.listPatches, the
-// assistants' calls (Assistants.ts) and their schedules' (AssistantSchedules.ts). ws.ts spreads
-// patchyRpcHandlers into the base's handlers.
-// The list comes from the signed-in `patchy` CLI, run with the environment applyPatchyEnvironment set.
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off effectFnOpportunity:off -- one short CLI call with a wall-clock cache
-import * as NodeChildProcess from "node:child_process";
-import * as NodePath from "node:path";
-
+// Patchy prototype: answers the UI's Patchy calls: patchy.status, patchy.listPatches, signing in and
+// out (all PatchyAccount.ts), the assistants' calls (Assistants.ts) and their schedules'
+// (AssistantSchedules.ts). ws.ts spreads patchyRpcHandlers into the base's handlers. The tool list
+// comes from Patchy MCP's find_patches, so using tools never waits on the `patchy` command.
 import {
   type AssistantFileRef,
   type AssistantRef,
@@ -20,12 +16,11 @@ import {
   type UpdateAssistantScheduleInput,
   PATCHY_WS_METHODS,
   PatchyAssistantError,
+  PatchySignInError,
   type SetAssistantReachInput,
   type UpdateAssistantInput,
   type WriteAssistantFileInput,
   type PatchyListPatchesInput,
-  type PatchyPatch,
-  type PatchyPatchList,
   type PatchyStatus,
 } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
@@ -36,94 +31,33 @@ import * as Schema from "effect/Schema";
 import { oneAtATime, runThreadFor } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
-import { patchyProjectsFolder, readPatchyConnection } from "./PatchyConnection.ts";
-import { readablePatchName } from "./PatchyProjects.ts";
+import * as PatchyAccount from "./PatchyAccount.ts";
 
-export const patchyStatus = Effect.sync((): PatchyStatus => {
-  const connection = readPatchyConnection();
-  return {
-    connected: connection !== undefined,
-    person: connection?.person.name ?? null,
-    email: connection?.person.email ?? null,
-    company: connection?.person.company ?? null,
-    instanceUrl: connection?.instanceUrl ?? null,
-    homeUrl: connection?.homeUrl ?? null,
-    signInUrl: connection === undefined ? null : (connection.devSignInUrl ?? connection.homeUrl),
-    projectsFolder: connection === undefined ? null : patchyProjectsFolder(),
-  };
-});
+/** A server built without the account (the base's own ws tests) answers as never signed in. */
+const signedOut: PatchyStatus = {
+  connected: false,
+  state: "unavailable",
+  signingIn: false,
+  problem: null,
+  generation: 0,
+  building: false,
+  person: null,
+  email: null,
+  company: null,
+  instanceUrl: null,
+  homeUrl: null,
+  signInUrl: null,
+  projectsFolder: null,
+};
 
-const CliPatch = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  address: Schema.String,
-  tier: Schema.Number,
-  description: Schema.NullOr(Schema.String),
-  owner: Schema.Struct({ name: Schema.String }),
-  state: Schema.String,
-});
-const decodeCliList = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ patches: Schema.Array(CliPatch) })),
-);
-
-// The client caches and refreshes the list itself; this only joins calls that land together.
-const CACHE_MS = 2_000;
-let cache: { readonly at: number; readonly list: PatchyPatchList } | undefined;
-
-const runPatchyList = (binDir: string) =>
-  Effect.callback<string, string>((resume) => {
-    const child = NodeChildProcess.execFile(
-      NodePath.join(binDir, "patchy"),
-      ["list", "--json"],
-      { env: process.env, timeout: 15_000, maxBuffer: 8 * 1024 * 1024 },
-      (error, stdout) => {
-        resume(
-          error === null
-            ? Effect.succeed(stdout)
-            : Effect.fail(`patchy list failed: ${error.message.split("\n")[0] ?? "unknown error"}`),
-        );
-      },
-    );
-    return Effect.sync(() => child.kill());
-  });
-
-export const patchyListPatches = (input: PatchyListPatchesInput) =>
-  Effect.gen(function* () {
-    const connection = readPatchyConnection();
-    if (connection === undefined) return { patches: [], error: null } satisfies PatchyPatchList;
-    if (input.refresh !== true && cache !== undefined && Date.now() - cache.at < CACHE_MS) {
-      return cache.list;
-    }
-    const result = yield* runPatchyList(connection.cli.binDir).pipe(
-      Effect.map((stdout) =>
-        Option.match(decodeCliList(stdout), {
-          onNone: (): PatchyPatchList => ({
-            patches: cache?.list.patches ?? [],
-            error: "Patchy's patch list could not be read.",
-          }),
-          onSome: ({ patches }): PatchyPatchList => ({
-            patches: patches
-              .filter((patch) => patch.state === "live")
-              .map((patch): PatchyPatch => ({
-                id: patch.id,
-                name: patch.name,
-                title: readablePatchName(patch.name),
-                address: patch.address,
-                tier: patch.tier,
-                description: patch.description ?? "",
-                owner: patch.owner.name,
-              })),
-            error: null,
-          }),
-        }),
-      ),
-      Effect.catch((message) =>
-        Effect.succeed<PatchyPatchList>({ patches: cache?.list.patches ?? [], error: message }),
-      ),
-    );
-    if (result.error === null) cache = { at: Date.now(), list: result };
-    return result;
-  });
+const withAccount = <A, E>(
+  f: (account: PatchyAccount.PatchyAccount["Service"]) => Effect.Effect<A, E>,
+  otherwise: Effect.Effect<A, E>,
+) =>
+  Effect.flatMap(
+    Effect.serviceOption(PatchyAccount.PatchyAccount),
+    Option.match({ onNone: () => otherwise, onSome: f }),
+  );
 
 const M = PATCHY_WS_METHODS;
 type AssistantRefInput = typeof AssistantRef.Type;
@@ -138,9 +72,14 @@ export const patchyRpcServices = Effect.map(
   Effect.all([
     Effect.serviceOption(Assistants.Assistants),
     Effect.serviceOption(AssistantSchedules.AssistantSchedules),
+    Effect.serviceOption(PatchyAccount.PatchyAccount),
   ]),
-  ([assistants, schedules]) =>
+  ([assistants, schedules, account]) =>
     Layer.mergeAll(
+      Option.match(account, {
+        onNone: () => Layer.empty,
+        onSome: (service) => Layer.succeed(PatchyAccount.PatchyAccount, service),
+      }),
       Option.match(assistants, {
         onNone: () => Layer.empty,
         onSome: (service) => Layer.succeed(Assistants.Assistants, service),
@@ -197,8 +136,25 @@ type ScheduleRefInput = typeof AssistantScheduleRef.Type;
 type RunRefInput = typeof AssistantRunRef.Type;
 
 export const patchyRpcHandlers = {
-  [M.patchyStatus]: (_input: {}) => patchyStatus,
-  [M.patchyListPatches]: (input: PatchyListPatchesInput) => patchyListPatches(input),
+  [M.patchyStatus]: (_input: {}) =>
+    withAccount((account) => account.status, Effect.succeed(signedOut)),
+  [M.patchyListPatches]: (input: PatchyListPatchesInput) =>
+    withAccount(
+      (account) => account.listPatches(input.refresh === true),
+      Effect.succeed({ patches: [], error: null }),
+    ),
+  [M.patchySignIn]: (_input: {}) =>
+    withAccount(
+      (account) =>
+        account.signIn.pipe(
+          Effect.mapError((failed) => new PatchySignInError({ message: failed.message })),
+        ),
+      Effect.fail(new PatchySignInError({ message: "Sign-in to Patchy isn't available here." })),
+    ),
+  [M.patchyCancelSignIn]: (_input: {}) =>
+    withAccount((account) => Effect.as(account.cancelSignIn, {}), Effect.succeed({})),
+  [M.patchySignOut]: (_input: {}) =>
+    withAccount((account) => Effect.as(account.signOut, {}), Effect.succeed({})),
   [M.listAssistants]: use((a, _input: {}) => Effect.map(a.list, (assistants) => ({ assistants }))),
   [M.getAssistant]: use((a, input: AssistantRefInput) => a.get(input.id)),
   [M.createAssistant]: use((a, input: CreateAssistantInput) => a.create(input)),

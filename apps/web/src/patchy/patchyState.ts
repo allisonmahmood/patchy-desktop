@@ -1,21 +1,61 @@
-// Patchy prototype: the connection status, the company's patches and developer mode, for the shell.
-// Status and patches come from the primary environment's server (patchy.status, patchy.listPatches).
+// Patchy prototype: the connection status, the company's patches and developer mode, for the shell,
+// from the primary environment's server. The status is asked every two seconds while shown, so a
+// sign-in, a sign-out or an ended connection reaches every screen live; the patches follow its
+// generation.
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+} from "@patchy-desktop/client-runtime/state/runtime";
 import {
   isPatchyAddress,
   type PatchyPatch,
   type PatchyStatus,
   type ScopedThreadRef,
+  WS_METHODS,
 } from "@patchy-desktop/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { create } from "zustand";
 
-import { isElectron } from "~/env";
+import { connectionAtomRuntime } from "~/connection/runtime";
 import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
+
+export const patchyStatusQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:status",
+  tag: WS_METHODS.patchyStatus,
+  staleTimeMs: 1_000,
+  refreshIntervalMs: 2_000,
+});
+
+/** Also refreshed by the sidebar when a turn settles and when the window regains focus. */
+export const patchyPatchesQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:patches",
+  tag: WS_METHODS.patchyListPatches,
+  staleTimeMs: 10_000,
+  refreshIntervalMs: 30_000,
+  refreshTrigger: ({ environmentId }) =>
+    Atom.make(
+      (get) =>
+        AsyncResult.getOrElse(get(patchyStatusQuery({ environmentId, input: {} })), () => null)
+          ?.generation ?? -1,
+    ),
+});
+
+export const patchySignIn = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:sign-in",
+  tag: WS_METHODS.patchySignIn,
+});
+export const patchyCancelSignIn = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:cancel-sign-in",
+  tag: WS_METHODS.patchyCancelSignIn,
+});
+export const patchySignOut = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:sign-out",
+  tag: WS_METHODS.patchySignOut,
+});
 
 /** Off: the plain Patchy shell. On: everything the base app shows. */
 export function useDeveloperMode(): boolean {
@@ -29,14 +69,21 @@ export function isDeveloperMode(): boolean {
 export function usePatchyStatus(): PatchyStatus | null {
   const environmentId = usePrimaryEnvironmentId();
   return useEnvironmentQuery(
-    environmentId === null ? null : serverEnvironment.patchyStatus({ environmentId, input: {} }),
+    environmentId === null ? null : patchyStatusQuery({ environmentId, input: {} }),
   ).data;
+}
+
+/** Asks the server for the status now, after something here changed it. */
+export function refreshPatchyStatus() {
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId !== null)
+    appAtomRegistry.refresh(patchyStatusQuery({ environmentId, input: {} }));
 }
 
 export function usePatchyPatches() {
   const environmentId = usePrimaryEnvironmentId();
   return useEnvironmentQuery(
-    environmentId === null ? null : serverEnvironment.patchyPatches({ environmentId, input: {} }),
+    environmentId === null ? null : patchyPatchesQuery({ environmentId, input: {} }),
   );
 }
 
@@ -45,19 +92,52 @@ export function readPatchyStatus(): PatchyStatus | null {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId === null) return null;
   return AsyncResult.getOrElse(
-    appAtomRegistry.get(serverEnvironment.patchyStatus({ environmentId, input: {} })),
+    appAtomRegistry.get(patchyStatusQuery({ environmentId, input: {} })),
     () => null,
   );
 }
 
+/** Who this app's own window is signed in to Patchy as, read from Patchy's own page. */
+export interface PatchyWindowAccount {
+  readonly name: string | null;
+  readonly email: string | null;
+}
+
 /**
- * Whether this app's own browser profile is signed in to Patchy. The app signs it in itself at
- * startup (PatchySessionHost), so "checking" is brief; Patchy pages wait for it. The browser client
- * has no profile of its own and starts signed out.
+ * Whether this app's own browser profile is signed in to Patchy, and as whom. PatchySessionHost
+ * checks it on Patchy's own Home (the account menu a signed-in page carries) whenever the
+ * connection changes, so "checking" is brief; Patchy pages wait for it. Not connected, there is
+ * nothing to check, and the browser client has no profile of its own: both read signed out.
  */
 export const usePatchySession = create<{
   readonly state: "checking" | "signedIn" | "signedOut";
-}>(() => ({ state: isElectron ? "checking" : "signedOut" }));
+  readonly account: PatchyWindowAccount | null;
+  /** Whether a check has finished since the app connected; only the first one holds pages back. */
+  readonly checked: boolean;
+}>(() => ({ state: "signedOut", account: null, checked: false }));
+
+/** Asks PatchySessionHost to check the window's sign-in again (after it signed in on its own). */
+export const usePatchyWindowRecheck = create<{ readonly count: number }>(() => ({ count: 0 }));
+
+export function recheckPatchyWindow() {
+  usePatchyWindowRecheck.setState((state) => ({ count: state.count + 1 }));
+}
+
+/**
+ * The window's sign-in as the person sees it: signed in as the connection's person, signed in as
+ * someone else (the window switched account), or signed out (its session expired).
+ */
+export function windowSignIn(
+  session: {
+    readonly state: "checking" | "signedIn" | "signedOut";
+    readonly account: PatchyWindowAccount | null;
+  },
+  person: string | null,
+): "checking" | "signedIn" | "otherAccount" | "signedOut" {
+  if (session.state !== "signedIn") return session.state;
+  const name = session.account?.name?.trim() ?? null;
+  return person !== null && name !== null && name !== person.trim() ? "otherAccount" : "signedIn";
+}
 
 /** Where the person was when they opened a tool full-window: closing it returns there. */
 export const usePatchyCameFrom = create<{
@@ -158,6 +238,8 @@ function setSeen(next: SeenState) {
 /** Records a loaded list: patches not in any earlier list are new until opened. */
 export function notePatchyList(patches: ReadonlyArray<PatchyPatch>) {
   const { seen, unopened } = usePatchySeen.getState();
+  // A signed-out window's empty list is no baseline: the first real list counts as seen.
+  if (seen === null && patches.length === 0) return;
   const fresh = seen === null ? [] : patches.filter((patch) => !seen.has(patch.id));
   if (seen !== null && fresh.length === 0) return;
   setSeen({

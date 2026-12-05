@@ -2,7 +2,7 @@ import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { testConnection } from "./Patchy.testkit.ts";
+import { signedInConnection, testConnection } from "./Patchy.testkit.ts";
 import { parsePatchyConnection, patchySession } from "./PatchyConnection.ts";
 
 afterEach(() => Patchy.setPatchySession(undefined));
@@ -17,7 +17,7 @@ describe("the connection file", () => {
         problem: "has a malformed MCP token (not a valid HTTP header value; not shown)",
       });
     }
-    expect("connection" in parsePatchyConnection(file("pk_live.abc-123_XYZ"))).toBe(true);
+    expect("file" in parsePatchyConnection(file("pk_live.abc-123_XYZ"))).toBe(true);
     expect(parsePatchyConnection("{")).toEqual({ problem: "isn't a valid connection file" });
   });
 });
@@ -35,6 +35,24 @@ describe("the standing instructions", () => {
       expect(text).not.toContain("MCP server");
       expect(text).not.toContain("find_patches");
     }
+  });
+});
+
+describe("a sign-in, which brings no `patchy` command", () => {
+  it("never promises the agent a command the app didn't give it", () => {
+    Patchy.setPatchySession(patchySession(signedInConnection));
+    const instructions = (patchy?: Patchy.PatchyInstructionsMode) =>
+      buildRuntimeInstructions({ harness: "Test", patchy });
+    for (const text of [instructions("mcp"), instructions("cli"), instructions()]) {
+      expect(text).toContain("Jordan Lee");
+      expect(text).toContain("Building new patches isn't set up in this app yet");
+      for (const command of ["`patchy` command", "patchy init", "patchy list", "patchy skill"]) {
+        expect(text).not.toContain(command);
+      }
+    }
+    // Nor does it set or move the command's variables, which stay the person's own.
+    expect(Patchy.cliVariables(true)).toEqual({});
+    expect(Patchy.sessionVariables(false, { PATH: "/usr/bin" })).toEqual({});
   });
 });
 
