@@ -28,19 +28,31 @@ export interface PatchyLine {
  */
 export type WindowCheck = "signedIn" | "pending" | "deactivated" | "signedOut" | "unknown";
 
+/** What the page Home landed on shows, as the window check reads it. */
+export interface HomePage {
+  /** How Patchy served it: its navigation's own status. */
+  readonly status: number | null;
+  readonly path: string;
+  /** The account menu every page for a signed-in person carries. */
+  readonly accountMenu: boolean;
+  /** Patchy's terms prompt, by its form (posting to `/auth/terms`). */
+  readonly termsForm: boolean;
+  /** Patchy's own sign-out form, which a page carries only for someone with a session. */
+  readonly logoutForm: boolean;
+}
+
 /**
- * The window's sign-in from the page Home landed on, read from how Patchy served it: its door answers
- * 401; a deactivated person, who still holds a session, 403; a page for someone signed in 200, which
- * is Home when it carries the account menu and otherwise a step before it (the terms prompt, or Join
- * after a redirect). Anything else, or no page in time (null), is unknown.
+ * The window's sign-in from the page Home landed on, each of Patchy's pages known by what it is:
+ * its door (401); Home with the account menu (200); a step left, Join (after a redirect to
+ * `/join`) or the terms prompt (its form); deactivated (403 with Patchy's sign-out form, so a
+ * session is there). Anything else, or no page in time (null), is unknown.
  */
-export function windowCheckOf(
-  page: { readonly status: number | null; readonly accountMenu: boolean } | null,
-): WindowCheck {
+export function windowCheckOf(page: HomePage | null): WindowCheck {
   if (page === null) return "unknown";
   if (page.status === 401) return "signedOut";
-  if (page.status === 403) return "deactivated";
-  if (page.status === 200) return page.accountMenu ? "signedIn" : "pending";
+  if (page.status === 200 && page.accountMenu) return "signedIn";
+  if (page.status === 200 && (page.path === "/join" || page.termsForm)) return "pending";
+  if (page.status === 403 && page.logoutForm) return "deactivated";
   return "unknown";
 }
 
@@ -64,6 +76,7 @@ export const windowHasSession = (window: PatchyWindow) =>
  */
 export const signOutUnfinished = (status: PatchyStatus, window: PatchyWindow) =>
   status.problem?.kind === "signOutIncomplete" ||
+  status.windowLogoutPending ||
   window.logout === "pending" ||
   window.logout === "failed";
 
@@ -77,9 +90,17 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
       : (status.person ?? "Signed in to Patchy");
   if (status.signingIn) return { text: "Signing in…", action: null, ok: false };
   if (status.problem?.kind === "signOutIncomplete") {
-    return { text: "Sign-out didn't finish on this computer.", action: "retrySignOut", ok: false };
+    return {
+      text: "Sign-out didn't finish on this computer. Quitting now can bring the sign-in back.",
+      action: "retrySignOut",
+      ok: false,
+    };
   }
-  if (!status.connected && window.logout === "pending") {
+  // The window's logout runs, or resumes after a quit, until Patchy confirms it.
+  if (
+    !status.connected &&
+    (window.logout === "pending" || (status.windowLogoutPending && window.logout !== "failed"))
+  ) {
     return { text: "Signing out…", action: null, ok: false };
   }
   if (!status.connected && window.logout === "failed") {
@@ -112,7 +133,14 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
             ok: false,
           };
         default:
-          return { text: "Not signed in to Patchy", action: "signIn", ok: false };
+          // No answer about the window either: Sign in stays in the sidebar; this asks again.
+          return window.signIn === "unknown"
+            ? {
+                text: "Couldn't check this window's Patchy sign-in.",
+                action: "retryWindowCheck",
+                ok: false,
+              }
+            : { text: "Not signed in to Patchy", action: "signIn", ok: false };
       }
     case "connected": {
       if (status.problem?.kind === "agentAccessOff") {

@@ -33,6 +33,7 @@ export const PATCHY_WS_METHODS = {
   patchySignIn: "patchy.signIn",
   patchyCancelSignIn: "patchy.cancelSignIn",
   patchySignOut: "patchy.signOut",
+  patchyWindowLoggedOut: "patchy.windowLoggedOut",
   ...PATCHY_ASSISTANT_WS_METHODS,
   ...PATCHY_SCHEDULE_WS_METHODS,
 } as const;
@@ -84,6 +85,11 @@ export const PatchyStatus = Schema.Struct({
   problem: Schema.NullOr(PatchyProblem),
   /** Moves on every sign-in, sign-out and ending, so a client can drop what it cached. */
   generation: Schema.Number,
+  /**
+   * A sign-out's logout of the app's own window is still to finish (kept with the server, so it
+   * survives a quit): the client finishes it, and a new sign-in waits for it.
+   */
+  windowLogoutPending: Schema.Boolean,
   /** Whether the app can build and publish patches (a signed-in `patchy` command it provides). */
   building: Schema.Boolean,
   /** The person and company the connection itself reports, once it has. */
@@ -182,6 +188,13 @@ export const WsPatchySignOutRpc = Rpc.make(PATCHY_WS_METHODS.patchySignOut, {
   error: EnvironmentAuthorizationError,
 });
 
+/** The window's logout after a sign-out finished: a new sign-in may start. */
+export const WsPatchyWindowLoggedOutRpc = Rpc.make(PATCHY_WS_METHODS.patchyWindowLoggedOut, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
+});
+
 /** Every Patchy call, for the base's RPC group. */
 export const PATCHY_RPCS = [
   WsPatchyStatusRpc,
@@ -189,6 +202,7 @@ export const PATCHY_RPCS = [
   WsPatchySignInRpc,
   WsPatchyCancelSignInRpc,
   WsPatchySignOutRpc,
+  WsPatchyWindowLoggedOutRpc,
   ...PATCHY_ASSISTANT_RPCS,
   ...PATCHY_SCHEDULE_RPCS,
 ] as const;

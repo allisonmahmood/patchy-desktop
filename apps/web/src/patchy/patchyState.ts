@@ -58,6 +58,11 @@ export const patchySignOut = createEnvironmentRpcCommand(connectionAtomRuntime, 
   label: "environment-data:patchy:sign-out",
   tag: WS_METHODS.patchySignOut,
 });
+/** Tells the server the window's logout after a sign-out finished. */
+export const patchyWindowLoggedOut = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:window-logged-out",
+  tag: WS_METHODS.patchyWindowLoggedOut,
+});
 /** The tool list asked of Patchy now, skipping the server's short cache (Try again). */
 export const patchyListPatchesNow = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:patchy:list-patches-now",

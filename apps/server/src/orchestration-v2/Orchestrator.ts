@@ -5290,8 +5290,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: thread.updatedAt,
           };
         }
-        case "thread.tool-overrides.set":
-          return { ...thread, toolOverrides: command.toolOverrides };
+        case "thread.tool-overrides.set": // Patchy: a detach leaves the stored switches alone
+          return command.detach === true
+            ? thread
+            : { ...thread, toolOverrides: command.toolOverrides };
         case "thread.tag.set": {
           const current = thread.tags ?? [];
           return {

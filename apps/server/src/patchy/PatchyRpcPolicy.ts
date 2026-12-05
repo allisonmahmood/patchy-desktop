@@ -23,6 +23,7 @@ export const PATCHY_RPC_SCOPES = {
   [M.patchySignIn]: operate,
   [M.patchyCancelSignIn]: operate,
   [M.patchySignOut]: operate,
+  [M.patchyWindowLoggedOut]: operate,
   [M.listAssistants]: read,
   [M.getAssistant]: read,
   [M.readAssistantFile]: readFiles,

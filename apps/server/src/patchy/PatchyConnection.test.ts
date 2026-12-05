@@ -7,7 +7,8 @@ import { parsePatchyConnection, patchySession } from "./PatchyConnection.ts";
 
 afterEach(() => Patchy.setPatchySession(undefined));
 
-const file = (token: string) => JSON.stringify({ ...testConnection, mcp: { url: "x", token } });
+const file = (token: string, url = "http://brightline.localhost:4100/mcp") =>
+  JSON.stringify({ ...testConnection, mcp: { url, token } });
 
 describe("the connection file", () => {
   it("refuses a token that isn't a valid header value, without naming it", () => {
@@ -19,6 +20,21 @@ describe("the connection file", () => {
     }
     expect("file" in parsePatchyConnection(file("pk_live.abc-123_XYZ"))).toBe(true);
     expect(parsePatchyConnection("{")).toEqual({ problem: "isn't a valid connection file" });
+  });
+
+  it("sends its token only over https, or plain http to a local dev address", () => {
+    for (const url of ["http://patchy.example.com/mcp", "ftp://127.0.0.1/mcp", "not a url"]) {
+      expect(parsePatchyConnection(file("pk_live.abc", url))).toEqual({
+        problem: "has an MCP address that is neither https nor a local dev address",
+      });
+    }
+    for (const url of [
+      "https://patchy.example.com/mcp",
+      "http://127.0.0.1:4100/mcp",
+      "http://brightline.localhost:4100/mcp",
+    ]) {
+      expect("file" in parsePatchyConnection(file("pk_live.abc", url))).toBe(true);
+    }
   });
 });
 

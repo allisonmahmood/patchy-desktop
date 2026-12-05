@@ -22,12 +22,7 @@ import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { forwardThrough } from "./PatchyAccount.ts";
 import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
 import { type ForwardDeps, MAX_BODY_BYTES, REFUSALS, routeFor } from "./PatchyForward.ts";
-import {
-  boundGeneration,
-  clearResolvedThreads,
-  decideRoute,
-  setConnectionGeneration,
-} from "./PatchyReach.ts";
+import { clearResolvedThreads, setConnectionGeneration } from "./PatchyReach.ts";
 
 afterEach(() => {
   clearResolvedThreads();
@@ -39,7 +34,8 @@ const LOCAL = `http://${AUTHORITY}/patchy/mcp`;
 const CREDENTIAL = "session-credential";
 const threadId = ThreadId.make("thread-forward");
 
-const scope: McpInvocationContext.McpThreadInvocationScope = {
+/** A session credential's scope, issued under sign-in `generation`. */
+const scopeAs = (generation: number): McpInvocationContext.McpThreadInvocationScope => ({
   environmentId: EnvironmentId.make("environment-forward"),
   capabilities: new Set(),
   issuedAt: 0,
@@ -47,10 +43,12 @@ const scope: McpInvocationContext.McpThreadInvocationScope = {
   client: undefined,
   thread: {
     threadId,
-    providerSessionId: "provider-session",
+    providerSessionId: `provider-session-${generation}`,
     providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+    patchyGeneration: generation,
   },
-};
+});
+const scope = scopeAs(1);
 
 const answering =
   (body: unknown): ForwardDeps["account"]["forward"] =>
@@ -73,11 +71,10 @@ const deps = (account: Partial<ForwardDeps["account"]> = {}): ForwardDeps => ({
     ...account,
   },
   routeOf: () => Effect.succeed("native"),
-  generationOf: () => Effect.succeed(1),
   authorityOf: () => Effect.succeed(AUTHORITY),
 });
 
-const pair = (who: string): StoredPair => ({
+const pair = (who: string, expiresAt = Number.MAX_SAFE_INTEGER): StoredPair => ({
   instanceUrl: "http://brightline.localhost:4100",
   clientId: "https://desktop.example/client.json",
   issuer: "http://brightline.localhost:4100",
@@ -85,7 +82,7 @@ const pair = (who: string): StoredPair => ({
   resource: "http://brightline.localhost:4100/mcp",
   accessToken: `access-${who}`,
   refreshToken: `refresh-${who}`,
-  expiresAt: Number.MAX_SAFE_INTEGER,
+  expiresAt,
   person: who,
   company: "Brightline",
 });
@@ -96,9 +93,9 @@ const ownerHolding = (first: StoredPair) => {
   return makeCredentials({
     endpoint: { refresh: () => Effect.die("no refresh here") },
     store: {
-      load: Effect.sync(() => Option.fromNullishOr(saved)),
+      load: Effect.sync(() => ({ pair: Option.fromNullishOr(saved), windowLogoutPending: false })),
       save: (next) => Effect.sync(() => ((saved = next), true)),
-      forget: Effect.sync(() => ((saved = undefined), true)),
+      forget: () => Effect.sync(() => ((saved = undefined), true)),
     },
     accepts: () => true,
     changed: (held) => setConnectionGeneration(held.generation),
@@ -188,13 +185,13 @@ describe("the local patchy endpoint", () => {
           answer: { status: 429, headers: Headers.fromInput({ "retry-after": "7" }), text: "{}" },
         }),
     });
-    const broken = deps({ forward: () => Effect.succeed({ kind: "unreadable" }) });
+    const broken = deps({ forward: () => Effect.succeed({ kind: "lost" }) });
     for (const [forwardDeps, check] of [
       [limited, (response: Response) => expect(response.headers.get("retry-after")).toBe("7")],
       [
         broken,
         async (response: Response) =>
-          expect(JSON.stringify(await response.json())).toContain(REFUSALS.unreadable),
+          expect(JSON.stringify(await response.json())).toContain("didn't arrive"),
       ],
     ] as const) {
       const { handler, dispose } = mount(forwardDeps);
@@ -259,12 +256,11 @@ describe("the local patchy endpoint", () => {
   );
 
   effectIt.effect(
-    "a session set up as one person is refused once another signs in, until a quiet reload",
+    "an old credential is refused once another person signs in; the reload's new one works",
     () =>
       Effect.gen(function* () {
-        const credentials = yield* ownerHolding(pair("jordan"));
-        // The session is set up while Jordan is signed in: its calls are bound to his sign-in.
-        decideRoute({ id: threadId }, "native", true, true);
+        // Jordan's token is about to expire: a call as him would refresh first, and must not.
+        const credentials = yield* ownerHolding(pair("jordan", 30_000));
         const sentWith: Array<string> = [];
         const patchy = HttpClient.make((request) =>
           Effect.sync(() => {
@@ -281,25 +277,85 @@ describe("the local patchy endpoint", () => {
           offline: Effect.void,
           answered: Effect.void,
         });
+        // The session's credential was issued while Jordan was signed in, and keeps his sign-in.
+        const scopes = new Map([["credential-jordan", scopeAs(1)]]);
         const { handler, dispose } = mount({
           ...deps({ forward }),
-          generationOf: (id) => Effect.sync(() => boundGeneration(id)),
+          resolve: (token) => Effect.succeed(scopes.get(token)),
         });
+        const as = (credential: string) =>
+          Effect.promise(() => handler(call({ authorization: `Bearer ${credential}` })));
         // Jordan signs out and Priya signs in while that session waits, on an approval say.
         yield* credentials.signOut;
         yield* credentials.connect(pair("priya"));
-        const refused = yield* Effect.promise(() => handler(call()));
+        // The next quiet turn sets the session up again, with a new credential for her sign-in.
+        scopes.set("credential-priya", scopeAs(3));
+        const refused = yield* as("credential-jordan");
         expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain(
           REFUSALS.accountChanged,
         );
         expect(sentWith).toEqual([]);
-        // The next quiet turn sets the session up again, now as Priya.
-        decideRoute({ id: threadId }, "native", true, true);
-        expect((yield* Effect.promise(() => handler(call()))).status).toBe(200);
+        expect((yield* as("credential-priya")).status).toBe(200);
+        // The old credential never picks up the new sign-in, whatever was set up since.
+        const still = yield* as("credential-jordan");
+        expect(JSON.stringify(yield* Effect.promise(() => still.json()))).toContain(
+          REFUSALS.accountChanged,
+        );
         yield* Effect.promise(() => dispose());
         expect(sentWith).toEqual(["Bearer access-priya"]);
       }),
   );
+
+  it("says a lost change's result is unknown, a keyed change_patch safe to retry, a read to try again", async () => {
+    const lost = deps({ forward: () => Effect.succeed({ kind: "lost" }) });
+    const listing = deps({
+      forward: answering({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          tools: [
+            { name: "read_patch", annotations: { readOnlyHint: true } },
+            { name: "tell_patchy", annotations: { readOnlyHint: false } },
+          ],
+        },
+      }),
+    });
+    const toolCall = (name: string, args: Record<string, unknown>) =>
+      call(
+        {},
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      );
+    const said = async (handler: (request: Request) => Promise<Response>, request: Request) =>
+      JSON.stringify(await (await handler(request)).json());
+    const passing = mount(listing);
+    const failing = mount(lost);
+    try {
+      // The session lists Patchy's tools through the endpoint, which learns which only read.
+      await passing.handler(
+        call({}, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })),
+      );
+      expect(await said(failing.handler, toolCall("tell_patchy", { kind: "feedback" }))).toContain(
+        "Check before repeating it",
+      );
+      expect(
+        await said(
+          failing.handler,
+          toolCall("change_patch", { patch: "spend", key: "import-monday" }),
+        ),
+      ).toContain("Retrying with the same key is safe");
+      expect(await said(failing.handler, toolCall("read_patch", { patch: "spend" }))).toContain(
+        REFUSALS.lost,
+      );
+    } finally {
+      await passing.dispose();
+      await failing.dispose();
+    }
+  });
 });
 
 describe("forwarding to Patchy", () => {
@@ -319,7 +375,7 @@ describe("forwarding to Patchy", () => {
       const forward = yield* forwardOver(stalled);
       const pending = yield* Effect.forkChild(forward(request, 1));
       yield* TestClock.adjust("3 minutes");
-      expect(yield* Fiber.join(pending)).toEqual({ kind: "offline" });
+      expect(yield* Fiber.join(pending)).toEqual({ kind: "lost" });
     }),
   );
 
@@ -341,7 +397,7 @@ describe("forwarding to Patchy", () => {
         ),
       );
       const forward = yield* forwardOver(broken);
-      expect(yield* forward(request, 1)).toEqual({ kind: "unreadable" });
+      expect(yield* forward(request, 1)).toEqual({ kind: "lost" });
     }),
   );
 });

@@ -63,6 +63,7 @@ import {
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 // Patchy: shared resolution plus Patchy MCP, decided on the session's own agent, not the thread's.
 import { agentTools, resolveAgentTools } from "../patchy/PatchyAgentTools.ts";
+import { boundGeneration } from "../patchy/PatchyReach.ts"; // Patchy: a credential's sign-in
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -744,7 +745,9 @@ export const layerWithOptions = (
                     (Option.isNone(backgroundWait) ||
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
                     // A credential issued while the lineage read failed is replaced once it works.
-                    (resolved.thread.subagent === true) === subagent
+                    (resolved.thread.subagent === true) === subagent &&
+                    // Patchy: a credential is kept only for the sign-in it was issued under.
+                    resolved.thread.patchyGeneration === boundGeneration(threadId)
                   ) {
                     // The credential stays; the user's tools are re-read on
                     // every prepare so a reopened process picks up an edit.
@@ -760,6 +763,7 @@ export const layerWithOptions = (
                   browserToolsAvailable,
                   capabilities,
                   subagent,
+                  patchyGeneration: boundGeneration(threadId),
                 });
                 yield* mcpSessions.set({
                   ...credential.config,

@@ -79,11 +79,15 @@ export type Forwarded =
   | { readonly kind: "answer"; readonly answer: PatchyAnswer }
   | { readonly kind: "notSignedIn" }
   | { readonly kind: "ended" }
+  /** Patchy couldn't be reached before anything was sent. */
   | { readonly kind: "offline" }
   /** Signed in again since the caller was set up: never sent as the new account. */
   | { readonly kind: "accountChanged" }
-  /** An answer too large or broken to read whole: never passed on in part. */
-  | { readonly kind: "unreadable" };
+  /**
+   * Sent, or maybe sent, with no whole answer back (unreachable mid-call, past the deadline, or an
+   * answer too large or broken to read): what it did is unknown, and nothing is passed on in part.
+   */
+  | { readonly kind: "lost" };
 
 /** What an agent is told when its session was set up as an earlier sign-in. */
 export const ACCOUNT_CHANGED =
@@ -184,7 +188,7 @@ export class PatchyAccount extends Context.Service<
     readonly status: Effect.Effect<PatchyStatus>;
     /**
      * Starts a sign-in: Patchy's consent page for the client's embedded view, where it answers, and
-     * the attempt's id. Refused while a sign-out's cleanup hasn't finished.
+     * the attempt's id. Refused while a sign-out's cleanup or its window logout hasn't finished.
      */
     readonly signIn: Effect.Effect<PatchySignInStarted, SignInFailed>;
     /** Stops attempt `attempt`, if it is still the current one. */
@@ -206,8 +210,13 @@ export class PatchyAccount extends Context.Service<
     ) => Effect.Effect<Forwarded>;
     /** Patchy's door, where `forward` sends: undefined while not connected. */
     readonly doorUrl: Effect.Effect<string | undefined>;
-    /** What a tool call through the door answered, so agent access off reaches the UI. */
-    readonly noteToolResult: (result: unknown) => Effect.Effect<void>;
+    /**
+     * What a tool call answered as generation `generation`, so agent access off reaches the UI; an
+     * answer for an earlier sign-in is ignored.
+     */
+    readonly noteToolResult: (result: unknown, generation: number) => Effect.Effect<void>;
+    /** Records that the window's logout after a sign-out finished, so a new sign-in may start. */
+    readonly windowLoggedOut: Effect.Effect<void>;
     /** The Patchy app behind the apps door, once an instance is set up. */
     readonly app: PatchyApps.AppConnection | undefined;
   }
@@ -313,7 +322,7 @@ export const forwardThrough = (input: {
         )
         .pipe(
           withoutRedirects,
-          Effect.mapError(() => "offline" as const),
+          Effect.mapError(() => "unreachable" as const),
           Effect.flatMap((response) =>
             readBounded(response.stream, MAX_ANSWER_BYTES).pipe(
               // No body at all (a notification's 202) is an empty answer, not a broken one.
@@ -332,7 +341,7 @@ export const forwardThrough = (input: {
           ),
           Effect.timeoutOrElse({
             duration: FORWARD_DEADLINE,
-            orElse: () => Effect.fail("offline" as const),
+            orElse: () => Effect.fail("unreachable" as const),
           }),
           Effect.result,
         );
@@ -350,9 +359,9 @@ export const forwardThrough = (input: {
           return Effect.succeed({ kind: "notSignedIn" });
       }
     };
-    const first = yield* credentials.access.pipe(Effect.result);
+    // Refused before any token is read or refreshed when `bound` isn't the sign-in held now.
+    const first = yield* credentials.access(bound).pipe(Effect.result);
     if (first._tag === "Failure") return yield* failed(first.failure);
-    if (first.success.generation !== bound) return { kind: "accountChanged" } satisfies Forwarded;
     let access = first.success;
     let attempt = yield* attemptWith(access);
     if (attempt._tag === "Success" && attempt.success.status === 401) {
@@ -366,9 +375,8 @@ export const forwardThrough = (input: {
       }
     }
     if (attempt._tag === "Failure") {
-      return attempt.failure === "unreadable"
-        ? ({ kind: "unreadable" } satisfies Forwarded)
-        : yield* Effect.as(input.offline, { kind: "offline" } as const);
+      if (attempt.failure === "unreachable") yield* input.offline;
+      return { kind: "lost" } satisfies Forwarded;
     }
     yield* input.answered;
     return { kind: "answer", answer: attempt.success } satisfies Forwarded;
@@ -381,7 +389,7 @@ const NO_BODY = new Set([101, 103, 204, 205, 304]);
 const DOOR_FAILURE = {
   offline: "Patchy couldn't be reached",
   accountChanged: "The Patchy account in this app changed",
-  unreadable: "Patchy's answer couldn't be read in full",
+  lost: "Patchy's answer didn't arrive in full",
 } as const;
 
 /**
@@ -483,7 +491,7 @@ export const makePatchyDoor = Effect.fn("PatchyAccount.makePatchyDoor")(function
 export const makeCatalogue = (input: {
   readonly credentials: Credentials;
   readonly app: PatchyApps.AppConnection | undefined;
-  readonly noteToolResult: (result: unknown) => Effect.Effect<void>;
+  readonly noteToolResult: (result: unknown, generation: number) => Effect.Effect<void>;
 }) => {
   let listed:
     | { readonly generation: number; readonly at: number; readonly list: PatchyPatchList }
@@ -514,7 +522,10 @@ export const makeCatalogue = (input: {
       let cursor: string | undefined;
       for (let page = 0; page < MAX_PAGES; page++) {
         const result = yield* app.call(find, cursor === undefined ? {} : { cursor }, generation);
-        yield* noteToolResult({ isError: result.isError, structuredContent: result.structured });
+        yield* noteToolResult(
+          { isError: result.isError, structuredContent: result.structured },
+          generation,
+        );
         if (result.isError) {
           const refusal = refusalOf({ isError: true, structuredContent: result.structured });
           // Agent access off: Home still opens signed in; the sidebar says why the tools are gone.
@@ -611,23 +622,26 @@ export const make = Effect.gen(function* () {
       ? undefined
       : yield* makePatchyDoor({ credentials, forward, url: appUrl, secrets: currentSecrets });
 
-  const noteToolResult = (result: unknown) => {
-    const refusal = refusalOf(result);
-    if (refusal?.code === "agent_access_off") {
-      // Patchy names the admins only in its sentence; their names are what the person needs.
-      return setProblem({ kind: "agentAccessOff", message: adminsOf(refusal.message) });
-    }
-    if (
-      typeof result === "object" &&
-      result !== null &&
-      (result as { isError?: unknown }).isError !== true
-    ) {
-      return Ref.update(problem, (current) =>
-        current?.kind === "agentAccessOff" ? null : current,
-      );
-    }
-    return Effect.void;
-  };
+  const noteToolResult = (result: unknown, generation: number) =>
+    Effect.flatMap(credentials.held, (held) => {
+      // An answer for an earlier sign-in says nothing about this one.
+      if (held.generation !== generation) return Effect.void;
+      const refusal = refusalOf(result);
+      if (refusal?.code === "agent_access_off") {
+        // Patchy names the admins only in its sentence; their names are what the person needs.
+        return setProblem({ kind: "agentAccessOff", message: adminsOf(refusal.message) });
+      }
+      if (
+        typeof result === "object" &&
+        result !== null &&
+        (result as { isError?: unknown }).isError !== true
+      ) {
+        return Ref.update(problem, (current) =>
+          current?.kind === "agentAccessOff" ? null : current,
+        );
+      }
+      return Effect.void;
+    });
 
   const { listPatches } = makeCatalogue({ credentials, app, noteToolResult });
 
@@ -637,9 +651,13 @@ export const make = Effect.gen(function* () {
     if (file !== undefined || instance === undefined || clientId === undefined) {
       return yield* new SignInFailed({ reason: "unavailable" });
     }
-    // A sign-out that couldn't forget its pair finishes first: a new sign-in never starts over it.
+    // A sign-out finishes first, its cleanup and its window's logout: a new sign-in never starts
+    // over what it left.
     if (!(yield* credentials.cleanup)) {
       return yield* new SignInFailed({ reason: "signOutIncomplete" });
+    }
+    if (yield* credentials.windowLogoutPending) {
+      return yield* new SignInFailed({ reason: "windowLogoutPending" });
     }
     // Reserved before discovery, so a cancel, a sign-out or a newer start always has it to end.
     const id = yield* attempts.reserve;
@@ -728,22 +746,16 @@ export const make = Effect.gen(function* () {
   const signOut = Effect.gen(function* () {
     yield* attempts.cancel;
     const held = yield* credentials.held;
-    // Local calls stop at once; the result says whether the saved pair can still load.
-    const cleaned = yield* credentials.signOut;
-    if (!cleaned) {
-      yield* setProblem({ kind: "signOutIncomplete", message: null });
-      return false;
-    }
-    // A test file's connection was never listed by a sign-in of the app's; nothing stays behind.
+    // A pair signed out here stays listed on Your agents; a test file's connection never was.
     const before = yield* Ref.get(problem);
     yield* setProblem(
-      held.kind === "pair" ||
-        before?.kind === "signOutIncomplete" ||
-        before?.kind === "signedOutHere"
+      held.kind === "pair" || before?.kind === "signedOutHere"
         ? { kind: "signedOutHere", message: null }
         : null,
     );
-    return true;
+    // Local calls stop at once; the result says whether the saved pair can still load. A cleanup
+    // the disk refused shows in the status however the pair was dropped (cleanupPending).
+    return yield* credentials.signOut;
   });
 
   // Where Patchy sends a browser to sign in, from its own door's `x-patchy-sign-in-url`, asked of the
@@ -788,8 +800,12 @@ export const make = Effect.gen(function* () {
       connected: state === "connected",
       state,
       signingIn: yield* attempts.active,
-      problem: yield* Ref.get(problem),
+      // A dropped pair the disk wouldn't forget could load again at the next start: say so first.
+      problem: (yield* credentials.cleanupPending)
+        ? { kind: "signOutIncomplete", message: null }
+        : yield* Ref.get(problem),
       generation: held.generation,
+      windowLogoutPending: yield* credentials.windowLogoutPending,
       building: link?.cli !== undefined,
       person: link?.person.name ?? null,
       email: link?.person.email ?? null,
@@ -811,6 +827,7 @@ export const make = Effect.gen(function* () {
     forward,
     doorUrl,
     noteToolResult,
+    windowLoggedOut: credentials.windowLoggedOut,
     app,
   });
 });

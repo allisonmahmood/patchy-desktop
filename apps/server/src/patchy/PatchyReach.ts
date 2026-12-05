@@ -142,10 +142,10 @@ export function resolvedBeforeConnectionChange(threadId: string): boolean {
 }
 
 /**
- * The connection generation a thread's session was set up under, or undefined before any. Both
- * ways a session reaches Patchy (its own `patchy` server, the apps door) call only as that
- * connection: a session set up as one person never acts as the next. A refresh keeps the
- * generation; only a session set up again (the quiet reload a stale thread gets) moves it.
+ * The connection generation a thread's session was just set up under, or undefined before any.
+ * Setup stamps it on the session's MCP credential, for that credential's life (a session set up
+ * under another sign-in gets a new credential: ProviderSessionManager's prepare), and both ways a
+ * session reaches Patchy call only as the credential's own generation, never this lookup.
  */
 export function boundGeneration(threadId: string): number | undefined {
   return resolved.get(threadId)?.generation;

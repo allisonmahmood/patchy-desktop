@@ -51,7 +51,6 @@ import { ACCOUNT_CHANGED, forwardThrough, makePatchyDoor } from "./PatchyAccount
 import { patchySession } from "./PatchyConnection.ts";
 import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
 import {
-  boundGeneration,
   clearResolvedThreads,
   doorDecision,
   reachLevel,
@@ -293,15 +292,20 @@ const PATCHY_TOOLS: ReadonlyArray<PatchyApps.AppTool> = NAMES.map((name, index) 
   toolJson(name, index < 3),
 );
 
-const scopeFor = (threadId: string): McpInvocationContext.McpInvocationContext["Service"] => ({
+/** A session credential's scope for a thread, issued under sign-in `generation`. */
+const scopeFor = (
+  threadId: string,
+  generation = 0,
+): McpInvocationContext.McpInvocationContext["Service"] => ({
   environmentId: EnvironmentId.make("environment-door"),
   capabilities: new Set(),
   issuedAt: 0,
   requestNamespace: "door",
   thread: {
     threadId: ThreadId.make(threadId),
-    providerSessionId: `session-${threadId}`,
+    providerSessionId: `session-${threadId}-${generation}`,
     providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+    patchyGeneration: generation,
   },
   client: undefined,
 });
@@ -309,7 +313,6 @@ const scopeFor = (threadId: string): McpInvocationContext.McpInvocationContext["
 /** Routes as the registry gives them right now, so a test can change a record in the middle of a call. */
 const liveRoutes = DoorRoutes.of({
   routeOf: (threadId) => Effect.sync(() => routeForThread(threadId)),
-  generationOf: (threadId) => Effect.sync(() => boundGeneration(threadId)),
 });
 
 /**
@@ -354,9 +357,13 @@ const asCaller = <A, E>(
     E,
     McpInvocationContext.McpInvocationContext | PatchyApps.PatchyApps | DoorRoutes
   >,
+  generation = 0,
 ) =>
   effect.pipe(
-    Effect.provideService(McpInvocationContext.McpInvocationContext, scopeFor(threadId)),
+    Effect.provideService(
+      McpInvocationContext.McpInvocationContext,
+      scopeFor(threadId, generation),
+    ),
     Effect.provideService(PatchyApps.PatchyApps, service),
     Effect.provideService(DoorRoutes, liveRoutes),
   );
@@ -866,79 +873,127 @@ describe("the app behind the door", () => {
     }),
   );
 
-  it.effect("answers a session only as the sign-in it was set up as, until a quiet reload", () =>
-    Effect.scoped(
+  it.effect(
+    "says a lost change's result is unknown, a keyed change_patch safe, a read to retry",
+    () =>
       Effect.gen(function* () {
-        const pair = (who: string): StoredPair => ({
-          instanceUrl: "http://brightline.localhost:4100",
-          clientId: "https://desktop.example/client.json",
-          issuer: "http://brightline.localhost:4100",
-          tokenEndpoint: "http://127.0.0.1:4100/oauth/token",
-          resource: "http://brightline.localhost:4100/mcp",
-          accessToken: `access-${who}`,
-          refreshToken: `refresh-${who}`,
-          expiresAt: Number.MAX_SAFE_INTEGER,
-          person: who,
-          company: "Brightline",
-        });
-        let saved: StoredPair | undefined = pair("jordan");
-        const credentials = yield* makeCredentials({
-          endpoint: { refresh: () => Effect.die("no refresh here") },
-          store: {
-            load: Effect.sync(() => Option.fromNullishOr(saved)),
-            save: (next) => Effect.sync(() => ((saved = next), true)),
-            forget: Effect.sync(() => ((saved = undefined), true)),
-          },
-          accepts: () => true,
-          changed: (held) => setConnectionGeneration(held.generation),
-        });
-        setConnectionGeneration(1);
+        publishScout("all");
+        // Pi takes Patchy only through the door, so the door carries changes at full reach.
+        resolve(conversation, "pi");
         const patchy = httpPatchy((message) =>
           message.method === "initialize"
             ? initialize
             : message.method === "tools/list"
-              ? { status: 200, result: { tools: PATCHY_TOOLS } }
-              : { status: 200, result: { content: [{ type: "text", text: "rows" }] } },
+              ? {
+                  status: 200,
+                  result: {
+                    tools: [
+                      toolJson("read_patch", true),
+                      toolJson("tell_patchy", false),
+                      toolJson("change_patch", false),
+                    ],
+                  },
+                }
+              : { status: 500 },
         );
-        const forward = forwardThrough({
-          credentials,
-          http: patchy.client,
-          offline: Effect.void,
-          answered: Effect.void,
-        });
-        const door = yield* makePatchyDoor({
-          credentials,
-          forward,
-          url: "http://brightline.localhost:4100/mcp",
-          secrets: () => [],
-        });
-        const service = PatchyApps.fromApps([door]);
-        const read = handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } });
-        publishScout("read");
-        // The session is set up while Jordan is signed in, and reads as him.
-        resolve(conversation, "claudeAgent");
-        assert.strictEqual(yield* asCaller(conversation.id!, service, read), "rows");
-        const asJordan = patchy.requests.length;
-        // Jordan signs out and Priya signs in while that session waits on an approval.
-        yield* credentials.signOut;
-        yield* credentials.connect(pair("priya"));
-        const refused = yield* asCaller(conversation.id!, service, read).pipe(Effect.flip);
-        assert.strictEqual(refused.message, ACCOUNT_CHANGED);
-        assert.strictEqual(patchy.requests.length, asJordan);
-        // Its next quiet turn sets the session up again, now as Priya, on her own client.
-        resolve(conversation, "claudeAgent");
-        assert.strictEqual(yield* asCaller(conversation.id!, service, read), "rows");
-        assert.deepStrictEqual(
-          [...new Set(patchy.requests.map((request) => request.headers.authorization))],
-          ["Bearer access-jordan", "Bearer access-priya"],
+        const lost = (tool: string, input: Record<string, unknown>) =>
+          handleCall({ app: "patchy", tool, input }).pipe(
+            Effect.flip,
+            Effect.map((error) => error.message),
+          );
+        const [read, told, changed] = yield* throughTheDoor(patchy, () =>
+          Effect.all([
+            lost("read_patch", { patch: "spend" }),
+            lost("tell_patchy", { kind: "feedback", text: "The export is slow." }),
+            lost("change_patch", { patch: "spend", tool: "add", args: {}, key: "import-monday" }),
+          ]),
         );
-        assert.isTrue(
-          patchy.requests
-            .slice(asJordan)
-            .every((request) => request.headers.authorization === "Bearer access-priya"),
-        );
+        assert.include(read, "Try again");
+        assert.include(told, "Check before repeating it");
+        assert.include(changed, "Retrying with the same key is safe");
       }),
-    ),
+  );
+
+  it.effect(
+    "answers an old credential never, once another signs in; the reload's new one works",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const pair = (who: string): StoredPair => ({
+            instanceUrl: "http://brightline.localhost:4100",
+            clientId: "https://desktop.example/client.json",
+            issuer: "http://brightline.localhost:4100",
+            tokenEndpoint: "http://127.0.0.1:4100/oauth/token",
+            resource: "http://brightline.localhost:4100/mcp",
+            accessToken: `access-${who}`,
+            refreshToken: `refresh-${who}`,
+            expiresAt: Number.MAX_SAFE_INTEGER,
+            person: who,
+            company: "Brightline",
+          });
+          let saved: StoredPair | undefined = pair("jordan");
+          const credentials = yield* makeCredentials({
+            endpoint: { refresh: () => Effect.die("no refresh here") },
+            store: {
+              load: Effect.sync(() => ({
+                pair: Option.fromNullishOr(saved),
+                windowLogoutPending: false,
+              })),
+              save: (next) => Effect.sync(() => ((saved = next), true)),
+              forget: () => Effect.sync(() => ((saved = undefined), true)),
+            },
+            accepts: () => true,
+            changed: (held) => setConnectionGeneration(held.generation),
+          });
+          setConnectionGeneration(1);
+          const patchy = httpPatchy((message) =>
+            message.method === "initialize"
+              ? initialize
+              : message.method === "tools/list"
+                ? { status: 200, result: { tools: PATCHY_TOOLS } }
+                : { status: 200, result: { content: [{ type: "text", text: "rows" }] } },
+          );
+          const forward = forwardThrough({
+            credentials,
+            http: patchy.client,
+            offline: Effect.void,
+            answered: Effect.void,
+          });
+          const door = yield* makePatchyDoor({
+            credentials,
+            forward,
+            url: "http://brightline.localhost:4100/mcp",
+            secrets: () => [],
+          });
+          const service = PatchyApps.fromApps([door]);
+          const read = handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } });
+          publishScout("read");
+          resolve(conversation, "claudeAgent");
+          // The session's credential was issued while Jordan was signed in, and reads as him.
+          assert.strictEqual(yield* asCaller(conversation.id!, service, read, 1), "rows");
+          const asJordan = patchy.requests.length;
+          // Jordan signs out and Priya signs in while that session waits on an approval.
+          yield* credentials.signOut;
+          yield* credentials.connect(pair("priya"));
+          const refused = yield* asCaller(conversation.id!, service, read, 1).pipe(Effect.flip);
+          assert.strictEqual(refused.message, ACCOUNT_CHANGED);
+          assert.strictEqual(patchy.requests.length, asJordan);
+          // Its next quiet turn sets the session up again with a new credential, for her sign-in.
+          assert.strictEqual(yield* asCaller(conversation.id!, service, read, 3), "rows");
+          // The old credential never picks up her sign-in.
+          const still = yield* asCaller(conversation.id!, service, read, 1).pipe(Effect.flip);
+          assert.strictEqual(still.message, ACCOUNT_CHANGED);
+          assert.deepStrictEqual(
+            [...new Set(patchy.requests.map((request) => request.headers.authorization))],
+            ["Bearer access-jordan", "Bearer access-priya"],
+          );
+          assert.isTrue(
+            patchy.requests
+              .slice(asJordan)
+              .every((request) => request.headers.authorization === "Bearer access-priya"),
+          );
+        }),
+      ),
   );
 });
 

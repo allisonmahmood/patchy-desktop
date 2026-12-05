@@ -99,17 +99,36 @@ export const LISTING_MAX_AGE_MS = Duration.toMillis(Duration.minutes(5));
 const CALL_TIMEOUT = Duration.minutes(2);
 
 /**
- * A plain sentence for a failure, from its kind alone: an error's own text can carry a request, so
- * none of it is passed on or logged.
+ * What an agent is told when a call that may change something lost its answer: it may already
+ * have happened, so check before repeating it. Patchy's change_patch applies one change key once,
+ * so retrying it with the same key is safe.
  */
-const unreachable = (app: App, error: McpClientError.McpClientError) => {
+export const unknownResult = (app: string, tool: string, keyed: boolean) =>
+  keyed
+    ? `${app}'s answer to ${tool} didn't arrive, so whether the change went through is unknown. Retrying with the same key is safe: ${app} applies a key once.`
+    : `${app}'s answer to ${tool} didn't arrive, so whether it went through is unknown. Check before repeating it: it may already have happened.`;
+
+/** A call that may change something, as a failure's wording needs it. */
+interface Change {
+  readonly tool: string;
+  readonly keyed: boolean;
+}
+
+/**
+ * A plain sentence for a failure, from its kind alone: an error's own text can carry a request, so
+ * none of it is passed on or logged. A refused sign-in ran nothing; any other failure of a call
+ * that may change something leaves its result unknown.
+ */
+const unreachable = (app: App, error: McpClientError.McpClientError, change?: Change) => {
   const reason = error.reason;
   const status = reason._tag === "HttpError" ? reason.status : undefined;
-  const name = app.name.split(",")[0];
+  const name = app.name.split(",")[0] ?? app.app;
   const message =
     status === 401 || status === 403
       ? `${name}'s sign-in in this app has ended or was signed out. Tell the person to sign in to Patchy again from the app's sidebar, then try again.`
-      : `${name} ${reason._tag === "TimeoutError" ? "took too long to answer" : "couldn't be reached"}. Try again in a moment; if it keeps happening, tell the person.`;
+      : change !== undefined
+        ? unknownResult(name, change.tool, change.keyed)
+        : `${name} ${reason._tag === "TimeoutError" ? "took too long to answer" : "couldn't be reached"}. Try again in a moment; if it keeps happening, tell the person.`;
   return Effect.logWarning("An app behind the apps door didn't answer", {
     app: app.app,
     reason: reason._tag,
@@ -234,11 +253,14 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
   );
   const using = <A>(
     use: (mcp: McpClient.McpClient) => Effect.Effect<A, McpClientError.McpClientError>,
+    change?: Change,
   ) =>
     Effect.flatMap(current.pipe(Effect.catch((error) => unreachable(app, error))), (used) =>
       use(used.client).pipe(
         Effect.catch((error) =>
-          dropIfClosed(opened, opening, used, error).pipe(Effect.andThen(unreachable(app, error))),
+          dropIfClosed(opened, opening, used, error).pipe(
+            Effect.andThen(unreachable(app, error, change)),
+          ),
         ),
       ),
     );
@@ -308,8 +330,18 @@ export const makeMcpApp = Effect.fn("PatchyApps.makeMcpApp")(function* (
         message: `${shown.name} wasn't in a listing from ${app.name.split(",")[0]}, so it wasn't run.`,
       });
     }
-    const result = yield* using((mcp) =>
-      mcp.callTool({ tool, arguments: { ...input } }, { timeout: CALL_TIMEOUT }),
+    // A tool that doesn't say it only reads may change something: a lost answer leaves that unknown.
+    const change: Change | undefined =
+      tool.annotations?.readOnlyHint === true
+        ? undefined
+        : {
+            tool: shown.name,
+            keyed:
+              tool.name === "change_patch" && typeof input.key === "string" && input.key !== "",
+          };
+    const result = yield* using(
+      (mcp) => mcp.callTool({ tool, arguments: { ...input } }, { timeout: CALL_TIMEOUT }),
+      change,
     );
     const texts = result.content.flatMap((part) =>
       part.type === "text" ? [scrub(part.text)] : [],

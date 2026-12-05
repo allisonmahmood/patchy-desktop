@@ -508,6 +508,49 @@ it.effect("a change to a thread's tool overrides waits for its work and replaces
     const unchanged = CommandId.make("tool-overrides:unchanged");
     yield* setOverrides(unchanged);
     assert.deepEqual(yield* outbox.listByCommandId(unchanged), []);
+
+    // Patchy: a detach-only command replaces the live session and keeps the stored switches, even
+    // when it carries ones read before a newer change.
+    const nextSession = ProviderSessionId.make("session:tool-overrides:next");
+    yield* projections.apply({
+      id: EventId.make("session:tool-overrides:next"),
+      type: "provider-session.attached",
+      threadId,
+      occurredAt: now,
+      payload: {
+        id: nextSession,
+        driver: adapter.driver,
+        providerInstanceId: instanceId,
+        status: "ready",
+        cwd: "/repo",
+        model: modelSelection.model,
+        capabilities: CodexProviderCapabilitiesV2,
+        createdAt: now,
+        updatedAt: now,
+        lastError: null,
+      },
+    });
+    const detach = CommandId.make("tool-overrides:detach");
+    yield* orchestrator.dispatch({
+      type: "thread.tool-overrides.set",
+      commandId: detach,
+      threadId,
+      toolOverrides: {},
+      detach: true,
+    });
+    assert.deepEqual((yield* projections.getThreadProjection(threadId)).thread.toolOverrides, {
+      mcpServers: { github: true },
+    });
+    assert.deepEqual(
+      (yield* outbox.listByCommandId(detach)).map((effect) => effect.request),
+      [
+        {
+          type: "provider-session.detach",
+          providerSessionId: nextSession,
+          detail: "Tools changed.",
+        },
+      ],
+    );
   }).pipe(Effect.provide(layerTest)),
 );
 

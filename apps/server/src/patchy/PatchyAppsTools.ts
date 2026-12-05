@@ -1,7 +1,7 @@
 // Patchy prototype: the apps door on the app's own MCP server: find, read and call a tool in the apps
 // a conversation may use (PatchyApps.ts). Each handler decides from the live thread before and after
 // every wait, refuses anything but an explicit allow, and lists and calls only as the sign-in the
-// session was set up under (PatchyReach.boundGeneration). Registered in PatchyMcpTools.ts.
+// caller's MCP credential was issued under. Registered in PatchyMcpTools.ts.
 import {
   OrchestratorMcpFailure,
   PATCHY_APPS_TOOLS,
@@ -25,7 +25,6 @@ import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.
 import * as PatchyApps from "./PatchyApps.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
 import {
-  boundGeneration,
   type DoorDecision,
   doorDecision,
   doorDecisionFor,
@@ -49,9 +48,8 @@ const callerThread = (): string | undefined => {
 };
 
 /**
- * How the door reads a calling thread: its route live (the thread as the projection holds it now and
- * the settings now, decided as its sessions are, PatchyAgentTools.routeNow; a read that fails is
- * `off`), and the connection generation its session was set up under, which every call goes as.
+ * How the door reads a calling thread's route live: the thread as the projection holds it now and the
+ * settings now, decided as its sessions are (PatchyAgentTools.routeNow). A read that fails is `off`.
  */
 export class DoorRoutes extends Context.Service<
   DoorRoutes,
@@ -60,7 +58,6 @@ export class DoorRoutes extends Context.Service<
       threadId: ThreadId,
       providerInstanceId: ProviderInstanceId,
     ) => Effect.Effect<PatchyRoute>;
-    readonly generationOf: (threadId: ThreadId) => Effect.Effect<number | undefined>;
   }
 >()("patchy-desktop/patchy/PatchyAppsTools/DoorRoutes") {}
 
@@ -85,9 +82,6 @@ export const makeDoorRoutes = Effect.fn("PatchyAppsTools.makeDoorRoutes")(functi
         ),
         Effect.orElseSucceed((): PatchyRoute => "off"),
       );
-    }),
-    generationOf: Effect.fn("DoorRoutes.generationOf")(function* (threadId) {
-      return yield* Effect.sync(() => boundGeneration(threadId));
     }),
   });
 });
@@ -270,14 +264,14 @@ const routeNowFor = Effect.fn("PatchyAppsTools.routeNowFor")(function* (who: {
   return yield* routes.routeOf(who.threadId, who.providerInstanceId);
 });
 
-/** The connection generation the caller's session was set up under; none refuses the call. */
-const generationFor = Effect.fn("PatchyAppsTools.generationFor")(function* (who: {
-  readonly threadId: ThreadId;
-}) {
-  const routes = yield* DoorRoutes;
-  const generation = yield* routes.generationOf(who.threadId);
-  return generation === undefined ? yield* refusal(PatchyAccount.ACCOUNT_CHANGED) : generation;
-});
+/**
+ * The sign-in the caller's MCP credential was issued under, fixed for its life, which every listing
+ * and call goes as; a credential without one is refused.
+ */
+const generationFor = (who: { readonly patchyGeneration?: number | undefined }) =>
+  who.patchyGeneration === undefined
+    ? Effect.fail(refusal(PatchyAccount.ACCOUNT_CHANGED))
+    : Effect.succeed(who.patchyGeneration);
 
 const levelOf = (decision: DoorDecision) =>
   decision.kind === "allowed" ? decision.level : undefined;

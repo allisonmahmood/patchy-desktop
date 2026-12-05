@@ -1,15 +1,15 @@
 // Patchy prototype: the app's own window and Patchy (PATCHY.md › One sign-in). An unseen view reads
-// the window's sign-in from how Patchy served Home (windowCheckOf), pair or no pair, and unmounts once
-// it settles; another runs a sign-out's logout through Patchy's own form and confirms it with a fresh
-// Home. Script only ever runs on the configured instance's own origin.
+// the window's sign-in from the page Home lands on (windowCheckOf) and unmounts once it settles;
+// another runs a sign-out's logout (resumed after a quit) through Patchy's own form, confirmed by a
+// fresh Home. Script only ever runs on the configured instance's own origin.
 import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
-import { usePatchyWindowLogout } from "./patchySignIn";
-import { windowCheckOf } from "./patchySignIn.logic";
+import { logOutWindow, usePatchyWindowLogout, windowLoggedOut } from "./patchySignIn";
+import { type HomePage, windowCheckOf } from "./patchySignIn.logic";
 import {
   type PatchyWindowAccount,
   usePatchySession,
@@ -25,8 +25,9 @@ const LOGOUT_WAIT_MS = 15_000;
 const RECHECK_AFTER_MS = 5 * 60_000;
 
 /**
- * How Patchy served the page just loaded (its navigation's own status: a fetch would be refused by
- * the CSP of most of Patchy's doors) and who its account menu names, when it has one.
+ * The page just loaded, as windowCheckOf reads it: how Patchy served it (its navigation's own
+ * status: a fetch would be refused by the CSP of most of Patchy's doors), its path, the forms that
+ * say what it is, and who its account menu names, when it has one.
  */
 const PAGE = `(() => {
   const status = performance.getEntriesByType("navigation")[0]?.responseStatus ?? null;
@@ -37,7 +38,15 @@ const PAGE = `(() => {
     .map((node) => node.textContent ?? "")
     .join("")
     .trim() || null;
-  return { status, accountMenu: head !== null, name, email };
+  return {
+    status,
+    path: location.pathname,
+    accountMenu: head !== null,
+    termsForm: document.querySelector('form[action="/auth/terms"]') !== null,
+    logoutForm: document.querySelector('form[action="/logout"]') !== null,
+    name,
+    email,
+  };
 })()`;
 
 /**
@@ -55,9 +64,7 @@ const LOGOUT = `(() => {
 const originOf = (url: string) => URL.parse(url)?.origin ?? null;
 const pathOf = (url: string) => URL.parse(url)?.pathname ?? "";
 
-interface Page {
-  readonly status: number | null;
-  readonly accountMenu: boolean;
+interface Page extends HomePage {
   readonly name: string | null;
   readonly email: string | null;
 }
@@ -103,6 +110,16 @@ export function PatchySessionHost() {
     status?.signInUrl != null && URL.parse(status.signInUrl)?.searchParams.has("as") === true;
   const checkUrl = devLink && status?.connected ? status.signInUrl! : (status?.homeUrl ?? null);
   const key = `check:${generation}:${signingIn}:${logout.round}:${focusCheck + asked}`;
+  const windowLogoutPending = status?.windowLogoutPending === true;
+  const homeUrl = status?.homeUrl ?? null;
+
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server keeps a sign-out's window logout pending across a quit
+  useEffect(() => {
+    if (!windowLogoutPending || homeUrl === null || !isElectron) return;
+    // Pending with nothing running here (the app quit mid-way): resume it. Confirmed: say so.
+    if (logout.outcome === null) logOutWindow(homeUrl);
+    else if (logout.outcome === "done") void windowLoggedOut();
+  }, [windowLogoutPending, homeUrl, logout.outcome]);
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- with no instance there is no window sign-in to check
   useEffect(() => {

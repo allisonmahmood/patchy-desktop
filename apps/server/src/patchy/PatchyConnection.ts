@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { sessionRoute, setConnectionGeneration } from "./PatchyReach.ts";
+import { isDevInstance } from "./PatchySignIn.ts";
 
 /** The test-only connection file (scripts/patchy-dev-connection.sh writes it). */
 export const PatchyConnectionFile = Schema.Struct({
@@ -68,6 +69,11 @@ export function parsePatchyConnection(
   if (file === undefined) return { problem: "isn't a valid connection file" };
   if (!HEADER_TOKEN.test(file.mcp.token)) {
     return { problem: "has a malformed MCP token (not a valid HTTP header value; not shown)" };
+  }
+  // The token goes to this address: https, or plain http only on a loopback dev origin.
+  const door = URL.parse(file.mcp.url);
+  if (door === null || (door.protocol !== "https:" && !isDevInstance(door))) {
+    return { problem: "has an MCP address that is neither https nor a local dev address" };
   }
   return { file };
 }

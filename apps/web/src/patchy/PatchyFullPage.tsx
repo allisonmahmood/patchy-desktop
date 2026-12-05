@@ -143,20 +143,16 @@ export function PatchyFullPage(props: { readonly url: string }) {
   );
 }
 
-/**
- * A Patchy page in Electron, on the default browser profile's partition. `onTitle` hears each page
- * title (Patchy's sign-in pages say their state in it), `onLoad` each finished load.
- */
+/** A Patchy page in Electron, on the default browser profile's partition; `onLoad` hears each load. */
 export function PatchyWebviewFrame(props: {
   readonly environmentId: Parameters<typeof usePreviewWebviewConfig>[0];
   readonly url: string;
   readonly onWebview: (webview: PatchyWebview | null) => void;
   readonly onNavigate?: ((url: string) => void) | undefined;
-  readonly onTitle?: ((title: string) => void) | undefined;
   readonly onLoad?: ((webview: PatchyWebview) => void) | undefined;
 }) {
   const config = usePreviewWebviewConfig(props.environmentId, DEFAULT_BROWSER_PROFILE_ID);
-  const { onNavigate, onWebview, onTitle, onLoad } = props;
+  const { onNavigate, onWebview, onLoad } = props;
   if (config === null) return <div className="flex-1" />;
   return (
     <div className="relative min-h-0 flex-1">
@@ -166,14 +162,11 @@ export function PatchyWebviewFrame(props: {
           if (node === null) return;
           const webview = node as unknown as PatchyWebview;
           const navigated = (event: Event) => onNavigate?.((event as Event & { url: string }).url);
-          const titled = (event: Event) => onTitle?.((event as Event & { title: string }).title);
           const loaded = () => onLoad?.(webview);
           node.addEventListener("did-navigate", navigated);
-          node.addEventListener("page-title-updated", titled);
           node.addEventListener("did-finish-load", loaded);
           return () => {
             node.removeEventListener("did-navigate", navigated);
-            node.removeEventListener("page-title-updated", titled);
             node.removeEventListener("did-finish-load", loaded);
           };
         }}

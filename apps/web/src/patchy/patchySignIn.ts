@@ -19,6 +19,7 @@ import {
   patchyListPatchesNow,
   patchySignIn,
   patchySignOut,
+  patchyWindowLoggedOut,
   readPatchyStatus,
   refreshPatchyPatches,
   refreshPatchyStatus,
@@ -141,6 +142,14 @@ export async function signOutOfPatchy() {
   }
   if (!result.value.cleaned) return;
   if (homeUrl !== null) logOutWindow(homeUrl);
+}
+
+/** Tells the server the window's logout finished, so a new sign-in may start. */
+export async function windowLoggedOut() {
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId === null) return;
+  await run(patchyWindowLoggedOut, { environmentId, input: {} });
+  refreshPatchyStatus();
 }
 
 /** Asks Patchy again, after it couldn't be reached: the tool list does, and the status follows. */

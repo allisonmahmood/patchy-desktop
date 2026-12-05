@@ -14,9 +14,11 @@
 // - A refresh token Patchy refuses ends the connection here too: the pair is dropped and removed.
 // - A token is never handed across sign-ins: a refusal under one generation is never retried with
 //   another's token, so a call can't cross accounts.
-// - The store keeps one record, replaced whole: a pair, or "signed out". Forgetting a pair (sign-out,
-//   an ending) replaces it with "signed out" (or, failing that, removes it), so there is no second
-//   file to disagree with; a cleanup that did neither is reported, and retried.
+// - A token is handed only to a caller bound to the generation held now: one bound to an earlier
+//   sign-in is refused before anything is read or refreshed.
+// - The store keeps one record, replaced whole: a pair, or "signed out" (with the window's logout
+//   still to finish after a sign-out). Forgetting replaces it with "signed out" (or, failing that,
+//   removes it); a cleanup that did neither is reported, and retried.
 //
 // PatchyAccount.ts builds this with the real token endpoint and store (`layer`); the tests build it
 // with fakes and a test clock.
@@ -128,23 +130,34 @@ export interface TokenEndpoint {
   ) => Effect.Effect<TokenSet, RefreshRefused | PatchyUnreachable>;
 }
 
+/** What the one record holds: a pair, or, signed out, whether the window's logout is still to finish. */
+export interface Saved {
+  readonly pair: Option.Option<StoredPair>;
+  readonly windowLogoutPending: boolean;
+}
+
 /** Where the pair is kept between runs: one record, a pair or "signed out", replaced whole. */
 export interface PairStore {
-  /** The saved pair; none for "signed out" or no record. */
-  readonly load: Effect.Effect<Option.Option<StoredPair>>;
+  readonly load: Effect.Effect<Saved>;
   /** Replaces the record with `pair`: true once written. */
   readonly save: (pair: StoredPair) => Effect.Effect<boolean>;
-  /** Replaces the record with "signed out", or removes it: true once no pair can load. */
-  readonly forget: Effect.Effect<boolean>;
+  /**
+   * Replaces the record with "signed out", noting whether the window's logout is still to finish,
+   * or removes it when that can't be written: true once no pair can load.
+   */
+  readonly forget: (windowLogoutPending: boolean) => Effect.Effect<boolean>;
 }
 
 export interface Credentials {
   readonly held: Effect.Effect<Held>;
-  /** A token to call Patchy with now: refreshed first when it is about to expire. */
-  readonly access: Effect.Effect<
-    Access,
-    NotSignedIn | ConnectionEnded | AccountChanged | PatchyUnreachable
-  >;
+  /**
+   * A token to call Patchy with now, for a caller bound to generation `bound`: refused before
+   * anything is read or refreshed when that isn't the generation held; refreshed first when about
+   * to expire.
+   */
+  readonly access: (
+    bound: number | undefined,
+  ) => Effect.Effect<Access, NotSignedIn | ConnectionEnded | AccountChanged | PatchyUnreachable>;
   /**
    * After Patchy refused `rejected`: one refresh, unless another caller already replaced it, in
    * which case its replacement. A file bearer can't refresh, so its refusal ends it.
@@ -162,12 +175,19 @@ export interface Credentials {
     identity: { readonly person: string; readonly company: string },
   ) => Effect.Effect<void>;
   /**
-   * Drops the pair here at once, then forgets it in the store; wins over a refresh still waiting on
-   * Patchy. True once the saved pair can no longer load; false leaves a cleanup to retry.
+   * Drops the pair here at once, then forgets it in the store with the window's logout still to
+   * finish; wins over a refresh still waiting on Patchy. True once the saved pair can no longer
+   * load; false leaves a cleanup to retry.
    */
   readonly signOut: Effect.Effect<boolean>;
   /** Retries a cleanup a sign-out or an ending couldn't finish: true once nothing is left to load. */
   readonly cleanup: Effect.Effect<boolean>;
+  /** Whether a dropped pair could still load at the next start (a cleanup the disk refused). */
+  readonly cleanupPending: Effect.Effect<boolean>;
+  /** Whether a sign-out's logout of the window is still to finish, as the record says. */
+  readonly windowLogoutPending: Effect.Effect<boolean>;
+  /** Records that the window's logout finished. */
+  readonly windowLoggedOut: Effect.Effect<void>;
 }
 
 const failFor = (held: Held): Effect.Effect<never, NotSignedIn | ConnectionEnded> =>
@@ -185,14 +205,19 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
   readonly changed?: ((held: Held) => void) | undefined;
 }) {
   const { endpoint, store } = input;
-  const loaded = input.accepts === undefined ? Option.none() : yield* store.load;
+  const saved: Saved =
+    input.accepts === undefined
+      ? { pair: Option.none(), windowLogoutPending: false }
+      : yield* store.load;
   const initial: Held =
-    Option.isSome(loaded) && input.accepts?.(loaded.value) === true
-      ? { kind: "pair", generation: 1, pair: loaded.value }
+    Option.isSome(saved.pair) && input.accepts?.(saved.pair.value) === true
+      ? { kind: "pair", generation: 1, pair: saved.pair.value }
       : { kind: "none", generation: 0 };
   const state = yield* Ref.make<Held>(initial);
   // A pair was dropped here but the store couldn't forget it: it could still load at the next start.
   const unforgotten = yield* Ref.make(false);
+  // A sign-out's logout of the window, still to finish; kept in the record, so it survives a quit.
+  const windowLogout = yield* Ref.make(saved.windowLogoutPending);
   // One refresh at a time; a short commit lock orders every change against the store.
   const refreshing = yield* Semaphore.make(1);
   const committing = yield* Semaphore.make(1);
@@ -207,7 +232,9 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
         : undefined;
 
   /** Forgets a dropped pair in the store, remembering to retry when that fails. */
-  const forget = Effect.tap(store.forget, (gone) => Ref.set(unforgotten, !gone));
+  const forget = Effect.flatMap(Ref.get(windowLogout), (pending) =>
+    Effect.tap(store.forget(pending), (gone) => Ref.set(unforgotten, !gone)),
+  );
 
   /** Ends `generation`'s connection, if it is still the one held. */
   const end = (generation: number) =>
@@ -271,8 +298,12 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
       }),
     );
 
-  const access = Effect.gen(function* () {
+  const access = Effect.fn("PatchyCredentials.access")(function* (bound: number | undefined) {
     const held = yield* Ref.get(state);
+    // Bound to an earlier sign-in: refused here, before a token is read or a refresh is asked for.
+    if (held.generation !== bound) {
+      return yield* tokenOf(held) === undefined ? failFor(held) : new AccountChanged();
+    }
     if (held.kind === "file") {
       return { generation: held.generation, accessToken: held.bearer.accessToken } satisfies Access;
     }
@@ -325,11 +356,23 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
       Effect.gen(function* () {
         const held = yield* Ref.get(state);
         yield* set({ kind: "none", generation: held.generation + 1 });
-        return held.kind === "pair" || (yield* Ref.get(unforgotten)) ? yield* forget : true;
+        yield* Ref.set(windowLogout, true);
+        // The record now says "signed out, the window's logout to finish", whatever it held.
+        return yield* forget;
       }),
     ),
     cleanup: committing.withPermits(1)(
       Effect.flatMap(Ref.get(unforgotten), (pending) => (pending ? forget : Effect.succeed(true))),
+    ),
+    cleanupPending: Ref.get(unforgotten),
+    windowLogoutPending: Ref.get(windowLogout),
+    windowLoggedOut: committing.withPermits(1)(
+      Effect.gen(function* () {
+        if (!(yield* Ref.get(windowLogout))) return;
+        yield* Ref.set(windowLogout, false);
+        // Nothing to rewrite while a pair is held (a sign-in waits for this, so none should be).
+        if ((yield* Ref.get(state)).kind !== "pair") yield* forget;
+      }),
     ),
   } satisfies Credentials;
 });
@@ -434,7 +477,12 @@ const SECRET_NAME = "patchy-connection";
 const Envelope = Schema.Union([
   Schema.Struct({ v: Schema.Literal(1), sealed: Schema.String }),
   Schema.Struct({ v: Schema.Literal(1), plain: StoredPair }),
-  Schema.Struct({ v: Schema.Literal(1), signedOut: Schema.Literal(true) }),
+  Schema.Struct({
+    v: Schema.Literal(1),
+    signedOut: Schema.Literal(true),
+    /** A sign-out's logout of the window, still to finish. */
+    windowLogout: Schema.optionalKey(Schema.Boolean),
+  }),
 ]);
 const decodeEnvelope = Schema.decodeUnknownOption(Schema.fromJsonString(Envelope));
 const decodePair = Schema.decodeUnknownOption(Schema.fromJsonString(StoredPair));
@@ -471,21 +519,27 @@ export const secretPairStore = Effect.map(
   ServerSecretStore.ServerSecretStore,
   (secrets): PairStore => ({
     load: Effect.gen(function* () {
+      const none: Saved = { pair: Option.none(), windowLogoutPending: false };
       const saved = yield* secrets.get(SECRET_NAME);
-      return Option.flatMap(saved, (bytes) => {
-        const envelope = decodeEnvelope(new TextDecoder().decode(bytes));
-        if (Option.isNone(envelope)) return Option.none();
-        const record = envelope.value;
-        if ("signedOut" in record) return Option.none();
-        if ("plain" in record) return Option.some(record.plain);
-        return sealingKey === undefined
-          ? Option.none()
-          : Option.flatMap(Option.fromNullishOr(unseal(sealingKey, record.sealed)), decodePair);
-      });
+      if (Option.isNone(saved)) return none;
+      const envelope = decodeEnvelope(new TextDecoder().decode(saved.value));
+      if (Option.isNone(envelope)) return none;
+      const record = envelope.value;
+      if ("signedOut" in record) {
+        return { pair: Option.none(), windowLogoutPending: record.windowLogout === true };
+      }
+      if ("plain" in record) return { pair: Option.some(record.plain), windowLogoutPending: false };
+      return {
+        pair:
+          sealingKey === undefined
+            ? Option.none()
+            : Option.flatMap(Option.fromNullishOr(unseal(sealingKey, record.sealed)), decodePair),
+        windowLogoutPending: false,
+      } satisfies Saved;
     }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Patchy's stored sign-in couldn't be read", { reason: error._tag }).pipe(
-          Effect.as(Option.none<StoredPair>()),
+          Effect.as<Saved>({ pair: Option.none(), windowLogoutPending: false }),
         ),
       ),
     ),
@@ -504,21 +558,28 @@ export const secretPairStore = Effect.map(
         ),
       );
     },
-    // "Signed out" replaces the record; if that can't be written, no record is as good.
-    forget: secrets
-      .set(SECRET_NAME, new TextEncoder().encode(JSON.stringify({ v: 1, signedOut: true })))
-      .pipe(
-        Effect.as(true),
-        Effect.catch((error) =>
-          secrets.remove(SECRET_NAME).pipe(
-            Effect.as(true),
-            Effect.catch(() =>
-              Effect.logWarning("Patchy's stored sign-in couldn't be forgotten", {
-                reason: error._tag,
-              }).pipe(Effect.as(false)),
+    // "Signed out" replaces the record; if that can't be written, no record keeps the pair from
+    // loading (but can't carry the window's pending logout past a restart).
+    forget: (windowLogoutPending) =>
+      secrets
+        .set(
+          SECRET_NAME,
+          new TextEncoder().encode(
+            JSON.stringify({ v: 1, signedOut: true, windowLogout: windowLogoutPending }),
+          ),
+        )
+        .pipe(
+          Effect.as(true),
+          Effect.catch((error) =>
+            secrets.remove(SECRET_NAME).pipe(
+              Effect.as(true),
+              Effect.catch(() =>
+                Effect.logWarning("Patchy's stored sign-in couldn't be forgotten", {
+                  reason: error._tag,
+                }).pipe(Effect.as(false)),
+              ),
             ),
           ),
         ),
-      ),
   }),
 );

@@ -140,9 +140,12 @@ describe("the catalogue", () => {
         const credentials = yield* makeCredentials({
           endpoint: { refresh: () => Effect.die("no refresh here") },
           store: {
-            load: Effect.sync(() => Option.fromNullishOr(saved)),
+            load: Effect.sync(() => ({
+              pair: Option.fromNullishOr(saved),
+              windowLogoutPending: false,
+            })),
             save: (next) => Effect.sync(() => ((saved = next), true)),
-            forget: Effect.sync(() => ((saved = undefined), true)),
+            forget: () => Effect.sync(() => ((saved = undefined), true)),
           },
           accepts: () => true,
         });

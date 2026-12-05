@@ -67,6 +67,7 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFail
     "listener",
     "cancelled",
     "signOutIncomplete",
+    "windowLogoutPending",
   ]),
 }) {
   override get message() {
@@ -76,6 +77,8 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFail
       listener: "Patchy's sign-in couldn't start on this computer.",
       cancelled: "That sign-in was stopped.",
       signOutIncomplete: "Sign-out didn't finish on this computer. Try signing out again first.",
+      windowLogoutPending:
+        "Signing out of Patchy in this app's window isn't finished. Finish it first.",
     }[this.reason];
   }
 }

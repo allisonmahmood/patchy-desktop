@@ -12,6 +12,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { SecretStorePersistError, SecretStoreRemoveError } from "../auth/ServerSecretStore.ts";
 import {
+  type Credentials,
   makeCredentials,
   RefreshRefused,
   type PairStore,
@@ -23,6 +24,10 @@ import {
 } from "./PatchyCredentials.ts";
 
 const HOUR = 60 * 60_000;
+
+/** A token for the sign-in held now, as a caller bound to it asks. */
+const accessNow = (credentials: Credentials) =>
+  Effect.flatMap(credentials.held, (held) => credentials.access(held.generation));
 
 /** Patchy's token endpoint as it behaves: each use rotates; a retry within a minute gets the same successor; a later reuse ends the chain. */
 const fakePatchy = (
@@ -67,7 +72,10 @@ const memoryStore = (initial: StoredPair | undefined, crashes = 0) => {
   return {
     slot,
     store: {
-      load: Effect.sync(() => Option.fromNullishOr(slot.saved)),
+      load: Effect.sync(() => ({
+        pair: Option.fromNullishOr(slot.saved),
+        windowLogoutPending: false,
+      })),
       save: (pair: StoredPair) =>
         Effect.suspend(() => {
           if (slot.crashes > 0) {
@@ -77,10 +85,11 @@ const memoryStore = (initial: StoredPair | undefined, crashes = 0) => {
           slot.saved = pair;
           return Effect.succeed(true);
         }),
-      forget: Effect.sync(() => {
-        slot.saved = undefined;
-        return true;
-      }),
+      forget: () =>
+        Effect.sync(() => {
+          slot.saved = undefined;
+          return true;
+        }),
     },
   };
 };
@@ -146,7 +155,7 @@ describe("the one owner of the pair", () => {
       const patchy = fakePatchy();
       const store = memoryStore(pair0(HOUR));
       const credentials = yield* owner(patchy, store);
-      const refused = yield* credentials.access;
+      const refused = yield* accessNow(credentials);
       const [a, b] = yield* Effect.all(
         [credentials.refreshAfter(refused), credentials.refreshAfter(refused)],
         { concurrency: "unbounded" },
@@ -164,9 +173,9 @@ describe("the one owner of the pair", () => {
       const store = memoryStore(pair0(HOUR));
       const credentials = yield* owner(patchy, store);
       yield* TestClock.adjust("58 minutes");
-      assert.strictEqual((yield* credentials.access).accessToken, "access-0");
+      assert.strictEqual((yield* accessNow(credentials)).accessToken, "access-0");
       yield* TestClock.adjust("90 seconds");
-      assert.strictEqual((yield* credentials.access).accessToken, "access-1");
+      assert.strictEqual((yield* accessNow(credentials)).accessToken, "access-1");
       assert.strictEqual(patchy.state.calls, 1);
     }),
   );
@@ -178,7 +187,7 @@ describe("the one owner of the pair", () => {
         const patchy = fakePatchy();
         const store = memoryStore(pair0(HOUR), 1);
         const before = yield* owner(patchy, store);
-        const exit = yield* before.refreshAfter(yield* before.access).pipe(Effect.exit);
+        const exit = yield* before.refreshAfter(yield* accessNow(before)).pipe(Effect.exit);
         assert.isTrue(Exit.isFailure(exit));
         // Patchy rotated; the store still holds the spent refresh token.
         assert.strictEqual(patchy.state.rotations, 1);
@@ -186,7 +195,7 @@ describe("the one owner of the pair", () => {
 
         yield* TestClock.adjust("50 seconds");
         const after = yield* owner(patchy, store);
-        const access = yield* after.refreshAfter(yield* after.access);
+        const access = yield* after.refreshAfter(yield* accessNow(after));
         assert.strictEqual(access.accessToken, "access-1");
         assert.strictEqual(store.slot.saved?.refreshToken, "refresh-1");
         assert.isFalse(patchy.state.ended);
@@ -198,11 +207,11 @@ describe("the one owner of the pair", () => {
       const patchy = fakePatchy();
       const store = memoryStore(pair0(HOUR), 1);
       const before = yield* owner(patchy, store);
-      yield* before.refreshAfter(yield* before.access).pipe(Effect.exit);
+      yield* before.refreshAfter(yield* accessNow(before)).pipe(Effect.exit);
 
       yield* TestClock.adjust("61 seconds");
       const after = yield* owner(patchy, store);
-      const exit = yield* after.refreshAfter(yield* after.access).pipe(Effect.exit);
+      const exit = yield* after.refreshAfter(yield* accessNow(after)).pipe(Effect.exit);
       assert.deepStrictEqual(
         Exit.isFailure(exit)
           ? exit.cause.reasons.map((reason) =>
@@ -226,7 +235,7 @@ describe("the one owner of the pair", () => {
         const store = memoryStore(pair0(HOUR));
         const credentials = yield* owner(patchy, store);
         const refreshing = yield* Effect.forkChild(
-          credentials.refreshAfter(yield* credentials.access),
+          credentials.refreshAfter(yield* accessNow(credentials)),
         );
         yield* Deferred.await(entered);
         yield* credentials.signOut;
@@ -235,7 +244,7 @@ describe("the one owner of the pair", () => {
         assert.isTrue(Exit.isFailure(exit));
         assert.strictEqual((yield* credentials.held).kind, "none");
         assert.isUndefined(store.slot.saved);
-        assert.isTrue(Exit.isFailure(yield* credentials.access.pipe(Effect.exit)));
+        assert.isTrue(Exit.isFailure(yield* accessNow(credentials).pipe(Effect.exit)));
       }),
   );
 
@@ -249,7 +258,7 @@ describe("the one owner of the pair", () => {
         const store = memoryStore(pair0(HOUR));
         const credentials = yield* owner(patchy, store);
         const refreshing = yield* Effect.forkChild(
-          credentials.refreshAfter(yield* credentials.access),
+          credentials.refreshAfter(yield* accessNow(credentials)),
         );
         yield* Deferred.await(entered);
         yield* credentials.signOut;
@@ -258,7 +267,7 @@ describe("the one owner of the pair", () => {
         yield* Deferred.succeed(gate, undefined);
         yield* Fiber.await(refreshing);
         assert.strictEqual(store.slot.saved?.refreshToken, "refresh-new");
-        assert.strictEqual((yield* credentials.access).accessToken, "access-new");
+        assert.strictEqual((yield* accessNow(credentials)).accessToken, "access-new");
       }),
   );
 
@@ -267,7 +276,7 @@ describe("the one owner of the pair", () => {
       const patchy = fakePatchy();
       const store = memoryStore(pair0(HOUR));
       const credentials = yield* owner(patchy, store);
-      const asJordan = yield* credentials.access;
+      const asJordan = yield* accessNow(credentials);
       yield* credentials.signOut;
       yield* credentials.connect({
         ...pair0(HOUR),
@@ -286,8 +295,36 @@ describe("the one owner of the pair", () => {
       );
       assert.strictEqual(patchy.state.calls, 0);
       // Within one sign-in a refreshed token is still shared.
-      assert.strictEqual((yield* credentials.access).accessToken, "access-priya");
+      assert.strictEqual((yield* accessNow(credentials)).accessToken, "access-priya");
     }),
+  );
+
+  it.effect(
+    "a caller bound to an earlier sign-in is refused before anything is read or refreshed",
+    () =>
+      Effect.gen(function* () {
+        const patchy = fakePatchy();
+        // Both tokens are about to expire: a call as either would refresh first.
+        const credentials = yield* owner(patchy, memoryStore(pair0(30_000)));
+        const asJordan = (yield* credentials.held).generation;
+        yield* credentials.signOut;
+        yield* credentials.connect({
+          ...pair0(30_000),
+          accessToken: "access-priya",
+          refreshToken: "refresh-priya",
+          person: "Priya Shah",
+        });
+        const exit = yield* credentials.access(asJordan).pipe(Effect.exit);
+        assert.deepStrictEqual(
+          Exit.isFailure(exit)
+            ? exit.cause.reasons.map((reason) =>
+                reason._tag === "Fail" ? reason.error._tag : reason._tag,
+              )
+            : [],
+          ["AccountChanged"],
+        );
+        assert.strictEqual(patchy.state.calls, 0);
+      }),
   );
 
   it.effect("a test file's bearer has nothing to refresh with: Patchy's refusal ends it", () =>
@@ -296,7 +333,7 @@ describe("the one owner of the pair", () => {
       const store = memoryStore(undefined);
       const credentials = yield* owner(patchy, store);
       yield* credentials.connect({ kind: "file", accessToken: "file-token" });
-      const exit = yield* credentials.refreshAfter(yield* credentials.access).pipe(Effect.exit);
+      const exit = yield* credentials.refreshAfter(yield* accessNow(credentials)).pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(exit));
       assert.strictEqual(patchy.state.calls, 0);
       assert.strictEqual((yield* credentials.held).kind, "ended");
@@ -363,14 +400,36 @@ describe("forgetting the pair", () => {
         secrets.left.set = 1;
         secrets.left.remove = 1;
         assert.isFalse(yield* credentials.signOut);
-        // Calls stop at once whatever the disk did; a restart now would load the pair, as it said.
+        // Calls stop at once whatever the disk did; a restart now would load the pair, as it says.
         assert.strictEqual((yield* credentials.held).kind, "none");
+        assert.isTrue(yield* credentials.cleanupPending);
         assert.strictEqual(yield* heldBy(store), "Jordan Lee");
         assert.isTrue(yield* credentials.cleanup);
+        assert.isFalse(yield* credentials.cleanupPending);
         assert.strictEqual(yield* heldBy(store), "none");
         // The one record is "signed out", not a second file beside the pair.
         assert.deepStrictEqual([...secrets.files.keys()], ["patchy-connection"]);
       }),
+  );
+
+  it.effect("a sign-out's window logout survives a quit, and only finishing it clears it", () =>
+    Effect.gen(function* () {
+      const secrets = memorySecrets();
+      const store = yield* secrets.store;
+      const credentials = yield* ownerOver(store);
+      yield* credentials.connect(jordan);
+      assert.isFalse(yield* credentials.windowLogoutPending);
+      assert.isTrue(yield* credentials.signOut);
+      assert.isTrue(yield* credentials.windowLogoutPending);
+      // The app quits before the window's logout finishes: the next start still knows.
+      const restarted = yield* ownerOver(store);
+      assert.strictEqual((yield* restarted.held).kind, "none");
+      assert.isTrue(yield* restarted.windowLogoutPending);
+      yield* restarted.windowLoggedOut;
+      const after = yield* ownerOver(store);
+      assert.isFalse(yield* after.windowLogoutPending);
+      assert.strictEqual(yield* heldBy(store), "none");
+    }),
   );
 
   it.effect("a sign-in after a sign-out replaces the record and loads", () =>

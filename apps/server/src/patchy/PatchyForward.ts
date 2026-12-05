@@ -1,5 +1,5 @@
 // Patchy prototype: the local `patchy` endpoint a native session's server opens with its own
-// credential, sent on to Patchy only as the sign-in that session was set up under, Patchy's wire
+// credential, sent on to Patchy only as the sign-in that credential was issued under, Patchy's wire
 // intact. Guarded as the base's `/mcp` is (no browser Origin, the app's own authority, bounded
 // bodies); never Patchy's 401 or OAuth challenge. Hook: server.ts adds this route.
 import * as McpProviderSessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
@@ -15,8 +15,8 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
+import { unknownResult } from "./PatchyApps.ts";
 import { DoorRoutes } from "./PatchyAppsTools.ts";
-import { boundGeneration } from "./PatchyReach.ts";
 
 /** Patchy's own cap on a request body is 1 MiB plus 64 KiB; nothing larger is read. */
 export const MAX_BODY_BYTES = 1_114_112;
@@ -39,36 +39,80 @@ export const REFUSALS = {
   ended:
     "Patchy ended this app's connection, so its company tools can't be used right now. Tell the person to press Reconnect under Tools in the app's sidebar, then try again.",
   offline:
-    "Patchy can't be reached right now. Try again in a moment; if it keeps happening, tell the person.",
+    "Patchy can't be reached right now, so nothing was sent. Try again in a moment; if it keeps happening, tell the person.",
   routeOff: "Patchy isn't available in this conversation.",
   accountChanged: PatchyAccount.ACCOUNT_CHANGED,
-  unreadable:
-    "Patchy's answer couldn't be read in full, so nothing is shown. Try again, or ask for less.",
+  /** A read, or anything but a tool call, whose answer didn't arrive whole: safe to ask again. */
+  lost: "Patchy's answer didn't arrive in full, so nothing is shown. Try again, or ask for less.",
 } as const;
 
-/** The JSON-RPC request in a body, as far as answering it needs: its id, method and revision. */
+/** Whether each of Patchy's tools says it only reads, from the listings this endpoint passed on. */
+const readOnlyTools = new Map<string, boolean>();
+
+const rememberListing = (text: string) => {
+  try {
+    const tools = (
+      JSON.parse(text) as {
+        result?: {
+          tools?: ReadonlyArray<{ name?: unknown; annotations?: { readOnlyHint?: unknown } }>;
+        };
+      }
+    ).result?.tools;
+    for (const tool of tools ?? []) {
+      if (typeof tool.name === "string") {
+        readOnlyTools.set(tool.name, tool.annotations?.readOnlyHint === true);
+      }
+    }
+  } catch {
+    // Not a JSON listing (an event stream, say): what is known stays as it was.
+  }
+};
+
+/**
+ * What a lost answer tells the agent: a tool that may change something (not known to only read)
+ * may already have happened, so its result is unknown; anything else can simply be asked again.
+ */
+const lostText = (message: ReturnType<typeof readMessage>) =>
+  message.method === "tools/call" &&
+  message.tool !== undefined &&
+  readOnlyTools.get(message.tool) !== true
+    ? unknownResult("Patchy", message.tool, message.tool === "change_patch" && message.keyed)
+    : REFUSALS.lost;
+
+/**
+ * The JSON-RPC request in a body, as far as answering it needs: its id, method and revision, and
+ * for a tool call its tool and whether it carries a change key (`arguments.key`).
+ */
 export function readMessage(body: string): {
   readonly id: string | number | undefined;
   readonly method: string | undefined;
   readonly modern: boolean;
+  readonly tool: string | undefined;
+  readonly keyed: boolean;
 } {
+  const none = { id: undefined, method: undefined, modern: false, tool: undefined, keyed: false };
   try {
     const message: unknown = JSON.parse(body);
-    if (typeof message !== "object" || message === null) {
-      return { id: undefined, method: undefined, modern: false };
-    }
+    if (typeof message !== "object" || message === null) return none;
     const { id, method, params } = message as { id?: unknown; method?: unknown; params?: unknown };
-    const meta =
+    const call =
       typeof params === "object" && params !== null
-        ? (params as { _meta?: Record<string, unknown> })._meta
+        ? (params as {
+            _meta?: Record<string, unknown>;
+            name?: unknown;
+            arguments?: { key?: unknown };
+          })
         : undefined;
+    const key = call?.arguments?.key;
     return {
       id: typeof id === "string" || typeof id === "number" ? id : undefined,
       method: typeof method === "string" ? method : undefined,
-      modern: meta?.[VERSION_KEY] === MODERN,
+      modern: call?._meta?.[VERSION_KEY] === MODERN,
+      tool: typeof call?.name === "string" ? call.name : undefined,
+      keyed: typeof key === "string" && key !== "",
     };
   } catch {
-    return { id: undefined, method: undefined, modern: false };
+    return none;
   }
 }
 
@@ -124,8 +168,6 @@ export interface ForwardDeps {
     "doorUrl" | "forward" | "noteToolResult"
   >;
   readonly routeOf: DoorRoutes["Service"]["routeOf"];
-  /** The connection generation a thread's session was set up under, which its calls go as. */
-  readonly generationOf: (threadId: ThreadId) => Effect.Effect<number | undefined>;
   /** The `host:port` the app gave a thread's session for its own server, if it has one. */
   readonly authorityOf: (threadId: ThreadId) => Effect.Effect<string | undefined>;
 }
@@ -175,13 +217,16 @@ const handle = Effect.fn("PatchyForward.handle")(function* (deps: ForwardDeps) {
       ? HttpClientRequest.bodyText(body, headers["content-type"] ?? "application/json")
       : (outgoing) => outgoing,
   );
-  // Only as the sign-in this session was set up under; the answer comes back read whole, bounded.
-  const generation = yield* deps.generationOf(invocation.thread.threadId);
+  // Only as the sign-in this credential was issued under (fixed when it was authenticated, above);
+  // the answer comes back read whole, bounded.
+  const generation = invocation.thread.patchyGeneration;
   const forwarded = yield* deps.account.forward(outgoing, generation);
+  if (forwarded.kind === "lost") return refusalResponse(message, lostText(message));
   if (forwarded.kind !== "answer") return refusalResponse(message, REFUSALS[forwarded.kind]);
   const answer = forwarded.answer;
-  if (message.method === "tools/call" && answer.status === 200) {
-    yield* deps.account.noteToolResult(resultOf(answer.text));
+  if (message.method === "tools/list" && answer.status === 200) rememberListing(answer.text);
+  if (message.method === "tools/call" && answer.status === 200 && generation !== undefined) {
+    yield* deps.account.noteToolResult(resultOf(answer.text), generation);
   }
   const retryAfter = answer.headers["retry-after"];
   return HttpServerResponse.text(answer.text, {
@@ -215,7 +260,6 @@ export const routeLayer = Layer.unwrap(
       resolve: registry.resolve,
       account,
       routeOf: routes.routeOf,
-      generationOf: (threadId) => Effect.sync(() => boundGeneration(threadId)),
       authorityOf: (threadId) =>
         Effect.map(sessions.read(threadId), (config) =>
           config === undefined ? undefined : URL.parse(config.endpoint)?.host,

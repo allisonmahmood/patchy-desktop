@@ -35,6 +35,8 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /** Patchy: the sign-in this credential was issued under; its Patchy calls go only as that one. */
+  readonly patchyGeneration?: number | undefined;
 }
 
 export interface McpClientCaller {
