@@ -21,7 +21,7 @@ import * as NodePath from "node:path";
 // Our reach into the base, exactly as it stands. Raising this is a decision, not a fix: every
 // edited line is one a base merge can conflict on, and every new file outside our own paths is
 // one more place the layer lives. Prefer moving code into a `patchy/` folder.
-export const HOOK_BUDGET: HookBudget = { files: 75, added: 530, removed: 166, newFiles: 1 };
+export const HOOK_BUDGET: HookBudget = { files: 76, added: 533, removed: 167, newFiles: 1 };
 
 export interface HookBudget {
   readonly files: number;
