@@ -3485,6 +3485,8 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     toolOverrides: ThreadToolOverrides,
+    /** Patchy: detach its idle sessions even when the switches are unchanged. */
+    detach: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pin.reorder"),

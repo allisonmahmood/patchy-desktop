@@ -1,7 +1,7 @@
-// Patchy prototype: the app's Patchy account (PATCHY.md › Signing in to Patchy): the credential
-// pair's owner, sign-in, and the one way the server calls Patchy (`forward`: the current token, one
-// refresh on a refusal). Every change is mirrored to setPatchyConnection, so everything follows live.
-// Provided with Assistants.layer, beside PatchyApps.
+// Patchy prototype: the app's Patchy account (PATCHY.md › Signing in to Patchy): the pair's owner,
+// sign-in, and the one way the server calls Patchy (`forward`). Every change is mirrored to
+// setPatchyConnection, so everything follows live. Provided with Assistants.layer, beside
+// PatchyApps.
 import {
   type PatchyPatch,
   type PatchyPatchList,
@@ -15,7 +15,6 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Base64Url from "effect/encoding/Base64Url";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -24,6 +23,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -67,17 +67,50 @@ import {
   SignInFailed,
 } from "./PatchySignIn.ts";
 
+/** Patchy's answer to a forwarded request, read whole. */
+export interface PatchyAnswer {
+  readonly status: number;
+  readonly headers: HttpClientResponse.HttpClientResponse["headers"];
+  readonly text: string;
+}
+
 /** What forwarding one request to Patchy came to. */
 export type Forwarded =
-  | { readonly kind: "answer"; readonly response: HttpClientResponse.HttpClientResponse }
+  | { readonly kind: "answer"; readonly answer: PatchyAnswer }
   | { readonly kind: "notSignedIn" }
   | { readonly kind: "ended" }
   | { readonly kind: "offline" }
-  /** Refused under one sign-in and signed in again since: not sent again as the new account. */
-  | { readonly kind: "accountChanged" };
+  /** Signed in again since the caller was set up: never sent as the new account. */
+  | { readonly kind: "accountChanged" }
+  /** An answer too large or broken to read whole: never passed on in part. */
+  | { readonly kind: "unreadable" };
 
-/** How long one forwarded call may take; Patchy's slowest handlers answer well inside it. */
+/** What an agent is told when its session was set up as an earlier sign-in. */
+export const ACCOUNT_CHANGED =
+  "The Patchy account in this app changed after this conversation's session started, so nothing was sent as the new account. The person's next message here continues as whoever is signed in now.";
+
+/** How long one forwarded call may take, its answer read included. */
 const FORWARD_DEADLINE = Duration.minutes(3);
+/** Patchy's answers are capped near 100,000 characters of result; anything past this isn't read. */
+export const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
+
+export class BodyTooLarge extends Schema.TaggedError<BodyTooLarge>()("BodyTooLarge", {}) {}
+
+/** A body read up to `max` bytes, counted as bytes as they arrive; past it, BodyTooLarge. */
+export const readBounded = <E, R>(stream: Stream.Stream<Uint8Array, E, R>, max: number) =>
+  Effect.suspend(() => {
+    const chunks: Array<Uint8Array> = [];
+    let bytes = 0;
+    return stream.pipe(
+      Stream.runForEach((chunk) => {
+        bytes += chunk.byteLength;
+        if (bytes > max) return Effect.fail(new BodyTooLarge());
+        chunks.push(chunk);
+        return Effect.void;
+      }),
+      Effect.map(() => new TextDecoder().decode(Buffer.concat(chunks))),
+    );
+  });
 
 /**
  * One sign-in attempt at a time. Each gets an id when it starts; a cancel or a newer start ends the
@@ -124,7 +157,17 @@ export const makeAttempts = Effect.gen(function* () {
       ),
     /** Clears `id` once it has finished; a newer attempt stays. */
     finish: (id: number) => Ref.update(current, (held) => (held?.id === id ? undefined : held)),
+    /** Ends whatever attempt is current (a sign-out). */
     cancel: committing.withPermits(1)(Ref.getAndSet(current, undefined)).pipe(Effect.flatMap(stop)),
+    /** Ends attempt `id` only, if it is still current: closing an older view leaves a newer one. */
+    cancelIf: (id: number) =>
+      committing
+        .withPermits(1)(
+          Ref.modify(current, (held) =>
+            held?.id === id ? ([held, undefined] as const) : ([undefined, held] as const),
+          ),
+        )
+        .pipe(Effect.flatMap(stop)),
     active: Effect.map(Ref.get(current), (held) => held !== undefined),
   };
 });
@@ -139,18 +182,28 @@ export class PatchyAccount extends Context.Service<
   {
     /** Where the connection stands, for the UI (patchy.status). */
     readonly status: Effect.Effect<PatchyStatus>;
-    /** Starts a sign-in: Patchy's consent page for the client's embedded view, and where it answers. */
+    /**
+     * Starts a sign-in: Patchy's consent page for the client's embedded view, where it answers, and
+     * the attempt's id. Refused while a sign-out's cleanup hasn't finished.
+     */
     readonly signIn: Effect.Effect<PatchySignInStarted, SignInFailed>;
-    readonly cancelSignIn: Effect.Effect<void>;
+    /** Stops attempt `attempt`, if it is still the current one. */
+    readonly cancelSignIn: (attempt: number) => Effect.Effect<void>;
     /**
      * Drops the connection here, at once; Patchy keeps listing it on Your agents. True once the
      * saved pair can no longer load; false leaves Sign out to retry (signOutIncomplete).
      */
     readonly signOut: Effect.Effect<boolean>;
-    /** The patches the person can open, from Patchy MCP's find_patches, every page. */
+    /**
+     * The patches the person can open, from Patchy MCP's find_patches, every page, all under one
+     * connection generation (the list says which); a walk a sign-in or sign-out overtook is dropped.
+     */
     readonly listPatches: (refresh: boolean) => Effect.Effect<PatchyPatchList>;
-    /** One request to Patchy's MCP door with the current token, refreshed once if refused. */
-    readonly forward: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<Forwarded>;
+    /** One request to Patchy's MCP door, only as connection generation `bound` (see forwardThrough). */
+    readonly forward: (
+      request: HttpClientRequest.HttpClientRequest,
+      bound: number | undefined,
+    ) => Effect.Effect<Forwarded>;
     /** Patchy's door, where `forward` sends: undefined while not connected. */
     readonly doorUrl: Effect.Effect<string | undefined>;
     /** What a tool call through the door answered, so agent access off reaches the UI. */
@@ -159,6 +212,10 @@ export class PatchyAccount extends Context.Service<
     readonly app: PatchyApps.AppConnection | undefined;
   }
 >()("patchy-desktop/patchy/PatchyAccount") {}
+
+/** How often, at most, the door's sign-in address is asked for while it is unknown. */
+const SIGN_IN_ASK_EVERY = Duration.seconds(30);
+const SIGN_IN_ASK_DEADLINE = Duration.seconds(10);
 
 /** How long a listed set of patches answers a client that didn't ask to refresh. */
 const LIST_CACHE = Duration.seconds(2);
@@ -231,10 +288,10 @@ const connectionOf = (held: Held): PatchyConnection | undefined => {
 };
 
 /**
- * One request to Patchy with the owner's current token, bound to the sign-in it started under. A 401
- * gets one refresh and one more try (Patchy refuses a token before it runs anything, so a change is
- * never sent twice); a refresh across sign-ins is refused, never retried as the new account; a
- * second 401 ends the connection here, as Patchy has. No redirect is followed with a token.
+ * One request to Patchy, only as connection generation `bound` (the caller's session's; any other is
+ * refused before a token is read). A 401 gets one refresh and one more try, never across sign-ins; a
+ * second ends the connection. No redirect is followed; the answer is read whole, bounded, and the
+ * deadline covers its body.
  */
 export const forwardThrough = (input: {
   readonly credentials: Credentials;
@@ -244,7 +301,10 @@ export const forwardThrough = (input: {
   /** Heard when Patchy answered. */
   readonly answered: Effect.Effect<void>;
 }) =>
-  Effect.fn("PatchyAccount.forward")(function* (request: HttpClientRequest.HttpClientRequest) {
+  Effect.fn("PatchyAccount.forward")(function* (
+    request: HttpClientRequest.HttpClientRequest,
+    bound: number | undefined,
+  ) {
     const { credentials, http } = input;
     const attemptWith = (access: Access) =>
       http
@@ -253,8 +313,28 @@ export const forwardThrough = (input: {
         )
         .pipe(
           withoutRedirects,
-          Effect.timeoutOption(FORWARD_DEADLINE),
-          Effect.orElseSucceed(() => Option.none<HttpClientResponse.HttpClientResponse>()),
+          Effect.mapError(() => "offline" as const),
+          Effect.flatMap((response) =>
+            readBounded(response.stream, MAX_ANSWER_BYTES).pipe(
+              // No body at all (a notification's 202) is an empty answer, not a broken one.
+              Effect.catchIf(
+                (error) =>
+                  error._tag === "HttpClientError" && error.reason._tag === "EmptyBodyError",
+                () => Effect.succeed(""),
+              ),
+              Effect.map((text): PatchyAnswer => ({
+                status: response.status,
+                headers: response.headers,
+                text,
+              })),
+              Effect.mapError(() => "unreadable" as const),
+            ),
+          ),
+          Effect.timeoutOrElse({
+            duration: FORWARD_DEADLINE,
+            orElse: () => Effect.fail("offline" as const),
+          }),
+          Effect.result,
         );
     const failed = (
       failure: NotSignedIn | ConnectionEnded | AccountChanged | PatchyUnreachable,
@@ -272,23 +352,203 @@ export const forwardThrough = (input: {
     };
     const first = yield* credentials.access.pipe(Effect.result);
     if (first._tag === "Failure") return yield* failed(first.failure);
+    if (first.success.generation !== bound) return { kind: "accountChanged" } satisfies Forwarded;
     let access = first.success;
-    let response = yield* attemptWith(access);
-    if (Option.isSome(response) && response.value.status === 401) {
+    let attempt = yield* attemptWith(access);
+    if (attempt._tag === "Success" && attempt.success.status === 401) {
       const refreshed = yield* credentials.refreshAfter(access).pipe(Effect.result);
       if (refreshed._tag === "Failure") return yield* failed(refreshed.failure);
       access = refreshed.success;
-      response = yield* attemptWith(access);
-      if (Option.isSome(response) && response.value.status === 401) {
+      attempt = yield* attemptWith(access);
+      if (attempt._tag === "Success" && attempt.success.status === 401) {
         yield* credentials.endAfter(access);
         return { kind: "ended" } satisfies Forwarded;
       }
     }
-    if (Option.isNone(response))
-      return yield* Effect.as(input.offline, { kind: "offline" } as const);
+    if (attempt._tag === "Failure") {
+      return attempt.failure === "unreadable"
+        ? ({ kind: "unreadable" } satisfies Forwarded)
+        : yield* Effect.as(input.offline, { kind: "offline" } as const);
+    }
     yield* input.answered;
-    return { kind: "answer", response: response.value } satisfies Forwarded;
+    return { kind: "answer", answer: attempt.success } satisfies Forwarded;
   });
+
+/** Statuses a web Response may not carry a body with. */
+const NO_BODY = new Set([101, 103, 204, 205, 304]);
+
+/** Why the door's MCP client couldn't get an answer, for its transport failure. */
+const DOOR_FAILURE = {
+  offline: "Patchy couldn't be reached",
+  accountChanged: "The Patchy account in this app changed",
+  unreadable: "Patchy's answer couldn't be read in full",
+} as const;
+
+/**
+ * The apps door's app over `forward`: one MCP client per connection generation, made for the
+ * generation now and closed when another's is made. A caller bound to another generation is refused
+ * before anything is sent. Not signed in and ended read as Patchy's own 401; anything else that
+ * isn't an answer as a transport failure.
+ */
+export const makePatchyDoor = Effect.fn("PatchyAccount.makePatchyDoor")(function* (input: {
+  readonly credentials: Credentials;
+  readonly forward: PatchyAccount["Service"]["forward"];
+  /** Patchy's door, as the MCP client names it. */
+  readonly url: string;
+  /** What to scrub from everything that comes back. */
+  readonly secrets: () => ReadonlyArray<string>;
+}) {
+  const layerScope = yield* Effect.scope;
+  const lock = yield* Semaphore.make(1);
+  let open:
+    | {
+        readonly generation: number;
+        readonly app: PatchyApps.AppConnection;
+        readonly scope: Scope.Closeable;
+      }
+    | undefined;
+  const clientFor = (generation: number) =>
+    HttpClient.make((request) =>
+      Effect.flatMap(input.forward(request, generation), (forwarded) => {
+        switch (forwarded.kind) {
+          case "answer": {
+            const { status, headers, text } = forwarded.answer;
+            const kept = Object.fromEntries(
+              ["content-type", "retry-after"].flatMap((name) =>
+                headers[name] === undefined ? [] : [[name, headers[name]]],
+              ),
+            );
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(NO_BODY.has(status) ? null : text, { status, headers: kept }),
+              ),
+            );
+          }
+          case "notSignedIn":
+          case "ended":
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(null, { status: 401 })),
+            );
+          default:
+            return Effect.fail(
+              new HttpClientError.HttpClientError({
+                reason: new HttpClientError.TransportError({
+                  request,
+                  description: DOOR_FAILURE[forwarded.kind],
+                }),
+              }),
+            );
+        }
+      }),
+    );
+  const at = (generation: number) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        const held = yield* input.credentials.held;
+        if (held.generation !== generation || (held.kind !== "pair" && held.kind !== "file")) {
+          return yield* new PatchyApps.PatchyAppsError({
+            app: PatchyApps.PATCHY_APP.app,
+            message: ACCOUNT_CHANGED,
+          });
+        }
+        if (open?.generation === generation) return open.app;
+        if (open !== undefined) yield* Scope.close(open.scope, Exit.void);
+        const scope = yield* Scope.fork(layerScope);
+        const app = yield* PatchyApps.makeMcpApp(PatchyApps.PATCHY_APP, {
+          url: input.url,
+          secrets: input.secrets,
+        }).pipe(
+          Effect.provideService(HttpClient.HttpClient, clientFor(generation)),
+          Scope.provide(scope),
+        );
+        open = { generation, app, scope };
+        return app;
+      }),
+    );
+  return {
+    app: PatchyApps.PATCHY_APP,
+    tools: (maxAgeMs, generation) =>
+      Effect.flatMap(at(generation), (app) => app.tools(maxAgeMs, generation)),
+    call: (tool, args, generation) =>
+      Effect.flatMap(at(generation), (app) => app.call(tool, args, generation)),
+  } satisfies PatchyApps.AppConnection;
+});
+
+/**
+ * The patches the person can open, from find_patches through the door's app, every page as the one
+ * connection generation the walk started under (the list says which); a walk a sign-in or sign-out
+ * overtook is dropped, never shown. A short cache answers a client that didn't ask to refresh.
+ */
+export const makeCatalogue = (input: {
+  readonly credentials: Credentials;
+  readonly app: PatchyApps.AppConnection | undefined;
+  readonly noteToolResult: (result: unknown) => Effect.Effect<void>;
+}) => {
+  let listed:
+    | { readonly generation: number; readonly at: number; readonly list: PatchyPatchList }
+    | undefined;
+  const listPatches = Effect.fn("PatchyAccount.listPatches")(function* (refresh: boolean) {
+    const { credentials, app, noteToolResult } = input;
+    const held = yield* credentials.held;
+    const generation = held.generation;
+    if (app === undefined || (held.kind !== "pair" && held.kind !== "file")) {
+      return { patches: [], error: null, generation } satisfies PatchyPatchList;
+    }
+    const now = yield* Clock.currentTimeMillis;
+    if (
+      !refresh &&
+      listed?.generation === held.generation &&
+      now - listed.at < Duration.toMillis(LIST_CACHE)
+    ) {
+      return listed.list;
+    }
+    const kept = listed?.generation === held.generation ? listed.list.patches : [];
+    // Every page as this one generation: a sign-in or sign-out mid-walk refuses the rest.
+    const outcome = yield* Effect.gen(function* () {
+      const listing = yield* app.tools(PatchyApps.LISTING_MAX_AGE_MS, generation);
+      const find = listing.tools.find((tool) => tool.name === "find_patches");
+      if (find === undefined)
+        return { patches: kept, error: "Patchy's tool list couldn't be read.", generation };
+      const patches: Array<PatchyPatch> = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const result = yield* app.call(find, cursor === undefined ? {} : { cursor }, generation);
+        yield* noteToolResult({ isError: result.isError, structuredContent: result.structured });
+        if (result.isError) {
+          const refusal = refusalOf({ isError: true, structuredContent: result.structured });
+          // Agent access off: Home still opens signed in; the sidebar says why the tools are gone.
+          return {
+            patches: [],
+            error: refusal?.message ?? "Patchy refused to list the tools.",
+            generation,
+          };
+        }
+        const answer = decodeFindAnswer(result.texts[0] ?? "");
+        if (Option.isNone(answer))
+          return { patches: kept, error: "Patchy's patch list couldn't be read.", generation };
+        if (page === 0) yield* credentials.identify(generation, answer.value.actingFor);
+        patches.push(...patchesOf(answer.value));
+        cursor = answer.value.next;
+        if (cursor === undefined) break;
+      }
+      return { patches, error: null, generation };
+    }).pipe(
+      Effect.catchTags({
+        PatchyAppsError: (error) =>
+          Effect.succeed<PatchyPatchList>({ patches: kept, error: error.message, generation }),
+      }),
+    );
+    // Overtaken by a sign-in or sign-out: nothing of it is kept or shown.
+    const after = yield* credentials.held;
+    if (after.generation !== generation) {
+      return { patches: [], error: null, generation: after.generation } satisfies PatchyPatchList;
+    }
+    if (outcome.error === null) listed = { generation, at: now, list: outcome };
+    return outcome satisfies PatchyPatchList;
+  });
+  return { listPatches };
+};
 
 export const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
@@ -338,29 +598,6 @@ export const make = Effect.gen(function* () {
     answered: clearTransient,
   });
 
-  /**
-   * An HttpClient over `forward`, for the apps door's MCP client: not signed in and ended read as
-   * Patchy's own 401, unreachable as a transport failure.
-   */
-  const doorClient = HttpClient.make((request) =>
-    Effect.flatMap(forward(request), (forwarded) =>
-      forwarded.kind === "answer"
-        ? Effect.succeed(forwarded.response)
-        : forwarded.kind === "offline" || forwarded.kind === "accountChanged"
-          ? Effect.fail(
-              new HttpClientError.HttpClientError({
-                reason: new HttpClientError.TransportError({
-                  request,
-                  description: "Patchy couldn't be reached",
-                }),
-              }),
-            )
-          : Effect.succeed(
-              HttpClientResponse.fromWeb(request, new Response(null, { status: 401 })),
-            ),
-    ),
-  );
-
   const currentSecrets = () =>
     heldNow.kind === "pair"
       ? [heldNow.pair.accessToken, heldNow.pair.refreshToken]
@@ -372,10 +609,7 @@ export const make = Effect.gen(function* () {
   const app =
     appUrl === undefined
       ? undefined
-      : yield* PatchyApps.makeMcpApp(PatchyApps.PATCHY_APP, {
-          url: appUrl,
-          secrets: currentSecrets,
-        }).pipe(Effect.provideService(HttpClient.HttpClient, doorClient));
+      : yield* makePatchyDoor({ credentials, forward, url: appUrl, secrets: currentSecrets });
 
   const noteToolResult = (result: unknown) => {
     const refusal = refusalOf(result);
@@ -395,65 +629,17 @@ export const make = Effect.gen(function* () {
     return Effect.void;
   };
 
-  let listed:
-    | { readonly generation: number; readonly at: number; readonly list: PatchyPatchList }
-    | undefined;
+  const { listPatches } = makeCatalogue({ credentials, app, noteToolResult });
 
-  const listPatches = Effect.fn("PatchyAccount.listPatches")(function* (refresh: boolean) {
-    const held = yield* credentials.held;
-    if (app === undefined || (held.kind !== "pair" && held.kind !== "file")) {
-      return { patches: [], error: null } satisfies PatchyPatchList;
-    }
-    const now = yield* Clock.currentTimeMillis;
-    if (
-      !refresh &&
-      listed?.generation === held.generation &&
-      now - listed.at < Duration.toMillis(LIST_CACHE)
-    ) {
-      return listed.list;
-    }
-    const kept = listed?.generation === held.generation ? listed.list.patches : [];
-    const outcome = yield* Effect.gen(function* () {
-      const listing = yield* app.tools(PatchyApps.LISTING_MAX_AGE_MS);
-      const find = listing.tools.find((tool) => tool.name === "find_patches");
-      if (find === undefined)
-        return { patches: kept, error: "Patchy's tool list couldn't be read." };
-      const patches: Array<PatchyPatch> = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < MAX_PAGES; page++) {
-        const result = yield* app.call(find, cursor === undefined ? {} : { cursor });
-        yield* noteToolResult({ isError: result.isError, structuredContent: result.structured });
-        if (result.isError) {
-          const refusal = refusalOf({ isError: true, structuredContent: result.structured });
-          // Agent access off: Home still opens signed in; the sidebar says why the tools are gone.
-          return { patches: [], error: refusal?.message ?? "Patchy refused to list the tools." };
-        }
-        const answer = decodeFindAnswer(result.texts[0] ?? "");
-        if (Option.isNone(answer))
-          return { patches: kept, error: "Patchy's patch list couldn't be read." };
-        if (page === 0) {
-          yield* credentials.identify(held.generation, answer.value.actingFor);
-        }
-        patches.push(...patchesOf(answer.value));
-        cursor = answer.value.next;
-        if (cursor === undefined) break;
-      }
-      return { patches, error: null };
-    }).pipe(
-      Effect.catchTags({
-        PatchyAppsError: (error) =>
-          Effect.succeed<PatchyPatchList>({ patches: kept, error: error.message }),
-      }),
-    );
-    if (outcome.error === null) listed = { generation: held.generation, at: now, list: outcome };
-    return outcome satisfies PatchyPatchList;
-  });
-
-  const cancelSignIn = attempts.cancel;
+  const cancelSignIn = attempts.cancelIf;
 
   const signIn = Effect.gen(function* () {
     if (file !== undefined || instance === undefined || clientId === undefined) {
       return yield* new SignInFailed({ reason: "unavailable" });
+    }
+    // A sign-out that couldn't forget its pair finishes first: a new sign-in never starts over it.
+    if (!(yield* credentials.cleanup)) {
+      return yield* new SignInFailed({ reason: "signOutIncomplete" });
     }
     // Reserved before discovery, so a cancel, a sign-out or a newer start always has it to end.
     const id = yield* attempts.reserve;
@@ -463,16 +649,15 @@ export const make = Effect.gen(function* () {
     const begun = yield* Effect.gen(function* () {
       const endpoints = yield* discover(instance);
       const secrets = yield* freshSecrets;
-      const pairId = Base64Url.encode(yield* random.randomBytes(16));
       if (!(yield* attempts.isCurrent(id))) return yield* new SignInFailed({ reason: "cancelled" });
       const scope = yield* Scope.make();
       const listener = yield* listen({ state: secrets.state, issuer: endpoints.issuer }).pipe(
         Scope.provide(scope),
         Effect.onError(() => Scope.close(scope, Exit.void)),
       );
-      return { endpoints, secrets, pairId, scope, listener };
+      return { endpoints, secrets, scope, listener };
     }).pipe(Effect.onError(() => attempts.finish(id)));
-    const { endpoints, secrets, pairId, scope, listener } = begun;
+    const { endpoints, secrets, scope, listener } = begun;
     const grant = grantOf(instance, clientId, endpoints);
     const settle = Effect.gen(function* () {
       const arrived = yield* listener.arrived.pipe(
@@ -508,7 +693,7 @@ export const make = Effect.gen(function* () {
       const committed = yield* attempts.whileCurrent(
         id,
         credentials
-          .connect({ ...grant, ...tokens.value, person: null, company: null, pairId })
+          .connect({ ...grant, ...tokens.value, person: null, company: null })
           .pipe(Effect.andThen(setProblem(null))),
       );
       if (Option.isNone(committed)) {
@@ -532,6 +717,7 @@ export const make = Effect.gen(function* () {
         state: secrets.state,
       }),
       callbackUrl: listener.redirectUri,
+      attempt: id,
     } satisfies PatchySignInStarted;
   }).pipe(
     Effect.provideService(HttpClient.HttpClient, http),
@@ -544,7 +730,6 @@ export const make = Effect.gen(function* () {
     const held = yield* credentials.held;
     // Local calls stop at once; the result says whether the saved pair can still load.
     const cleaned = yield* credentials.signOut;
-    listed = undefined;
     if (!cleaned) {
       yield* setProblem({ kind: "signOutIncomplete", message: null });
       return false;
@@ -561,7 +746,32 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
+  // Where Patchy sends a browser to sign in, from its own door's `x-patchy-sign-in-url`, asked of the
+  // instance without credentials: once, and again while unknown at most every half minute.
+  let advertisedSignIn: string | undefined;
+  let askedAt = Number.NEGATIVE_INFINITY;
+  const learnSignIn = Effect.gen(function* () {
+    if (instance === undefined || file !== undefined || advertisedSignIn !== undefined) return;
+    const now = yield* Clock.currentTimeMillis;
+    if (now - askedAt < Duration.toMillis(SIGN_IN_ASK_EVERY)) return;
+    askedAt = now;
+    const header = yield* http.get(`${instance}/`).pipe(
+      withoutRedirects,
+      Effect.map((response) =>
+        response.status === 401 ? response.headers["x-patchy-sign-in-url"] : undefined,
+      ),
+      Effect.timeoutOption(SIGN_IN_ASK_DEADLINE),
+      Effect.map(Option.getOrUndefined),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const url = header === undefined ? null : URL.parse(header);
+    if (url !== null && (url.protocol === "https:" || url.origin === instance)) {
+      advertisedSignIn = url.href;
+    }
+  });
+
   const status = Effect.gen(function* () {
+    if (advertisedSignIn === undefined) yield* Effect.forkIn(learnSignIn, layerScope);
     const held = yield* credentials.held;
     const link = connectionOf(held);
     const available = file !== undefined || (instance !== undefined && clientId !== undefined);
@@ -586,9 +796,8 @@ export const make = Effect.gen(function* () {
       company: link?.person.company ?? null,
       instanceUrl: origin,
       homeUrl: link?.homeUrl ?? (origin === null ? null : `${origin}/`),
-      signInUrl:
-        link?.devSignInUrl ??
-        (origin === null ? null : `${origin}/login?return=${encodeURIComponent("/")}`),
+      // Patchy's own address: the test file's link, the door's advertised one, or Home (its door).
+      signInUrl: link?.devSignInUrl ?? advertisedSignIn ?? (origin === null ? null : `${origin}/`),
       projectsFolder: link === undefined ? null : patchyProjectsFolder(),
     } satisfies PatchyStatus;
   });

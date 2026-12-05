@@ -33,8 +33,8 @@ export const usePatchySignInView = create<{
   readonly view: {
     readonly url: string;
     readonly where: "inline" | "page";
-    /** A consent attempt, which the server is waiting on; null for signing the window in again. */
-    readonly attempt: boolean;
+    /** The consent attempt the server is waiting on; null for signing the window in again. */
+    readonly attempt: number | null;
   } | null;
   /** Whether the server has been seen waiting on this view's attempt, so its end can be told apart. */
   readonly sawWaiting: boolean;
@@ -50,9 +50,9 @@ export function usePatchySignInProgress() {
   const sawWaiting = usePatchySignInView((state) => state.sawWaiting);
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server's attempt is outside React
   useEffect(() => {
-    if (signingIn && view?.attempt === true) usePatchySignInView.setState({ sawWaiting: true });
+    if (signingIn && view?.attempt != null) usePatchySignInView.setState({ sawWaiting: true });
   }, [signingIn, view]);
-  return { view, attemptOver: view?.attempt === true && sawWaiting && !signingIn };
+  return { view, attemptOver: view?.attempt != null && sawWaiting && !signingIn };
 }
 
 /**
@@ -95,7 +95,7 @@ export async function startPatchySignIn(where: "inline" | "page"): Promise<strin
     return null;
   }
   usePatchySignInView.setState({
-    view: { url: result.value.authorizeUrl, where, attempt: true },
+    view: { url: result.value.authorizeUrl, where, attempt: result.value.attempt },
     sawWaiting: false,
   });
   return result.value.authorizeUrl;
@@ -106,19 +106,19 @@ export function signInWindow(where: "inline" | "page"): string | null {
   const url = readPatchyStatus()?.signInUrl ?? null;
   if (url === null) return null;
   usePatchySignInView.setState({
-    view: { url, where, attempt: false },
+    view: { url, where, attempt: null },
     sawWaiting: false,
   });
   return url;
 }
 
-/** Closes the sign-in view, and stops a consent attempt still waiting on the person. */
+/** Closes the sign-in view, and stops its own consent attempt if still waiting, never a newer one. */
 export async function closePatchySignIn() {
   const { view } = usePatchySignInView.getState();
   usePatchySignInView.setState({ view: null, sawWaiting: false });
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
-  if (view?.attempt === true && environmentId !== null) {
-    await run(patchyCancelSignIn, { environmentId, input: {} });
+  if (view?.attempt != null && environmentId !== null) {
+    await run(patchyCancelSignIn, { environmentId, input: { attempt: view.attempt } });
     refreshPatchyStatus();
   }
 }

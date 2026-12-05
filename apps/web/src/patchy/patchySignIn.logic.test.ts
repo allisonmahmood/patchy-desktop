@@ -1,7 +1,13 @@
 import type { PatchyStatus } from "@patchy-desktop/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { patchyLine, type PatchyWindow } from "./patchySignIn.logic";
+import {
+  patchyLine,
+  type PatchyWindow,
+  signOutUnfinished,
+  windowCheckOf,
+  windowHasSession,
+} from "./patchySignIn.logic";
 
 const base: PatchyStatus = {
   connected: false,
@@ -76,11 +82,52 @@ describe("the connection in one line", () => {
     expect(line(base, { logout: "failed" })).toMatchObject({ action: "retryWindowLogout" });
   });
 
+  it("keeps a way out of every window state a check can find", () => {
+    expect(line(connected, { signIn: "pending" }).text).toBe(
+      "This window has a step left in Patchy.",
+    );
+    expect(line(connected, { signIn: "deactivated" })).toMatchObject({ action: "signOut" });
+    expect(line(connected, { signIn: "unknown" })).toMatchObject({ action: "retryWindowCheck" });
+    for (const signIn of ["signedIn", "otherAccount", "pending", "deactivated"] as const) {
+      expect(windowHasSession({ ...signedIn, signIn })).toBe(true);
+    }
+    expect(windowHasSession({ ...signedIn, signIn: "signedOut" })).toBe(false);
+  });
+
+  it("holds a new sign-in back while a sign-out is under way or unfinished", () => {
+    expect(signOutUnfinished(base, signedIn)).toBe(false);
+    expect(
+      signOutUnfinished(
+        { ...base, problem: { kind: "signOutIncomplete", message: null } },
+        signedIn,
+      ),
+    ).toBe(true);
+    expect(signOutUnfinished(base, { ...signedIn, logout: "pending" })).toBe(true);
+    expect(signOutUnfinished(base, { ...signedIn, logout: "failed" })).toBe(true);
+  });
+
   it("leaves a sign-in in progress to Patchy's own page", () => {
     expect(line({ ...base, signingIn: true })).toEqual({
       text: "Signing in…",
       action: null,
       ok: false,
     });
+  });
+});
+
+describe("the window's sign-in, from how Patchy served Home", () => {
+  it("reads each answer Patchy gives", () => {
+    // Home, with the account menu a signed-in page carries.
+    expect(windowCheckOf({ status: 200, accountMenu: true })).toBe("signedIn");
+    // The terms prompt served at "/", or Join after a redirect: a session with a step left.
+    expect(windowCheckOf({ status: 200, accountMenu: false })).toBe("pending");
+    // Patchy's door.
+    expect(windowCheckOf({ status: 401, accountMenu: false })).toBe("signedOut");
+    // Deactivated: still a session to sign out of.
+    expect(windowCheckOf({ status: 403, accountMenu: false })).toBe("deactivated");
+    // No page in time, or anything else.
+    expect(windowCheckOf(null)).toBe("unknown");
+    expect(windowCheckOf({ status: 502, accountMenu: false })).toBe("unknown");
+    expect(windowCheckOf({ status: null, accountMenu: false })).toBe("unknown");
   });
 });

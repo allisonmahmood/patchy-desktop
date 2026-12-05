@@ -2,8 +2,17 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import { adminsOf, makeAttempts } from "./PatchyAccount.ts";
+import {
+  adminsOf,
+  forwardThrough,
+  makeAttempts,
+  makeCatalogue,
+  makePatchyDoor,
+} from "./PatchyAccount.ts";
+import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
 
 describe("one sign-in attempt at a time", () => {
   it.effect("a newer start ends the older one, which can then neither commit nor clear it", () =>
@@ -34,6 +43,21 @@ describe("one sign-in attempt at a time", () => {
       const listener = yield* Effect.forkChild(Effect.never);
       assert.isFalse(yield* attempts.attach(id, listener));
       assert.isTrue((yield* Fiber.await(listener))._tag === "Failure");
+      assert.isFalse(yield* attempts.active);
+    }),
+  );
+
+  it.effect("closing an older attempt's view leaves the newer attempt running", () =>
+    Effect.gen(function* () {
+      const attempts = yield* makeAttempts;
+      const older = yield* attempts.reserve;
+      const newer = yield* attempts.reserve;
+      const listener = yield* Effect.forkChild(Effect.never);
+      assert.isTrue(yield* attempts.attach(newer, listener));
+      yield* attempts.cancelIf(older);
+      assert.isTrue(yield* attempts.isCurrent(newer));
+      assert.isUndefined(listener.pollUnsafe());
+      yield* attempts.cancelIf(newer);
       assert.isFalse(yield* attempts.active);
     }),
   );
@@ -76,4 +100,119 @@ describe("Patchy's agent access refusal", () => {
     );
     assert.isNull(adminsOf("Agent access is off at Kit Room. Tell the person."));
   });
+});
+
+describe("the catalogue", () => {
+  const pair = (who: string): StoredPair => ({
+    instanceUrl: "http://brightline.localhost:4100",
+    clientId: "https://desktop.example/client.json",
+    issuer: "http://brightline.localhost:4100",
+    tokenEndpoint: "http://127.0.0.1:4100/oauth/token",
+    resource: "http://brightline.localhost:4100/mcp",
+    accessToken: `access-${who}`,
+    refreshToken: `refresh-${who}`,
+    expiresAt: Number.MAX_SAFE_INTEGER,
+    person: who,
+    company: "Brightline",
+  });
+  const findPatches = {
+    name: "find_patches",
+    inputSchema: { type: "object" },
+    annotations: { readOnlyHint: true },
+  };
+  const page = (person: string, patch: string, next?: string) => ({
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          actingFor: { person, company: "Brightline" },
+          patches: [{ name: patch, owner: person, address: `http://x/${patch}` }],
+          ...(next === undefined ? {} : { next }),
+        }),
+      },
+    ],
+  });
+
+  it.effect("a walk overtaken by a sign-in is dropped, never shown as either person's", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let saved: StoredPair | undefined = pair("Jordan Lee");
+        const credentials = yield* makeCredentials({
+          endpoint: { refresh: () => Effect.die("no refresh here") },
+          store: {
+            load: Effect.sync(() => Option.fromNullishOr(saved)),
+            save: (next) => Effect.sync(() => ((saved = next), true)),
+            forget: Effect.sync(() => ((saved = undefined), true)),
+          },
+          accepts: () => true,
+        });
+        // Patchy pages Jordan's list; Priya signs in while it answers his second page.
+        const switching = { pending: true };
+        const patchy = HttpClient.make((request) =>
+          Effect.gen(function* () {
+            const body =
+              request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+            const message = JSON.parse(body || "{}") as {
+              id?: number;
+              method?: string;
+              params?: { arguments?: { cursor?: string } };
+            };
+            const answer = (result: unknown) =>
+              HttpClientResponse.fromWeb(
+                request,
+                new Response(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }), {
+                  headers: { "content-type": "application/json" },
+                }),
+              );
+            if (message.id === undefined) {
+              return HttpClientResponse.fromWeb(request, new Response(null, { status: 202 }));
+            }
+            if (message.method === "initialize") {
+              return answer({
+                protocolVersion: "2025-11-25",
+                capabilities: { tools: {} },
+                serverInfo: { name: "patchy", version: "0" },
+              });
+            }
+            if (message.method === "tools/list") return answer({ tools: [findPatches] });
+            if (message.params?.arguments?.cursor === undefined) {
+              return answer(page("Jordan Lee", "spend", "page-2"));
+            }
+            if (switching.pending) {
+              switching.pending = false;
+              yield* credentials.signOut;
+              yield* credentials.connect(pair("Priya Shah"));
+            }
+            return answer(page("Jordan Lee", "kudos"));
+          }),
+        );
+        const forward = forwardThrough({
+          credentials,
+          http: patchy,
+          offline: Effect.void,
+          answered: Effect.void,
+        });
+        const app = yield* makePatchyDoor({
+          credentials,
+          forward,
+          url: "http://brightline.localhost:4100/mcp",
+          secrets: () => [],
+        });
+        const { listPatches } = makeCatalogue({
+          credentials,
+          app,
+          noteToolResult: () => Effect.void,
+        });
+        const overtaken = yield* listPatches(true);
+        assert.deepStrictEqual(overtaken, { patches: [], error: null, generation: 3 });
+        // Asked again, it is Priya's alone.
+        const hers = yield* listPatches(true);
+        assert.strictEqual(hers.generation, 3);
+        assert.deepStrictEqual(
+          hers.patches.map((patch) => patch.name),
+          ["spend", "kudos"],
+        );
+      }),
+    ),
+  );
 });

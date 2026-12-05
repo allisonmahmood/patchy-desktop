@@ -47,12 +47,16 @@ import {
   READ_ONLY_LISTING_MAX_AGE_MS,
   RESULT_MAX_BYTES,
 } from "./PatchyAppsTools.ts";
+import { ACCOUNT_CHANGED, forwardThrough, makePatchyDoor } from "./PatchyAccount.ts";
 import { patchySession } from "./PatchyConnection.ts";
+import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
 import {
+  boundGeneration,
   clearResolvedThreads,
   doorDecision,
   reachLevel,
   routeForThread,
+  setConnectionGeneration,
   shellFollowsReach,
 } from "./PatchyReach.ts";
 
@@ -118,6 +122,7 @@ const resolve = (
   ).servers.map((server) => server.name);
 
 afterEach(() => {
+  setConnectionGeneration(0);
   clearAssistants();
   clearRunThreads();
   clearResolvedThreads();
@@ -208,6 +213,8 @@ describe("the one decision", () => {
         );
         const claude = ProviderInstanceId.make("claudeAgent");
         publishScout("read");
+        // Its session was set up as Scout's worker, which binds it to Scout.
+        resolve(worker, "claudeAgent");
         assert.equal(yield* routes.routeOf(workerId, claude), "door-read");
         // The assistant is deleted: the worker stays bound to it, so it reaches nothing.
         version += 1;
@@ -302,6 +309,7 @@ const scopeFor = (threadId: string): McpInvocationContext.McpInvocationContext["
 /** Routes as the registry gives them right now, so a test can change a record in the middle of a call. */
 const liveRoutes = DoorRoutes.of({
   routeOf: (threadId) => Effect.sync(() => routeForThread(threadId)),
+  generationOf: (threadId) => Effect.sync(() => boundGeneration(threadId)),
 });
 
 /**
@@ -531,7 +539,7 @@ describe("the door", () => {
         handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } }),
       );
       // A refresh after the check: the call already holds what was checked.
-      yield* service.tools("patchy", 0);
+      yield* service.tools("patchy", 0, 0);
       assert.strictEqual(
         sent[0],
         listings[0]!.tools.find((tool) => tool.name === "read_patch"),
@@ -847,15 +855,90 @@ describe("the app behind the door", () => {
       const listings = () => patchy.requests.filter((request) => request.method === "tools/list");
       yield* throughTheDoor(patchy, (_, app) =>
         Effect.gen(function* () {
-          yield* app.tools(PatchyApps.LISTING_MAX_AGE_MS);
+          yield* app.tools(PatchyApps.LISTING_MAX_AGE_MS, 0);
           yield* TestClock.adjust("31 seconds");
-          yield* app.tools(PatchyApps.LISTING_MAX_AGE_MS);
+          yield* app.tools(PatchyApps.LISTING_MAX_AGE_MS, 0);
           assert.equal(listings().length, 1);
-          yield* app.tools(READ_ONLY_LISTING_MAX_AGE_MS);
+          yield* app.tools(READ_ONLY_LISTING_MAX_AGE_MS, 0);
           assert.equal(listings().length, 2);
         }),
       );
     }),
+  );
+
+  it.effect("answers a session only as the sign-in it was set up as, until a quiet reload", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const pair = (who: string): StoredPair => ({
+          instanceUrl: "http://brightline.localhost:4100",
+          clientId: "https://desktop.example/client.json",
+          issuer: "http://brightline.localhost:4100",
+          tokenEndpoint: "http://127.0.0.1:4100/oauth/token",
+          resource: "http://brightline.localhost:4100/mcp",
+          accessToken: `access-${who}`,
+          refreshToken: `refresh-${who}`,
+          expiresAt: Number.MAX_SAFE_INTEGER,
+          person: who,
+          company: "Brightline",
+        });
+        let saved: StoredPair | undefined = pair("jordan");
+        const credentials = yield* makeCredentials({
+          endpoint: { refresh: () => Effect.die("no refresh here") },
+          store: {
+            load: Effect.sync(() => Option.fromNullishOr(saved)),
+            save: (next) => Effect.sync(() => ((saved = next), true)),
+            forget: Effect.sync(() => ((saved = undefined), true)),
+          },
+          accepts: () => true,
+          changed: (held) => setConnectionGeneration(held.generation),
+        });
+        setConnectionGeneration(1);
+        const patchy = httpPatchy((message) =>
+          message.method === "initialize"
+            ? initialize
+            : message.method === "tools/list"
+              ? { status: 200, result: { tools: PATCHY_TOOLS } }
+              : { status: 200, result: { content: [{ type: "text", text: "rows" }] } },
+        );
+        const forward = forwardThrough({
+          credentials,
+          http: patchy.client,
+          offline: Effect.void,
+          answered: Effect.void,
+        });
+        const door = yield* makePatchyDoor({
+          credentials,
+          forward,
+          url: "http://brightline.localhost:4100/mcp",
+          secrets: () => [],
+        });
+        const service = PatchyApps.fromApps([door]);
+        const read = handleCall({ app: "patchy", tool: "read_patch", input: { patch: "spend" } });
+        publishScout("read");
+        // The session is set up while Jordan is signed in, and reads as him.
+        resolve(conversation, "claudeAgent");
+        assert.strictEqual(yield* asCaller(conversation.id!, service, read), "rows");
+        const asJordan = patchy.requests.length;
+        // Jordan signs out and Priya signs in while that session waits on an approval.
+        yield* credentials.signOut;
+        yield* credentials.connect(pair("priya"));
+        const refused = yield* asCaller(conversation.id!, service, read).pipe(Effect.flip);
+        assert.strictEqual(refused.message, ACCOUNT_CHANGED);
+        assert.strictEqual(patchy.requests.length, asJordan);
+        // Its next quiet turn sets the session up again, now as Priya, on her own client.
+        resolve(conversation, "claudeAgent");
+        assert.strictEqual(yield* asCaller(conversation.id!, service, read), "rows");
+        assert.deepStrictEqual(
+          [...new Set(patchy.requests.map((request) => request.headers.authorization))],
+          ["Bearer access-jordan", "Bearer access-priya"],
+        );
+        assert.isTrue(
+          patchy.requests
+            .slice(asJordan)
+            .every((request) => request.headers.authorization === "Bearer access-priya"),
+        );
+      }),
+    ),
   );
 });
 

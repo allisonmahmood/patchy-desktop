@@ -149,13 +149,17 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   project and the thread. No agent holds a Patchy token: the entry carries only a marker, which
   `McpProviderSessions` turns into the app's own `/patchy/mcp` endpoint with the session's own
   credential (provider-core's `withLocalPatchy`) where every adapter's config is stored, and the
-  app's server forwards each request to Patchy with the current access token (`PatchyForward.ts`), so
-  Patchy's own wire reaches the agent unchanged. The local endpoint is guarded as the base's `/mcp`
+  app's server forwards each request to Patchy (`PatchyForward.ts`), so Patchy's own wire reaches the
+  agent unchanged. It forwards only as the sign-in that session was set up under: a session's Patchy
+  calls are bound to the connection generation recorded when its tools were resolved
+  (`PatchyReach.boundGeneration`), checked before any token is read, on this endpoint and on the apps
+  door alike; a refresh keeps it, and only a session set up again moves it. The local endpoint is guarded as the base's `/mcp`
   is: no browser `Origin` (refused before credentials), outside the browser API's CORS, only at the
   `host:port` the app gave that session, and bodies read as bytes up to Patchy's own caps both ways
-  (an answer that couldn't be read whole is refused, never passed on empty; `Retry-After` is kept).
+  (an answer that couldn't be read whole is refused, never passed on empty; `Retry-After` is kept;
+  the three-minute deadline covers the answer's body).
   It answers only a session whose live route is still native; a signed-out, ended or unreachable
-  connection, or a call refused under an earlier sign-in, is answered in Patchy's own shapes (a
+  connection, or a call from a session set up as an earlier sign-in, is answered in Patchy's own shapes (a
   refused tool call in plain words, never Patchy's 401 or its OAuth challenge). Ours outranks a same-named server from the person's own agent config where the agent lets
   a session's servers win (Claude's SDK option, Codex's per-thread config), and a `patchy` entry
   stored in this app's own settings, globally or in a project (that one contributes only its on/off
@@ -221,7 +225,10 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
 - `patchy.status` and `patchy.listPatches` feed the UI. The status is live: the client asks for it
   every two seconds while shown (the layer's own query atoms, `patchyState.ts`), and asks for the
   list again whenever the connection's generation moves. The list comes from Patchy MCP's
-  `find_patches`, every page, keyed by address, so using tools never waits on a CLI; a patch with tools
+  `find_patches`, every page, keyed by address, so using tools never waits on a CLI. The whole walk
+  goes as one generation and says which (`makeCatalogue`): one a sign-in or sign-out overtook is
+  dropped, and every screen shows a list only while its generation is the status's
+  (`usePatchyPatches`). A patch with tools
   for agents counts as tier 2, any other as a page. The server joins calls within 2 s. Every Patchy call is declared in `packages/contracts/src/patchy*.ts` and
   spread into the base's RPC group, method list, scopes and aggregates, so a new one needs no line
   in a base file.
@@ -240,6 +247,11 @@ registered with `report`, which every agent the app's server reaches gets:
   A change below `all` is refused before anything is sent, in a sentence the agent passes on ("…can
   read your company's tools in Patchy but not change anything…"); a result over 40 KB is refused
   with a plain "ask for less".
+
+Every listing and call goes only as the sign-in the calling session was set up under: Patchy's app
+behind the door keeps one MCP client per connection generation (`makePatchyDoor`), made for the
+generation now, and refuses a caller bound to another before anything is sent. Its answers come
+through the same `forward` as the local endpoint, so they get the same bound and deadline.
 
 They are offered only to a thread whose last session setup goes through the door, so a conversation
 with Patchy off, one where Patchy is the agent's own server, an outside client and an agent server
@@ -291,10 +303,13 @@ the normal browser toolbar.
 **One sign-in.** Every Patchy page, opened by the person or the agent, uses the default browser
 profile, which the sign-in signs in as a side effect (Patchy's consent page asks the person to sign
 in there). `PatchySessionHost` checks it rather than assuming it, whenever an instance is set up
-(connected or not): an unseen view loads Patchy's Home and reads how Patchy served it from the
-page's own navigation (its sign-in door answers 401, a page for someone signed in 200; not a fetch,
-which the door's CSP refuses), and reads who from the account menu when the page has one. It
-checks whenever the connection changes or a sign-in attempt ends, when a tool lands on Patchy's
+(connected or not): an unseen view loads Patchy's Home and reads how Patchy served the page it
+landed on from that page's own navigation (a fetch would be refused by the CSP of most of Patchy's
+doors), `windowCheckOf`: the door (401) is signed out; deactivated (403) still holds a session;
+200 is signed in when the page carries the account menu (who comes from it), and otherwise a step
+before Home (the terms prompt served at `/`, or Join after a redirect); anything else, or no page
+within eight seconds, is unknown. The view unmounts once its check settles, and a check superseded
+by a newer one is dropped. It checks whenever the connection changes or a sign-in attempt ends, when a tool lands on Patchy's
 sign-in, and when the window comes back after five minutes; a page opened during the first check
 waits for it, and a later check never takes a page away. With the test file, its dev sign-in link
 signs the window in first.
@@ -345,8 +360,10 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
 (`PatchySignIn.ts`, `PatchyCredentials.ts`, `PatchyAccount.ts`; the client's `patchySignIn.ts` and
 `patchySignIn.logic.ts`).
 
-- **Where.** `https://cloud.patchyhq.com` unless `PATCHY_DESKTOP_INSTANCE` names another (an http(s)
-  origin; anything else, such as the dev launch's `none`, means sign-in isn't available). The app
+- **Where.** `https://cloud.patchyhq.com` unless `PATCHY_DESKTOP_INSTANCE` names another (an https
+  origin, or plain http only on a loopback dev origin, `localhost`, `*.localhost`, `127.0.0.1` or
+  `[::1]`; anything else, such as the dev launch's `none` or plain http elsewhere, means sign-in
+  isn't available). The app
   names itself with a Client ID Metadata Document: `PATCHY_DESKTOP_CLIENT_ID`, or
   `PRODUCTION_CLIENT_ID` in `PatchySignIn.ts`, which is **not set for production**: where the
   document is hosted is the owner's call. Without one the app says sign-in isn't available.
@@ -368,14 +385,17 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   consent page, which opens as a top-level page in the embedded Patchy view on the shared profile:
   Patchy's own sign-in if the window isn't signed in, then consent. The listener takes only an answer
   with this attempt's random `state` (another is refused and the attempt keeps waiting) and Patchy's
-  exact `iss`, and exchanges the code at once (no redirect, within twenty seconds) with the PKCE S256
+  exact `iss`, and exchanges the code at once (no redirect, within twenty seconds, its answer's body
+  included) with the PKCE S256
   verifier, the exact redirect and `resource`. An exchange that fails is never retried, since a
   replayed code ends its connection: the person starts again. The view then lands on Patchy's Home.
   The person and company shown are what the connection reports (`find_patches`' `actingFor`). An
-  attempt waits ten minutes, as long as the consent page lasts. A newer start, Close, or a sign-out
-  ends the attempt before it (its listener closes), and only the current attempt may commit its
-  pair or clear itself (`makeAttempts`), so overlapping starts, cancels and finishes never act for one
-  another.
+  attempt waits ten minutes, as long as the consent page lasts. A newer start or a sign-out ends the
+  attempt before it (its listener closes); Close cancels only the attempt its view was opened for
+  (the client holds its id); only the current attempt may commit its pair or clear itself
+  (`makeAttempts`), so overlapping starts, cancels and finishes never act for one another. A sign-in
+  waits for a sign-out that is under way or didn't finish: Sign in is disabled, and the server
+  refuses to start over a cleanup that is still pending.
 - **One owner.** The server owns its home (the base's ownership lock), so it alone holds the pair
   (`PatchyCredentials.ts`). Refresh is one at a time and re-reads what is held first; every change is
   fenced by a generation, so a sign-out (or a sign-out and a new sign-in) while Patchy is answering
@@ -384,13 +404,15 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   one-minute replay window, and past it ends in Reconnect. An access token is refreshed a minute
   before it expires, and a 401 gets one refresh and one retry (Patchy refuses a token before it
   runs anything); a second 401, or a refresh token Patchy refuses, ends the connection here too.
-  A call is bound to the sign-in it started under: refused under one and signed in again since, it
-  is never retried with the new account's token, and the agent is told to try again.
-- **Forgetting.** Sign-out and an ending write a tombstone naming the pair before deleting its file,
-  so a file that couldn't be deleted is still refused at the next start. A cleanup that could do
-  neither leaves calls stopped (the pair is gone from memory at once) and says "Sign-out didn't
-  finish on this computer" with Try again; only once the pair can no longer load does the app say
-  signed out and go on to the window's logout.
+  A call is bound to the sign-in its session was set up under (above): a session set up as one
+  person never calls as the next, and a call refused under one sign-in is never retried with
+  another's token; the agent is told the person's next message continues as whoever is signed in.
+- **Forgetting.** The store keeps one record, replaced whole: a pair, or "signed out". Sign-out and an
+  ending replace it with "signed out" (or, failing that, remove it), so there is no second file to
+  disagree with and an older sign-in can't come back. A cleanup that could do neither leaves calls
+  stopped (the pair is gone from memory at once) and says "Sign-out didn't finish on this computer"
+  with Try again; only once the pair can no longer load does the app say signed out and go on to the
+  window's logout.
 - **Storage.** The pair is in the server's own secret store (0600 in a 0700 folder, replaced
   atomically), sealed with AES-256-GCM under a key the desktop keeps in the OS's encrypted storage
   through Electron's `safeStorage` and hands the server over the bootstrap file descriptor
@@ -401,11 +423,14 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
 - **Live.** Every change moves the connection's generation and is mirrored to the connection every
   synchronous reader sees (`setPatchyConnection`): new sessions, the standing instructions, the door
   and the local endpoint follow at once, and the client's status poll brings it to the screens. A
-  conversation whose session was resolved under an earlier generation (opened before a sign-in, or
+  conversation whose session was set up under an earlier generation (opened before a sign-in, or
   holding Patchy before a sign-out) follows at its next message (`PatchyFollow.ts`, from
-  `patchyDispatch`): its sessions are detached by the base's own seam, its tool overrides flipped and
-  set back, so its next turn starts with the tools and instructions of the connection now. A busy
-  conversation (a turn running, or background work) refuses and is tried at its next message.
+  `patchyDispatch`): its sessions are detached in one command, the base's own detach for a tools
+  change asked for with the switches unchanged (`detach` on `thread.tool-overrides.set`), which the
+  base refuses while the thread has unfinished work; its next turn is set up with the tools,
+  instructions and connection of now. Until then its Patchy calls are refused. Live route checks
+  (`PatchyAgentTools.routeNow`) only read: nothing but a session's setup records what it was set up
+  with.
 - **States**, each one line where the row, the sidebar or Settings already speaks, with its way out,
   taken from what Patchy itself answered (the callback, a structured refusal, its signed-out
   signal), never guessed from a page title: not signed in (Sign in); signing in, while Patchy's own
@@ -414,20 +439,25 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   admins Patchy names (All patches still opens); turned down, ran out, or a callback or exchange that
   failed (Sign in); Patchy unreachable (Try again, which asks Patchy for the tool list); the
   connection ended (Reconnect, and a session's call is refused in plain words); the window signed out
-  (Sign in, for the window alone) or signed in under another name (Sign out); signing out, a sign-out
+  (Sign in, for the window alone, at the address Patchy's door advertises in `x-patchy-sign-in-url`,
+  which the server asks the instance for), signed in under another name (Sign out), with a step left
+  in Patchy (All patches opens it), deactivated (Sign out), or not checkable (Try again); signing out, a sign-out
   that didn't finish here, or a window that couldn't sign out (each Try again); signed out here, with
   where the connection stays listed; and sign-in not available. Turned down is all the callback
   says: the person's Deny and Back from Patchy's agent-access-off page answer the same.
 - **The window apart from the pair.** The window's sign-in is checked whenever an instance is set
   up, connected or not, so a person signed in to Patchy whose consent was refused (agent access off
-  at their company) still gets All patches and Sign out.
+  at their company) still gets All patches and Sign out, as does one with a step left or a
+  deactivated account.
 - **Sign out** (Settings › General › Patchy › Account, or the sidebar's line) drops the pair on the
   server at once, then, once its saved pair can no longer load, loads Patchy's Home in an unseen
-  view. Served as the door, the window is already signed out; otherwise it posts Patchy's
-  same-origin `POST /logout` from that page with a fetch (script runs only on the configured
-  instance's origin) and confirms it by asking Patchy for `/` (401 with `x-patchy-sign-in-url`).
-  Patchy's own failure (a 502 that clears nothing), any other answer, or
-  none within fifteen seconds says the window couldn't sign out, with Try again. It clears Patchy's
+  view. Served as the door, the window is already signed out; otherwise it submits Patchy's own
+  same-origin logout form from that page (every page for someone with a session carries one, Home,
+  the terms prompt, Join and the deactivated page; a form, unlike a fetch, is allowed by all their
+  CSPs; script runs only on the configured instance's origin). Wherever that answer lands, Home is
+  loaded afresh, and only Patchy's door answering there says done. Patchy's own failure (a 5xx that
+  clears nothing), any other answer, or none within fifteen seconds says the window couldn't sign
+  out, with Try again. It clears Patchy's
   cookies and nothing else in the shared profile. Patchy keeps listing the connection on Your agents
   until the person disconnects it there or it idles out; the app says so.
 
@@ -1194,6 +1224,9 @@ Signing in to Patchy (stage 1S)
 
 - `apps/server/src/server.ts` adds the local `patchy` endpoint's route (`PatchyForward.routeLayer`)
 - `apps/server/src/http.ts` leaves that endpoint out of the browser API's CORS, as it does `/mcp`
+- `packages/contracts/src/orchestrationV2.ts` `thread.tool-overrides.set` takes `detach`, and
+  `apps/server/src/orchestration-v2/Orchestrator.ts` treats it as a tools change: the base's guarded
+  detach with the switches unchanged, for a conversation following a connection change
 - `packages/contracts/src/desktopBootstrap.ts` the bootstrap carries `patchyCredentialKey`
 - `apps/desktop/src/backend/DesktopBackendConfiguration.ts` the primary backend's bootstrap gets it
   (`patchy/patchyCredentialKey.ts`)
@@ -1281,13 +1314,14 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   its refusal's sentence, which the app reads (`adminsOf`); a reworded sentence loses the names, not
   the state. The window check loads Patchy's Home in an unseen view at every launch with an instance
   set up, connected or not. A conversation follows a connection change at its next message only:
-  one busy then (a running turn, or background work) keeps its old session until a quiet one. The consent page
+  one busy then (a running turn, or background work) keeps its old session, its Patchy calls refused,
+  until a quiet one. The bound generation lives in memory, so after a restart every session is set
+  up afresh. The window's door is told by its 401 at `/`: a navigation's headers aren't readable in
+  the view, so the confirmation can't see `x-patchy-sign-in-url` itself. The consent page
   inside the first-open card's Patchy row is a short scroll box. Patchy's Home shows its own
   "Final step" (set up a CLI agent) inside the app, which is patchy-cloud's onboarding, not the
   app's. A sign-out that can't reach Patchy's logout says the window couldn't sign out; it doesn't
-  retry. The logout's fetch needs a page whose CSP allows same-origin fetches, which Patchy's app
-  pages (Home among them) do and its door doesn't; a Home that sent a signed-in person to another
-  kind of page would leave "couldn't sign out". The browser client's Sign in opens Patchy in the system browser: agents connect, the tool
+  retry. The browser client's Sign in opens Patchy in the system browser: agents connect, the tool
   pages there aren't the app's.
 - **Tools from `find_patches`.** Its answer has no tier or title: a patch with tools for agents
   is listed under Tools and any other under Pages (Brightline's Kudos and Design Review, tier 2

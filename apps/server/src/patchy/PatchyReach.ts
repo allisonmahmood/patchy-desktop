@@ -118,7 +118,10 @@ interface ResolvedThread {
    * change across everything knows it must detach it; undefined once it has been detached.
    */
   readonly sessionAll: boolean | undefined;
-  /** The connection's generation its session was resolved under (signed in, out or ended since?). */
+  /**
+   * The connection generation its session was set up under. Its Patchy calls go only as that
+   * connection (`boundGeneration`), and it moves only when a session is set up again.
+   */
   readonly generation: number;
 }
 
@@ -130,7 +133,7 @@ export function setConnectionGeneration(generation: number): void {
 }
 
 /**
- * Whether a thread's last session was resolved under an earlier connection: its tools and
+ * Whether a thread's last session was set up under an earlier connection: its tools and
  * instructions predate a sign-in, sign-out or ending, so it must be detached before its next turn.
  */
 export function resolvedBeforeConnectionChange(threadId: string): boolean {
@@ -138,23 +141,44 @@ export function resolvedBeforeConnectionChange(threadId: string): boolean {
   return known !== undefined && known.generation !== connectionGeneration;
 }
 
-/** Records that a stale thread's sessions were detached under the connection now. */
-export function markCaughtUp(threadId: string): void {
-  const known = resolved.get(threadId);
-  if (known !== undefined) {
-    resolved.set(threadId, { ...known, generation: connectionGeneration, sessionAll: undefined });
-  }
+/**
+ * The connection generation a thread's session was set up under, or undefined before any. Both
+ * ways a session reaches Patchy (its own `patchy` server, the apps door) call only as that
+ * connection: a session set up as one person never acts as the next. A refresh keeps the
+ * generation; only a session set up again (the quiet reload a stale thread gets) moves it.
+ */
+export function boundGeneration(threadId: string): number | undefined {
+  return resolved.get(threadId)?.generation;
 }
 
-// Written each time a thread's session tools are resolved, which happens before its session gets the
-// app server's credential. It serves only what can't wait for a read (the door's visibility, the
-// instructions); every door call decides again from the live thread (PatchyAgentTools.liveRoute).
+// Written only as a thread's session is set up (its tools resolved, just before its session gets the
+// app server's credential), never by a live check. It serves what can't wait for a read (the door's
+// visibility, the instructions) and the generation a session's calls are bound to.
 const resolved = new Map<string, ResolvedThread>();
 
+/** The assistant a thread's reach follows, and the level its record or switch gives. */
+const levelFor = (thread: ThreadInFamily, switchOn: boolean) => {
+  const known = thread.id === undefined ? undefined : resolved.get(thread.id);
+  const assistantId = known?.assistantId ?? assistantForTools(thread)?.id;
+  const level: ReachLevel =
+    assistantId === undefined ? (switchOn ? "all" : "off") : assistantLevel(assistantId, switchOn);
+  return { assistantId, level };
+};
+
+/** A thread's route from its inputs now, recording nothing: what a live check asks. */
+export function routeFrom(
+  thread: ThreadInFamily,
+  agent: AgentReach,
+  switchOn: boolean,
+): PatchyRoute {
+  return patchyRoute(agent, levelFor(thread, switchOn).level);
+}
+
 /**
- * Decides a thread's route as its session's tools are resolved, and keeps what it was decided from
- * for the seams that know only the thread's id. `agent` is `none` while not connected; `switchOn`
- * is whether the shared resolution, record included, leaves `patchy` on.
+ * Decides a thread's route as its session is set up, and keeps what it was decided from (the
+ * connection generation included) for the seams that know only the thread's id. `agent` is `none`
+ * while not connected; `switchOn` is whether the shared resolution, record included, leaves
+ * `patchy` on.
  */
 export function decideRoute(
   thread: ThreadInFamily,
@@ -162,10 +186,7 @@ export function decideRoute(
   shellFollows: boolean,
   switchOn: boolean,
 ): PatchyRoute {
-  const known = thread.id === undefined ? undefined : resolved.get(thread.id);
-  const assistantId = known?.assistantId ?? assistantForTools(thread)?.id;
-  const level =
-    assistantId === undefined ? (switchOn ? "all" : "off") : assistantLevel(assistantId, switchOn);
+  const { assistantId, level } = levelFor(thread, switchOn);
   const route = patchyRoute(agent, level);
   if (thread.id !== undefined) {
     const sessionAll = route === "native" || route === "door-all";

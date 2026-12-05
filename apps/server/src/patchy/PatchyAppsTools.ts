@@ -1,7 +1,7 @@
-// Patchy prototype: the apps door on the app's own MCP server: find a tool in the apps a conversation
-// may use, read what one takes, call one (Patchy is behind it, PatchyApps.ts). Each handler decides
-// from the live thread the session's credential names, before and after every wait, and anything but
-// an explicit allow is refused. Registered in PatchyMcpTools.ts.
+// Patchy prototype: the apps door on the app's own MCP server: find, read and call a tool in the apps
+// a conversation may use (PatchyApps.ts). Each handler decides from the live thread before and after
+// every wait, refuses anything but an explicit allow, and lists and calls only as the sign-in the
+// session was set up under (PatchyReach.boundGeneration). Registered in PatchyMcpTools.ts.
 import {
   OrchestratorMcpFailure,
   PATCHY_APPS_TOOLS,
@@ -23,7 +23,9 @@ import * as SettingsService from "../serverSettings.ts";
 import { routeNow } from "./PatchyAgentTools.ts";
 import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
 import * as PatchyApps from "./PatchyApps.ts";
+import * as PatchyAccount from "./PatchyAccount.ts";
 import {
+  boundGeneration,
   type DoorDecision,
   doorDecision,
   doorDecisionFor,
@@ -47,8 +49,9 @@ const callerThread = (): string | undefined => {
 };
 
 /**
- * How the door reads a calling thread's route live: the thread as the projection holds it now and the
- * settings now, decided as its sessions are (PatchyAgentTools.routeNow). A read that fails is `off`.
+ * How the door reads a calling thread: its route live (the thread as the projection holds it now and
+ * the settings now, decided as its sessions are, PatchyAgentTools.routeNow; a read that fails is
+ * `off`), and the connection generation its session was set up under, which every call goes as.
  */
 export class DoorRoutes extends Context.Service<
   DoorRoutes,
@@ -57,6 +60,7 @@ export class DoorRoutes extends Context.Service<
       threadId: ThreadId,
       providerInstanceId: ProviderInstanceId,
     ) => Effect.Effect<PatchyRoute>;
+    readonly generationOf: (threadId: ThreadId) => Effect.Effect<number | undefined>;
   }
 >()("patchy-desktop/patchy/PatchyAppsTools/DoorRoutes") {}
 
@@ -81,6 +85,9 @@ export const makeDoorRoutes = Effect.fn("PatchyAppsTools.makeDoorRoutes")(functi
         ),
         Effect.orElseSucceed((): PatchyRoute => "off"),
       );
+    }),
+    generationOf: Effect.fn("DoorRoutes.generationOf")(function* (threadId) {
+      return yield* Effect.sync(() => boundGeneration(threadId));
     }),
   });
 });
@@ -263,6 +270,15 @@ const routeNowFor = Effect.fn("PatchyAppsTools.routeNowFor")(function* (who: {
   return yield* routes.routeOf(who.threadId, who.providerInstanceId);
 });
 
+/** The connection generation the caller's session was set up under; none refuses the call. */
+const generationFor = Effect.fn("PatchyAppsTools.generationFor")(function* (who: {
+  readonly threadId: ThreadId;
+}) {
+  const routes = yield* DoorRoutes;
+  const generation = yield* routes.generationOf(who.threadId);
+  return generation === undefined ? yield* refusal(PatchyAccount.ACCOUNT_CHANGED) : generation;
+});
+
 const levelOf = (decision: DoorDecision) =>
   decision.kind === "allowed" ? decision.level : undefined;
 
@@ -275,11 +291,13 @@ const noApp = (app: string, route: PatchyRoute, apps: ReadonlyArray<PatchyApps.A
 const listingFor = Effect.fn("PatchyAppsTools.listingFor")(function* (
   app: string,
   level: "read" | "all",
+  generation: number,
 ) {
   const service = yield* PatchyApps.PatchyApps;
   return yield* service.tools(
     app,
     level === "read" ? READ_ONLY_LISTING_MAX_AGE_MS : PatchyApps.LISTING_MAX_AGE_MS,
+    generation,
   );
 });
 
@@ -290,6 +308,7 @@ export const handleSearch = Effect.fn("PatchyAppsTools.handleSearch")(function* 
 }) {
   const who = yield* caller;
   const service = yield* PatchyApps.PatchyApps;
+  const generation = yield* generationFor(who);
   const before = yield* routeNowFor(who);
   const apps = service.apps.flatMap((app) => {
     const level = levelOf(doorDecisionFor(before, app.app));
@@ -298,7 +317,7 @@ export const handleSearch = Effect.fn("PatchyAppsTools.handleSearch")(function* 
       : [{ app, level }];
   });
   const listings = yield* Effect.forEach(apps, ({ app, level }) =>
-    Effect.map(listingFor(app.app, level), (listing) => ({ app, listing })),
+    Effect.map(listingFor(app.app, level, generation), (listing) => ({ app, listing })),
   ).pipe(Effect.mapError((error) => refusal(error.message)));
   // Decided again after the wait: what changed meanwhile only ever narrows what is listed.
   const after = yield* routeNowFor(who);
@@ -346,6 +365,7 @@ const authorize = Effect.fn("PatchyAppsTools.authorize")(function* (
   who: { readonly threadId: ThreadId; readonly providerInstanceId: ProviderInstanceId },
   app: string,
   name: string,
+  generation: number,
 ) {
   const service = yield* PatchyApps.PatchyApps;
   for (const attempt of [1, 2]) {
@@ -353,7 +373,7 @@ const authorize = Effect.fn("PatchyAppsTools.authorize")(function* (
     const level = levelOf(doorDecisionFor(before, app));
     if (level === undefined)
       return { refused: noApp(app, before, service.apps) } satisfies Authorized;
-    const listing = yield* listingFor(app, attempt === 1 ? level : "read");
+    const listing = yield* listingFor(app, attempt === 1 ? level : "read", generation);
     const after = yield* routeNowFor(who);
     const tool = listing.tools.find((entry) => entry.name === name);
     if (tool === undefined) {
@@ -389,8 +409,9 @@ export const handleDescribe = Effect.fn("PatchyAppsTools.handleDescribe")(functi
   readonly tools: ReadonlyArray<{ readonly app: string; readonly tool: string }>;
 }) {
   const who = yield* caller;
+  const generation = yield* generationFor(who);
   const looked = yield* Effect.forEach(input.tools, (ref) =>
-    Effect.map(authorize(who, ref.app, ref.tool), (found) => ({ ref, found })),
+    Effect.map(authorize(who, ref.app, ref.tool, generation), (found) => ({ ref, found })),
   ).pipe(Effect.mapError((error) => refusal(error.message)));
   return {
     tools: looked.flatMap(({ ref, found }) =>
@@ -426,12 +447,13 @@ export const handleCall = Effect.fn("PatchyAppsTools.handleCall")(function* (inp
 }) {
   const who = yield* caller;
   const service = yield* PatchyApps.PatchyApps;
-  const found = yield* authorize(who, input.app, input.tool).pipe(
+  const generation = yield* generationFor(who);
+  const found = yield* authorize(who, input.app, input.tool, generation).pipe(
     Effect.mapError((error) => refusal(error.message)),
   );
   if ("refused" in found) return yield* refusal(found.refused);
   const result = yield* service
-    .call(input.app, found.tool, input.input)
+    .call(input.app, found.tool, input.input, generation)
     .pipe(Effect.mapError((error) => refusal(error.message)));
   const text = [
     ...result.texts,

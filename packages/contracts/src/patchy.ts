@@ -92,7 +92,10 @@ export const PatchyStatus = Schema.Struct({
   company: Schema.NullOr(Schema.String),
   instanceUrl: Schema.NullOr(Schema.String),
   homeUrl: Schema.NullOr(Schema.String),
-  /** Where a browser profile signs in: a dev sign-in link for a test file, the portal's Home otherwise. */
+  /**
+   * Where a browser profile signs in: a test file's dev sign-in link, else the address Patchy's door
+   * advertises (`x-patchy-sign-in-url`), else Home, which shows that door.
+   */
   signInUrl: Schema.NullOr(Schema.String),
   /** Where patches' repos live on this machine, one folder each. */
   projectsFolder: Schema.NullOr(Schema.String),
@@ -110,6 +113,8 @@ export const PatchySignInStarted = Schema.Struct({
   authorizeUrl: Schema.String,
   /** Where Patchy sends the answer: the view closes once it navigates here. */
   callbackUrl: Schema.String,
+  /** This attempt's id: closing its view cancels this attempt only, never a newer one. */
+  attempt: Schema.Number,
 });
 export type PatchySignInStarted = typeof PatchySignInStarted.Type;
 
@@ -138,6 +143,8 @@ export const PatchyPatchList = Schema.Struct({
   patches: Schema.Array(PatchyPatch),
   /** Why the list could not be read; the last good list is kept beside it when there is one. */
   error: Schema.NullOr(Schema.String),
+  /** The connection generation it was read as: shown only while the status has the same one. */
+  generation: Schema.Number,
 });
 export type PatchyPatchList = typeof PatchyPatchList.Type;
 
@@ -160,7 +167,7 @@ export const WsPatchySignInRpc = Rpc.make(PATCHY_WS_METHODS.patchySignIn, {
 });
 
 export const WsPatchyCancelSignInRpc = Rpc.make(PATCHY_WS_METHODS.patchyCancelSignIn, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ attempt: Schema.Number }),
   success: Schema.Struct({}),
   error: EnvironmentAuthorizationError,
 });

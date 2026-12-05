@@ -6,8 +6,15 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { HttpClient, HttpClientResponse, HttpRouter } from "effect/http";
-import { describe, expect, it } from "vite-plus/test";
+import * as TestClock from "effect/testing/TestClock";
+import {
+  Headers,
+  HttpClient,
+  HttpClientRequest,
+  HttpClientResponse,
+  HttpRouter,
+} from "effect/http";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerHttp from "../http.ts";
@@ -15,6 +22,17 @@ import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { forwardThrough } from "./PatchyAccount.ts";
 import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
 import { type ForwardDeps, MAX_BODY_BYTES, REFUSALS, routeFor } from "./PatchyForward.ts";
+import {
+  boundGeneration,
+  clearResolvedThreads,
+  decideRoute,
+  setConnectionGeneration,
+} from "./PatchyReach.ts";
+
+afterEach(() => {
+  clearResolvedThreads();
+  setConnectionGeneration(0);
+});
 
 const AUTHORITY = "127.0.0.1:43123";
 const LOCAL = `http://${AUTHORITY}/patchy/mcp`;
@@ -36,13 +54,14 @@ const scope: McpInvocationContext.McpThreadInvocationScope = {
 
 const answering =
   (body: unknown): ForwardDeps["account"]["forward"] =>
-  (request) =>
+  () =>
     Effect.succeed({
       kind: "answer",
-      response: HttpClientResponse.fromWeb(
-        request,
-        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }),
-      ),
+      answer: {
+        status: 200,
+        headers: Headers.fromInput({ "content-type": "application/json" }),
+        text: JSON.stringify(body),
+      },
     });
 
 const deps = (account: Partial<ForwardDeps["account"]> = {}): ForwardDeps => ({
@@ -54,8 +73,37 @@ const deps = (account: Partial<ForwardDeps["account"]> = {}): ForwardDeps => ({
     ...account,
   },
   routeOf: () => Effect.succeed("native"),
+  generationOf: () => Effect.succeed(1),
   authorityOf: () => Effect.succeed(AUTHORITY),
 });
+
+const pair = (who: string): StoredPair => ({
+  instanceUrl: "http://brightline.localhost:4100",
+  clientId: "https://desktop.example/client.json",
+  issuer: "http://brightline.localhost:4100",
+  tokenEndpoint: "http://127.0.0.1:4100/oauth/token",
+  resource: "http://brightline.localhost:4100/mcp",
+  accessToken: `access-${who}`,
+  refreshToken: `refresh-${who}`,
+  expiresAt: Number.MAX_SAFE_INTEGER,
+  person: who,
+  company: "Brightline",
+});
+
+/** The real owner over a store in memory, holding `first`, mirroring each change as the app does. */
+const ownerHolding = (first: StoredPair) => {
+  let saved: StoredPair | undefined = first;
+  return makeCredentials({
+    endpoint: { refresh: () => Effect.die("no refresh here") },
+    store: {
+      load: Effect.sync(() => Option.fromNullishOr(saved)),
+      save: (next) => Effect.sync(() => ((saved = next), true)),
+      forget: Effect.sync(() => ((saved = undefined), true)),
+    },
+    accepts: () => true,
+    changed: (held) => setConnectionGeneration(held.generation),
+  });
+};
 
 /** The endpoint mounted as the server mounts it, beside the browser API's CORS. */
 const mount = (forwardDeps: ForwardDeps) =>
@@ -134,31 +182,13 @@ describe("the local patchy endpoint", () => {
 
   it("keeps Patchy's Retry-After, and never passes on an answer it couldn't read whole", async () => {
     const limited = deps({
-      forward: (request) =>
+      forward: () =>
         Effect.succeed({
           kind: "answer",
-          response: HttpClientResponse.fromWeb(
-            request,
-            new Response("{}", { status: 429, headers: { "retry-after": "7" } }),
-          ),
+          answer: { status: 429, headers: Headers.fromInput({ "retry-after": "7" }), text: "{}" },
         }),
     });
-    const broken = deps({
-      forward: (request) =>
-        Effect.succeed({
-          kind: "answer",
-          response: HttpClientResponse.fromWeb(
-            request,
-            new Response(
-              new ReadableStream({
-                start(controller) {
-                  controller.error(new Error("connection reset"));
-                },
-              }),
-            ),
-          ),
-        }),
-    });
+    const broken = deps({ forward: () => Effect.succeed({ kind: "unreadable" }) });
     for (const [forwardDeps, check] of [
       [limited, (response: Response) => expect(response.headers.get("retry-after")).toBe("7")],
       [
@@ -180,29 +210,7 @@ describe("the local patchy endpoint", () => {
     "never retries a call refused under one sign-in as the person signed in since",
     () =>
       Effect.gen(function* () {
-        const pair = (who: string): StoredPair => ({
-          instanceUrl: "http://brightline.localhost:4100",
-          clientId: "https://desktop.example/client.json",
-          issuer: "http://brightline.localhost:4100",
-          tokenEndpoint: "http://127.0.0.1:4100/oauth/token",
-          resource: "http://brightline.localhost:4100/mcp",
-          accessToken: `access-${who}`,
-          refreshToken: `refresh-${who}`,
-          expiresAt: Number.MAX_SAFE_INTEGER,
-          person: who,
-          company: "Brightline",
-          pairId: `pair-${who}`,
-        });
-        let saved: StoredPair | undefined = pair("jordan");
-        const credentials = yield* makeCredentials({
-          endpoint: { refresh: () => Effect.die("a refresh across sign-ins must not happen") },
-          store: {
-            load: Effect.sync(() => Option.fromNullishOr(saved)),
-            save: (next) => Effect.sync(() => void (saved = next)),
-            forget: () => Effect.sync(() => ((saved = undefined), true)),
-          },
-          accepts: () => true,
-        });
+        const credentials = yield* ownerHolding(pair("jordan"));
         const entered = yield* Deferred.make<void>();
         const release = yield* Deferred.make<void>();
         const sentWith: Array<string> = [];
@@ -248,5 +256,92 @@ describe("the local patchy endpoint", () => {
         expect(JSON.stringify(body)).toContain(REFUSALS.accountChanged);
         expect(sentWith).toEqual(["Bearer access-jordan"]);
       }),
+  );
+
+  effectIt.effect(
+    "a session set up as one person is refused once another signs in, until a quiet reload",
+    () =>
+      Effect.gen(function* () {
+        const credentials = yield* ownerHolding(pair("jordan"));
+        // The session is set up while Jordan is signed in: its calls are bound to his sign-in.
+        decideRoute({ id: threadId }, "native", true, true);
+        const sentWith: Array<string> = [];
+        const patchy = HttpClient.make((request) =>
+          Effect.sync(() => {
+            sentWith.push(request.headers.authorization ?? "");
+            return HttpClientResponse.fromWeb(
+              request,
+              new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [] } })),
+            );
+          }),
+        );
+        const forward = forwardThrough({
+          credentials,
+          http: patchy,
+          offline: Effect.void,
+          answered: Effect.void,
+        });
+        const { handler, dispose } = mount({
+          ...deps({ forward }),
+          generationOf: (id) => Effect.sync(() => boundGeneration(id)),
+        });
+        // Jordan signs out and Priya signs in while that session waits, on an approval say.
+        yield* credentials.signOut;
+        yield* credentials.connect(pair("priya"));
+        const refused = yield* Effect.promise(() => handler(call()));
+        expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain(
+          REFUSALS.accountChanged,
+        );
+        expect(sentWith).toEqual([]);
+        // The next quiet turn sets the session up again, now as Priya.
+        decideRoute({ id: threadId }, "native", true, true);
+        expect((yield* Effect.promise(() => handler(call()))).status).toBe(200);
+        yield* Effect.promise(() => dispose());
+        expect(sentWith).toEqual(["Bearer access-priya"]);
+      }),
+  );
+});
+
+describe("forwarding to Patchy", () => {
+  const forwardOver = (http: HttpClient.HttpClient) =>
+    Effect.map(ownerHolding(pair("jordan")), (credentials) =>
+      forwardThrough({ credentials, http, offline: Effect.void, answered: Effect.void }),
+    );
+  const request = HttpClientRequest.post("http://brightline.localhost:4100/mcp");
+
+  effectIt.effect("gives up on an answer whose body stalls, at the deadline", () =>
+    Effect.gen(function* () {
+      const stalled = HttpClient.make((sent) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(sent, new Response(new ReadableStream({ pull: () => {} }))),
+        ),
+      );
+      const forward = yield* forwardOver(stalled);
+      const pending = yield* Effect.forkChild(forward(request, 1));
+      yield* TestClock.adjust("3 minutes");
+      expect(yield* Fiber.join(pending)).toEqual({ kind: "offline" });
+    }),
+  );
+
+  effectIt.effect("never passes on part of an answer that broke or ran past the cap", () =>
+    Effect.gen(function* () {
+      const broken = HttpClient.make((sent) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            sent,
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.enqueue(new Uint8Array([0x7b]));
+                  controller.error(new Error("connection reset"));
+                },
+              }),
+            ),
+          ),
+        ),
+      );
+      const forward = yield* forwardOver(broken);
+      expect(yield* forward(request, 1)).toEqual({ kind: "unreadable" });
+    }),
   );
 });

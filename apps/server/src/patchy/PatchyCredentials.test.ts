@@ -6,15 +6,19 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { SecretStorePersistError, SecretStoreRemoveError } from "../auth/ServerSecretStore.ts";
 import {
   makeCredentials,
   RefreshRefused,
+  type PairStore,
   secretPairStore,
   type StoredPair,
   type TokenEndpoint,
+  tokenRequest,
   type TokenSet,
 } from "./PatchyCredentials.ts";
 
@@ -71,13 +75,12 @@ const memoryStore = (initial: StoredPair | undefined, crashes = 0) => {
             return Effect.die("the app stopped");
           }
           slot.saved = pair;
-          return Effect.void;
+          return Effect.succeed(true);
         }),
-      forget: () =>
-        Effect.sync(() => {
-          slot.saved = undefined;
-          return true;
-        }),
+      forget: Effect.sync(() => {
+        slot.saved = undefined;
+        return true;
+      }),
     },
   };
 };
@@ -132,7 +135,6 @@ const pair0 = (expiresAt: number): StoredPair => ({
   expiresAt,
   person: "Jordan Lee",
   company: "Brightline",
-  pairId: "pair-0",
 });
 
 const owner = (patchy: ReturnType<typeof fakePatchy>, store: ReturnType<typeof memoryStore>) =>
@@ -272,7 +274,6 @@ describe("the one owner of the pair", () => {
         accessToken: "access-priya",
         refreshToken: "refresh-priya",
         person: "Priya Shah",
-        pairId: "pair-priya",
       });
       const exit = yield* credentials.refreshAfter(asJordan).pipe(Effect.exit);
       assert.deepStrictEqual(
@@ -317,81 +318,90 @@ describe("the one owner of the pair", () => {
 });
 
 describe("forgetting the pair", () => {
-  it.effect("a sign-out whose file can't be deleted still never loads again", () =>
+  const ownerOver = (store: PairStore) =>
+    makeCredentials({ endpoint: fakePatchy().endpoint, store, accepts: () => true });
+  const heldBy = (store: PairStore) =>
+    Effect.map(
+      Effect.flatMap(ownerOver(store), (credentials) => credentials.held),
+      (held) => (held.kind === "pair" ? (held.pair.person ?? "pair") : held.kind),
+    );
+  const jordan = pair0(HOUR);
+  const priya: StoredPair = { ...pair0(HOUR), accessToken: "access-priya", person: "Priya Shah" };
+
+  it.effect("a run of disk failures across two sign-ins never brings the older one back", () =>
     Effect.gen(function* () {
-      const secrets = memorySecrets({ remove: 1 });
+      const secrets = memorySecrets();
       const store = yield* secrets.store;
-      yield* store.save(pair0(HOUR));
-      const before = yield* makeCredentials({
-        endpoint: fakePatchy().endpoint,
-        store,
-        accepts: () => true,
-      });
-      assert.strictEqual((yield* before.held).kind, "pair");
-      assert.isTrue(yield* before.signOut);
-      // The file is still there; its tombstone refuses it.
-      assert.isTrue(secrets.files.has("patchy-connection"));
-      const after = yield* makeCredentials({
-        endpoint: fakePatchy().endpoint,
-        store,
-        accepts: () => true,
-      });
-      assert.strictEqual((yield* after.held).kind, "none");
+      const credentials = yield* ownerOver(store);
+      yield* credentials.connect(jordan);
+      // "Signed out" can't be written: no record is as good.
+      secrets.left.set = 1;
+      assert.isTrue(yield* credentials.signOut);
+      assert.strictEqual(yield* heldBy(store), "none");
+      // Priya's pair can't be saved: she is held in memory only.
+      secrets.left.set = 1;
+      yield* credentials.connect(priya);
+      // Her sign-out can neither write nor delete: it says so.
+      secrets.left.set = 1;
+      secrets.left.remove = 1;
+      assert.isFalse(yield* credentials.signOut);
+      // A restart loads neither of them.
+      assert.strictEqual(yield* heldBy(store), "none");
+      assert.isTrue(yield* credentials.cleanup);
+      assert.strictEqual(yield* heldBy(store), "none");
     }),
   );
 
   it.effect(
-    "a sign-out that could neither bury nor delete the pair says so, and its retry finishes it",
+    "a sign-out that could neither write nor delete says so, and its retry finishes it",
     () =>
       Effect.gen(function* () {
         const secrets = memorySecrets();
         const store = yield* secrets.store;
-        yield* store.save(pair0(HOUR));
-        const credentials = yield* makeCredentials({
-          endpoint: fakePatchy().endpoint,
-          store,
-          accepts: () => true,
-        });
+        const credentials = yield* ownerOver(store);
+        yield* credentials.connect(jordan);
         secrets.left.set = 1;
-        secrets.left.remove = 2;
+        secrets.left.remove = 1;
         assert.isFalse(yield* credentials.signOut);
-        // Calls stop at once whatever the disk did.
+        // Calls stop at once whatever the disk did; a restart now would load the pair, as it said.
         assert.strictEqual((yield* credentials.held).kind, "none");
-        const meanwhile = yield* makeCredentials({
-          endpoint: fakePatchy().endpoint,
-          store,
-          accepts: () => true,
-        });
-        assert.strictEqual((yield* meanwhile.held).kind, "pair");
+        assert.strictEqual(yield* heldBy(store), "Jordan Lee");
         assert.isTrue(yield* credentials.cleanup);
-        const after = yield* makeCredentials({
-          endpoint: fakePatchy().endpoint,
-          store,
-          accepts: () => true,
-        });
-        assert.strictEqual((yield* after.held).kind, "none");
+        assert.strictEqual(yield* heldBy(store), "none");
+        // The one record is "signed out", not a second file beside the pair.
+        assert.deepStrictEqual([...secrets.files.keys()], ["patchy-connection"]);
       }),
   );
 
-  it.effect("a new sign-in after a buried one loads", () =>
+  it.effect("a sign-in after a sign-out replaces the record and loads", () =>
     Effect.gen(function* () {
-      const secrets = memorySecrets({ remove: 1 });
+      const secrets = memorySecrets();
       const store = yield* secrets.store;
-      yield* store.save(pair0(HOUR));
-      const credentials = yield* makeCredentials({
-        endpoint: fakePatchy().endpoint,
-        store,
-        accepts: () => true,
-      });
+      const credentials = yield* ownerOver(store);
+      yield* credentials.connect(jordan);
       yield* credentials.signOut;
-      yield* credentials.connect({ ...pair0(HOUR), pairId: "pair-1", accessToken: "access-new" });
-      const after = yield* makeCredentials({
-        endpoint: fakePatchy().endpoint,
-        store,
-        accepts: () => true,
-      });
-      const held = yield* after.held;
-      assert.strictEqual(held.kind === "pair" ? held.pair.accessToken : held.kind, "access-new");
+      yield* credentials.connect(priya);
+      assert.strictEqual(yield* heldBy(store), "Priya Shah");
+    }),
+  );
+});
+
+describe("the token endpoint", () => {
+  it.effect("an answer whose body stalls counts as unreachable at the deadline", () =>
+    Effect.gen(function* () {
+      const stalled = HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(request, new Response(new ReadableStream({ pull: () => {} }))),
+        ),
+      );
+      const pending = yield* Effect.forkChild(
+        tokenRequest("http://127.0.0.1:4100/oauth/token", { grant_type: "refresh_token" }).pipe(
+          Effect.provideService(HttpClient.HttpClient, stalled),
+          Effect.flip,
+        ),
+      );
+      yield* TestClock.adjust("20 seconds");
+      assert.strictEqual((yield* Fiber.join(pending))._tag, "PatchyUnreachable");
     }),
   );
 });

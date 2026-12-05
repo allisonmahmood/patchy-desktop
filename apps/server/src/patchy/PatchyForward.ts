@@ -1,14 +1,12 @@
-// Patchy prototype: the local `patchy` endpoint a native session's server points at, opened with its
-// own credential (withLocalPatchy) and sent on to Patchy with the current token, Patchy's wire intact.
-// Guarded as the base's `/mcp` is (no browser Origin, the app's own authority, bounded bodies), and
-// never answering with Patchy's 401 or OAuth challenge. Hook: server.ts adds this route.
+// Patchy prototype: the local `patchy` endpoint a native session's server opens with its own
+// credential, sent on to Patchy only as the sign-in that session was set up under, Patchy's wire
+// intact. Guarded as the base's `/mcp` is (no browser Origin, the app's own authority, bounded
+// bodies); never Patchy's 401 or OAuth challenge. Hook: server.ts adds this route.
 import * as McpProviderSessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
 import { LOCAL_PATCHY_PATH } from "@patchy-desktop/provider-core/server/patchy";
 import type { ThreadId } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
-import * as Stream from "effect/Stream";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -18,11 +16,10 @@ import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
 import { DoorRoutes } from "./PatchyAppsTools.ts";
+import { boundGeneration } from "./PatchyReach.ts";
 
 /** Patchy's own cap on a request body is 1 MiB plus 64 KiB; nothing larger is read. */
 export const MAX_BODY_BYTES = 1_114_112;
-/** Patchy's answers are capped near 100,000 characters of result; anything past this isn't read. */
-export const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 const MODERN = "2026-07-28";
 const VERSION_KEY = "io.modelcontextprotocol/protocolVersion";
 /** The request headers Patchy's door reads; nothing else of the agent's goes on. */
@@ -44,29 +41,10 @@ export const REFUSALS = {
   offline:
     "Patchy can't be reached right now. Try again in a moment; if it keeps happening, tell the person.",
   routeOff: "Patchy isn't available in this conversation.",
-  accountChanged:
-    "The Patchy account in this app changed while this was running, so it wasn't sent again. Try again if it still makes sense.",
+  accountChanged: PatchyAccount.ACCOUNT_CHANGED,
   unreadable:
     "Patchy's answer couldn't be read in full, so nothing is shown. Try again, or ask for less.",
 } as const;
-
-class BodyTooLarge extends Schema.TaggedError<BodyTooLarge>()("BodyTooLarge", {}) {}
-
-/** A body read up to `max` bytes, counted as bytes as they arrive; past it, BodyTooLarge. */
-export const readBounded = <E, R>(stream: Stream.Stream<Uint8Array, E, R>, max: number) =>
-  Effect.suspend(() => {
-    const chunks: Array<Uint8Array> = [];
-    let bytes = 0;
-    return stream.pipe(
-      Stream.runForEach((chunk) => {
-        bytes += chunk.byteLength;
-        if (bytes > max) return Effect.fail(new BodyTooLarge());
-        chunks.push(chunk);
-        return Effect.void;
-      }),
-      Effect.map(() => new TextDecoder().decode(Buffer.concat(chunks))),
-    );
-  });
 
 /** The JSON-RPC request in a body, as far as answering it needs: its id, method and revision. */
 export function readMessage(body: string): {
@@ -146,6 +124,8 @@ export interface ForwardDeps {
     "doorUrl" | "forward" | "noteToolResult"
   >;
   readonly routeOf: DoorRoutes["Service"]["routeOf"];
+  /** The connection generation a thread's session was set up under, which its calls go as. */
+  readonly generationOf: (threadId: ThreadId) => Effect.Effect<number | undefined>;
   /** The `host:port` the app gave a thread's session for its own server, if it has one. */
   readonly authorityOf: (threadId: ThreadId) => Effect.Effect<string | undefined>;
 }
@@ -167,7 +147,7 @@ const handle = Effect.fn("PatchyForward.handle")(function* (deps: ForwardDeps) {
   }
   const read =
     request.method === "POST"
-      ? yield* readBounded(request.stream, MAX_BODY_BYTES).pipe(Effect.result)
+      ? yield* PatchyAccount.readBounded(request.stream, MAX_BODY_BYTES).pipe(Effect.result)
       : undefined;
   if (read?._tag === "Failure") {
     return HttpServerResponse.empty({ status: read.failure._tag === "BodyTooLarge" ? 413 : 400 });
@@ -195,17 +175,16 @@ const handle = Effect.fn("PatchyForward.handle")(function* (deps: ForwardDeps) {
       ? HttpClientRequest.bodyText(body, headers["content-type"] ?? "application/json")
       : (outgoing) => outgoing,
   );
-  const forwarded = yield* deps.account.forward(outgoing);
+  // Only as the sign-in this session was set up under; the answer comes back read whole, bounded.
+  const generation = yield* deps.generationOf(invocation.thread.threadId);
+  const forwarded = yield* deps.account.forward(outgoing, generation);
   if (forwarded.kind !== "answer") return refusalResponse(message, REFUSALS[forwarded.kind]);
-  const answer = forwarded.response;
-  // Read bounded, as bytes; an answer that couldn't be read whole is never passed on as empty.
-  const text = yield* readBounded(answer.stream, MAX_ANSWER_BYTES).pipe(Effect.result);
-  if (text._tag === "Failure") return refusalResponse(message, REFUSALS.unreadable);
+  const answer = forwarded.answer;
   if (message.method === "tools/call" && answer.status === 200) {
-    yield* deps.account.noteToolResult(resultOf(text.success));
+    yield* deps.account.noteToolResult(resultOf(answer.text));
   }
   const retryAfter = answer.headers["retry-after"];
-  return HttpServerResponse.text(text.success, {
+  return HttpServerResponse.text(answer.text, {
     status: answer.status,
     contentType: answer.headers["content-type"] ?? "application/json",
     headers: {
@@ -236,6 +215,7 @@ export const routeLayer = Layer.unwrap(
       resolve: registry.resolve,
       account,
       routeOf: routes.routeOf,
+      generationOf: (threadId) => Effect.sync(() => boundGeneration(threadId)),
       authorityOf: (threadId) =>
         Effect.map(sessions.read(threadId), (config) =>
           config === undefined ? undefined : URL.parse(config.endpoint)?.host,

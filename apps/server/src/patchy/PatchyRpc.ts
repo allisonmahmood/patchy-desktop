@@ -141,7 +141,7 @@ export const patchyRpcHandlers = {
   [M.patchyListPatches]: (input: PatchyListPatchesInput) =>
     withAccount(
       (account) => account.listPatches(input.refresh === true),
-      Effect.succeed({ patches: [], error: null }),
+      Effect.succeed({ patches: [], error: null, generation: 0 }),
     ),
   [M.patchySignIn]: (_input: {}) =>
     withAccount(
@@ -151,8 +151,11 @@ export const patchyRpcHandlers = {
         ),
       Effect.fail(new PatchySignInError({ message: "Sign-in to Patchy isn't available here." })),
     ),
-  [M.patchyCancelSignIn]: (_input: {}) =>
-    withAccount((account) => Effect.as(account.cancelSignIn, {}), Effect.succeed({})),
+  [M.patchyCancelSignIn]: (input: { readonly attempt: number }) =>
+    withAccount(
+      (account) => Effect.as(account.cancelSignIn(input.attempt), {}),
+      Effect.succeed({}),
+    ),
   [M.patchySignOut]: (_input: {}) =>
     withAccount(
       (account) => Effect.map(account.signOut, (cleaned) => ({ cleaned })),

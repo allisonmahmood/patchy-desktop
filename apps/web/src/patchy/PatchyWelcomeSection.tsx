@@ -46,6 +46,9 @@ export async function runPatchyAction(action: PatchyAction, where: "inline" | "p
       if (home !== null) logOutWindow(home);
       return null;
     }
+    case "retryWindowCheck":
+      recheckPatchyWindow();
+      return null;
     case "retry":
       // Asks Patchy again (the tool list), not just this app's own status.
       await retryPatchy();
@@ -65,8 +68,8 @@ export function PatchyWelcomeSection() {
   const connected = status?.connected === true;
   const done =
     inline !== null &&
-    ((inline.attempt && attemptOver && (!connected || windowState === "signedIn")) ||
-      (!inline.attempt && windowState === "signedIn"));
+    ((inline.attempt !== null && attemptOver && (!connected || windowState === "signedIn")) ||
+      (inline.attempt === null && windowState === "signedIn"));
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- folds the view once the server and the window agree
   useEffect(() => {
@@ -114,7 +117,7 @@ export function PatchyWelcomeSection() {
                 webviewRef.current = webview;
               }}
               onNavigate={
-                inline.attempt
+                inline.attempt !== null
                   ? undefined
                   : (url) => {
                       // Past Patchy's sign-in pages: check who the window is signed in as now.

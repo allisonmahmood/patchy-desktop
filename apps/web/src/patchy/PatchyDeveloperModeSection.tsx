@@ -7,7 +7,7 @@ import { updateClientSettings } from "~/hooks/useSettings";
 
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { usePatchyWindow } from "./patchySignIn";
-import { actionLabel, type PatchyAction, patchyLine } from "./patchySignIn.logic";
+import { actionLabel, type PatchyAction, patchyLine, windowHasSession } from "./patchySignIn.logic";
 import { useDeveloperMode, usePatchyStatus } from "./patchyState";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
@@ -18,13 +18,12 @@ function PatchyAccountRow() {
   const patchyWindow = usePatchyWindow(status?.person ?? null);
   if (status === null) return null;
   const line = patchyLine(status, patchyWindow);
-  // Sign out whenever there is something to sign out of: the connection, or the window alone.
+  // Sign out whenever there is something to sign out of: the connection, or any session the window
+  // holds (signed in, a step left, deactivated, or one a check couldn't read).
   const action: PatchyAction | null =
     line.action === "retrySignOut" || line.action === "retryWindowLogout"
       ? line.action
-      : status.connected ||
-          patchyWindow.signIn === "signedIn" ||
-          patchyWindow.signIn === "otherAccount"
+      : status.connected || windowHasSession(patchyWindow)
         ? "signOut"
         : line.action;
   const description = line.text;

@@ -33,6 +33,7 @@ export interface PatchyWebview extends HTMLElement {
   getURL: () => string;
   getTitle: () => string;
   executeJavaScript: (code: string) => Promise<unknown>;
+  loadURL: (url: string) => Promise<void>;
 }
 
 export function openInSystemBrowser(url: string) {
@@ -70,7 +71,7 @@ export function PatchyFullPage(props: { readonly url: string }) {
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the window's own check is outside React
   useEffect(() => {
     // The window's own sign-in is done once its check says signed in: on to All patches.
-    if (signIn === null || signIn.attempt || !windowSignedIn) return;
+    if (signIn === null || signIn.attempt !== null || !windowSignedIn) return;
     void closePatchySignIn();
     if (homeUrl !== null) openPage(homeUrl);
   }, [signIn, windowSignedIn, homeUrl, openPage]);
@@ -121,7 +122,7 @@ export function PatchyFullPage(props: { readonly url: string }) {
               if (
                 signIn === null
                   ? path.startsWith("/login") && !openedAtSignIn
-                  : !signIn.attempt && !onSignInPage
+                  : signIn.attempt === null && !onSignInPage
               ) {
                 recheckPatchyWindow();
               }

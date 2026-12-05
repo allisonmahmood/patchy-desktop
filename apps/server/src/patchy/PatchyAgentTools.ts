@@ -28,6 +28,7 @@ import {
   decideRoute,
   type PatchyRoute,
   reachLevel,
+  routeFrom,
   shellFollowsReach,
 } from "./PatchyReach.ts";
 
@@ -103,34 +104,37 @@ export type RoutedThread = ThreadInFamily & {
 };
 
 /**
- * A thread's session tools: the shared resolution, with Patchy MCP only where PatchyReach.ts routes it
- * natively, and no more than an assistant's record allows. A route through the door moves the
- * fingerprint, so a live process restarts when it changes. `connection` defaults to the app's own.
+ * A thread's session tools as its session is set up: Patchy MCP only where PatchyReach.ts routes it
+ * natively, no more than an assistant's record allows; records the route and the generation its
+ * Patchy calls are bound to. A route through the door moves the fingerprint, so a live process
+ * restarts when it changes. `connection` defaults to the app's own.
  */
 export function resolveAgentTools(
   settings: ServerSettings,
   thread: RoutedThread,
   connection: PatchyConnection | undefined = readPatchyConnection(),
 ): McpProviderSessionTools {
-  return routed(settings, thread, connection).tools;
+  return routed(settings, thread, connection, true).tools;
 }
 
 /**
  * A thread's route from the same inputs its sessions resolve from, for a seam that reads them live:
- * a door call just before it is sent, a terminal as it opens.
+ * a door call just before it is sent, a terminal as it opens. Read-only: a live check never moves
+ * what a session was set up with.
  */
 export function routeNow(
   settings: ServerSettings,
   thread: RoutedThread,
   connection: PatchyConnection | undefined = readPatchyConnection(),
 ): PatchyRoute {
-  return routed(settings, thread, connection).route;
+  return routed(settings, thread, connection, false).route;
 }
 
 function routed(
   settings: ServerSettings,
   thread: RoutedThread,
   connection: PatchyConnection | undefined,
+  setup: boolean,
 ): { readonly route: PatchyRoute; readonly tools: McpProviderSessionTools } {
   const agent = connection === undefined ? "none" : agentReach(settings, thread.providerInstanceId);
   // Ours stands in for any stored `patchy` wherever it could reach the agent; the route switches it.
@@ -143,8 +147,10 @@ function routed(
   const tools = Shared.resolveAgentTools(effective, thread.projectId, overrides);
   const switchOn = tools.servers.some((server) => server.name === PATCHY_MCP_SERVER_NAME);
   const shell = shellFollowsReach(settings, thread.providerInstanceId);
-  const route = decideRoute(thread, agent, shell, switchOn);
-  checkInStep(thread.id, thread.toolOverrides, route);
+  const route = setup
+    ? decideRoute(thread, agent, shell, switchOn)
+    : routeFrom(thread, agent, switchOn);
+  if (setup) checkInStep(thread.id, thread.toolOverrides, route);
   if (agent === "none" || route === "native") return { route, tools };
   const without = switchOn
     ? Shared.resolveAgentTools(effective, thread.projectId, withPatchySwitch(overrides, false))

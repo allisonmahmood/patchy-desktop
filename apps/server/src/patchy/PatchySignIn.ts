@@ -42,14 +42,15 @@ export const CALLBACK_PATH = "/callback";
 /** How long the listener waits for an answer: as long as Patchy's consent page lasts. */
 export const ANSWER_WAIT_MS = 10 * 60_000;
 
-/** The instance's origin: PATCHY_DESKTOP_INSTANCE when it is an http(s) URL, else undefined. */
+/**
+ * The instance's origin: PATCHY_DESKTOP_INSTANCE when it is an https URL, or plain http only on a
+ * loopback dev origin (a credential never crosses a network in the clear); else undefined.
+ */
 export function configuredInstance(): string | undefined {
   const configured = process.env.PATCHY_DESKTOP_INSTANCE;
   if (configured === undefined) return DEFAULT_INSTANCE;
   const url = URL.parse(configured.trim());
-  return url !== null && (url.protocol === "https:" || url.protocol === "http:")
-    ? url.origin
-    : undefined;
+  return url !== null && (url.protocol === "https:" || isDevInstance(url)) ? url.origin : undefined;
 }
 
 /** The app's client id: PATCHY_DESKTOP_CLIENT_ID, else the production one (not set yet). */
@@ -60,7 +61,13 @@ export function configuredClientId(): string | undefined {
 
 /** Why a sign-in can't start or didn't finish. */
 export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFailed", {
-  reason: Schema.Literals(["unavailable", "unreachable", "listener", "cancelled"]),
+  reason: Schema.Literals([
+    "unavailable",
+    "unreachable",
+    "listener",
+    "cancelled",
+    "signOutIncomplete",
+  ]),
 }) {
   override get message() {
     return {
@@ -68,6 +75,7 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFail
       unreachable: "Patchy can't be reached right now.",
       listener: "Patchy's sign-in couldn't start on this computer.",
       cancelled: "That sign-in was stopped.",
+      signOutIncomplete: "Sign-out didn't finish on this computer. Try signing out again first.",
     }[this.reason];
   }
 }
@@ -96,12 +104,16 @@ const decodeServerMetadata = Schema.decodeUnknownEffect(ServerMetadata);
 /** How long discovery may take before Patchy counts as unreachable. */
 const DISCOVERY_DEADLINE = Duration.seconds(10);
 
-/** A dev instance (`http` on a loopback name) advertises its token endpoint on 127.0.0.1. */
-const isDevInstance = (instance: URL) =>
+/**
+ * A dev instance: plain `http` on a loopback name or address. Its token endpoint is advertised on
+ * 127.0.0.1.
+ */
+export const isDevInstance = (instance: URL) =>
   instance.protocol === "http:" &&
   (instance.hostname === "localhost" ||
     instance.hostname.endsWith(".localhost") ||
-    instance.hostname === "127.0.0.1");
+    instance.hostname === "127.0.0.1" ||
+    instance.hostname === "[::1]");
 
 /**
  * Whether advertised addresses keep credentials with the instance: the issuer is the instance

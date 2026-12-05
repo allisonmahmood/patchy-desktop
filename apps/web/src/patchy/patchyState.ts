@@ -16,6 +16,8 @@ import {
 import { AsyncResult, Atom } from "effect/reactivity";
 import { create } from "zustand";
 
+import type { WindowCheck } from "./patchySignIn.logic";
+
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -92,11 +94,22 @@ export function refreshPatchyPatches() {
     appAtomRegistry.refresh(patchyPatchesQuery({ environmentId, input: {} }));
 }
 
+/**
+ * The company's patches, only while they were read as the connection the status has now: a list
+ * from before a sign-in, sign-out or ending is never shown, here or on any screen that reads it.
+ */
 export function usePatchyPatches() {
   const environmentId = usePrimaryEnvironmentId();
-  return useEnvironmentQuery(
+  const status = usePatchyStatus();
+  const query = useEnvironmentQuery(
     environmentId === null ? null : patchyPatchesQuery({ environmentId, input: {} }),
   );
+  const current =
+    query.data !== null &&
+    query.data !== undefined &&
+    status?.connected === true &&
+    query.data.generation === status.generation;
+  return { ...query, data: current ? query.data : null };
 }
 
 /** The status already loaded for the primary environment, for code outside React. */
@@ -117,16 +130,19 @@ export interface PatchyWindowAccount {
 
 /**
  * Whether this app's own browser profile is signed in to Patchy, and as whom. PatchySessionHost
- * checks it on Patchy's own Home (the account menu a signed-in page carries) whenever the
- * connection changes, so "checking" is brief; Patchy pages wait for it. Not connected, there is
- * nothing to check, and the browser client has no profile of its own: both read signed out.
+ * checks it on Patchy's own Home whenever the connection changes, so "checking" is brief; Patchy
+ * pages wait for it. With no instance there is nothing to check, and the browser client has no
+ * profile of its own: both read signed out.
  */
 export const usePatchySession = create<{
-  readonly state: "checking" | "signedIn" | "signedOut";
+  readonly state: "checking" | WindowCheck;
   readonly account: PatchyWindowAccount | null;
   /** Whether a check has finished since the app connected; only the first one holds pages back. */
   readonly checked: boolean;
-}>(() => ({ state: "signedOut", account: null, checked: false }));
+  /** The check wanted now, and the last one that settled; a superseded check's answer is dropped. */
+  readonly wanted: string | null;
+  readonly settled: string | null;
+}>(() => ({ state: "signedOut", account: null, checked: false, wanted: null, settled: null }));
 
 /** Asks PatchySessionHost to check the window's sign-in again (after it signed in on its own). */
 export const usePatchyWindowRecheck = create<{ readonly count: number }>(() => ({ count: 0 }));
@@ -136,17 +152,17 @@ export function recheckPatchyWindow() {
 }
 
 /**
- * The window's sign-in as the person sees it: signed in, signed in as someone else, or signed out.
+ * The window's sign-in as the person sees it: the check's answer, or signed in as someone else.
  * Patchy reports no email for the connection, so "someone else" is a different name; the same name
  * isn't proof it is the same person.
  */
 export function windowSignIn(
   session: {
-    readonly state: "checking" | "signedIn" | "signedOut";
+    readonly state: "checking" | WindowCheck;
     readonly account: PatchyWindowAccount | null;
   },
   person: string | null,
-): "checking" | "signedIn" | "otherAccount" | "signedOut" {
+): "checking" | "otherAccount" | WindowCheck {
   if (session.state !== "signedIn") return session.state;
   const name = session.account?.name?.trim() ?? null;
   return person !== null && name !== null && name !== person.trim() ? "otherAccount" : "signedIn";

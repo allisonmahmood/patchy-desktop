@@ -21,7 +21,12 @@ import { useVisibleThreadShells } from "~/state/entities";
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { PatchMark } from "./PatchyMark";
 import { usePatchyWindow } from "./patchySignIn";
-import { actionLabel, type PatchyAction, patchyLine } from "./patchySignIn.logic";
+import {
+  actionLabel,
+  type PatchyAction,
+  patchyLine,
+  signOutUnfinished,
+} from "./patchySignIn.logic";
 import { notePatchyList, usePatchyPatches, usePatchySeen, usePatchyStatus } from "./patchyState";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
@@ -133,15 +138,20 @@ export function PatchySidebarTools() {
           <SidebarMenuItem>
             <SidebarMenuButton
               className="h-9 text-sm"
-              disabled={start === null || status.signingIn}
+              // A sign-out under way or unfinished goes first: a new sign-in never starts over it.
+              disabled={
+                start === null || status.signingIn || signOutUnfinished(status, patchyWindow)
+              }
               onClick={() => (start === null ? undefined : act(start))}
             >
               <LogInIcon />
               <span>{start === "reconnect" ? "Reconnect to Patchy" : "Sign in to Patchy"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          {/* Signed in to Patchy without a connection (consent refused, say): Home still opens. */}
-          {patchyWindow.signIn === "signedIn" && status.homeUrl ? (
+          {/* Signed in to Patchy without a connection (consent refused, say): Home still opens,
+              with any step Patchy has left (terms, joining a company). */}
+          {(patchyWindow.signIn === "signedIn" || patchyWindow.signIn === "pending") &&
+          status.homeUrl ? (
             <SidebarMenuItem>
               <SidebarMenuButton
                 className="h-9 text-sm"
@@ -158,7 +168,9 @@ export function PatchySidebarTools() {
           <StateLine
             text={line.text}
             action={
-              line.action === "retrySignOut" || line.action === "retryWindowLogout"
+              line.action === "retrySignOut" ||
+              line.action === "retryWindowLogout" ||
+              line.action === "retryWindowCheck"
                 ? line.action
                 : null
             }

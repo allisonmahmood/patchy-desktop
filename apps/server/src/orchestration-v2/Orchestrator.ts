@@ -4891,7 +4891,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     const toolOverridesChanged =
       command.type === "thread.tool-overrides.set" &&
-      !threadToolOverridesEqual(command.toolOverrides, thread.toolOverrides);
+      (command.detach === true || // Patchy: the same guarded detach, switches unchanged
+        !threadToolOverridesEqual(command.toolOverrides, thread.toolOverrides));
     const needsProviderState =
       toolOverridesChanged ||
       command.type === "thread.runtime-mode.set" ||

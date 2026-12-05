@@ -12,7 +12,8 @@ export type PatchyAction =
   | "signOut"
   | "retry"
   | "retrySignOut"
-  | "retryWindowLogout";
+  | "retryWindowLogout"
+  | "retryWindowCheck";
 
 export interface PatchyLine {
   readonly text: string;
@@ -21,12 +22,50 @@ export interface PatchyLine {
   readonly ok: boolean;
 }
 
+/**
+ * What Patchy's answer to Home says about the window's own sign-in: signed in; a step before Home
+ * (new terms to accept, or a company to join); deactivated; signed out; or unknown (no answer).
+ */
+export type WindowCheck = "signedIn" | "pending" | "deactivated" | "signedOut" | "unknown";
+
+/**
+ * The window's sign-in from the page Home landed on, read from how Patchy served it: its door answers
+ * 401; a deactivated person, who still holds a session, 403; a page for someone signed in 200, which
+ * is Home when it carries the account menu and otherwise a step before it (the terms prompt, or Join
+ * after a redirect). Anything else, or no page in time (null), is unknown.
+ */
+export function windowCheckOf(
+  page: { readonly status: number | null; readonly accountMenu: boolean } | null,
+): WindowCheck {
+  if (page === null) return "unknown";
+  if (page.status === 401) return "signedOut";
+  if (page.status === 403) return "deactivated";
+  if (page.status === 200) return page.accountMenu ? "signedIn" : "pending";
+  return "unknown";
+}
+
 /** How the window's own sign-in stands, and how a sign-out's Patchy logout went. */
 export interface PatchyWindow {
-  readonly signIn: "checking" | "signedIn" | "otherAccount" | "signedOut";
+  readonly signIn: "checking" | "otherAccount" | WindowCheck;
   readonly name: string | null;
   readonly logout: "pending" | "done" | "failed" | null;
 }
+
+/** Whether the window is known to hold a Patchy session, whatever its state: Sign out ends it. */
+export const windowHasSession = (window: PatchyWindow) =>
+  window.signIn === "signedIn" ||
+  window.signIn === "otherAccount" ||
+  window.signIn === "pending" ||
+  window.signIn === "deactivated";
+
+/**
+ * Whether a sign-out is under way or didn't finish, here or in the window: a new sign-in waits for
+ * it, so it never starts over what is left.
+ */
+export const signOutUnfinished = (status: PatchyStatus, window: PatchyWindow) =>
+  status.problem?.kind === "signOutIncomplete" ||
+  window.logout === "pending" ||
+  window.logout === "failed";
 
 /** "A and B" as "A or B", for asking one of them. */
 const either = (names: string) => names.replace(/ and ([^,]+)$/, " or $1");
@@ -90,6 +129,24 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
       if (window.signIn === "signedOut") {
         return { text: "This window is signed out of Patchy.", action: "signInWindow", ok: false };
       }
+      if (window.signIn === "pending") {
+        // Patchy's own page (terms, or joining a company) is behind All patches; Sign out in Settings.
+        return { text: "This window has a step left in Patchy.", action: null, ok: false };
+      }
+      if (window.signIn === "deactivated") {
+        return {
+          text: "Your Patchy account is deactivated. Ask an admin to reactivate it.",
+          action: "signOut",
+          ok: false,
+        };
+      }
+      if (window.signIn === "unknown") {
+        return {
+          text: "Couldn't check this window's Patchy sign-in.",
+          action: "retryWindowCheck",
+          ok: false,
+        };
+      }
       if (window.signIn === "otherAccount") {
         return {
           text: `This window is signed in to Patchy as ${window.name ?? "someone else"}, not ${status.person ?? "you"}.`,
@@ -111,4 +168,5 @@ export const actionLabel: Record<PatchyAction, string> = {
   retry: "Try again",
   retrySignOut: "Try again",
   retryWindowLogout: "Try again",
+  retryWindowCheck: "Try again",
 };

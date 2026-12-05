@@ -1,7 +1,7 @@
-// Patchy prototype: the app's own window and Patchy (PATCHY.md › One sign-in). An unseen view on
-// Patchy's Home asks Patchy whether the window is signed in, pair or no pair, and reads who from the
-// account menu when the page has one; it also runs a sign-out's same-origin logout and has Patchy
-// confirm it. Both only ever run script on the configured instance's own origin.
+// Patchy prototype: the app's own window and Patchy (PATCHY.md › One sign-in). An unseen view reads
+// the window's sign-in from how Patchy served Home (windowCheckOf), pair or no pair, and unmounts once
+// it settles; another runs a sign-out's logout through Patchy's own form and confirms it with a fresh
+// Home. Script only ever runs on the configured instance's own origin.
 import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
@@ -9,6 +9,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
 import { usePatchyWindowLogout } from "./patchySignIn";
+import { windowCheckOf } from "./patchySignIn.logic";
 import {
   type PatchyWindowAccount,
   usePatchySession,
@@ -16,7 +17,7 @@ import {
   usePatchyWindowRecheck,
 } from "./patchyState";
 
-/** How long a page waits for the check before it opens anyway. */
+/** How long a check waits for Home before its answer is unknown. */
 const CHECK_WAIT_MS = 8_000;
 /** How long a sign-out waits for Patchy's logout before saying the window couldn't sign out. */
 const LOGOUT_WAIT_MS = 15_000;
@@ -24,52 +25,42 @@ const LOGOUT_WAIT_MS = 15_000;
 const RECHECK_AFTER_MS = 5 * 60_000;
 
 /**
- * Patchy's own answer to whether this window is signed in, read from how it served the page just
- * loaded: its sign-in door answers 401, a page for someone signed in 200. Read from the page's own
- * navigation, not a fetch: the door's CSP (`default-src 'none'`) refuses every fetch.
+ * How Patchy served the page just loaded (its navigation's own status: a fetch would be refused by
+ * the CSP of most of Patchy's doors) and who its account menu names, when it has one.
  */
-const ADMISSION = `(() => {
-  const status = performance.getEntriesByType("navigation")[0]?.responseStatus;
-  return status === 401 ? "signedOut" : status === 200 ? "signedIn" : "unknown";
-})()`;
-
-/** Who the page is signed in as, from Patchy's account menu, or null on a page without one. */
-const READ_ACCOUNT = `(() => {
+const PAGE = `(() => {
+  const status = performance.getEntriesByType("navigation")[0]?.responseStatus ?? null;
   const head = document.querySelector("#account-menu .menu-head");
-  if (head === null) return null;
-  const name = head.querySelector("strong")?.textContent?.trim() || null;
-  const email = Array.from(head.childNodes)
+  const name = head?.querySelector("strong")?.textContent?.trim() || null;
+  const email = head === null ? null : Array.from(head.childNodes)
     .filter((node) => node.nodeType === Node.TEXT_NODE)
     .map((node) => node.textContent ?? "")
     .join("")
     .trim() || null;
-  return { name, email };
+  return { status, accountMenu: head !== null, name, email };
 })()`;
 
 /**
- * Patchy's own same-origin sign-out, from the page just loaded, without leaving it. A page served
- * as the door means already signed out. Otherwise it is a page for someone signed in, whose CSP
- * allows same-origin fetches: post `/logout` (Patchy answers 303 once it has cleared the session,
- * 502 when it could not), then ask Patchy for "/", "signedOut" only when the door answers.
+ * Submits Patchy's own sign-out form from the page it is on (every page for someone with a session
+ * carries one; form-action allows it where a fetch isn't), or the same form if this page lacks it.
  */
-const LOGOUT = `(async () => {
-  if (performance.getEntriesByType("navigation")[0]?.responseStatus === 401) return "signedOut";
-  const posted = await fetch("/logout", {
-    method: "POST",
-    credentials: "include",
-    redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: "",
-  }).then((response) => response.type === "opaqueredirect", () => false);
-  if (!posted) return "failed";
-  return fetch("/", { credentials: "include", redirect: "manual", cache: "no-store" }).then(
-    (response) =>
-      response.status === 401 && response.headers.has("x-patchy-sign-in-url") ? "signedOut" : "unknown",
-    () => "unknown",
-  );
+const LOGOUT = `(() => {
+  const form = document.querySelector('form[action="/logout"]') ??
+    Object.assign(document.createElement("form"), { method: "post", action: "/logout" });
+  if (!form.isConnected) document.body.append(form);
+  form.submit();
+  return true;
 })()`;
 
 const originOf = (url: string) => URL.parse(url)?.origin ?? null;
+const pathOf = (url: string) => URL.parse(url)?.pathname ?? "";
+
+interface Page {
+  readonly status: number | null;
+  readonly accountMenu: boolean;
+  readonly name: string | null;
+  readonly email: string | null;
+}
 
 /** Runs `script` only on the instance's own origin; elsewhere, undefined. */
 const onInstance = (webview: PatchyWebview, instance: string, script: string): Promise<unknown> =>
@@ -77,20 +68,22 @@ const onInstance = (webview: PatchyWebview, instance: string, script: string): P
     ? webview.executeJavaScript(script).catch(() => undefined)
     : Promise.resolve(undefined);
 
-const admission = (webview: PatchyWebview, instance: string) =>
-  onInstance(webview, instance, ADMISSION).then((answer) =>
-    answer === "signedIn" || answer === "signedOut" ? answer : "unknown",
+const readPage = (webview: PatchyWebview, instance: string): Promise<Page | null> =>
+  onInstance(webview, instance, PAGE).then((value) =>
+    typeof value === "object" && value !== null ? (value as Page) : null,
   );
-
-const readAccount = (webview: PatchyWebview, instance: string) =>
-  onInstance(webview, instance, READ_ACCOUNT).then((value) =>
-    typeof value === "object" && value !== null ? (value as PatchyWindowAccount) : null,
-  );
-
-const pathOf = (url: string) => URL.parse(url)?.pathname ?? "";
 
 /** When the window was last checked, so coming back soon after doesn't check again. */
 let lastCheckAt = 0;
+
+/** Records a check's answer, unless a newer check was asked for since; the settled check unmounts. */
+function settleCheck(key: string, page: Page | null) {
+  if (usePatchySession.getState().wanted !== key) return;
+  const state = windowCheckOf(page);
+  const account: PatchyWindowAccount | null =
+    state === "signedIn" ? { name: page?.name ?? null, email: page?.email ?? null } : null;
+  usePatchySession.setState({ state, account, checked: true, settled: key });
+}
 
 export function PatchySessionHost() {
   const status = usePatchyStatus();
@@ -98,20 +91,28 @@ export function PatchySessionHost() {
   const logout = usePatchyWindowLogout();
   const [focusCheck, setCheck] = useState(0);
   const asked = usePatchyWindowRecheck((state) => state.count);
+  const settled = usePatchySession((state) => state.settled);
   const instance = status?.instanceUrl ?? null;
   // Pair or no pair: a person whose consent was refused may still be signed in to Patchy here.
   const checking =
     isElectron && environmentId !== null && instance !== null && status?.homeUrl !== null;
   const generation = status?.generation ?? 0;
   const signingIn = status?.signingIn === true;
-  // The test file's dev sign-in signs the window in on the way to Home.
-  const devSignIn = status?.signInUrl != null && pathOf(status.signInUrl) === "/dev/sign-in";
-  const checkUrl = devSignIn && status?.connected ? status.signInUrl! : (status?.homeUrl ?? null);
+  // The test file's dev sign-in link names its person (`as`) and signs the window in on the way.
+  const devLink =
+    status?.signInUrl != null && URL.parse(status.signInUrl)?.searchParams.has("as") === true;
+  const checkUrl = devLink && status?.connected ? status.signInUrl! : (status?.homeUrl ?? null);
+  const key = `check:${generation}:${signingIn}:${logout.round}:${focusCheck + asked}`;
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- with no instance there is no window sign-in to check
   useEffect(() => {
     if (!checking) usePatchySession.setState({ state: "signedOut", account: null, checked: false });
   }, [checking]);
+
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- names the check wanted now, so an older one's answer is dropped
+  useEffect(() => {
+    usePatchySession.setState({ wanted: key });
+  }, [key]);
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the window's focus is outside React
   useEffect(() => {
@@ -124,9 +125,14 @@ export function PatchySessionHost() {
 
   return (
     <>
-      {checking && checkUrl !== null && instance !== null && logout.outcome !== "pending" ? (
+      {checking &&
+      checkUrl !== null &&
+      instance !== null &&
+      logout.outcome !== "pending" &&
+      settled !== key ? (
         <WindowCheck
-          key={`check:${generation}:${signingIn}:${logout.round}:${focusCheck + asked}`}
+          key={key}
+          checkKey={key}
           environmentId={environmentId}
           instance={instance}
           url={checkUrl}
@@ -147,40 +153,28 @@ export function PatchySessionHost() {
   );
 }
 
-/** One check of the window's sign-in; a new one mounts for every reason to check again. */
+/** One check of the window's sign-in; it settles on Home's answer, or unknown after a wait. */
 function WindowCheck(props: {
+  readonly checkKey: string;
   readonly environmentId: Parameters<typeof PatchyWebviewFrame>[0]["environmentId"];
   readonly instance: string;
   readonly url: string;
 }) {
-  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- gives up on an unreachable instance so pages stop waiting
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- gives up on an instance that doesn't answer, so pages stop waiting
   useEffect(() => {
     lastCheckAt = Date.now();
     usePatchySession.setState({ state: "checking" });
-    const timer = window.setTimeout(() => {
-      if (usePatchySession.getState().state === "checking") {
-        usePatchySession.setState({ state: "signedOut", account: null, checked: true });
-      }
-    }, CHECK_WAIT_MS);
+    const timer = window.setTimeout(() => settleCheck(props.checkKey, null), CHECK_WAIT_MS);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [props.checkKey]);
   return (
     <Unseen
       environmentId={props.environmentId}
       url={props.url}
       onLoad={(webview) => {
         if (pathOf(webview.getURL()) === "/dev/sign-in") return;
-        void admission(webview, props.instance).then(async (answer) => {
-          const account = answer === "signedIn" ? await readAccount(webview, props.instance) : null;
-          usePatchySession.setState(
-            answer === "signedIn"
-              ? {
-                  state: "signedIn",
-                  account: account ?? { name: null, email: null },
-                  checked: true,
-                }
-              : { state: "signedOut", account: null, checked: true },
-          );
+        void readPage(webview, props.instance).then((page) => {
+          if (page !== null) settleCheck(props.checkKey, page);
         });
       }}
     />
@@ -188,18 +182,23 @@ function WindowCheck(props: {
 }
 
 /**
- * Runs Patchy's logout once, from the first page the view loads on the instance, and says done
- * only when Patchy confirms the window signed out. Patchy's own failure (a 502 that clears nothing),
- * a page that refuses the fetch, or no answer leaves "couldn't sign out", with Try again.
+ * Ends the window's Patchy session, then has Patchy confirm it: a first page served as the door means
+ * already signed out; otherwise Patchy's own logout form is submitted, a 5xx answer fails, and Home is
+ * loaded afresh, where only the door says done. Anything else, or no answer in time, leaves "couldn't
+ * sign out", with Try again.
  */
 function WindowLogout(props: {
   readonly environmentId: Parameters<typeof PatchyWebviewFrame>[0]["environmentId"];
   readonly instance: string;
   readonly url: string;
 }) {
-  // Once per mount: a page can report more than one finished load.
-  const posted = useRef(false);
-  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- gives up on an unreachable instance
+  const stage = useRef<"start" | "posted" | "confirming" | "settled">("start");
+  const finish = (outcome: "done" | "failed") => {
+    if (stage.current === "settled") return;
+    stage.current = "settled";
+    usePatchyWindowLogout.setState({ outcome });
+  };
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- gives up on an instance that doesn't answer
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (usePatchyWindowLogout.getState().outcome === "pending") {
@@ -213,11 +212,28 @@ function WindowLogout(props: {
       environmentId={props.environmentId}
       url={props.url}
       onLoad={(webview) => {
-        if (originOf(webview.getURL()) !== props.instance || posted.current) return;
-        posted.current = true;
-        void onInstance(webview, props.instance, LOGOUT).then((answer) =>
-          usePatchyWindowLogout.setState({ outcome: answer === "signedOut" ? "done" : "failed" }),
-        );
+        const url = webview.getURL();
+        const home = `${props.instance}/`;
+        if (stage.current === "start") {
+          if (originOf(url) !== props.instance) return;
+          stage.current = "posted";
+          void readPage(webview, props.instance).then((page) => {
+            if (page?.status === 401) return finish("done");
+            void onInstance(webview, props.instance, LOGOUT);
+          });
+        } else if (stage.current === "posted") {
+          // Patchy's answer to the logout landed here (its sign-in page, or an identity provider's).
+          stage.current = "confirming";
+          void readPage(webview, props.instance).then((page) => {
+            if (page?.status != null && page.status >= 500) return finish("failed");
+            void webview.loadURL(home);
+          });
+        } else if (stage.current === "confirming") {
+          if (originOf(url) !== props.instance || pathOf(url) !== "/") return;
+          void readPage(webview, props.instance).then((page) =>
+            finish(page?.status === 401 ? "done" : "failed"),
+          );
+        }
       }}
     />
   );

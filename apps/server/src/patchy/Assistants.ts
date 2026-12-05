@@ -1864,22 +1864,22 @@ export const make = Effect.gen(function* () {
     }),
   );
 
+  // One command: the base's detach for a tools change, with the switches as they are, refused while
+  // the thread has unfinished work.
   const followConnectionOf = (threadId: string) =>
     PatchyFollow.followConnection({
       threadId,
-      overrides: Effect.map(
-        projections.getThread(ThreadId.make(threadId)),
-        (thread) => thread.toolOverrides,
-      ),
-      dispatch: (toolOverrides) =>
-        Effect.flatMap(random.uuidV4(), (nonce) =>
-          orchestrator.dispatch({
-            type: "thread.tool-overrides.set",
-            commandId: CommandId.make(`patchy-follow:${threadId}:${nonce}`),
-            threadId: ThreadId.make(threadId),
-            toolOverrides,
-          }),
-        ).pipe(Effect.asVoid),
+      detach: Effect.gen(function* () {
+        const thread = yield* projections.getThread(ThreadId.make(threadId));
+        const nonce = yield* random.uuidV4();
+        yield* orchestrator.dispatch({
+          type: "thread.tool-overrides.set",
+          commandId: CommandId.make(`patchy-follow:${threadId}:${nonce}`),
+          threadId: ThreadId.make(threadId),
+          toolOverrides: thread.toolOverrides ?? {},
+          detach: true,
+        });
+      }),
     });
 
   return Assistants.of({

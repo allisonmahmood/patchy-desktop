@@ -51,15 +51,22 @@ export class PatchyAppsError extends Schema.TaggedError<PatchyAppsError>()("Patc
   message: Schema.String,
 }) {}
 
-/** One app behind the door. */
+/**
+ * One app behind the door. `generation` is the connection generation the caller's session was set
+ * up under: Patchy's app answers only as that sign-in and refuses another's (PatchyAccount.ts).
+ */
 export interface AppConnection {
   readonly app: App;
   /** Its tools from a listing no older than `maxAgeMs`, fetched when the cached one is older. */
-  readonly tools: (maxAgeMs: number) => Effect.Effect<AppListing, PatchyAppsError>;
+  readonly tools: (
+    maxAgeMs: number,
+    generation: number,
+  ) => Effect.Effect<AppListing, PatchyAppsError>;
   /** Calls the tool exactly as a listing handed it out. */
   readonly call: (
     tool: AppTool,
     input: Readonly<Record<string, unknown>>,
+    generation: number,
   ) => Effect.Effect<AppResult, PatchyAppsError>;
 }
 
@@ -68,12 +75,18 @@ export class PatchyApps extends Context.Service<
   {
     /** The apps connected now. */
     readonly apps: ReadonlyArray<App>;
-    readonly tools: (app: string, maxAgeMs: number) => Effect.Effect<AppListing, PatchyAppsError>;
+    /** An app's tools, as connection generation `generation` (AppConnection). */
+    readonly tools: (
+      app: string,
+      maxAgeMs: number,
+      generation: number,
+    ) => Effect.Effect<AppListing, PatchyAppsError>;
     /** Calls one of an app's tools by name; its answer comes back as the app wrote it, scrubbed. */
     readonly call: (
       app: string,
       tool: AppTool,
       input: Readonly<Record<string, unknown>>,
+      generation: number,
     ) => Effect.Effect<AppResult, PatchyAppsError>;
   }
 >()("patchy-desktop/patchy/PatchyApps") {}
@@ -331,11 +344,11 @@ export const fromApps = (apps: ReadonlyArray<AppConnection>): PatchyApps["Servic
   };
   return PatchyApps.of({
     apps: apps.map((entry) => entry.app),
-    tools: Effect.fn("PatchyApps.tools")(function* (app, maxAgeMs) {
-      return yield* (yield* find(app)).tools(maxAgeMs);
+    tools: Effect.fn("PatchyApps.tools")(function* (app, maxAgeMs, generation) {
+      return yield* (yield* find(app)).tools(maxAgeMs, generation);
     }),
-    call: Effect.fn("PatchyApps.call")(function* (app, tool, input) {
-      return yield* (yield* find(app)).call(tool, input);
+    call: Effect.fn("PatchyApps.call")(function* (app, tool, input, generation) {
+      return yield* (yield* find(app)).call(tool, input, generation);
     }),
   });
 };
