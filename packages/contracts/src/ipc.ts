@@ -1037,6 +1037,8 @@ export const DesktopPreviewClearDataInputSchema = Schema.Struct({
   environmentId: EnvironmentId,
   /** Omit to clear every profile; otherwise only this profile's partition. */
   profileId: Schema.optional(BrowserProfileId),
+  /** Patchy: only this origin's cookies (a window sign-out finished here). */
+  origin: Schema.optional(Schema.String),
 });
 
 export const DesktopPreviewSetColorSchemeInputSchema = Schema.Struct({
@@ -1368,7 +1370,11 @@ export interface DesktopPreviewBridge {
   /** Tells the tab's server whether its webview is drawn at full detail for a capture. */
   setCaptureDrawn: (tabId: string, drawn: boolean) => Promise<void>;
   openDevTools: (tabId: string) => Promise<void>;
-  clearCookies: (environmentId: EnvironmentId, profileId?: string) => Promise<void>;
+  clearCookies: (
+    environmentId: EnvironmentId,
+    profileId?: string,
+    origin?: string,
+  ) => Promise<void>;
   clearCache: (environmentId: EnvironmentId, profileId?: string) => Promise<void>;
   getPreviewConfig: (
     environmentId: EnvironmentId,

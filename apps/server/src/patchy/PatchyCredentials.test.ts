@@ -74,7 +74,7 @@ const memoryStore = (initial: StoredPair | undefined, crashes = 0) => {
     store: {
       load: Effect.sync(() => ({
         pair: Option.fromNullishOr(slot.saved),
-        windowLogoutPending: false,
+        windowLogout: undefined,
       })),
       save: (pair: StoredPair) =>
         Effect.suspend(() => {
@@ -238,7 +238,7 @@ describe("the one owner of the pair", () => {
           credentials.refreshAfter(yield* accessNow(credentials)),
         );
         yield* Deferred.await(entered);
-        yield* credentials.signOut;
+        yield* credentials.signOut("http://brightline.localhost:4100");
         yield* Deferred.succeed(gate, undefined);
         const exit = yield* Fiber.await(refreshing);
         assert.isTrue(Exit.isFailure(exit));
@@ -261,7 +261,7 @@ describe("the one owner of the pair", () => {
           credentials.refreshAfter(yield* accessNow(credentials)),
         );
         yield* Deferred.await(entered);
-        yield* credentials.signOut;
+        yield* credentials.signOut("http://brightline.localhost:4100");
         const fresh = { ...pair0(HOUR), accessToken: "access-new", refreshToken: "refresh-new" };
         yield* credentials.connect(fresh);
         yield* Deferred.succeed(gate, undefined);
@@ -277,7 +277,7 @@ describe("the one owner of the pair", () => {
       const store = memoryStore(pair0(HOUR));
       const credentials = yield* owner(patchy, store);
       const asJordan = yield* accessNow(credentials);
-      yield* credentials.signOut;
+      yield* credentials.signOut("http://brightline.localhost:4100");
       yield* credentials.connect({
         ...pair0(HOUR),
         accessToken: "access-priya",
@@ -307,7 +307,7 @@ describe("the one owner of the pair", () => {
         // Both tokens are about to expire: a call as either would refresh first.
         const credentials = yield* owner(patchy, memoryStore(pair0(30_000)));
         const asJordan = (yield* credentials.held).generation;
-        yield* credentials.signOut;
+        yield* credentials.signOut("http://brightline.localhost:4100");
         yield* credentials.connect({
           ...pair0(30_000),
           accessToken: "access-priya",
@@ -373,7 +373,7 @@ describe("forgetting the pair", () => {
       yield* credentials.connect(jordan);
       // "Signed out" can't be written: no record is as good.
       secrets.left.set = 1;
-      assert.isTrue(yield* credentials.signOut);
+      assert.isTrue(yield* credentials.signOut("http://brightline.localhost:4100"));
       assert.strictEqual(yield* heldBy(store), "none");
       // Priya's pair can't be saved: she is held in memory only.
       secrets.left.set = 1;
@@ -381,7 +381,7 @@ describe("forgetting the pair", () => {
       // Her sign-out can neither write nor delete: it says so.
       secrets.left.set = 1;
       secrets.left.remove = 1;
-      assert.isFalse(yield* credentials.signOut);
+      assert.isFalse(yield* credentials.signOut("http://brightline.localhost:4100"));
       // A restart loads neither of them.
       assert.strictEqual(yield* heldBy(store), "none");
       assert.isTrue(yield* credentials.cleanup);
@@ -399,7 +399,7 @@ describe("forgetting the pair", () => {
         yield* credentials.connect(jordan);
         secrets.left.set = 1;
         secrets.left.remove = 1;
-        assert.isFalse(yield* credentials.signOut);
+        assert.isFalse(yield* credentials.signOut("http://brightline.localhost:4100"));
         // Calls stop at once whatever the disk did; a restart now would load the pair, as it says.
         assert.strictEqual((yield* credentials.held).kind, "none");
         assert.isTrue(yield* credentials.cleanupPending);
@@ -412,24 +412,31 @@ describe("forgetting the pair", () => {
       }),
   );
 
-  it.effect("a sign-out's window logout survives a quit, and only finishing it clears it", () =>
-    Effect.gen(function* () {
-      const secrets = memorySecrets();
-      const store = yield* secrets.store;
-      const credentials = yield* ownerOver(store);
-      yield* credentials.connect(jordan);
-      assert.isFalse(yield* credentials.windowLogoutPending);
-      assert.isTrue(yield* credentials.signOut);
-      assert.isTrue(yield* credentials.windowLogoutPending);
-      // The app quits before the window's logout finishes: the next start still knows.
-      const restarted = yield* ownerOver(store);
-      assert.strictEqual((yield* restarted.held).kind, "none");
-      assert.isTrue(yield* restarted.windowLogoutPending);
-      yield* restarted.windowLoggedOut;
-      const after = yield* ownerOver(store);
-      assert.isFalse(yield* after.windowLogoutPending);
-      assert.strictEqual(yield* heldBy(store), "none");
-    }),
+  it.effect(
+    "a sign-out's window logout survives a quit, for its origin, cleared by its own id",
+    () =>
+      Effect.gen(function* () {
+        const secrets = memorySecrets();
+        const store = yield* secrets.store;
+        const credentials = yield* ownerOver(store);
+        yield* credentials.connect(jordan);
+        assert.isUndefined(yield* credentials.windowLogout);
+        assert.isTrue(yield* credentials.signOut("http://brightline.localhost:4100"));
+        const pending = yield* credentials.windowLogout;
+        assert.strictEqual(pending?.origin, "http://brightline.localhost:4100");
+        // The app quits before the window's logout finishes: the next start still knows, and where.
+        const restarted = yield* ownerOver(store);
+        assert.strictEqual((yield* restarted.held).kind, "none");
+        assert.deepStrictEqual(yield* restarted.windowLogout, pending);
+        // An older id (another window's stale one) changes nothing; its own clears it, once or twice.
+        yield* restarted.windowLoggedOut("an-older-logout");
+        assert.deepStrictEqual(yield* restarted.windowLogout, pending);
+        yield* restarted.windowLoggedOut(pending!.id);
+        yield* restarted.windowLoggedOut(pending!.id);
+        assert.isUndefined(yield* restarted.windowLogout);
+        assert.isUndefined(yield* (yield* ownerOver(store)).windowLogout);
+        assert.strictEqual(yield* heldBy(store), "none");
+      }),
   );
 
   it.effect("a sign-in after a sign-out replaces the record and loads", () =>
@@ -438,7 +445,7 @@ describe("forgetting the pair", () => {
       const store = yield* secrets.store;
       const credentials = yield* ownerOver(store);
       yield* credentials.connect(jordan);
-      yield* credentials.signOut;
+      yield* credentials.signOut("http://brightline.localhost:4100");
       yield* credentials.connect(priya);
       assert.strictEqual(yield* heldBy(store), "Priya Shah");
     }),

@@ -10,6 +10,9 @@ import {
 import { useEffect } from "react";
 import { create } from "zustand";
 
+import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
+
+import { previewBridge } from "~/components/preview/previewBridge";
 import { toastManager } from "~/components/ui/toast";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
@@ -21,6 +24,7 @@ import {
   patchySignOut,
   patchyWindowLoggedOut,
   readPatchyStatus,
+  recheckPatchyWindow,
   refreshPatchyPatches,
   refreshPatchyStatus,
   usePatchySession,
@@ -57,22 +61,35 @@ export function usePatchySignInProgress() {
 }
 
 /**
- * The window's own logout, asked for by a sign-out and run by PatchySessionHost; `round` makes each
- * try (a retry included) a new one.
+ * The window's own logout this renderer runs for the server's pending one (`id`, at `url`, the
+ * origin it belongs to), by PatchySessionHost; `round` makes each try (a retry included) a new one.
  */
 export const usePatchyWindowLogout = create<{
   readonly url: string | null;
+  readonly id: string | null;
   readonly round: number;
   readonly outcome: "pending" | "done" | "failed" | null;
-}>(() => ({ url: null, round: 0, outcome: null }));
+}>(() => ({ url: null, id: null, round: 0, outcome: null }));
 
-/** Runs the window's Patchy logout (again). */
-export function logOutWindow(homeUrl: string) {
+/** Runs the window's Patchy logout `id` at `url` (again). */
+export function logOutWindow(url: string, id: string) {
   usePatchyWindowLogout.setState((state) => ({
-    url: homeUrl,
+    url,
+    id,
     round: state.round + 1,
     outcome: "pending",
   }));
+}
+
+/** Tries the running logout again, where it belongs. */
+export function retryWindowLogout() {
+  const { url, id } = usePatchyWindowLogout.getState();
+  if (url !== null && id !== null) logOutWindow(url, id);
+}
+
+/** Drops this renderer's logout once the server no longer has it pending. */
+export function clearWindowLogout() {
+  usePatchyWindowLogout.setState({ url: null, id: null, outcome: null });
 }
 
 const run = <W, A, E>(
@@ -132,24 +149,48 @@ export async function closePatchySignIn() {
 export async function signOutOfPatchy() {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId === null) return;
-  const homeUrl = readPatchyStatus()?.homeUrl ?? null;
   usePatchySignInView.setState({ view: null, sawWaiting: false });
   const result = await run(patchySignOut, { environmentId, input: {} });
+  // The server now holds the window's logout pending; PatchySessionHost runs it from the status.
   refreshPatchyStatus();
   if (result._tag === "Failure") {
     toastManager.add({ type: "error", title: "Sign-out didn't reach this app's server." });
-    return;
   }
-  if (!result.value.cleaned) return;
-  if (homeUrl !== null) logOutWindow(homeUrl);
 }
 
-/** Tells the server the window's logout finished, so a new sign-in may start. */
-export async function windowLoggedOut() {
+/**
+ * Tells the server the window's logout `id` finished (confirmed by Patchy, or here only): whether
+ * it heard. Safe to repeat; PatchySessionHost tries again until the server lets go of that id.
+ */
+export async function windowLoggedOut(id: string, confirmed: boolean): Promise<boolean> {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
-  if (environmentId === null) return;
-  await run(patchyWindowLoggedOut, { environmentId, input: {} });
+  if (environmentId === null) return false;
+  const result = await run(patchyWindowLoggedOut, { environmentId, input: { id, confirmed } });
   refreshPatchyStatus();
+  return result._tag === "Success";
+}
+
+/**
+ * Finishes a window logout Patchy couldn't confirm, here only: clears Patchy's cookies for the
+ * origin it belongs to in the app's profile (nothing else of the profile), then lets the server
+ * drop it, saying Patchy couldn't confirm it.
+ */
+export async function finishWindowLogoutHere() {
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  const pending = readPatchyStatus()?.windowLogout ?? null;
+  if (environmentId === null || pending === null) return;
+  const cleared = await (
+    previewBridge?.clearCookies(environmentId, DEFAULT_BROWSER_PROFILE_ID, pending.origin) ??
+    Promise.resolve()
+  )
+    .then(() => true)
+    .catch(() => false);
+  if (!cleared) {
+    toastManager.add({ type: "error", title: "Patchy's cookies couldn't be cleared here." });
+    return;
+  }
+  await windowLoggedOut(pending.id, false);
+  recheckPatchyWindow();
 }
 
 /** Asks Patchy again, after it couldn't be reached: the tool list does, and the status follows. */

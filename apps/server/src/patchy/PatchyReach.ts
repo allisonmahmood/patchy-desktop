@@ -118,11 +118,10 @@ interface ResolvedThread {
    * change across everything knows it must detach it; undefined once it has been detached.
    */
   readonly sessionAll: boolean | undefined;
-  /**
-   * The connection generation its session was set up under. Its Patchy calls go only as that
-   * connection (`boundGeneration`), and it moves only when a session is set up again.
-   */
+  /** The connection generation its session was set up under. */
   readonly generation: number;
+  /** Whether that setup gave it Patchy (natively or through the door), so its credential is stamped. */
+  readonly patchyAccess: boolean;
 }
 
 let connectionGeneration = 0;
@@ -132,23 +131,41 @@ export function setConnectionGeneration(generation: number): void {
   connectionGeneration = generation;
 }
 
+/** Whether a route reaches Patchy at all. */
+export const reachesPatchy = (route: PatchyRoute): boolean =>
+  route === "native" || route === "door-all" || route === "door-read";
+
 /**
- * Whether a thread's last session was set up under an earlier connection: its tools and
- * instructions predate a sign-in, sign-out or ending, so it must be detached before its next turn.
+ * Whether a thread's session must be detached before its next turn to follow the connection: it
+ * was set up under an earlier one, and it had Patchy then or would have it now (`gainsAccess`). A
+ * thread that had none and gains none is left alone: a sign-in change is nothing to it.
  */
-export function resolvedBeforeConnectionChange(threadId: string): boolean {
+export function followNeeded(threadId: string, gainsAccess: boolean): boolean {
   const known = resolved.get(threadId);
-  return known !== undefined && known.generation !== connectionGeneration;
+  return (
+    known !== undefined &&
+    known.generation !== connectionGeneration &&
+    (known.patchyAccess || gainsAccess)
+  );
 }
 
 /**
- * The connection generation a thread's session was just set up under, or undefined before any.
- * Setup stamps it on the session's MCP credential, for that credential's life (a session set up
- * under another sign-in gets a new credential: ProviderSessionManager's prepare), and both ways a
- * session reaches Patchy call only as the credential's own generation, never this lookup.
+ * The sign-in to stamp on the MCP credential a thread's session was just set up with: the
+ * connection generation, when that setup gave it Patchy; none otherwise. The stamp is fixed for the
+ * credential's life (a session set up under another gets a new credential: ProviderSessionManager's
+ * prepare), and Patchy's routes and the app's browser judge a caller by its credential's own stamp.
  */
-export function boundGeneration(threadId: string): number | undefined {
-  return resolved.get(threadId)?.generation;
+export function credentialStamp(threadId: string): number | undefined {
+  const known = resolved.get(threadId);
+  return known?.patchyAccess === true ? known.generation : undefined;
+}
+
+/**
+ * Whether a credential stamped with sign-in `stamp` belongs to an earlier sign-in than the one
+ * held now. An unstamped credential (a session without Patchy) never does.
+ */
+export function signedInSince(stamp: number | undefined): boolean {
+  return stamp !== undefined && stamp !== connectionGeneration;
 }
 
 // Written only as a thread's session is set up (its tools resolved, just before its session gets the
@@ -197,6 +214,7 @@ export function decideRoute(
       assistantId,
       sessionAll,
       generation: connectionGeneration,
+      patchyAccess: reachesPatchy(route),
     });
   }
   return route;

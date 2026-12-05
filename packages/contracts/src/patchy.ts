@@ -66,6 +66,7 @@ export const PatchyProblemKind = Schema.Literals([
   "agentAccessOff",
   "signedOutHere",
   "signOutIncomplete",
+  "signedOutLocally",
 ]);
 export type PatchyProblemKind = typeof PatchyProblemKind.Type;
 
@@ -86,10 +87,11 @@ export const PatchyStatus = Schema.Struct({
   /** Moves on every sign-in, sign-out and ending, so a client can drop what it cached. */
   generation: Schema.Number,
   /**
-   * A sign-out's logout of the app's own window is still to finish (kept with the server, so it
-   * survives a quit): the client finishes it, and a new sign-in waits for it.
+   * A sign-out's logout of the app's own window still to finish (kept with the server, so it
+   * survives a quit): the Patchy origin it belongs to, where the client finishes it, and its id. A
+   * new sign-in waits for it.
    */
-  windowLogoutPending: Schema.Boolean,
+  windowLogout: Schema.NullOr(Schema.Struct({ origin: Schema.String, id: Schema.String })),
   /** Whether the app can build and publish patches (a signed-in `patchy` command it provides). */
   building: Schema.Boolean,
   /** The person and company the connection itself reports, once it has. */
@@ -188,9 +190,12 @@ export const WsPatchySignOutRpc = Rpc.make(PATCHY_WS_METHODS.patchySignOut, {
   error: EnvironmentAuthorizationError,
 });
 
-/** The window's logout after a sign-out finished: a new sign-in may start. */
+/**
+ * The window's logout `id` after a sign-out finished: confirmed by Patchy, or finished here only
+ * (its cookies cleared in the app's profile). A new sign-in may start; an older id changes nothing.
+ */
 export const WsPatchyWindowLoggedOutRpc = Rpc.make(PATCHY_WS_METHODS.patchyWindowLoggedOut, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ id: Schema.String, confirmed: Schema.Boolean }),
   success: Schema.Struct({}),
   error: EnvironmentAuthorizationError,
 });

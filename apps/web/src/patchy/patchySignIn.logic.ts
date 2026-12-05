@@ -13,11 +13,14 @@ export type PatchyAction =
   | "retry"
   | "retrySignOut"
   | "retryWindowLogout"
+  | "finishWindowLogoutHere"
   | "retryWindowCheck";
 
 export interface PatchyLine {
   readonly text: string;
   readonly action: PatchyAction | null;
+  /** A second way out beside `action`, where there must always be one. */
+  readonly secondary?: PatchyAction;
   /** Everything as it should be: the row shows its quiet "Signed in". */
   readonly ok: boolean;
 }
@@ -76,7 +79,7 @@ export const windowHasSession = (window: PatchyWindow) =>
  */
 export const signOutUnfinished = (status: PatchyStatus, window: PatchyWindow) =>
   status.problem?.kind === "signOutIncomplete" ||
-  status.windowLogoutPending ||
+  status.windowLogout !== null ||
   window.logout === "pending" ||
   window.logout === "failed";
 
@@ -99,14 +102,16 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
   // The window's logout runs, or resumes after a quit, until Patchy confirms it.
   if (
     !status.connected &&
-    (window.logout === "pending" || (status.windowLogoutPending && window.logout !== "failed"))
+    (window.logout === "pending" || (status.windowLogout !== null && window.logout !== "failed"))
   ) {
     return { text: "Signing out…", action: null, ok: false };
   }
   if (!status.connected && window.logout === "failed") {
+    // Never only Try again: finishing it here (Patchy's cookies cleared in the app) always works.
     return {
       text: "This window couldn't sign out of Patchy.",
       action: "retryWindowLogout",
+      secondary: "finishWindowLogoutHere",
       ok: false,
     };
   }
@@ -126,6 +131,12 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
           return { text: "Sign-in didn't finish.", action: "signIn", ok: false };
         case "offline":
           return { text: "Can't reach Patchy.", action: "signIn", ok: false };
+        case "signedOutLocally":
+          return {
+            text: "Signed out in this app. Patchy couldn't confirm it, so its own session may stay open until it ends.",
+            action: "signIn",
+            ok: false,
+          };
         case "signedOutHere":
           return {
             text: "Signed out. Patchy lists this app on Your agents until you disconnect it there.",
@@ -196,5 +207,38 @@ export const actionLabel: Record<PatchyAction, string> = {
   retry: "Try again",
   retrySignOut: "Try again",
   retryWindowLogout: "Try again",
+  finishWindowLogoutHere: "Sign out here",
   retryWindowCheck: "Try again",
 };
+
+/** A sign-out's window logout, as the server keeps it. */
+export interface PendingWindowLogout {
+  readonly origin: string;
+  readonly id: string;
+}
+
+/** The logout this renderer is running, or ran, for one id. */
+export interface LocalWindowLogout {
+  readonly id: string | null;
+  readonly outcome: "pending" | "done" | "failed" | null;
+}
+
+/**
+ * What a client does about the server's pending window logout: run it, against the origin it
+ * belongs to (whatever instance is configured now); tell the server once done, again on every
+ * look until the server lets go of that id; or drop its own state once the server has (another
+ * window finished it). A failure waits for a person: Try again, or finish it here.
+ */
+export function windowLogoutStep(
+  pending: PendingWindowLogout | null,
+  local: LocalWindowLogout,
+):
+  | { readonly kind: "none" }
+  | { readonly kind: "start"; readonly url: string; readonly id: string }
+  | { readonly kind: "acknowledge"; readonly id: string }
+  | { readonly kind: "clear" } {
+  if (pending === null) return local.id === null ? { kind: "none" } : { kind: "clear" };
+  if (local.id !== pending.id) return { kind: "start", url: `${pending.origin}/`, id: pending.id };
+  if (local.outcome === "done") return { kind: "acknowledge", id: pending.id };
+  return { kind: "none" };
+}

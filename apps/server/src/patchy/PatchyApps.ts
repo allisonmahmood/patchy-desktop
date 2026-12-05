@@ -101,11 +101,11 @@ const CALL_TIMEOUT = Duration.minutes(2);
 /**
  * What an agent is told when a call that may change something lost its answer: it may already
  * have happened, so check before repeating it. Patchy's change_patch applies one change key once,
- * so retrying it with the same key is safe.
+ * but only for the same connection and within the key's day, so that is when a retry is safe.
  */
 export const unknownResult = (app: string, tool: string, keyed: boolean) =>
   keyed
-    ? `${app}'s answer to ${tool} didn't arrive, so whether the change went through is unknown. Retrying with the same key is safe: ${app} applies a key once.`
+    ? `${app}'s answer to ${tool} didn't arrive, so whether the change went through is unknown. Retrying with the same key is safe only as the same sign-in and within a day of the first try: ${app} applies a key once per connection. Otherwise check before repeating it.`
     : `${app}'s answer to ${tool} didn't arrive, so whether it went through is unknown. Check before repeating it: it may already have happened.`;
 
 /** A call that may change something, as a failure's wording needs it. */

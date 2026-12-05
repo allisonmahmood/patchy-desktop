@@ -937,7 +937,7 @@ describe("the app behind the door", () => {
             store: {
               load: Effect.sync(() => ({
                 pair: Option.fromNullishOr(saved),
-                windowLogoutPending: false,
+                windowLogout: undefined,
               })),
               save: (next) => Effect.sync(() => ((saved = next), true)),
               forget: () => Effect.sync(() => ((saved = undefined), true)),
@@ -956,8 +956,8 @@ describe("the app behind the door", () => {
           const forward = forwardThrough({
             credentials,
             http: patchy.client,
-            offline: Effect.void,
-            answered: Effect.void,
+            offline: () => Effect.void,
+            answered: () => Effect.void,
           });
           const door = yield* makePatchyDoor({
             credentials,
@@ -973,7 +973,7 @@ describe("the app behind the door", () => {
           assert.strictEqual(yield* asCaller(conversation.id!, service, read, 1), "rows");
           const asJordan = patchy.requests.length;
           // Jordan signs out and Priya signs in while that session waits on an approval.
-          yield* credentials.signOut;
+          yield* credentials.signOut("http://brightline.localhost:4100");
           yield* credentials.connect(pair("priya"));
           const refused = yield* asCaller(conversation.id!, service, read, 1).pipe(Effect.flip);
           assert.strictEqual(refused.message, ACCOUNT_CHANGED);

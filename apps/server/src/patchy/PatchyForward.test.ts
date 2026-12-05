@@ -93,7 +93,7 @@ const ownerHolding = (first: StoredPair) => {
   return makeCredentials({
     endpoint: { refresh: () => Effect.die("no refresh here") },
     store: {
-      load: Effect.sync(() => ({ pair: Option.fromNullishOr(saved), windowLogoutPending: false })),
+      load: Effect.sync(() => ({ pair: Option.fromNullishOr(saved), windowLogout: undefined })),
       save: (next) => Effect.sync(() => ((saved = next), true)),
       forget: () => Effect.sync(() => ((saved = undefined), true)),
     },
@@ -223,8 +223,8 @@ describe("the local patchy endpoint", () => {
         const forward = forwardThrough({
           credentials,
           http: patchy,
-          offline: Effect.void,
-          answered: Effect.void,
+          offline: () => Effect.void,
+          answered: () => Effect.void,
         });
         const { handler, dispose } = mount(deps({ forward }));
         const pending = yield* Effect.forkChild(
@@ -243,7 +243,7 @@ describe("the local patchy endpoint", () => {
           ),
         );
         yield* Deferred.await(entered);
-        yield* credentials.signOut;
+        yield* credentials.signOut("http://brightline.localhost:4100");
         yield* credentials.connect(pair("priya"));
         yield* Deferred.succeed(release, undefined);
         const answer = yield* Fiber.join(pending);
@@ -274,8 +274,8 @@ describe("the local patchy endpoint", () => {
         const forward = forwardThrough({
           credentials,
           http: patchy,
-          offline: Effect.void,
-          answered: Effect.void,
+          offline: () => Effect.void,
+          answered: () => Effect.void,
         });
         // The session's credential was issued while Jordan was signed in, and keeps his sign-in.
         const scopes = new Map([["credential-jordan", scopeAs(1)]]);
@@ -286,7 +286,7 @@ describe("the local patchy endpoint", () => {
         const as = (credential: string) =>
           Effect.promise(() => handler(call({ authorization: `Bearer ${credential}` })));
         // Jordan signs out and Priya signs in while that session waits, on an approval say.
-        yield* credentials.signOut;
+        yield* credentials.signOut("http://brightline.localhost:4100");
         yield* credentials.connect(pair("priya"));
         // The next quiet turn sets the session up again, with a new credential for her sign-in.
         scopes.set("credential-priya", scopeAs(3));
@@ -332,6 +332,20 @@ describe("the local patchy endpoint", () => {
       );
     const said = async (handler: (request: Request) => Promise<Response>, request: Request) =>
       JSON.stringify(await (await handler(request)).json());
+    // A gateway's error page in front of Patchy: readable, but it can't say whether the change ran.
+    const gateway = mount(
+      deps({
+        forward: () =>
+          Effect.succeed({
+            kind: "answer",
+            answer: {
+              status: 502,
+              headers: Headers.fromInput({ "content-type": "text/html" }),
+              text: "<html>Bad gateway</html>",
+            },
+          }),
+      }),
+    );
     const passing = mount(listing);
     const failing = mount(lost);
     try {
@@ -351,9 +365,13 @@ describe("the local patchy endpoint", () => {
       expect(await said(failing.handler, toolCall("read_patch", { patch: "spend" }))).toContain(
         REFUSALS.lost,
       );
+      expect(await said(gateway.handler, toolCall("tell_patchy", { kind: "feedback" }))).toContain(
+        "Check before repeating it",
+      );
     } finally {
       await passing.dispose();
       await failing.dispose();
+      await gateway.dispose();
     }
   });
 });
@@ -361,7 +379,12 @@ describe("the local patchy endpoint", () => {
 describe("forwarding to Patchy", () => {
   const forwardOver = (http: HttpClient.HttpClient) =>
     Effect.map(ownerHolding(pair("jordan")), (credentials) =>
-      forwardThrough({ credentials, http, offline: Effect.void, answered: Effect.void }),
+      forwardThrough({
+        credentials,
+        http,
+        offline: () => Effect.void,
+        answered: () => Effect.void,
+      }),
     );
   const request = HttpClientRequest.post("http://brightline.localhost:4100/mcp");
 

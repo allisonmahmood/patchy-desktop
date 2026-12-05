@@ -313,6 +313,7 @@ export class BrowserSession extends Context.Service<
     /** Omit `partitions` to clear every known partition. */
     readonly clearCookies: (
       partitions?: ReadonlyArray<string>,
+      origin?: string, // Patchy: only this origin's cookies, nothing else of the profile
     ) => Effect.Effect<void, BrowserSessionStorageClearError>;
     /** For cookies cleared outside `clearCookies`, such as over a tab's CDP session. */
     readonly cookiesCleared: (
@@ -976,9 +977,18 @@ export const make = Effect.gen(function* BrowserSessionMake() {
       partition.startsWith(PREVIEW_PARTITION_PREFIX) ||
       partition.startsWith(PREVIEW_EPHEMERAL_PARTITION_PREFIX),
     getSession,
-    clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?) {
+    clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?, origin?) {
       const sessions = yield* SynchronizedRef.get(sessionsRef);
       const selected = selectSessions(sessions, partitions);
+      if (origin !== undefined) {
+        // Patchy: one site's cookies only (a window sign-out finished here).
+        return yield* Effect.forEach(selected, ([partition, browserSession]) =>
+          Effect.tryPromise({
+            try: () => browserSession.clearStorageData({ origin, storages: ["cookies"] }),
+            catch: (cause) => new BrowserSessionStorageClearError({ partition, cause }),
+          }),
+        ).pipe(Effect.asVoid);
+      }
       for (const [, browserSession] of selected) forgetMediaDecisions(browserSession);
       yield* Effect.forEach(
         selected,

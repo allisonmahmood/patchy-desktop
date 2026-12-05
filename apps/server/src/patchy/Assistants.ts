@@ -104,11 +104,12 @@ import {
 import { hasWorkingDelegates, STILL_WORKING } from "./AssistantRunRules.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
-import { listAgentTools } from "./PatchyAgentTools.ts";
+import { listAgentTools, routeNow } from "./PatchyAgentTools.ts";
 import {
   assistantOfThread,
   familyOf,
   markDetached,
+  reachesPatchy,
   reachLevel,
   sessionNeedsDetach,
   setOutOfStepHook,
@@ -1869,6 +1870,15 @@ export const make = Effect.gen(function* () {
   const followConnectionOf = (threadId: string) =>
     PatchyFollow.followConnection({
       threadId,
+      // Whether its next session would reach Patchy, read as a session's tools are, recording nothing.
+      gainsAccess: Effect.gen(function* () {
+        const thread = yield* projections.getThread(ThreadId.make(threadId));
+        const route = routeNow(yield* settingsService.getSettings, {
+          ...thread,
+          providerInstanceId: thread.modelSelection.instanceId,
+        });
+        return reachesPatchy(route);
+      }),
       detach: Effect.gen(function* () {
         const thread = yield* projections.getThread(ThreadId.make(threadId));
         const nonce = yield* random.uuidV4();

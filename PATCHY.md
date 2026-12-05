@@ -151,19 +151,28 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   credential (provider-core's `withLocalPatchy`) where every adapter's config is stored, and the
   app's server forwards each request to Patchy (`PatchyForward.ts`), so Patchy's own wire reaches the
   agent unchanged. It forwards only as the sign-in the session's MCP credential was issued under:
-  setup stamps the connection generation its tools were resolved under on the credential, for the
-  credential's life, and issues a new credential when the generation it would keep has moved (the
-  old one revoked). This endpoint and the apps door both read the generation from the credential
-  that authenticated the request, never from the thread, and the owner refuses a credential bound
-  to another sign-in before any token is read or refreshed. A refresh keeps the generation. The local endpoint is guarded as the base's `/mcp`
+  setup stamps the connection generation its tools were resolved under on the credential, when that
+  setup gave the session Patchy (a session without Patchy stays unstamped), for the credential's
+  life. It issues a new credential when the stamp it would keep has moved (the old one revoked),
+  except while another live runtime still holds the old one, as in a shared provider's handoff:
+  that credential stays valid for the base's own `/mcp`, and its old stamp keeps it from Patchy and
+  the browser until its client is replaced. This endpoint and the apps door both read the generation
+  from the credential that authenticated the request, never from the thread, and the owner refuses
+  a credential bound to another sign-in before any token is read or refreshed. A refresh keeps the
+  generation. The app's browser (the base's preview tools, which run on the profile that holds the
+  window's Patchy session) refuses a credential stamped with an earlier sign-in the same way, with
+  "the account in this app changed" (`PatchyBrowser.ts`), until the session is set up again; an
+  unstamped credential is unaffected. The local endpoint is guarded as the base's `/mcp`
   is: no browser `Origin` (refused before credentials), outside the browser API's CORS, only at the
   `host:port` the app gave that session, and bodies read as bytes up to Patchy's own caps both ways
   (an answer that couldn't be read whole is refused, never passed on empty; `Retry-After` is kept;
   the three-minute deadline covers the answer's body). A lost answer is worded by what was asked:
   a read, or anything but a tool call, can be asked again; a tool that may change something (any
   not known to only read, from the listings the endpoint passed on) may already have happened, so
-  its result is unknown and the agent is told to check before repeating it, except a `change_patch`
-  with its change key, which is safe to retry with the same key.
+  its result is unknown and the agent is told to check before repeating it. A `change_patch` with its
+  change key may be retried with the same key, but only as the same sign-in (Patchy keeps a key per
+  connection) and within a day of the first try. A server error (Patchy's, or a gateway's in front
+  of it) answering a tool call reads as a lost answer too, since it can't say whether a change ran.
   It answers only a session whose live route is still native; a signed-out, ended or unreachable
   connection, or a call from a session set up as an earlier sign-in, is answered in Patchy's own shapes (a
   refused tool call in plain words, never Patchy's 401 or its OAuth challenge). Ours outranks a same-named server from the person's own agent config where the agent lets
@@ -435,8 +444,9 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
 - **Live.** Every change moves the connection's generation and is mirrored to the connection every
   synchronous reader sees (`setPatchyConnection`): new sessions, the standing instructions, the door
   and the local endpoint follow at once, and the client's status poll brings it to the screens. A
-  conversation whose session was set up under an earlier generation (opened before a sign-in, or
-  holding Patchy before a sign-out) follows at its next message (`PatchyFollow.ts`, from
+  conversation whose session was set up under an earlier generation, with Patchy then or now (opened
+  before a sign-in, or holding Patchy before a sign-out), follows at its next message; one that had
+  no Patchy and gains none, Patchy switched off say, is left alone (`PatchyFollow.ts`, from
   `patchyDispatch`): its sessions are detached in one command, the base's own detach for a tools
   change asked for with the switches unchanged (`detach` on `thread.tool-overrides.set`, which leaves
   the stored switches alone inside the serialized command, so a change made meanwhile stands), which
@@ -471,9 +481,15 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   CSPs; script runs only on the configured instance's origin). Wherever that answer lands, Home is
   loaded afresh, and only Patchy's door answering there says done. Patchy's own failure (a 5xx that
   clears nothing), any other answer, or none within fifteen seconds says the window couldn't sign
-  out, with Try again. The window's logout is pending with the server, in the one record, until the
-  client reports it done (`patchy.windowLoggedOut`): an app quit mid-way resumes it at the next
-  launch, and until it is done no sign-in starts, from this client or another on the same server. It clears Patchy's
+  out, with Try again, and always beside it a second way out, Sign out here: it clears Patchy's
+  cookies for that origin in the app's profile (nothing else of it) and finishes the sign-out
+  locally, saying in one line that Patchy couldn't confirm it. The window's logout is pending with
+  the server, in the one record, with the Patchy origin it belongs to and an id, until a client
+  reports that id done (`patchy.windowLoggedOut`, idempotent: an older id changes nothing). An app
+  quit mid-way resumes it at the next launch against that origin only, whatever instance is set up
+  then. Until it is done no sign-in starts, from this client or another on the same server. A lost
+  acknowledgement is sent again, and a window still showing an old failure drops it once the server
+  has let go of the id. The browser client, with no window of its own, reports it done at once. It clears Patchy's
   cookies and nothing else in the shared profile. Patchy keeps listing the connection on Your agents
   until the person disconnects it there or it idles out; the app says so.
 
@@ -1247,7 +1263,14 @@ Signing in to Patchy (stage 1S)
 - `apps/server/src/mcp/McpSessionRegistry.ts` stamps a credential with `patchyGeneration` when it is
   issued (a field of `McpInvocationContext.ts`'s thread caller), and
   `apps/server/src/orchestration-v2/ProviderSessionManager.ts`'s MCP prepare issues it the thread's
-  set-up generation and keeps an existing credential only while that still matches
+  set-up stamp (`credentialStamp`) and keeps an existing credential only while that still matches,
+  or while another live runtime holds it
+- `apps/server/src/mcp/toolkits/preview/handlers.ts` the preview tools' `invoke` refuses a credential
+  stamped with an earlier sign-in (`PatchyBrowser.patchyBrowserGate`)
+- `clearCookies` takes an `origin`, to clear only that site's cookies in a profile (a window sign-out
+  finished here): `packages/contracts/src/ipc.ts`, `apps/desktop/src/preload.ts`,
+  `apps/desktop/src/ipc/methods/preview.ts`, `apps/desktop/src/preview/Manager.ts` and
+  `apps/desktop/src/preview/BrowserSession.ts`
 - `packages/contracts/src/desktopBootstrap.ts` the bootstrap carries `patchyCredentialKey`
 - `apps/desktop/src/backend/DesktopBackendConfiguration.ts` the primary backend's bootstrap gets it
   (`patchy/patchyCredentialKey.ts`)
@@ -1341,7 +1364,11 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   removing the pair leaves only the in-memory note: quitting then brings the sign-in back, which
   the line says. If it refuses the write but allows the removal, the pair is gone but the window's
   pending logout doesn't survive a quit. Which tools only read is learnt from the listings the
-  local endpoint passes on; before a session has listed them, a lost answer is worded as a change. A conversation carried across a sign-in as someone else keeps its earlier turns, which
+  local endpoint passes on; before a session has listed them, a lost answer is worded as a change.
+  An agent with the app's browser can act in Patchy's pages as the signed-in person, whatever the
+  assistant's Patchy setting says (read-only or off covers Patchy's tools, not the browser). Whether
+  it should, and whether read-only or off should also take the browser away on Patchy's pages, is
+  the owner's decision; until then only a session from an earlier sign-in is refused it. A conversation carried across a sign-in as someone else keeps its earlier turns, which
   name the earlier person, so the agent may remark on the change. The window's door is told by its 401 at `/`: a navigation's headers aren't readable in
   the view, so the confirmation can't see `x-patchy-sign-in-url` itself. The consent page
   inside the first-open card's Patchy row is a short scroll box. Patchy's Home shows its own

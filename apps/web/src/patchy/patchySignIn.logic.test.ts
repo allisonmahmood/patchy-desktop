@@ -8,6 +8,7 @@ import {
   signOutUnfinished,
   windowCheckOf,
   windowHasSession,
+  windowLogoutStep,
 } from "./patchySignIn.logic";
 
 const base: PatchyStatus = {
@@ -16,7 +17,7 @@ const base: PatchyStatus = {
   signingIn: false,
   problem: null,
   generation: 0,
-  windowLogoutPending: false,
+  windowLogout: null,
   building: false,
   person: null,
   email: null,
@@ -34,6 +35,7 @@ const connected: PatchyStatus = {
   person: "Jordan Lee",
   company: "Brightline",
 };
+const logout1 = { origin: "https://cloud.patchyhq.com", id: "logout-1" };
 const signedIn: PatchyWindow = { signIn: "signedIn", name: "Jordan Lee", logout: null };
 const line = (status: PatchyStatus, window: Partial<PatchyWindow> = {}) =>
   patchyLine(status, { ...signedIn, ...window });
@@ -85,11 +87,15 @@ describe("the connection in one line", () => {
       line({ ...base, state: "ended", problem: { kind: "signOutIncomplete", message: null } }),
     ).toMatchObject({ action: "retrySignOut" });
     // A window logout the server kept across a quit is finished before anything else.
-    expect(line({ ...base, windowLogoutPending: true }, { logout: null }).text).toBe(
-      "Signing out…",
-    );
-    expect(line({ ...base, windowLogoutPending: true }, { logout: "failed" })).toMatchObject({
+    expect(line({ ...base, windowLogout: logout1 }, { logout: null }).text).toBe("Signing out…");
+    // Never only Try again: finishing it here always works, and says Patchy couldn't confirm it.
+    expect(line({ ...base, windowLogout: logout1 }, { logout: "failed" })).toMatchObject({
       action: "retryWindowLogout",
+      secondary: "finishWindowLogoutHere",
+    });
+    expect(line({ ...base, problem: { kind: "signedOutLocally", message: null } })).toMatchObject({
+      text: "Signed out in this app. Patchy couldn't confirm it, so its own session may stay open until it ends.",
+      action: "signIn",
     });
     expect(line(base, { logout: "pending" }).text).toBe("Signing out…");
     expect(line(base, { logout: "failed" })).toMatchObject({ action: "retryWindowLogout" });
@@ -119,7 +125,7 @@ describe("the connection in one line", () => {
     ).toBe(true);
     expect(signOutUnfinished(base, { ...signedIn, logout: "pending" })).toBe(true);
     expect(signOutUnfinished(base, { ...signedIn, logout: "failed" })).toBe(true);
-    expect(signOutUnfinished({ ...base, windowLogoutPending: true }, signedIn)).toBe(true);
+    expect(signOutUnfinished({ ...base, windowLogout: logout1 }, signedIn)).toBe(true);
   });
 
   it("leaves a sign-in in progress to Patchy's own page", () => {
@@ -159,5 +165,39 @@ describe("the window's sign-in, from the page Home landed on", () => {
     expect(windowCheckOf(page({ status: 502 }))).toBe("unknown");
     // No page in time.
     expect(windowCheckOf(null)).toBe("unknown");
+  });
+});
+
+describe("a sign-out's window logout, as each window follows the server's", () => {
+  const pending = { origin: "http://old-instance.localhost:4100", id: "logout-7" };
+
+  it("runs it against the origin it belongs to, whatever instance is set up now", () => {
+    expect(windowLogoutStep(pending, { id: null, outcome: null })).toEqual({
+      kind: "start",
+      url: "http://old-instance.localhost:4100/",
+      id: "logout-7",
+    });
+  });
+
+  it("tells the server once done, on every look until the server lets go of that id", () => {
+    expect(windowLogoutStep(pending, { id: "logout-7", outcome: "done" })).toEqual({
+      kind: "acknowledge",
+      id: "logout-7",
+    });
+    // A lost acknowledgement: the server still has it, so the next look asks again.
+    expect(windowLogoutStep(pending, { id: "logout-7", outcome: "done" }).kind).toBe("acknowledge");
+    // A failure waits for a person (Try again, or Sign out here).
+    expect(windowLogoutStep(pending, { id: "logout-7", outcome: "failed" }).kind).toBe("none");
+  });
+
+  it("drops a window's own state once the server has, as when another window finished it", () => {
+    expect(windowLogoutStep(null, { id: "logout-7", outcome: "failed" })).toEqual({
+      kind: "clear",
+    });
+    expect(windowLogoutStep(null, { id: null, outcome: null }).kind).toBe("none");
+    // A newer sign-out's logout replaces an older one's state.
+    expect(
+      windowLogoutStep({ ...pending, id: "logout-8" }, { id: "logout-7", outcome: "failed" }),
+    ).toMatchObject({ kind: "start", id: "logout-8" });
   });
 });

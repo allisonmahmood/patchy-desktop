@@ -224,6 +224,11 @@ const handle = Effect.fn("PatchyForward.handle")(function* (deps: ForwardDeps) {
   if (forwarded.kind === "lost") return refusalResponse(message, lostText(message));
   if (forwarded.kind !== "answer") return refusalResponse(message, REFUSALS[forwarded.kind]);
   const answer = forwarded.answer;
+  // A server error (Patchy's, or a gateway's in front of it) can't say whether a change ran: it
+  // reads as a lost answer, not as Patchy's own word.
+  if (answer.status >= 500 && message.method === "tools/call") {
+    return refusalResponse(message, lostText(message));
+  }
   if (message.method === "tools/list" && answer.status === 200) rememberListing(answer.text);
   if (message.method === "tools/call" && answer.status === 200 && generation !== undefined) {
     yield* deps.account.noteToolResult(resultOf(answer.text), generation);

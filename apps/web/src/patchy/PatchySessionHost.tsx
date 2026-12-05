@@ -8,8 +8,13 @@ import { isElectron } from "~/env";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
-import { logOutWindow, usePatchyWindowLogout, windowLoggedOut } from "./patchySignIn";
-import { type HomePage, windowCheckOf } from "./patchySignIn.logic";
+import {
+  clearWindowLogout,
+  logOutWindow,
+  usePatchyWindowLogout,
+  windowLoggedOut,
+} from "./patchySignIn";
+import { type HomePage, windowCheckOf, windowLogoutStep } from "./patchySignIn.logic";
 import {
   type PatchyWindowAccount,
   usePatchySession,
@@ -21,6 +26,8 @@ import {
 const CHECK_WAIT_MS = 8_000;
 /** How long a sign-out waits for Patchy's logout before saying the window couldn't sign out. */
 const LOGOUT_WAIT_MS = 15_000;
+/** How long a lost acknowledgement of a finished window logout waits before it is sent again. */
+const ACKNOWLEDGE_RETRY_MS = 2_000;
 /** The window coming back after this long checks again. */
 const RECHECK_AFTER_MS = 5 * 60_000;
 
@@ -110,16 +117,33 @@ export function PatchySessionHost() {
     status?.signInUrl != null && URL.parse(status.signInUrl)?.searchParams.has("as") === true;
   const checkUrl = devLink && status?.connected ? status.signInUrl! : (status?.homeUrl ?? null);
   const key = `check:${generation}:${signingIn}:${logout.round}:${focusCheck + asked}`;
-  const windowLogoutPending = status?.windowLogoutPending === true;
-  const homeUrl = status?.homeUrl ?? null;
+  const pendingLogout = status?.windowLogout ?? null;
 
-  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server keeps a sign-out's window logout pending across a quit
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server keeps a sign-out's window logout pending across a quit and across windows
   useEffect(() => {
-    if (!windowLogoutPending || homeUrl === null || !isElectron) return;
-    // Pending with nothing running here (the app quit mid-way): resume it. Confirmed: say so.
-    if (logout.outcome === null) logOutWindow(homeUrl);
-    else if (logout.outcome === "done") void windowLoggedOut();
-  }, [windowLogoutPending, homeUrl, logout.outcome]);
+    // The browser client has no window of its own to sign out: nothing to wait for.
+    if (!isElectron) {
+      if (pendingLogout !== null) void windowLoggedOut(pendingLogout.id, true);
+      return;
+    }
+    const step = windowLogoutStep(pendingLogout, logout);
+    if (step.kind === "start") logOutWindow(step.url, step.id);
+    else if (step.kind === "clear") clearWindowLogout();
+    else if (step.kind === "acknowledge") {
+      // A lost acknowledgement is tried again until the server lets go of the id.
+      let stopped = false;
+      const acknowledge = async () => {
+        if (!stopped && !(await windowLoggedOut(step.id, true))) {
+          window.setTimeout(() => void acknowledge(), ACKNOWLEDGE_RETRY_MS);
+        }
+      };
+      void acknowledge();
+      return () => {
+        stopped = true;
+      };
+    }
+    return undefined;
+  }, [pendingLogout, logout]);
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- with no instance there is no window sign-in to check
   useEffect(() => {

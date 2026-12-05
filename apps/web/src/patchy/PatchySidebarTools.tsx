@@ -30,20 +30,25 @@ import {
 import { notePatchyList, usePatchyPatches, usePatchySeen, usePatchyStatus } from "./patchyState";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
-/** One quiet line under the section, with its way out when it has one. */
+/** One quiet line under the section, with its way out (and a second one) when it has them. */
 function StateLine(props: {
   readonly text: string;
   readonly action: PatchyAction | null;
+  readonly secondary?: PatchyAction | undefined;
   readonly onAction: (action: PatchyAction) => void;
 }) {
+  const actions = [
+    ...(props.action === null ? [] : [props.action]),
+    ...(props.secondary === undefined ? [] : [props.secondary]),
+  ];
   return (
     <div className="flex items-center gap-2 px-[var(--sidebar-row-content-inset)] py-1">
       <p className="min-w-0 flex-1 text-2xs text-sidebar-muted-foreground">{props.text}</p>
-      {props.action !== null ? (
-        <Button size="xs" variant="ghost" onClick={() => props.onAction(props.action!)}>
-          {actionLabel[props.action]}
+      {actions.map((action) => (
+        <Button key={action} size="xs" variant="ghost" onClick={() => props.onAction(action)}>
+          {actionLabel[action]}
         </Button>
-      ) : null}
+      ))}
     </div>
   );
 }
@@ -174,6 +179,7 @@ export function PatchySidebarTools() {
                 ? line.action
                 : null
             }
+            secondary={line.secondary}
             onAction={act}
           />
         ) : null}
@@ -250,7 +256,12 @@ export function PatchySidebarTools() {
           : null}
       </SidebarMenu>
       {!line.ok && patchyWindow.signIn !== "checking" ? (
-        <StateLine text={line.text} action={line.action} onAction={act} />
+        <StateLine
+          text={line.text}
+          action={line.action}
+          secondary={line.secondary}
+          onAction={act}
+        />
       ) : patchList?.error ? (
         <StateLine text={patchList.error} action={null} onAction={act} />
       ) : null}

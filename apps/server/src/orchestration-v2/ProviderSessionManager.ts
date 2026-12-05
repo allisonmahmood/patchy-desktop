@@ -63,7 +63,7 @@ import {
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 // Patchy: shared resolution plus Patchy MCP, decided on the session's own agent, not the thread's.
 import { agentTools, resolveAgentTools } from "../patchy/PatchyAgentTools.ts";
-import { boundGeneration } from "../patchy/PatchyReach.ts"; // Patchy: a credential's sign-in
+import { credentialStamp } from "../patchy/PatchyReach.ts"; // Patchy: a credential's sign-in
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -746,8 +746,12 @@ export const layerWithOptions = (
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
                     // A credential issued while the lineage read failed is replaced once it works.
                     (resolved.thread.subagent === true) === subagent &&
-                    // Patchy: a credential is kept only for the sign-in it was issued under.
-                    resolved.thread.patchyGeneration === boundGeneration(threadId)
+                    // Patchy: kept only for the sign-in it was stamped with, or while another live
+                    // runtime still holds it (its old stamp keeps it from Patchy and the browser).
+                    (resolved.thread.patchyGeneration === credentialStamp(threadId) ||
+                      (mcpCredentialReservations.get(
+                        mcpReservationKey(threadId, existing.providerSessionId),
+                      ) ?? 0) > 1)
                   ) {
                     // The credential stays; the user's tools are re-read on
                     // every prepare so a reopened process picks up an edit.
@@ -763,7 +767,7 @@ export const layerWithOptions = (
                   browserToolsAvailable,
                   capabilities,
                   subagent,
-                  patchyGeneration: boundGeneration(threadId),
+                  patchyGeneration: credentialStamp(threadId),
                 });
                 yield* mcpSessions.set({
                   ...credential.config,

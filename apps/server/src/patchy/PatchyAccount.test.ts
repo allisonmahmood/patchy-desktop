@@ -142,7 +142,7 @@ describe("the catalogue", () => {
           store: {
             load: Effect.sync(() => ({
               pair: Option.fromNullishOr(saved),
-              windowLogoutPending: false,
+              windowLogout: undefined,
             })),
             save: (next) => Effect.sync(() => ((saved = next), true)),
             forget: () => Effect.sync(() => ((saved = undefined), true)),
@@ -183,7 +183,7 @@ describe("the catalogue", () => {
             }
             if (switching.pending) {
               switching.pending = false;
-              yield* credentials.signOut;
+              yield* credentials.signOut("http://brightline.localhost:4100");
               yield* credentials.connect(pair("Priya Shah"));
             }
             return answer(page("Jordan Lee", "kudos"));
@@ -192,8 +192,8 @@ describe("the catalogue", () => {
         const forward = forwardThrough({
           credentials,
           http: patchy,
-          offline: Effect.void,
-          answered: Effect.void,
+          offline: () => Effect.void,
+          answered: () => Effect.void,
         });
         const app = yield* makePatchyDoor({
           credentials,

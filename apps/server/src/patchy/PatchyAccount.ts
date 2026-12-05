@@ -215,8 +215,12 @@ export class PatchyAccount extends Context.Service<
      * answer for an earlier sign-in is ignored.
      */
     readonly noteToolResult: (result: unknown, generation: number) => Effect.Effect<void>;
-    /** Records that the window's logout after a sign-out finished, so a new sign-in may start. */
-    readonly windowLoggedOut: Effect.Effect<void>;
+    /**
+     * Records that the window's logout `id` after a sign-out finished, so a new sign-in may start;
+     * an older id changes nothing. Unconfirmed (finished here only, Patchy couldn't confirm it), the
+     * line says so.
+     */
+    readonly windowLoggedOut: (id: string, confirmed: boolean) => Effect.Effect<void>;
     /** The Patchy app behind the apps door, once an instance is set up. */
     readonly app: PatchyApps.AppConnection | undefined;
   }
@@ -305,10 +309,10 @@ const connectionOf = (held: Held): PatchyConnection | undefined => {
 export const forwardThrough = (input: {
   readonly credentials: Credentials;
   readonly http: HttpClient.HttpClient;
-  /** Heard when Patchy couldn't be reached. */
-  readonly offline: Effect.Effect<void>;
-  /** Heard when Patchy answered. */
-  readonly answered: Effect.Effect<void>;
+  /** Heard when Patchy couldn't be reached, with the generation the request was bound to. */
+  readonly offline: (bound: number | undefined) => Effect.Effect<void>;
+  /** Heard when Patchy answered, with the generation the request was bound to. */
+  readonly answered: (bound: number | undefined) => Effect.Effect<void>;
 }) =>
   Effect.fn("PatchyAccount.forward")(function* (
     request: HttpClientRequest.HttpClientRequest,
@@ -350,7 +354,7 @@ export const forwardThrough = (input: {
     ): Effect.Effect<Forwarded> => {
       switch (failure._tag) {
         case "PatchyUnreachable":
-          return Effect.as(input.offline, { kind: "offline" });
+          return Effect.as(input.offline(bound), { kind: "offline" });
         case "AccountChanged":
           return Effect.succeed({ kind: "accountChanged" });
         case "ConnectionEnded":
@@ -375,10 +379,10 @@ export const forwardThrough = (input: {
       }
     }
     if (attempt._tag === "Failure") {
-      if (attempt.failure === "unreachable") yield* input.offline;
+      if (attempt.failure === "unreachable") yield* input.offline(bound);
       return { kind: "lost" } satisfies Forwarded;
     }
-    yield* input.answered;
+    yield* input.answered(bound);
     return { kind: "answer", answer: attempt.success } satisfies Forwarded;
   });
 
@@ -602,11 +606,14 @@ export const make = Effect.gen(function* () {
 
   const doorUrl = Effect.map(credentials.held, (held) => connectionOf(held)?.mcp.url);
 
+  /** Runs `effect` only while `bound` is the sign-in held: an older request moves no shared state. */
+  const forCurrent = (bound: number | undefined, effect: Effect.Effect<void>) =>
+    Effect.flatMap(credentials.held, (held) => (held.generation === bound ? effect : Effect.void));
   const forward = forwardThrough({
     credentials,
     http,
-    offline: setProblem({ kind: "offline", message: null }),
-    answered: clearTransient,
+    offline: (bound) => forCurrent(bound, setProblem({ kind: "offline", message: null })),
+    answered: (bound) => forCurrent(bound, clearTransient),
   });
 
   const currentSecrets = () =>
@@ -656,7 +663,7 @@ export const make = Effect.gen(function* () {
     if (!(yield* credentials.cleanup)) {
       return yield* new SignInFailed({ reason: "signOutIncomplete" });
     }
-    if (yield* credentials.windowLogoutPending) {
+    if ((yield* credentials.windowLogout) !== undefined) {
       return yield* new SignInFailed({ reason: "windowLogoutPending" });
     }
     // Reserved before discovery, so a cancel, a sign-out or a newer start always has it to end.
@@ -754,8 +761,9 @@ export const make = Effect.gen(function* () {
         : null,
     );
     // Local calls stop at once; the result says whether the saved pair can still load. A cleanup
-    // the disk refused shows in the status however the pair was dropped (cleanupPending).
-    return yield* credentials.signOut;
+    // the disk refused shows in the status however the pair was dropped (cleanupPending). The
+    // window's logout is noted for the Patchy origin it belongs to.
+    return yield* credentials.signOut(connectionOf(held)?.instanceUrl ?? instance);
   });
 
   // Where Patchy sends a browser to sign in, from its own door's `x-patchy-sign-in-url`, asked of the
@@ -805,7 +813,7 @@ export const make = Effect.gen(function* () {
         ? { kind: "signOutIncomplete", message: null }
         : yield* Ref.get(problem),
       generation: held.generation,
-      windowLogoutPending: yield* credentials.windowLogoutPending,
+      windowLogout: (yield* credentials.windowLogout) ?? null,
       building: link?.cli !== undefined,
       person: link?.person.name ?? null,
       email: link?.person.email ?? null,
@@ -827,7 +835,16 @@ export const make = Effect.gen(function* () {
     forward,
     doorUrl,
     noteToolResult,
-    windowLoggedOut: credentials.windowLoggedOut,
+    windowLoggedOut: Effect.fn("PatchyAccount.windowLoggedOut")(function* (
+      id: string,
+      confirmed: boolean,
+    ) {
+      const pending = yield* credentials.windowLogout;
+      yield* credentials.windowLoggedOut(id);
+      if (pending?.id === id && !confirmed) {
+        yield* setProblem({ kind: "signedOutLocally", message: null });
+      }
+    }),
     app,
   });
 });

@@ -33,18 +33,23 @@ function PatchyAccountRow() {
       description={description}
       control={
         action === null ? null : (
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={status.signingIn}
-            onClick={() =>
-              void runPatchyAction(action, "page").then((url) => {
-                if (url !== null) openPage(url);
-              })
-            }
-          >
-            {actionLabel[action]}
-          </Button>
+          <div className="flex gap-2">
+            {[action, ...(line.secondary === undefined ? [] : [line.secondary])].map((each) => (
+              <Button
+                key={each}
+                size="xs"
+                variant="outline"
+                disabled={status.signingIn}
+                onClick={() =>
+                  void runPatchyAction(each, "page").then((url) => {
+                    if (url !== null) openPage(url);
+                  })
+                }
+              >
+                {actionLabel[each]}
+              </Button>
+            ))}
+          </div>
         )
       }
     />

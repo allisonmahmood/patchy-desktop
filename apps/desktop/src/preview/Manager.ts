@@ -3998,6 +3998,7 @@ export class PreviewManager extends Context.Service<
     readonly openDevTools: (tabId: string) => Effect.Effect<void, PreviewManagerError>;
     readonly clearCookies: (
       partitions?: ReadonlyArray<string>,
+      origin?: string, // Patchy: only this origin's cookies
     ) => Effect.Effect<void, PreviewManagerError>;
     readonly clearCache: (
       partitions?: ReadonlyArray<string>,
@@ -4159,9 +4160,9 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     setShown: operations.setShown,
     setCaptureDrawn: operations.setCaptureDrawn,
     openDevTools: operations.openDevTools,
-    clearCookies: Effect.fn("PreviewManager.clearCookies")(function* (partitions) {
+    clearCookies: Effect.fn("PreviewManager.clearCookies")(function* (partitions, origin) {
       yield* browserSession
-        .clearCookies(partitions)
+        .clearCookies(partitions, origin)
         .pipe(
           Effect.mapError(
             (cause) => new PreviewOperationError({ operation: "clearCookies", cause }),

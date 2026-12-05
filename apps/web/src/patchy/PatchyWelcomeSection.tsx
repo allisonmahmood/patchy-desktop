@@ -14,8 +14,9 @@ import { PatchyPageHeader } from "./PatchyPageHeader";
 import { openInSystemBrowser, type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
 import {
   closePatchySignIn,
-  logOutWindow,
+  finishWindowLogoutHere,
   retryPatchy,
+  retryWindowLogout,
   signInWindow,
   signOutOfPatchy,
   startPatchySignIn,
@@ -23,7 +24,7 @@ import {
   usePatchyWindow,
 } from "./patchySignIn";
 import { actionLabel, type PatchyAction, patchyLine } from "./patchySignIn.logic";
-import { readPatchyStatus, recheckPatchyWindow, usePatchyStatus } from "./patchyState";
+import { recheckPatchyWindow, usePatchyStatus } from "./patchyState";
 
 /** Runs a line's way out; the welcome row shows Patchy's pages inline. */
 export async function runPatchyAction(action: PatchyAction, where: "inline" | "page") {
@@ -41,11 +42,12 @@ export async function runPatchyAction(action: PatchyAction, where: "inline" | "p
     case "retrySignOut":
       await signOutOfPatchy();
       return null;
-    case "retryWindowLogout": {
-      const home = readPatchyStatus()?.homeUrl ?? null;
-      if (home !== null) logOutWindow(home);
+    case "retryWindowLogout":
+      retryWindowLogout();
       return null;
-    }
+    case "finishWindowLogoutHere":
+      await finishWindowLogoutHere();
+      return null;
     case "retryWindowCheck":
       recheckPatchyWindow();
       return null;
@@ -93,13 +95,16 @@ export function PatchyWelcomeSection() {
               Signed in
             </span>
           ) : line?.action != null && inline === null ? (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => void runPatchyAction(line.action!, "inline")}
-            >
-              {actionLabel[line.action]}
-            </Button>
+            [line.action, ...(line.secondary === undefined ? [] : [line.secondary])].map((each) => (
+              <Button
+                key={each}
+                size="xs"
+                variant="outline"
+                onClick={() => void runPatchyAction(each, "inline")}
+              >
+                {actionLabel[each]}
+              </Button>
+            ))
           ) : null}
         </div>
         {inline !== null && environmentId !== null ? (

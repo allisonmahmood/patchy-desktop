@@ -40,7 +40,7 @@ const signedOut: PatchyStatus = {
   signingIn: false,
   problem: null,
   generation: 0,
-  windowLogoutPending: false,
+  windowLogout: null,
   building: false,
   person: null,
   email: null,
@@ -162,8 +162,11 @@ export const patchyRpcHandlers = {
       (account) => Effect.map(account.signOut, (cleaned) => ({ cleaned })),
       Effect.succeed({ cleaned: true }),
     ),
-  [M.patchyWindowLoggedOut]: (_input: {}) =>
-    withAccount((account) => Effect.as(account.windowLoggedOut, {}), Effect.succeed({})),
+  [M.patchyWindowLoggedOut]: (input: { readonly id: string; readonly confirmed: boolean }) =>
+    withAccount(
+      (account) => Effect.as(account.windowLoggedOut(input.id, input.confirmed), {}),
+      Effect.succeed({}),
+    ),
   [M.listAssistants]: use((a, _input: {}) => Effect.map(a.list, (assistants) => ({ assistants }))),
   [M.getAssistant]: use((a, input: AssistantRefInput) => a.get(input.id)),
   [M.createAssistant]: use((a, input: CreateAssistantInput) => a.create(input)),
