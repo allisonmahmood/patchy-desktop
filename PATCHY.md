@@ -291,8 +291,9 @@ the normal browser toolbar.
 **One sign-in.** Every Patchy page, opened by the person or the agent, uses the default browser
 profile, which the sign-in signs in as a side effect (Patchy's consent page asks the person to sign
 in there). `PatchySessionHost` checks it rather than assuming it, whenever an instance is set up
-(connected or not): an unseen view on Patchy's Home asks Patchy, whose sign-in page answers 401 with
-an `x-patchy-sign-in-url` header, and reads who from the account menu when the page has one. It
+(connected or not): an unseen view loads Patchy's Home and reads how Patchy served it from the
+page's own navigation (its sign-in door answers 401, a page for someone signed in 200; not a fetch,
+which the door's CSP refuses), and reads who from the account menu when the page has one. It
 checks whenever the connection changes or a sign-in attempt ends, when a tool lands on Patchy's
 sign-in, and when the window comes back after five minutes; a page opened during the first check
 waits for it, and a later check never takes a page away. With the test file, its dev sign-in link
@@ -421,10 +422,11 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   up, connected or not, so a person signed in to Patchy whose consent was refused (agent access off
   at their company) still gets All patches and Sign out.
 - **Sign out** (Settings › General › Patchy › Account, or the sidebar's line) drops the pair on the
-  server at once, then, once its saved pair can no longer load, submits Patchy's same-origin
-  `POST /logout` from whatever Patchy page an unseen view lands on (script runs only on the
-  configured instance's origin), and confirms it by asking Patchy again (401 with
-  `x-patchy-sign-in-url`). Patchy's own failure (a 502 that clears nothing), any other answer, or
+  server at once, then, once its saved pair can no longer load, loads Patchy's Home in an unseen
+  view. Served as the door, the window is already signed out; otherwise it posts Patchy's
+  same-origin `POST /logout` from that page with a fetch (script runs only on the configured
+  instance's origin) and confirms it by asking Patchy for `/` (401 with `x-patchy-sign-in-url`).
+  Patchy's own failure (a 502 that clears nothing), any other answer, or
   none within fifteen seconds says the window couldn't sign out, with Try again. It clears Patchy's
   cookies and nothing else in the shared profile. Patchy keeps listing the connection on Your agents
   until the person disconnects it there or it idles out; the app says so.
@@ -1283,7 +1285,9 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   inside the first-open card's Patchy row is a short scroll box. Patchy's Home shows its own
   "Final step" (set up a CLI agent) inside the app, which is patchy-cloud's onboarding, not the
   app's. A sign-out that can't reach Patchy's logout says the window couldn't sign out; it doesn't
-  retry. The browser client's Sign in opens Patchy in the system browser: agents connect, the tool
+  retry. The logout's fetch needs a page whose CSP allows same-origin fetches, which Patchy's app
+  pages (Home among them) do and its door doesn't; a Home that sent a signed-in person to another
+  kind of page would leave "couldn't sign out". The browser client's Sign in opens Patchy in the system browser: agents connect, the tool
   pages there aren't the app's.
 - **Tools from `find_patches`.** Its answer has no tier or title: a patch with tools for agents
   is listed under Tools and any other under Pages (Brightline's Kudos and Design Review, tier 2

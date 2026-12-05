@@ -1,8 +1,8 @@
 // Patchy prototype: the app's own window and Patchy (PATCHY.md › One sign-in). An unseen view on
 // Patchy's Home asks Patchy whether the window is signed in, pair or no pair, and reads who from the
-// account menu when the page has one; it also runs a sign-out's same-origin logout and confirms it
-// the same way. Both only ever run script on the configured instance's own origin.
-import { useEffect, useState } from "react";
+// account menu when the page has one; it also runs a sign-out's same-origin logout and has Patchy
+// confirm it. Both only ever run script on the configured instance's own origin.
+import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { usePrimaryEnvironmentId } from "~/state/environments";
@@ -24,19 +24,14 @@ const LOGOUT_WAIT_MS = 15_000;
 const RECHECK_AFTER_MS = 5 * 60_000;
 
 /**
- * Patchy's own answer to whether this window is signed in: its sign-in page answers 401 with an
- * `x-patchy-sign-in-url` header; anything Patchy serves a session (Home, or its join, terms and
- * deactivated pages) isn't that. Unreachable or anything else reads as unknown.
+ * Patchy's own answer to whether this window is signed in, read from how it served the page just
+ * loaded: its sign-in door answers 401, a page for someone signed in 200. Read from the page's own
+ * navigation, not a fetch: the door's CSP (`default-src 'none'`) refuses every fetch.
  */
-const ADMISSION = `fetch("/", { credentials: "include", redirect: "manual", cache: "no-store" }).then(
-  (response) =>
-    response.status === 401 && response.headers.has("x-patchy-sign-in-url")
-      ? "signedOut"
-      : response.status === 200 || response.type === "opaqueredirect"
-        ? "signedIn"
-        : "unknown",
-  () => "unknown",
-)`;
+const ADMISSION = `(() => {
+  const status = performance.getEntriesByType("navigation")[0]?.responseStatus;
+  return status === 401 ? "signedOut" : status === 200 ? "signedIn" : "unknown";
+})()`;
 
 /** Who the page is signed in as, from Patchy's account menu, or null on a page without one. */
 const READ_ACCOUNT = `(() => {
@@ -51,14 +46,27 @@ const READ_ACCOUNT = `(() => {
   return { name, email };
 })()`;
 
-/** Patchy's own sign-out form, posted from Patchy's own page. */
-const LOGOUT = `(() => {
-  const form = document.createElement("form");
-  form.method = "post";
-  form.action = "/logout";
-  document.body.append(form);
-  form.submit();
-  return true;
+/**
+ * Patchy's own same-origin sign-out, from the page just loaded, without leaving it. A page served
+ * as the door means already signed out. Otherwise it is a page for someone signed in, whose CSP
+ * allows same-origin fetches: post `/logout` (Patchy answers 303 once it has cleared the session,
+ * 502 when it could not), then ask Patchy for "/", "signedOut" only when the door answers.
+ */
+const LOGOUT = `(async () => {
+  if (performance.getEntriesByType("navigation")[0]?.responseStatus === 401) return "signedOut";
+  const posted = await fetch("/logout", {
+    method: "POST",
+    credentials: "include",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "",
+  }).then((response) => response.type === "opaqueredirect", () => false);
+  if (!posted) return "failed";
+  return fetch("/", { credentials: "include", redirect: "manual", cache: "no-store" }).then(
+    (response) =>
+      response.status === 401 && response.headers.has("x-patchy-sign-in-url") ? "signedOut" : "unknown",
+    () => "unknown",
+  );
 })()`;
 
 const originOf = (url: string) => URL.parse(url)?.origin ?? null;
@@ -180,16 +188,17 @@ function WindowCheck(props: {
 }
 
 /**
- * Posts Patchy's logout from Patchy's own page, whatever that page is, then asks Patchy whether the
- * window is signed out: only that confirms it. Patchy's own failure (a 502 that clears nothing) or
- * no answer leaves "couldn't sign out", with Try again.
+ * Runs Patchy's logout once, from the first page the view loads on the instance, and says done
+ * only when Patchy confirms the window signed out. Patchy's own failure (a 502 that clears nothing),
+ * a page that refuses the fetch, or no answer leaves "couldn't sign out", with Try again.
  */
 function WindowLogout(props: {
   readonly environmentId: Parameters<typeof PatchyWebviewFrame>[0]["environmentId"];
   readonly instance: string;
   readonly url: string;
 }) {
-  const [posted, setPosted] = useState(false);
+  // Once per mount: a page can report more than one finished load.
+  const posted = useRef(false);
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- gives up on an unreachable instance
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -204,13 +213,9 @@ function WindowLogout(props: {
       environmentId={props.environmentId}
       url={props.url}
       onLoad={(webview) => {
-        if (originOf(webview.getURL()) !== props.instance) return;
-        if (!posted) {
-          setPosted(true);
-          void onInstance(webview, props.instance, LOGOUT);
-          return;
-        }
-        void admission(webview, props.instance).then((answer) =>
+        if (originOf(webview.getURL()) !== props.instance || posted.current) return;
+        posted.current = true;
+        void onInstance(webview, props.instance, LOGOUT).then((answer) =>
           usePatchyWindowLogout.setState({ outcome: answer === "signedOut" ? "done" : "failed" }),
         );
       }}
