@@ -16,6 +16,7 @@
 import * as NodeHttp from "node:http";
 
 import * as Digest from "effect/crypto/Digest";
+import * as Duration from "effect/Duration";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -23,7 +24,7 @@ import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
-import type { Grant } from "./PatchyCredentials.ts";
+import { type Grant, withoutRedirects } from "./PatchyCredentials.ts";
 
 /** The Patchy every real launch signs in to. PATCHY_DESKTOP_INSTANCE points dev and tests elsewhere. */
 export const DEFAULT_INSTANCE = "https://cloud.patchyhq.com";
@@ -59,13 +60,14 @@ export function configuredClientId(): string | undefined {
 
 /** Why a sign-in can't start or didn't finish. */
 export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFailed", {
-  reason: Schema.Literals(["unavailable", "unreachable", "listener"]),
+  reason: Schema.Literals(["unavailable", "unreachable", "listener", "cancelled"]),
 }) {
   override get message() {
     return {
       unavailable: "Sign-in to Patchy isn't available here yet.",
       unreachable: "Patchy can't be reached right now.",
       listener: "Patchy's sign-in couldn't start on this computer.",
+      cancelled: "That sign-in was stopped.",
     }[this.reason];
   }
 }
@@ -91,44 +93,86 @@ const ServerMetadata = Schema.Struct({
 const decodeResourceMetadata = Schema.decodeUnknownEffect(ResourceMetadata);
 const decodeServerMetadata = Schema.decodeUnknownEffect(ServerMetadata);
 
+/** How long discovery may take before Patchy counts as unreachable. */
+const DISCOVERY_DEADLINE = Duration.seconds(10);
+
+/** A dev instance (`http` on a loopback name) advertises its token endpoint on 127.0.0.1. */
+const isDevInstance = (instance: URL) =>
+  instance.protocol === "http:" &&
+  (instance.hostname === "localhost" ||
+    instance.hostname.endsWith(".localhost") ||
+    instance.hostname === "127.0.0.1");
+
 /**
- * The instance's OAuth metadata, read from the instance itself. The door and the authorization
- * server must be on the instance's origin, and the issuer must be the server it was fetched for.
- * A dev instance's token endpoint may sit on 127.0.0.1 while its issuer and door use its own host.
+ * Whether advertised addresses keep credentials with the instance: the issuer is the instance
+ * itself, consent is on its origin, the door is exactly its `/mcp`, and the token endpoint is on
+ * its origin or, for a dev instance only, exactly `http://127.0.0.1:<its port>/oauth/token`.
+ */
+export function endpointsAllowed(
+  instance: string,
+  endpoints: Omit<Endpoints, "authorizationEndpoint"> & { readonly authorizationEndpoint?: string },
+): boolean {
+  const origin = URL.parse(instance);
+  if (origin === null || origin.origin !== instance) return false;
+  const token = URL.parse(endpoints.tokenEndpoint);
+  const devToken = isDevInstance(origin)
+    ? `http://127.0.0.1:${origin.port || "80"}/oauth/token`
+    : undefined;
+  const authorize =
+    endpoints.authorizationEndpoint === undefined
+      ? true
+      : URL.parse(endpoints.authorizationEndpoint)?.origin === instance;
+  return (
+    endpoints.issuer === instance &&
+    authorize &&
+    endpoints.resource === `${instance}/mcp` &&
+    token !== null &&
+    token.search === "" &&
+    (token.origin === instance || token.href === devToken)
+  );
+}
+
+/**
+ * The instance's OAuth metadata, read from the instance itself, following no redirect. The
+ * authorization server it names must be the instance before anything is asked of it, and every
+ * address it advertises must pass `endpointsAllowed` before anything is sent there.
  */
 export const discover = Effect.fn("PatchySignIn.discover")(function* (instance: string) {
   const http = yield* HttpClient.HttpClient;
   const unreachable = () => new SignInFailed({ reason: "unreachable" });
-  const getJson = Effect.fn("PatchySignIn.getJson")(function* (url: string) {
-    const response = yield* http.execute(
-      HttpClientRequest.get(url, { headers: { accept: "application/json" } }),
+  const getJson = Effect.fn("PatchySignIn.getJson")(
+    function* (url: string) {
+      const response = yield* http.execute(
+        HttpClientRequest.get(url, { headers: { accept: "application/json" } }),
+      );
+      if (response.status !== 200) return yield* unreachable();
+      return yield* response.json;
+    },
+    withoutRedirects,
+    Effect.mapError(unreachable),
+  );
+  return yield* Effect.gen(function* () {
+    const resource = yield* getJson(`${instance}/.well-known/oauth-protected-resource/mcp`).pipe(
+      Effect.flatMap((json) => decodeResourceMetadata(json).pipe(Effect.mapError(unreachable))),
     );
-    if (response.status !== 200) return yield* unreachable();
-    return yield* response.json;
-  }, Effect.mapError(unreachable));
-  const resource = yield* getJson(`${instance}/.well-known/oauth-protected-resource/mcp`).pipe(
-    Effect.flatMap((json) => decodeResourceMetadata(json).pipe(Effect.mapError(unreachable))),
+    if (resource.authorization_servers[0] !== instance) return yield* unreachable();
+    const metadata = yield* getJson(`${instance}/.well-known/oauth-authorization-server`).pipe(
+      Effect.flatMap((json) => decodeServerMetadata(json).pipe(Effect.mapError(unreachable))),
+    );
+    const endpoints = {
+      issuer: metadata.issuer,
+      authorizationEndpoint: metadata.authorization_endpoint,
+      tokenEndpoint: metadata.token_endpoint,
+      resource: resource.resource,
+    } satisfies Endpoints;
+    if (!endpointsAllowed(instance, endpoints)) return yield* unreachable();
+    return endpoints;
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: DISCOVERY_DEADLINE,
+      orElse: () => Effect.fail(unreachable()),
+    }),
   );
-  const server = resource.authorization_servers[0];
-  const metadata = yield* getJson(`${server}/.well-known/oauth-authorization-server`).pipe(
-    Effect.flatMap((json) => decodeServerMetadata(json).pipe(Effect.mapError(unreachable))),
-  );
-  const sameOrigin = (url: string) => URL.parse(url)?.origin === instance;
-  if (
-    metadata.issuer !== server ||
-    !sameOrigin(metadata.issuer) ||
-    !sameOrigin(metadata.authorization_endpoint) ||
-    !sameOrigin(resource.resource) ||
-    URL.parse(metadata.token_endpoint) === null
-  ) {
-    return yield* unreachable();
-  }
-  return {
-    issuer: metadata.issuer,
-    authorizationEndpoint: metadata.authorization_endpoint,
-    tokenEndpoint: metadata.token_endpoint,
-    resource: resource.resource,
-  } satisfies Endpoints;
 });
 
 /** What one attempt was started with, which its answer is checked against. */

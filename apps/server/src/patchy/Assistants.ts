@@ -115,6 +115,8 @@ import {
   shellFollowsReach,
 } from "./PatchyReach.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
+import * as PatchyFollow from "./PatchyFollow.ts";
+import type { Followed } from "./PatchyFollow.ts";
 import * as PatchyAppsTools from "./PatchyAppsTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
 import { setAutoModeOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
@@ -274,6 +276,11 @@ export class Assistants extends Context.Service<
     readonly repair: Effect.Effect<void>;
     /** Done once the start-up repair has run and settled runs and settings changes are followed. */
     readonly started: Effect.Effect<void>;
+    /**
+     * Before a message to `threadId`: detaches its sessions if they were resolved under an earlier
+     * Patchy connection (PatchyFollow.ts). Never fails; a busy thread is tried at its next message.
+     */
+    readonly followConnection: (threadId: string) => Effect.Effect<Followed>;
   }
 >()("patchy-desktop/patchy/Assistants") {}
 
@@ -1857,7 +1864,26 @@ export const make = Effect.gen(function* () {
     }),
   );
 
+  const followConnectionOf = (threadId: string) =>
+    PatchyFollow.followConnection({
+      threadId,
+      overrides: Effect.map(
+        projections.getThread(ThreadId.make(threadId)),
+        (thread) => thread.toolOverrides,
+      ),
+      dispatch: (toolOverrides) =>
+        Effect.flatMap(random.uuidV4(), (nonce) =>
+          orchestrator.dispatch({
+            type: "thread.tool-overrides.set",
+            commandId: CommandId.make(`patchy-follow:${threadId}:${nonce}`),
+            threadId: ThreadId.make(threadId),
+            toolOverrides,
+          }),
+        ).pipe(Effect.asVoid),
+    });
+
   return Assistants.of({
+    followConnection: followConnectionOf,
     list: Effect.flatMap(rows, (all) => Effect.forEach(all, present)),
     get,
     create,

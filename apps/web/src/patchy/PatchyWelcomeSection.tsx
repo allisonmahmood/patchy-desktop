@@ -14,20 +14,16 @@ import { PatchyPageHeader } from "./PatchyPageHeader";
 import { openInSystemBrowser, type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
 import {
   closePatchySignIn,
+  logOutWindow,
+  retryPatchy,
   signInWindow,
   signOutOfPatchy,
   startPatchySignIn,
   usePatchySignInProgress,
-  usePatchySignInView,
+  usePatchyWindow,
 } from "./patchySignIn";
-import { actionLabel, type PatchyAction, patchyLine, signInPageOf } from "./patchySignIn.logic";
-import {
-  recheckPatchyWindow,
-  refreshPatchyStatus,
-  usePatchySession,
-  usePatchyStatus,
-  windowSignIn,
-} from "./patchyState";
+import { actionLabel, type PatchyAction, patchyLine } from "./patchySignIn.logic";
+import { readPatchyStatus, recheckPatchyWindow, usePatchyStatus } from "./patchyState";
 
 /** Runs a line's way out; the welcome row shows Patchy's pages inline. */
 export async function runPatchyAction(action: PatchyAction, where: "inline" | "page") {
@@ -42,10 +38,17 @@ export async function runPatchyAction(action: PatchyAction, where: "inline" | "p
     case "signInWindow":
       return signInWindow(where);
     case "signOut":
+    case "retrySignOut":
       await signOutOfPatchy();
       return null;
+    case "retryWindowLogout": {
+      const home = readPatchyStatus()?.homeUrl ?? null;
+      if (home !== null) logOutWindow(home);
+      return null;
+    }
     case "retry":
-      refreshPatchyStatus();
+      // Asks Patchy again (the tool list), not just this app's own status.
+      await retryPatchy();
       return null;
   }
 }
@@ -54,15 +57,11 @@ export function PatchyWelcomeSection() {
   const status = usePatchyStatus();
   const environmentId = usePrimaryEnvironmentId();
   const webviewRef = useRef<PatchyWebview | null>(null);
-  const session = usePatchySession();
   const { view, attemptOver } = usePatchySignInProgress();
-  const pageTitle = usePatchySignInView((state) => state.pageTitle);
-  const windowState = windowSignIn(session, status?.person ?? null);
+  const patchyWindow = usePatchyWindow(status?.person ?? null);
+  const windowState = patchyWindow.signIn;
   const inline = view?.where === "inline" && isElectron && environmentId !== null ? view : null;
-  const line =
-    status === null
-      ? null
-      : patchyLine(status, windowState, session.account?.name ?? null, signInPageOf(pageTitle));
+  const line = status === null ? null : patchyLine(status, patchyWindow);
   const connected = status?.connected === true;
   const done =
     inline !== null &&
@@ -114,7 +113,6 @@ export function PatchyWelcomeSection() {
               onWebview={(webview) => {
                 webviewRef.current = webview;
               }}
-              onTitle={(title) => usePatchySignInView.setState({ pageTitle: title })}
               onNavigate={
                 inline.attempt
                   ? undefined

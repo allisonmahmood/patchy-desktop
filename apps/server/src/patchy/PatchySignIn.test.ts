@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { patchesOf, refusalOf } from "./PatchyAccount.ts";
 import { readMessage, REFUSALS, refusalResponse } from "./PatchyForward.ts";
-import { readCallback } from "./PatchySignIn.ts";
+import { endpointsAllowed, readCallback } from "./PatchySignIn.ts";
 
 /** A JSON answer made here, read back. */
 const bodyOf = (response: ReturnType<typeof refusalResponse>): unknown =>
@@ -143,5 +143,44 @@ describe("what Patchy's answers mean for the app", () => {
       REFUSALS.offline,
     );
     expect(notification.status).toBe(202);
+  });
+});
+
+describe("where discovery lets credentials go", () => {
+  const production = {
+    issuer: "https://cloud.patchyhq.com",
+    authorizationEndpoint: "https://cloud.patchyhq.com/oauth/authorize",
+    tokenEndpoint: "https://cloud.patchyhq.com/oauth/token",
+    resource: "https://cloud.patchyhq.com/mcp",
+  };
+  const dev = {
+    issuer: "http://brightline.localhost:31390",
+    authorizationEndpoint: "http://brightline.localhost:31390/oauth/authorize",
+    tokenEndpoint: "http://127.0.0.1:31390/oauth/token",
+    resource: "http://brightline.localhost:31390/mcp",
+  };
+
+  it("keeps the code, the tokens and the door with the instance", () => {
+    expect(endpointsAllowed("https://cloud.patchyhq.com", production)).toBe(true);
+    expect(endpointsAllowed("http://brightline.localhost:31390", dev)).toBe(true);
+    for (const moved of [
+      { tokenEndpoint: "https://evil.example/oauth/token" },
+      { tokenEndpoint: "https://cloud.patchyhq.com.evil.example/oauth/token" },
+      { tokenEndpoint: "http://127.0.0.1:443/oauth/token" },
+      { issuer: "https://evil.example" },
+      { resource: "https://cloud.patchyhq.com/elsewhere" },
+      { authorizationEndpoint: "https://evil.example/oauth/authorize" },
+    ]) {
+      expect(endpointsAllowed("https://cloud.patchyhq.com", { ...production, ...moved })).toBe(
+        false,
+      );
+    }
+    // Only a dev instance's own port on 127.0.0.1, at the documented path.
+    expect(
+      endpointsAllowed("http://brightline.localhost:31390", {
+        ...dev,
+        tokenEndpoint: "http://127.0.0.1:9999/oauth/token",
+      }),
+    ).toBe(false);
   });
 });

@@ -6,29 +6,28 @@ import { Switch } from "~/components/ui/switch";
 import { updateClientSettings } from "~/hooks/useSettings";
 
 import { useOpenPatchyPage } from "./openPatchyPage";
-import { usePatchyWindowLogout } from "./patchySignIn";
-import { actionLabel, type PatchyAction, patchyLine, signInPageOf } from "./patchySignIn.logic";
-import { useDeveloperMode, usePatchySession, usePatchyStatus, windowSignIn } from "./patchyState";
+import { usePatchyWindow } from "./patchySignIn";
+import { actionLabel, type PatchyAction, patchyLine } from "./patchySignIn.logic";
+import { useDeveloperMode, usePatchyStatus } from "./patchyState";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
 /** The account row: where the connection stands in one line, and Sign out or its way back in. */
 function PatchyAccountRow() {
   const status = usePatchyStatus();
-  const session = usePatchySession();
   const openPage = useOpenPatchyPage();
-  const windowLogout = usePatchyWindowLogout((state) => state.outcome);
+  const patchyWindow = usePatchyWindow(status?.person ?? null);
   if (status === null) return null;
-  const line = patchyLine(
-    status,
-    windowSignIn(session, status.person),
-    session.account?.name ?? null,
-    signInPageOf(null),
-  );
-  const action: PatchyAction | null = status.connected ? "signOut" : line.action;
-  const description =
-    windowLogout === "failed" && !status.connected
-      ? "Signed out here, but this window couldn't sign out of Patchy."
-      : line.text;
+  const line = patchyLine(status, patchyWindow);
+  // Sign out whenever there is something to sign out of: the connection, or the window alone.
+  const action: PatchyAction | null =
+    line.action === "retrySignOut" || line.action === "retryWindowLogout"
+      ? line.action
+      : status.connected ||
+          patchyWindow.signIn === "signedIn" ||
+          patchyWindow.signIn === "otherAccount"
+        ? "signOut"
+        : line.action;
+  const description = line.text;
   return (
     <SettingsRow
       title="Account"

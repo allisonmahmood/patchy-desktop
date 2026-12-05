@@ -16,15 +16,19 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import {
   patchyCancelSignIn,
+  patchyListPatchesNow,
   patchySignIn,
   patchySignOut,
   readPatchyStatus,
+  refreshPatchyPatches,
   refreshPatchyStatus,
   usePatchySession,
   usePatchyStatus,
+  windowSignIn,
 } from "./patchyState";
+import type { PatchyWindow } from "./patchySignIn.logic";
 
-/** Where the sign-in view is showing, and Patchy's page in it. */
+/** Where the sign-in view is showing. */
 export const usePatchySignInView = create<{
   readonly view: {
     readonly url: string;
@@ -32,10 +36,9 @@ export const usePatchySignInView = create<{
     /** A consent attempt, which the server is waiting on; null for signing the window in again. */
     readonly attempt: boolean;
   } | null;
-  readonly pageTitle: string | null;
   /** Whether the server has been seen waiting on this view's attempt, so its end can be told apart. */
   readonly sawWaiting: boolean;
-}>(() => ({ view: null, pageTitle: null, sawWaiting: false }));
+}>(() => ({ view: null, sawWaiting: false }));
 
 /**
  * The sign-in view and whether its consent attempt is over: the server stopped waiting on it,
@@ -52,11 +55,24 @@ export function usePatchySignInProgress() {
   return { view, attemptOver: view?.attempt === true && sawWaiting && !signingIn };
 }
 
-/** The window's own logout, asked for by a sign-out and run by PatchySessionHost. */
+/**
+ * The window's own logout, asked for by a sign-out and run by PatchySessionHost; `round` makes each
+ * try (a retry included) a new one.
+ */
 export const usePatchyWindowLogout = create<{
   readonly url: string | null;
+  readonly round: number;
   readonly outcome: "pending" | "done" | "failed" | null;
-}>(() => ({ url: null, outcome: null }));
+}>(() => ({ url: null, round: 0, outcome: null }));
+
+/** Runs the window's Patchy logout (again). */
+export function logOutWindow(homeUrl: string) {
+  usePatchyWindowLogout.setState((state) => ({
+    url: homeUrl,
+    round: state.round + 1,
+    outcome: "pending",
+  }));
+}
 
 const run = <W, A, E>(
   command: Parameters<typeof runAtomCommand<W, A, E>>[1],
@@ -80,7 +96,6 @@ export async function startPatchySignIn(where: "inline" | "page"): Promise<strin
   }
   usePatchySignInView.setState({
     view: { url: result.value.authorizeUrl, where, attempt: true },
-    pageTitle: null,
     sawWaiting: false,
   });
   return result.value.authorizeUrl;
@@ -92,7 +107,6 @@ export function signInWindow(where: "inline" | "page"): string | null {
   if (url === null) return null;
   usePatchySignInView.setState({
     view: { url, where, attempt: false },
-    pageTitle: null,
     sawWaiting: false,
   });
   return url;
@@ -101,7 +115,7 @@ export function signInWindow(where: "inline" | "page"): string | null {
 /** Closes the sign-in view, and stops a consent attempt still waiting on the person. */
 export async function closePatchySignIn() {
   const { view } = usePatchySignInView.getState();
-  usePatchySignInView.setState({ view: null, pageTitle: null, sawWaiting: false });
+  usePatchySignInView.setState({ view: null, sawWaiting: false });
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (view?.attempt === true && environmentId !== null) {
     await run(patchyCancelSignIn, { environmentId, input: {} });
@@ -110,18 +124,37 @@ export async function closePatchySignIn() {
 }
 
 /**
- * Signs out: the connection here first (agents lose Patchy at once), then the window's own
- * session. Patchy keeps listing the connection on Your agents until the person disconnects it.
+ * Signs out: the connection here first (agents lose Patchy at once), then, once its saved pair can
+ * no longer load, the window's own session. A sign-out that didn't finish stops there and says so,
+ * to be tried again. Patchy keeps listing the connection on Your agents until disconnected there.
  */
 export async function signOutOfPatchy() {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId === null) return;
   const homeUrl = readPatchyStatus()?.homeUrl ?? null;
-  await run(patchySignOut, { environmentId, input: {} });
-  usePatchySignInView.setState({ view: null, pageTitle: null, sawWaiting: false });
-  usePatchySession.setState({ state: "signedOut", account: null });
-  usePatchyWindowLogout.setState(
-    homeUrl === null ? { url: null, outcome: null } : { url: homeUrl, outcome: "pending" },
-  );
+  usePatchySignInView.setState({ view: null, sawWaiting: false });
+  const result = await run(patchySignOut, { environmentId, input: {} });
   refreshPatchyStatus();
+  if (result._tag === "Failure") {
+    toastManager.add({ type: "error", title: "Sign-out didn't reach this app's server." });
+    return;
+  }
+  if (!result.value.cleaned) return;
+  if (homeUrl !== null) logOutWindow(homeUrl);
+}
+
+/** Asks Patchy again, after it couldn't be reached: the tool list does, and the status follows. */
+export async function retryPatchy() {
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId === null) return;
+  await run(patchyListPatchesNow, { environmentId, input: { refresh: true } });
+  refreshPatchyStatus();
+  refreshPatchyPatches();
+}
+
+/** How the window's sign-in and a sign-out's Patchy logout stand, for patchyLine. */
+export function usePatchyWindow(person: string | null): PatchyWindow {
+  const session = usePatchySession();
+  const logout = usePatchyWindowLogout((state) => state.outcome);
+  return { signIn: windowSignIn(session, person), name: session.account?.name ?? null, logout };
 }

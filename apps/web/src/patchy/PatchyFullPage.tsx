@@ -16,7 +16,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { PatchyPageHeader } from "./PatchyPageHeader";
 import { useOpenPatchyPage } from "./openPatchyPage";
-import { closePatchySignIn, usePatchySignInProgress, usePatchySignInView } from "./patchySignIn";
+import { closePatchySignIn, usePatchySignInProgress } from "./patchySignIn";
 import {
   recheckPatchyWindow,
   usePatchyCameFrom,
@@ -112,11 +112,6 @@ export function PatchyFullPage(props: { readonly url: string }) {
             onWebview={(webview) => {
               webviewRef.current = webview;
             }}
-            onTitle={
-              signIn === null
-                ? undefined
-                : (pageTitle) => usePatchySignInView.setState({ pageTitle })
-            }
             onNavigate={(url) => {
               const path = new URL(url).pathname;
               const onSignInPage = SIGN_IN_PATHS.some((prefix) => path.startsWith(prefix));

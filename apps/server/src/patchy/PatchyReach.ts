@@ -118,6 +118,32 @@ interface ResolvedThread {
    * change across everything knows it must detach it; undefined once it has been detached.
    */
   readonly sessionAll: boolean | undefined;
+  /** The connection's generation its session was resolved under (signed in, out or ended since?). */
+  readonly generation: number;
+}
+
+let connectionGeneration = 0;
+
+/** The connection's generation now; moves on every sign-in, sign-out and ending. */
+export function setConnectionGeneration(generation: number): void {
+  connectionGeneration = generation;
+}
+
+/**
+ * Whether a thread's last session was resolved under an earlier connection: its tools and
+ * instructions predate a sign-in, sign-out or ending, so it must be detached before its next turn.
+ */
+export function resolvedBeforeConnectionChange(threadId: string): boolean {
+  const known = resolved.get(threadId);
+  return known !== undefined && known.generation !== connectionGeneration;
+}
+
+/** Records that a stale thread's sessions were detached under the connection now. */
+export function markCaughtUp(threadId: string): void {
+  const known = resolved.get(threadId);
+  if (known !== undefined) {
+    resolved.set(threadId, { ...known, generation: connectionGeneration, sessionAll: undefined });
+  }
 }
 
 // Written each time a thread's session tools are resolved, which happens before its session gets the
@@ -143,7 +169,14 @@ export function decideRoute(
   const route = patchyRoute(agent, level);
   if (thread.id !== undefined) {
     const sessionAll = route === "native" || route === "door-all";
-    resolved.set(thread.id, { agent, shellFollows, switchOn, assistantId, sessionAll });
+    resolved.set(thread.id, {
+      agent,
+      shellFollows,
+      switchOn,
+      assistantId,
+      sessionAll,
+      generation: connectionGeneration,
+    });
   }
   return route;
 }

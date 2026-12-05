@@ -52,10 +52,9 @@ export const PatchyConnectionState = Schema.Literals([
 export type PatchyConnectionState = typeof PatchyConnectionState.Type;
 
 /**
- * Something the person should know about the connection, worded by the client: a sign-in that
- * didn't finish (cancelled, ran out, a callback or code exchange that failed), Patchy unreachable,
- * agent access off at the company (`message` is Patchy's own words, naming the admins), or signed
- * out here while Patchy still lists the connection on Your agents.
+ * Something the person should know, worded by the client: a sign-in that didn't finish, Patchy
+ * unreachable, agent access off (`message`: the admins Patchy names), signed out here while Patchy
+ * still lists the connection, or a sign-out whose saved pair could still load.
  */
 export const PatchyProblemKind = Schema.Literals([
   "cancelled",
@@ -65,6 +64,7 @@ export const PatchyProblemKind = Schema.Literals([
   "offline",
   "agentAccessOff",
   "signedOutHere",
+  "signOutIncomplete",
 ]);
 export type PatchyProblemKind = typeof PatchyProblemKind.Type;
 
@@ -165,10 +165,13 @@ export const WsPatchyCancelSignInRpc = Rpc.make(PATCHY_WS_METHODS.patchyCancelSi
   error: EnvironmentAuthorizationError,
 });
 
-/** Drops the connection here; the client ends the browser session and clears Patchy's cookies. */
+/**
+ * Drops the connection here; `cleaned` once its saved pair can no longer load. Then the client ends
+ * the browser session, which clears Patchy's cookies.
+ */
 export const WsPatchySignOutRpc = Rpc.make(PATCHY_WS_METHODS.patchySignOut, {
   payload: Schema.Struct({}),
-  success: Schema.Struct({}),
+  success: Schema.Struct({ cleaned: Schema.Boolean }),
   error: EnvironmentAuthorizationError,
 });
 

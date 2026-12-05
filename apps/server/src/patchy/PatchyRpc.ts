@@ -154,7 +154,10 @@ export const patchyRpcHandlers = {
   [M.patchyCancelSignIn]: (_input: {}) =>
     withAccount((account) => Effect.as(account.cancelSignIn, {}), Effect.succeed({})),
   [M.patchySignOut]: (_input: {}) =>
-    withAccount((account) => Effect.as(account.signOut, {}), Effect.succeed({})),
+    withAccount(
+      (account) => Effect.map(account.signOut, (cleaned) => ({ cleaned })),
+      Effect.succeed({ cleaned: true }),
+    ),
   [M.listAssistants]: use((a, _input: {}) => Effect.map(a.list, (assistants) => ({ assistants }))),
   [M.getAssistant]: use((a, input: AssistantRefInput) => a.get(input.id)),
   [M.createAssistant]: use((a, input: CreateAssistantInput) => a.create(input)),
@@ -221,15 +224,28 @@ export class RunThreadMessageRefused extends Schema.TaggedError<RunThreadMessage
 }
 
 /**
- * Each command a client sends: a message to a schedule's run thread is refused; messages to an
- * assistant's conversation go one at a time (`oneAtATime`, AssistantRegistry.ts); everything else
- * dispatches as it would. Hook: ws.ts, around the dispatch of each command a client sends.
+ * Each command a client sends: a message to a schedule's run thread is refused; a message to a
+ * conversation whose session predates a Patchy sign-in, sign-out or ending detaches it first
+ * (PatchyFollow.ts); messages to an assistant's conversation go one at a time (`oneAtATime`,
+ * AssistantRegistry.ts); everything else dispatches as it would. Hook: ws.ts, around the dispatch of each command a client sends.
  */
 export const patchyDispatch =
   (command: { readonly type: string; readonly threadId?: string }) =>
-  <A, E, R>(dispatch: Effect.Effect<A, E, R>): Effect.Effect<A, E | RunThreadMessageRefused, R> =>
-    command.type === "message.dispatch" &&
-    command.threadId !== undefined &&
-    runThreadFor(command.threadId) !== undefined
-      ? Effect.fail(new RunThreadMessageRefused({ threadId: command.threadId }))
-      : oneAtATime(command)(dispatch);
+  <A, E, R>(dispatch: Effect.Effect<A, E, R>): Effect.Effect<A, E | RunThreadMessageRefused, R> => {
+    if (command.type !== "message.dispatch" || command.threadId === undefined) {
+      return oneAtATime(command)(dispatch);
+    }
+    const threadId = command.threadId;
+    if (runThreadFor(threadId) !== undefined) {
+      return Effect.fail(new RunThreadMessageRefused({ threadId }));
+    }
+    // A conversation loaded before a sign-in, sign-out or ending follows it from this message.
+    const follow = Effect.flatMap(
+      Effect.serviceOption(Assistants.Assistants),
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (assistants) => Effect.asVoid(assistants.followConnection(threadId)),
+      }),
+    );
+    return Effect.andThen(follow, oneAtATime(command)(dispatch));
+  };

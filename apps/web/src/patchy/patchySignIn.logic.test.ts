@@ -1,7 +1,7 @@
 import type { PatchyStatus } from "@patchy-desktop/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { patchyLine, signInPageOf } from "./patchySignIn.logic";
+import { patchyLine, type PatchyWindow } from "./patchySignIn.logic";
 
 const base: PatchyStatus = {
   connected: false,
@@ -26,38 +26,40 @@ const connected: PatchyStatus = {
   person: "Jordan Lee",
   company: "Brightline",
 };
-const line = (
-  status: PatchyStatus,
-  window: Parameters<typeof patchyLine>[1] = "signedIn",
-  page = "",
-) => patchyLine(status, window, "Priya Shah", signInPageOf(page));
+const signedIn: PatchyWindow = { signIn: "signedIn", name: "Jordan Lee", logout: null };
+const line = (status: PatchyStatus, window: Partial<PatchyWindow> = {}) =>
+  patchyLine(status, { ...signedIn, ...window });
 
 describe("the connection in one line", () => {
-  it("names who the app acts as only once its window is checked signed in as them", () => {
+  it("names who the app acts as once its window is checked signed in", () => {
     expect(line(connected)).toEqual({ text: "Jordan Lee at Brightline", action: null, ok: true });
-    expect(line(connected, "checking").ok).toBe(false);
-    expect(line(connected, "signedOut")).toMatchObject({ action: "signInWindow" });
-    expect(line(connected, "otherAccount").text).toBe(
+    expect(line(connected, { signIn: "checking" }).ok).toBe(false);
+    expect(line(connected, { signIn: "signedOut" })).toMatchObject({ action: "signInWindow" });
+    expect(line(connected, { signIn: "otherAccount", name: "Priya Shah" }).text).toBe(
       "This window is signed in to Patchy as Priya Shah, not Jordan Lee.",
     );
   });
 
-  it("gives every way the connection is not working its way out", () => {
+  it("says what Patchy's answers said, each with its way out", () => {
     expect(line({ ...base, state: "unavailable" }).action).toBeNull();
     expect(line({ ...base, state: "ended" })).toMatchObject({ action: "reconnect" });
-    for (const kind of [
-      "cancelled",
-      "expired",
-      "callbackFailed",
-      "exchangeFailed",
-      "offline",
-    ] as const) {
+    // A no from the callback is all the app knows: the person's Deny, or agent access off.
+    expect(line({ ...base, problem: { kind: "cancelled", message: null } }).text).toBe(
+      "Patchy didn't connect this app.",
+    );
+    for (const kind of ["expired", "callbackFailed", "exchangeFailed", "offline"] as const) {
       expect(line({ ...base, problem: { kind, message: null } }).action).toBe("signIn");
     }
     expect(line({ ...base, problem: { kind: "signedOutHere", message: null } }).text).toContain(
       "Your agents",
     );
-    expect(line({ ...connected, problem: { kind: "agentAccessOff", message: "…" } }).text).toBe(
+    expect(
+      line({
+        ...connected,
+        problem: { kind: "agentAccessOff", message: "Allison Mahmood and Robin Chen" },
+      }).text,
+    ).toBe("Agent access is off at Brightline. Ask Allison Mahmood or Robin Chen to turn it on.");
+    expect(line({ ...connected, problem: { kind: "agentAccessOff", message: null } }).text).toBe(
       "Agent access is off at Brightline. Ask an admin to turn it on.",
     );
     expect(line({ ...connected, problem: { kind: "offline", message: null } }).action).toBe(
@@ -65,26 +67,20 @@ describe("the connection in one line", () => {
     );
   });
 
-  it("reads Patchy's own page while a sign-in waits on the person", () => {
-    const waiting = { ...base, signingIn: true };
-    expect(
-      line(waiting, "signedOut", "Let Patchy Desktop use Brightline Studio’s patches as you?").text,
-    ).toBe("Signing in…");
-    expect(line(waiting, "signedOut", "Agent access is off at Brightline Studio").text).toBe(
-      "Agent access is off at Brightline Studio. An admin can turn it on.",
-    );
-    expect(line(waiting, "signedOut", "Create your company").text).toBe(
-      "You're not in a company on Patchy yet.",
-    );
-    expect(line(waiting, "signedOut", "Join Brightline Studio").text).toBe(
-      "You're not in a company on Patchy yet.",
-    );
-    expect(line(waiting, "signedOut", "We’ve updated our terms").text).toBe(
-      "Accept Patchy's updated terms to go on.",
-    );
-    expect(line(waiting, "signedOut", "Your account is deactivated").text).toContain("deactivated");
-    expect(line(waiting, "signedOut", "This request has run out")).toMatchObject({
-      action: "signIn",
+  it("never says signed out until it is, here and in the window", () => {
+    expect(line({ ...base, problem: { kind: "signOutIncomplete", message: null } })).toMatchObject({
+      text: "Sign-out didn't finish on this computer.",
+      action: "retrySignOut",
+    });
+    expect(line(base, { logout: "pending" }).text).toBe("Signing out…");
+    expect(line(base, { logout: "failed" })).toMatchObject({ action: "retryWindowLogout" });
+  });
+
+  it("leaves a sign-in in progress to Patchy's own page", () => {
+    expect(line({ ...base, signingIn: true })).toEqual({
+      text: "Signing in…",
+      action: null,
+      ok: false,
     });
   });
 });

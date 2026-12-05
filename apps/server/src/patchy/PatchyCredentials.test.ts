@@ -7,9 +7,12 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { SecretStorePersistError, SecretStoreRemoveError } from "../auth/ServerSecretStore.ts";
 import {
   makeCredentials,
   RefreshRefused,
+  secretPairStore,
   type StoredPair,
   type TokenEndpoint,
   type TokenSet,
@@ -70,10 +73,51 @@ const memoryStore = (initial: StoredPair | undefined, crashes = 0) => {
           slot.saved = pair;
           return Effect.void;
         }),
-      remove: Effect.sync(() => {
-        slot.saved = undefined;
-      }),
+      forget: () =>
+        Effect.sync(() => {
+          slot.saved = undefined;
+          return true;
+        }),
     },
+  };
+};
+
+/**
+ * The server's secret store in memory, for the real pair store over it. `failing` names the
+ * operations that fail, each as many times as its count, then work.
+ */
+const memorySecrets = (failing: { set?: number; remove?: number } = {}) => {
+  const files = new Map<string, Uint8Array>();
+  const left = { set: failing.set ?? 0, remove: failing.remove ?? 0 };
+  const service = ServerSecretStore.ServerSecretStore.of({
+    get: (name) => Effect.sync(() => Option.fromNullishOr(files.get(name))),
+    set: (name, value) =>
+      Effect.suspend(() => {
+        if (left.set > 0) {
+          left.set--;
+          return Effect.fail(new SecretStorePersistError({ resource: name, cause: "disk full" }));
+        }
+        files.set(name, value);
+        return Effect.void;
+      }),
+    create: () => Effect.die("unused"),
+    getOrCreateRandom: () => Effect.die("unused"),
+    remove: (name) =>
+      Effect.suspend(() => {
+        if (left.remove > 0) {
+          left.remove--;
+          return Effect.fail(new SecretStoreRemoveError({ resource: name, cause: "busy" }));
+        }
+        files.delete(name);
+        return Effect.void;
+      }),
+  });
+  return {
+    files,
+    left,
+    store: secretPairStore.pipe(
+      Effect.provideService(ServerSecretStore.ServerSecretStore, service),
+    ),
   };
 };
 
@@ -88,6 +132,7 @@ const pair0 = (expiresAt: number): StoredPair => ({
   expiresAt,
   person: "Jordan Lee",
   company: "Brightline",
+  pairId: "pair-0",
 });
 
 const owner = (patchy: ReturnType<typeof fakePatchy>, store: ReturnType<typeof memoryStore>) =>
@@ -215,6 +260,35 @@ describe("the one owner of the pair", () => {
       }),
   );
 
+  it.effect("a call refused under one sign-in is never retried with the next one's token", () =>
+    Effect.gen(function* () {
+      const patchy = fakePatchy();
+      const store = memoryStore(pair0(HOUR));
+      const credentials = yield* owner(patchy, store);
+      const asJordan = yield* credentials.access;
+      yield* credentials.signOut;
+      yield* credentials.connect({
+        ...pair0(HOUR),
+        accessToken: "access-priya",
+        refreshToken: "refresh-priya",
+        person: "Priya Shah",
+        pairId: "pair-priya",
+      });
+      const exit = yield* credentials.refreshAfter(asJordan).pipe(Effect.exit);
+      assert.deepStrictEqual(
+        Exit.isFailure(exit)
+          ? exit.cause.reasons.map((reason) =>
+              reason._tag === "Fail" ? reason.error._tag : reason._tag,
+            )
+          : [],
+        ["AccountChanged"],
+      );
+      assert.strictEqual(patchy.state.calls, 0);
+      // Within one sign-in a refreshed token is still shared.
+      assert.strictEqual((yield* credentials.access).accessToken, "access-priya");
+    }),
+  );
+
   it.effect("a test file's bearer has nothing to refresh with: Patchy's refusal ends it", () =>
     Effect.gen(function* () {
       const patchy = fakePatchy();
@@ -238,6 +312,86 @@ describe("the one owner of the pair", () => {
       });
       assert.strictEqual((yield* credentials.held).kind, "none");
       assert.strictEqual(store.slot.saved?.refreshToken, "refresh-0");
+    }),
+  );
+});
+
+describe("forgetting the pair", () => {
+  it.effect("a sign-out whose file can't be deleted still never loads again", () =>
+    Effect.gen(function* () {
+      const secrets = memorySecrets({ remove: 1 });
+      const store = yield* secrets.store;
+      yield* store.save(pair0(HOUR));
+      const before = yield* makeCredentials({
+        endpoint: fakePatchy().endpoint,
+        store,
+        accepts: () => true,
+      });
+      assert.strictEqual((yield* before.held).kind, "pair");
+      assert.isTrue(yield* before.signOut);
+      // The file is still there; its tombstone refuses it.
+      assert.isTrue(secrets.files.has("patchy-connection"));
+      const after = yield* makeCredentials({
+        endpoint: fakePatchy().endpoint,
+        store,
+        accepts: () => true,
+      });
+      assert.strictEqual((yield* after.held).kind, "none");
+    }),
+  );
+
+  it.effect(
+    "a sign-out that could neither bury nor delete the pair says so, and its retry finishes it",
+    () =>
+      Effect.gen(function* () {
+        const secrets = memorySecrets();
+        const store = yield* secrets.store;
+        yield* store.save(pair0(HOUR));
+        const credentials = yield* makeCredentials({
+          endpoint: fakePatchy().endpoint,
+          store,
+          accepts: () => true,
+        });
+        secrets.left.set = 1;
+        secrets.left.remove = 2;
+        assert.isFalse(yield* credentials.signOut);
+        // Calls stop at once whatever the disk did.
+        assert.strictEqual((yield* credentials.held).kind, "none");
+        const meanwhile = yield* makeCredentials({
+          endpoint: fakePatchy().endpoint,
+          store,
+          accepts: () => true,
+        });
+        assert.strictEqual((yield* meanwhile.held).kind, "pair");
+        assert.isTrue(yield* credentials.cleanup);
+        const after = yield* makeCredentials({
+          endpoint: fakePatchy().endpoint,
+          store,
+          accepts: () => true,
+        });
+        assert.strictEqual((yield* after.held).kind, "none");
+      }),
+  );
+
+  it.effect("a new sign-in after a buried one loads", () =>
+    Effect.gen(function* () {
+      const secrets = memorySecrets({ remove: 1 });
+      const store = yield* secrets.store;
+      yield* store.save(pair0(HOUR));
+      const credentials = yield* makeCredentials({
+        endpoint: fakePatchy().endpoint,
+        store,
+        accepts: () => true,
+      });
+      yield* credentials.signOut;
+      yield* credentials.connect({ ...pair0(HOUR), pairId: "pair-1", accessToken: "access-new" });
+      const after = yield* makeCredentials({
+        endpoint: fakePatchy().endpoint,
+        store,
+        accepts: () => true,
+      });
+      const held = yield* after.held;
+      assert.strictEqual(held.kind === "pair" ? held.pair.accessToken : held.kind, "access-new");
     }),
   );
 });

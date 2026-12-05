@@ -20,16 +20,9 @@ import { useVisibleThreadShells } from "~/state/entities";
 
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { PatchMark } from "./PatchyMark";
-import { usePatchySignInView } from "./patchySignIn";
-import { actionLabel, type PatchyAction, patchyLine, signInPageOf } from "./patchySignIn.logic";
-import {
-  notePatchyList,
-  usePatchyPatches,
-  usePatchySeen,
-  usePatchySession,
-  usePatchyStatus,
-  windowSignIn,
-} from "./patchyState";
+import { usePatchyWindow } from "./patchySignIn";
+import { actionLabel, type PatchyAction, patchyLine } from "./patchySignIn.logic";
+import { notePatchyList, usePatchyPatches, usePatchySeen, usePatchyStatus } from "./patchyState";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
 /** One quiet line under the section, with its way out when it has one. */
@@ -115,8 +108,7 @@ export function PatchySidebarTools() {
   });
   const [pagesOpen, setPagesOpen] = useState(false);
   const unopened = usePatchySeen((state) => state.unopened);
-  const session = usePatchySession();
-  const pageTitle = usePatchySignInView((state) => state.pageTitle);
+  const patchyWindow = usePatchyWindow(status?.person ?? null);
   const patchList = patchesQuery.data;
   useRefreshPatchesOnActivity(patchesQuery.refresh);
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- records the list in local storage for the new dots
@@ -124,12 +116,7 @@ export function PatchySidebarTools() {
     if (patchList && patchList.error === null) notePatchyList(patchList.patches);
   }, [patchList]);
   if (status === null) return null;
-  const line = patchyLine(
-    status,
-    windowSignIn(session, status.person),
-    session.account?.name ?? null,
-    signInPageOf(pageTitle),
-  );
+  const line = patchyLine(status, patchyWindow);
   // Patchy's pages open full-window from here: a sign-in's consent page, or the window's sign-in.
   const act = (action: PatchyAction) =>
     void runPatchyAction(action, "page").then((url) => {
@@ -153,9 +140,30 @@ export function PatchySidebarTools() {
               <span>{start === "reconnect" ? "Reconnect to Patchy" : "Sign in to Patchy"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          {/* Signed in to Patchy without a connection (consent refused, say): Home still opens. */}
+          {patchyWindow.signIn === "signedIn" && status.homeUrl ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                className="h-9 text-sm"
+                isActive={openUrl === status.homeUrl}
+                onClick={() => openPage(status.homeUrl!)}
+              >
+                <LayoutGridIcon />
+                <span>All patches</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
         </SidebarMenu>
         {line.text !== "Not signed in to Patchy" ? (
-          <StateLine text={line.text} action={null} onAction={act} />
+          <StateLine
+            text={line.text}
+            action={
+              line.action === "retrySignOut" || line.action === "retryWindowLogout"
+                ? line.action
+                : null
+            }
+            onAction={act}
+          />
         ) : null}
       </SidebarGroup>
     );
@@ -229,7 +237,7 @@ export function PatchySidebarTools() {
             ))
           : null}
       </SidebarMenu>
-      {!line.ok && session.state !== "checking" ? (
+      {!line.ok && patchyWindow.signIn !== "checking" ? (
         <StateLine text={line.text} action={line.action} onAction={act} />
       ) : patchList?.error ? (
         <StateLine text={patchList.error} action={null} onAction={act} />

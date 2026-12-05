@@ -8,8 +8,9 @@
 # production: they use the test connection file when there is one, and sign-in points at
 # PATCHY_DESKTOP_INSTANCE only when it is set (unset, sign-in says it isn't available).
 #
-# app is the real use: its own home (~/.patchy-desktop), patches' repos in ~/Patchy, no connection
-# file, and Patchy at https://cloud.patchyhq.com unless PATCHY_DESKTOP_INSTANCE says otherwise.
+# app is the real use: its own home (~/.patchy-desktop-app, server state and Electron profile both
+# under it), patches' repos in ~/Patchy, no connection file, and Patchy at https://cloud.patchyhq.com
+# unless PATCHY_DESKTOP_INSTANCE says otherwise.
 # Sign-in also needs the app's client id (PATCHY_DESKTOP_CLIENT_ID, or the one built in once it
 # has an address).
 #
@@ -33,7 +34,9 @@ case "$mode" in
     export PATCHY_DESKTOP_INSTANCE="${PATCHY_DESKTOP_INSTANCE:-none}"
     ;;
   app)
-    export PATCHY_DESKTOP_HOME="${PATCHY_DESKTOP_HOME:-$HOME/.patchy-desktop}"
+    # Not ~/.patchy-desktop: the dev runner drops that exact home (it is the installed app's), and
+    # the server would then share ~/.patchy-desktop/dev with a plain dev launch.
+    export PATCHY_DESKTOP_HOME="${PATCHY_DESKTOP_HOME:-$HOME/.patchy-desktop-app}"
     export PATCHY_DESKTOP_CONNECTION="${PATCHY_DESKTOP_CONNECTION-}"
     ;;
   *)

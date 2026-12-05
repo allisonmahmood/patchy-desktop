@@ -12,6 +12,11 @@
 //   again at the next start, and Patchy hands back the same successor within a minute of the
 //   rotation; past that minute the reuse ends the connection, and the person sees Reconnect.
 // - A refresh token Patchy refuses ends the connection here too: the pair is dropped and removed.
+// - A token is never handed across sign-ins: a refusal under one generation is never retried with
+//   another's token, so a call can't cross accounts.
+// - Forgetting a pair (sign-out, an ending) writes a tombstone naming it before deleting it, so a
+//   file that couldn't be deleted is still refused at the next start; a cleanup that did neither is
+//   reported, and retried.
 //
 // PatchyAccount.ts builds this with the real token endpoint and store (`layer`); the tests build it
 // with fakes and a test clock.
@@ -19,11 +24,13 @@
 import * as NodeCrypto from "node:crypto";
 
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -57,6 +64,8 @@ export const StoredPair = Schema.Struct({
   ...TokenSet.fields,
   person: Schema.NullOr(Schema.String),
   company: Schema.NullOr(Schema.String),
+  /** Names this sign-in, so a tombstone can refuse it if its file outlives a sign-out. */
+  pairId: Schema.String,
 });
 export type StoredPair = typeof StoredPair.Type;
 
@@ -93,6 +102,13 @@ export class ConnectionEnded extends Schema.TaggedError<ConnectionEnded>()("Conn
   }
 }
 
+/** The refused token was another sign-in's: the call isn't retried as whoever is signed in now. */
+export class AccountChanged extends Schema.TaggedError<AccountChanged>()("AccountChanged", {}) {
+  override get message() {
+    return "The Patchy account in this app changed while this call was running.";
+  }
+}
+
 /** Patchy couldn't be reached, or answered with something other than a token or a refusal. */
 export class PatchyUnreachable extends Schema.TaggedError<PatchyUnreachable>()(
   "PatchyUnreachable",
@@ -116,22 +132,27 @@ export interface TokenEndpoint {
 
 /** Where the pair is kept between runs. `save` replaces it whole or not at all. */
 export interface PairStore {
+  /** The saved pair, unless a tombstone names it. */
   readonly load: Effect.Effect<Option.Option<StoredPair>>;
   readonly save: (pair: StoredPair) => Effect.Effect<void>;
-  readonly remove: Effect.Effect<void>;
+  /** Makes `pair` unloadable (a tombstone, then deleting it): true once it can no longer load. */
+  readonly forget: (pair: StoredPair) => Effect.Effect<boolean>;
 }
 
 export interface Credentials {
   readonly held: Effect.Effect<Held>;
   /** A token to call Patchy with now: refreshed first when it is about to expire. */
-  readonly access: Effect.Effect<Access, NotSignedIn | ConnectionEnded | PatchyUnreachable>;
+  readonly access: Effect.Effect<
+    Access,
+    NotSignedIn | ConnectionEnded | AccountChanged | PatchyUnreachable
+  >;
   /**
    * After Patchy refused `rejected`: one refresh, unless another caller already replaced it, in
    * which case its replacement. A file bearer can't refresh, so its refusal ends it.
    */
   readonly refreshAfter: (
     rejected: Access,
-  ) => Effect.Effect<Access, NotSignedIn | ConnectionEnded | PatchyUnreachable>;
+  ) => Effect.Effect<Access, NotSignedIn | ConnectionEnded | AccountChanged | PatchyUnreachable>;
   /** Ends the connection `rejected` came from, when Patchy refused even a fresh token. */
   readonly endAfter: (rejected: Access) => Effect.Effect<void>;
   /** A sign-in's pair (stored, then held) or the test file's bearer (held only). */
@@ -141,8 +162,13 @@ export interface Credentials {
     generation: number,
     identity: { readonly person: string; readonly company: string },
   ) => Effect.Effect<void>;
-  /** Drops the pair here at once, then from the store. Wins over a refresh still waiting on Patchy. */
-  readonly signOut: Effect.Effect<void>;
+  /**
+   * Drops the pair here at once, then forgets it in the store; wins over a refresh still waiting on
+   * Patchy. True once the saved pair can no longer load; false leaves a cleanup to retry.
+   */
+  readonly signOut: Effect.Effect<boolean>;
+  /** Retries a cleanup a sign-out or an ending couldn't finish: true once nothing is left to load. */
+  readonly cleanup: Effect.Effect<boolean>;
 }
 
 const failFor = (held: Held): Effect.Effect<never, NotSignedIn | ConnectionEnded> =>
@@ -166,6 +192,8 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
       ? { kind: "pair", generation: 1, pair: loaded.value }
       : { kind: "none", generation: 0 };
   const state = yield* Ref.make<Held>(initial);
+  // A pair dropped here whose store cleanup failed: it could still load at the next start.
+  const unforgotten = yield* Ref.make<Option.Option<StoredPair>>(Option.none());
   // One refresh at a time; a short commit lock orders every change against the store.
   const refreshing = yield* Semaphore.make(1);
   const committing = yield* Semaphore.make(1);
@@ -179,6 +207,12 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
         ? held.bearer.accessToken
         : undefined;
 
+  /** Forgets a dropped pair in the store, keeping it to retry when that fails. */
+  const forget = (pair: StoredPair) =>
+    Effect.tap(store.forget(pair), (gone) =>
+      Ref.set(unforgotten, gone ? Option.none() : Option.some(pair)),
+    );
+
   /** Ends `generation`'s connection, if it is still the one held. */
   const end = (generation: number) =>
     committing.withPermits(1)(
@@ -187,7 +221,7 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
         if (held.generation !== generation || (held.kind !== "pair" && held.kind !== "file"))
           return;
         yield* set({ kind: "ended", generation: generation + 1 });
-        if (held.kind === "pair") yield* store.remove;
+        if (held.kind === "pair") yield* forget(held.pair);
       }),
     );
 
@@ -196,10 +230,8 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
       Effect.gen(function* () {
         const held = yield* Ref.get(state);
         if (held.generation !== rejected.generation) {
-          // The refused token was another connection's (signed out and in since): use this one's.
-          const token = tokenOf(held);
-          if (token === undefined) return yield* failFor(held);
-          return { generation: held.generation, accessToken: token } satisfies Access;
+          // Signed out (and maybe in as someone else) since the call began: never retry it as them.
+          return yield* tokenOf(held) === undefined ? failFor(held) : new AccountChanged();
         }
         if (held.kind === "file") {
           // A file bearer has nothing to refresh with: the refusal was final.
@@ -274,7 +306,9 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
           if ("kind" in next) {
             yield* set({ kind: "file", generation, bearer: next });
           } else {
+            // Saving replaces whatever a failed cleanup left behind.
             yield* store.save(next);
+            yield* Ref.set(unforgotten, Option.none());
             yield* set({ kind: "pair", generation, pair: next });
           }
           return generation;
@@ -296,8 +330,15 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
       Effect.gen(function* () {
         const held = yield* Ref.get(state);
         yield* set({ kind: "none", generation: held.generation + 1 });
-        yield* store.remove;
+        if (held.kind === "pair") return yield* forget(held.pair);
+        const pending = yield* Ref.get(unforgotten);
+        return Option.isNone(pending) ? true : yield* forget(pending.value);
       }),
+    ),
+    cleanup: committing.withPermits(1)(
+      Effect.flatMap(Ref.get(unforgotten), (pending) =>
+        Option.isNone(pending) ? Effect.succeed(true) : forget(pending.value),
+      ),
     ),
   } satisfies Credentials;
 });
@@ -312,8 +353,19 @@ const ErrorAnswer = Schema.Struct({ error: Schema.String });
 const decodeErrorAnswer = Schema.decodeUnknownOption(ErrorAnswer);
 
 /**
+ * Requests that carry a code or a token follow no redirect: a 3xx is an answer like any other, so
+ * nothing is sent on to an address Patchy didn't advertise.
+ */
+export const withoutRedirects = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, FetchHttpClient.RequestInit, { redirect: "manual" });
+
+/** How long a token request may take before it counts as Patchy unreachable. */
+const TOKEN_REQUEST_DEADLINE = Duration.seconds(20);
+
+/**
  * One request to Patchy's token endpoint, as form fields. A token set, `invalid_grant` (the code or
- * refresh token is spent, expired or ended), or unreachable for anything else, a 429 included.
+ * refresh token is spent, expired or ended), or unreachable for anything else, a 429 or a redirect
+ * included.
  */
 export const tokenRequest = Effect.fn("PatchyCredentials.tokenRequest")(function* (
   tokenEndpoint: string,
@@ -328,7 +380,16 @@ export const tokenRequest = Effect.fn("PatchyCredentials.tokenRequest")(function
         HttpClientRequest.bodyUrlParams(fields),
       ),
     )
-    .pipe(Effect.mapError((cause) => new PatchyUnreachable({ cause })));
+    .pipe(
+      withoutRedirects,
+      Effect.timeoutOrElse({
+        duration: TOKEN_REQUEST_DEADLINE,
+        orElse: () => Effect.fail(new PatchyUnreachable({})),
+      }),
+      Effect.mapError((cause) =>
+        cause._tag === "PatchyUnreachable" ? cause : new PatchyUnreachable({ cause }),
+      ),
+    );
   const body = yield* response.json.pipe(Effect.orElseSucceed((): unknown => undefined));
   if (response.status === 200) {
     const answer = decodeTokenAnswer(body);
@@ -371,6 +432,8 @@ export function setPatchyCredentialKey(encoded: string | undefined): void {
 }
 
 const SECRET_NAME = "patchy-connection";
+/** Names the last pair a sign-out or an ending forgot; a saved pair it names never loads. */
+const TOMBSTONE_NAME = "patchy-connection-forgotten";
 const Envelope = Schema.Union([
   Schema.Struct({ v: Schema.Literal(1), sealed: Schema.String }),
   Schema.Struct({ v: Schema.Literal(1), plain: StoredPair }),
@@ -404,22 +467,33 @@ const unseal = (key: Uint8Array, value: string): string | undefined => {
 /**
  * The pair in the server's own secret store (a 0600 file in a 0700 folder, replaced atomically),
  * sealed with the desktop's key when there is one. A sealed pair this run can't open (another key,
- * or no key) reads as signed out and is left where it is.
+ * or no key) reads as signed out and is left where it is; so does one a tombstone names.
  */
 export const secretPairStore = Effect.map(
   ServerSecretStore.ServerSecretStore,
   (secrets): PairStore => ({
-    load: secrets.get(SECRET_NAME).pipe(
-      Effect.map(
-        Option.flatMap((bytes) => {
-          const envelope = decodeEnvelope(new TextDecoder().decode(bytes));
-          if (Option.isNone(envelope)) return Option.none();
-          if ("plain" in envelope.value) return Option.some(envelope.value.plain);
-          const opened =
-            sealingKey === undefined ? undefined : unseal(sealingKey, envelope.value.sealed);
-          return opened === undefined ? Option.none() : decodePair(opened);
-        }),
-      ),
+    load: Effect.gen(function* () {
+      const forgotten = yield* secrets.get(TOMBSTONE_NAME);
+      const tombstone = Option.map(forgotten, (bytes) => new TextDecoder().decode(bytes));
+      const saved = yield* secrets.get(SECRET_NAME);
+      return Option.flatMap(saved, (bytes) => {
+        const envelope = decodeEnvelope(new TextDecoder().decode(bytes));
+        if (Option.isNone(envelope)) return Option.none();
+        const pair =
+          "plain" in envelope.value
+            ? Option.some(envelope.value.plain)
+            : sealingKey === undefined
+              ? Option.none()
+              : Option.flatMap(
+                  Option.fromNullishOr(unseal(sealingKey, envelope.value.sealed)),
+                  decodePair,
+                );
+        return Option.filter(
+          pair,
+          (found) => Option.isNone(tombstone) || tombstone.value !== found.pairId,
+        );
+      });
+    }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Patchy's stored sign-in couldn't be read", { reason: error._tag }).pipe(
           Effect.as(Option.none<StoredPair>()),
@@ -438,12 +512,32 @@ export const secretPairStore = Effect.map(
         ),
       );
     },
-    remove: secrets
-      .remove(SECRET_NAME)
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Patchy's stored sign-in couldn't be removed", { reason: error._tag }),
+    forget: Effect.fn("PatchyCredentials.forget")(
+      function* (pair: StoredPair) {
+        const buried = yield* secrets
+          .set(TOMBSTONE_NAME, new TextEncoder().encode(pair.pairId))
+          .pipe(Effect.as(true));
+        const removed = yield* secrets.remove(SECRET_NAME).pipe(
+          Effect.as(true),
+          Effect.catch((error) =>
+            Effect.logWarning("Patchy's stored sign-in couldn't be removed", {
+              reason: error._tag,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+        return buried || removed;
+      },
+      Effect.catch((error) =>
+        // The tombstone failed: only deleting the file makes the pair unloadable now.
+        secrets.remove(SECRET_NAME).pipe(
+          Effect.as(true),
+          Effect.catch(() =>
+            Effect.logWarning("Patchy's stored sign-in couldn't be forgotten", {
+              reason: error._tag,
+            }).pipe(Effect.as(false)),
+          ),
         ),
       ),
+    ),
   }),
 );

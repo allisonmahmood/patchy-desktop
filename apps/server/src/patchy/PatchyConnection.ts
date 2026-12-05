@@ -21,7 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { sessionRoute } from "./PatchyReach.ts";
+import { sessionRoute, setConnectionGeneration } from "./PatchyReach.ts";
 
 /** The test-only connection file (scripts/patchy-dev-connection.sh writes it). */
 export const PatchyConnectionFile = Schema.Struct({
@@ -126,10 +126,12 @@ export function readPatchyConnection(): PatchyConnection | undefined {
 /**
  * Makes `next` the connection every reader sees, and what sessions get from it: the CLI's
  * environment when it brings one (taken back out when it goes) and the standing instructions.
+ * `generation` moves on every sign-in, sign-out and ending, which marks live sessions stale.
  */
-export function setPatchyConnection(next: PatchyConnection | undefined): void {
+export function setPatchyConnection(next: PatchyConnection | undefined, generation: number): void {
   const before = current;
   current = next;
+  setConnectionGeneration(generation);
   if (before?.cli !== undefined && before.cli.binDir !== next?.cli?.binDir) {
     removePatchyEnvironment(process.env, before.cli.binDir);
   }

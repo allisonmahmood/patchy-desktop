@@ -56,6 +56,11 @@ export const patchySignOut = createEnvironmentRpcCommand(connectionAtomRuntime, 
   label: "environment-data:patchy:sign-out",
   tag: WS_METHODS.patchySignOut,
 });
+/** The tool list asked of Patchy now, skipping the server's short cache (Try again). */
+export const patchyListPatchesNow = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:list-patches-now",
+  tag: WS_METHODS.patchyListPatches,
+});
 
 /** Off: the plain Patchy shell. On: everything the base app shows. */
 export function useDeveloperMode(): boolean {
@@ -78,6 +83,13 @@ export function refreshPatchyStatus() {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId !== null)
     appAtomRegistry.refresh(patchyStatusQuery({ environmentId, input: {} }));
+}
+
+/** Asks the server for the tool list again. */
+export function refreshPatchyPatches() {
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId !== null)
+    appAtomRegistry.refresh(patchyPatchesQuery({ environmentId, input: {} }));
 }
 
 export function usePatchyPatches() {
@@ -124,8 +136,9 @@ export function recheckPatchyWindow() {
 }
 
 /**
- * The window's sign-in as the person sees it: signed in as the connection's person, signed in as
- * someone else (the window switched account), or signed out (its session expired).
+ * The window's sign-in as the person sees it: signed in, signed in as someone else, or signed out.
+ * Patchy reports no email for the connection, so "someone else" is a different name; the same name
+ * isn't proof it is the same person.
  */
 export function windowSignIn(
   session: {

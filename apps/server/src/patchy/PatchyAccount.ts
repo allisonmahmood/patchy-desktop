@@ -15,6 +15,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -22,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -38,12 +40,17 @@ import {
 import * as PatchyApps from "./PatchyApps.ts";
 import {
   type Access,
+  type AccountChanged,
+  type ConnectionEnded,
   type Credentials,
+  type NotSignedIn,
+  type PatchyUnreachable,
   type Held,
   httpTokenEndpoint,
   makeCredentials,
   secretPairStore,
   tokenRequest,
+  withoutRedirects,
 } from "./PatchyCredentials.ts";
 import { readablePatchName } from "./PatchyProjects.ts";
 import {
@@ -52,6 +59,7 @@ import {
   configuredClientId,
   configuredInstance,
   discover,
+  endpointsAllowed,
   freshSecrets,
   grantOf,
   listen,
@@ -64,7 +72,67 @@ export type Forwarded =
   | { readonly kind: "answer"; readonly response: HttpClientResponse.HttpClientResponse }
   | { readonly kind: "notSignedIn" }
   | { readonly kind: "ended" }
-  | { readonly kind: "offline" };
+  | { readonly kind: "offline" }
+  /** Refused under one sign-in and signed in again since: not sent again as the new account. */
+  | { readonly kind: "accountChanged" };
+
+/** How long one forwarded call may take; Patchy's slowest handlers answer well inside it. */
+const FORWARD_DEADLINE = Duration.minutes(3);
+
+/**
+ * One sign-in attempt at a time. Each gets an id when it starts; a cancel or a newer start ends the
+ * one before (its listener closes with its fiber), and only the current id may commit or clear
+ * itself, so overlapping starts, cancels and finishes never act for one another.
+ */
+export const makeAttempts = Effect.gen(function* () {
+  const committing = yield* Semaphore.make(1);
+  const current = yield* Ref.make<
+    { readonly id: number; readonly fiber?: Fiber.Fiber<unknown, unknown> } | undefined
+  >(undefined);
+  let nextId = 0;
+  const stop = (held: { readonly fiber?: Fiber.Fiber<unknown, unknown> } | undefined) =>
+    held?.fiber === undefined ? Effect.void : Fiber.interrupt(held.fiber).pipe(Effect.asVoid);
+  return {
+    /** Starts a new attempt and ends any before it: the new attempt's id. */
+    reserve: committing
+      .withPermits(1)(
+        Effect.flatMap(
+          Effect.sync(() => ++nextId),
+          (id) => Effect.map(Ref.getAndSet(current, { id }), (old) => ({ id, old })),
+        ),
+      )
+      .pipe(
+        Effect.tap(({ old }) => stop(old)),
+        Effect.map(({ id }) => id),
+      ),
+    isCurrent: (id: number) => Effect.map(Ref.get(current), (held) => held?.id === id),
+    /** Gives the attempt its running fiber; false, and the fiber stopped, if it ended meanwhile. */
+    attach: (id: number, fiber: Fiber.Fiber<unknown, unknown>) =>
+      committing
+        .withPermits(1)(
+          Ref.modify(current, (held) =>
+            held?.id === id ? ([true, { id, fiber }] as const) : ([false, held] as const),
+          ),
+        )
+        .pipe(Effect.tap((attached) => (attached ? Effect.void : Fiber.interrupt(fiber)))),
+    /** Runs `effect` only while `id` is current, with no cancel landing in between. */
+    whileCurrent: <A, E, R>(id: number, effect: Effect.Effect<A, E, R>) =>
+      committing.withPermits(1)(
+        Effect.flatMap(Ref.get(current), (held) =>
+          held?.id === id ? Effect.asSome(effect) : Effect.succeed(Option.none<A>()),
+        ),
+      ),
+    /** Clears `id` once it has finished; a newer attempt stays. */
+    finish: (id: number) => Ref.update(current, (held) => (held?.id === id ? undefined : held)),
+    cancel: committing.withPermits(1)(Ref.getAndSet(current, undefined)).pipe(Effect.flatMap(stop)),
+    active: Effect.map(Ref.get(current), (held) => held !== undefined),
+  };
+});
+
+/** The admins Patchy's agent access refusal names ("A", "A and B"), or null. */
+export function adminsOf(message: string): string | null {
+  return /admins? (?:is|are) ([^;.]+)/.exec(message)?.[1]?.trim() ?? null;
+}
 
 export class PatchyAccount extends Context.Service<
   PatchyAccount,
@@ -74,8 +142,11 @@ export class PatchyAccount extends Context.Service<
     /** Starts a sign-in: Patchy's consent page for the client's embedded view, and where it answers. */
     readonly signIn: Effect.Effect<PatchySignInStarted, SignInFailed>;
     readonly cancelSignIn: Effect.Effect<void>;
-    /** Drops the connection here, at once; Patchy keeps listing it on Your agents. */
-    readonly signOut: Effect.Effect<void>;
+    /**
+     * Drops the connection here, at once; Patchy keeps listing it on Your agents. True once the
+     * saved pair can no longer load; false leaves Sign out to retry (signOutIncomplete).
+     */
+    readonly signOut: Effect.Effect<boolean>;
     /** The patches the person can open, from Patchy MCP's find_patches, every page. */
     readonly listPatches: (refresh: boolean) => Effect.Effect<PatchyPatchList>;
     /** One request to Patchy's MCP door with the current token, refreshed once if refused. */
@@ -159,6 +230,66 @@ const connectionOf = (held: Held): PatchyConnection | undefined => {
   return undefined;
 };
 
+/**
+ * One request to Patchy with the owner's current token, bound to the sign-in it started under. A 401
+ * gets one refresh and one more try (Patchy refuses a token before it runs anything, so a change is
+ * never sent twice); a refresh across sign-ins is refused, never retried as the new account; a
+ * second 401 ends the connection here, as Patchy has. No redirect is followed with a token.
+ */
+export const forwardThrough = (input: {
+  readonly credentials: Credentials;
+  readonly http: HttpClient.HttpClient;
+  /** Heard when Patchy couldn't be reached. */
+  readonly offline: Effect.Effect<void>;
+  /** Heard when Patchy answered. */
+  readonly answered: Effect.Effect<void>;
+}) =>
+  Effect.fn("PatchyAccount.forward")(function* (request: HttpClientRequest.HttpClientRequest) {
+    const { credentials, http } = input;
+    const attemptWith = (access: Access) =>
+      http
+        .execute(
+          HttpClientRequest.setHeader(request, "authorization", `Bearer ${access.accessToken}`),
+        )
+        .pipe(
+          withoutRedirects,
+          Effect.timeoutOption(FORWARD_DEADLINE),
+          Effect.orElseSucceed(() => Option.none<HttpClientResponse.HttpClientResponse>()),
+        );
+    const failed = (
+      failure: NotSignedIn | ConnectionEnded | AccountChanged | PatchyUnreachable,
+    ): Effect.Effect<Forwarded> => {
+      switch (failure._tag) {
+        case "PatchyUnreachable":
+          return Effect.as(input.offline, { kind: "offline" });
+        case "AccountChanged":
+          return Effect.succeed({ kind: "accountChanged" });
+        case "ConnectionEnded":
+          return Effect.succeed({ kind: "ended" });
+        default:
+          return Effect.succeed({ kind: "notSignedIn" });
+      }
+    };
+    const first = yield* credentials.access.pipe(Effect.result);
+    if (first._tag === "Failure") return yield* failed(first.failure);
+    let access = first.success;
+    let response = yield* attemptWith(access);
+    if (Option.isSome(response) && response.value.status === 401) {
+      const refreshed = yield* credentials.refreshAfter(access).pipe(Effect.result);
+      if (refreshed._tag === "Failure") return yield* failed(refreshed.failure);
+      access = refreshed.success;
+      response = yield* attemptWith(access);
+      if (Option.isSome(response) && response.value.status === 401) {
+        yield* credentials.endAfter(access);
+        return { kind: "ended" } satisfies Forwarded;
+      }
+    }
+    if (Option.isNone(response))
+      return yield* Effect.as(input.offline, { kind: "offline" } as const);
+    yield* input.answered;
+    return { kind: "answer", response: response.value } satisfies Forwarded;
+  });
+
 export const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const layerScope = yield* Effect.scope;
@@ -168,7 +299,7 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
   const problem = yield* Ref.make<PatchyProblem | null>(null);
-  const attempt = yield* Ref.make<Option.Option<Fiber.Fiber<void>>>(Option.none());
+  const attempts = yield* makeAttempts;
   // A synchronous copy of what is held, for scrubbing answers, which can't wait on a Ref.
   let heldNow: Held = { kind: "none", generation: 0 };
 
@@ -179,15 +310,18 @@ export const make = Effect.gen(function* () {
     accepts:
       file !== undefined || instance === undefined || clientId === undefined
         ? undefined
-        : (pair) => pair.instanceUrl === instance && pair.clientId === clientId,
+        : (pair) =>
+            pair.instanceUrl === instance &&
+            pair.clientId === clientId &&
+            endpointsAllowed(instance, pair),
     changed: (held) => {
       heldNow = held;
-      setPatchyConnection(connectionOf(held));
+      setPatchyConnection(connectionOf(held), held.generation);
     },
   });
   if (file !== undefined) yield* credentials.connect({ kind: "file", accessToken: file.mcp.token });
   heldNow = yield* credentials.held;
-  setPatchyConnection(connectionOf(heldNow));
+  setPatchyConnection(connectionOf(heldNow), heldNow.generation);
 
   const setProblem = (next: PatchyProblem | null) => Ref.set(problem, next);
   /** Clears what a working call disproves: Patchy unreachable, or agent access off. */
@@ -197,53 +331,11 @@ export const make = Effect.gen(function* () {
 
   const doorUrl = Effect.map(credentials.held, (held) => connectionOf(held)?.mcp.url);
 
-  const withToken = (request: HttpClientRequest.HttpClientRequest, access: Access) =>
-    HttpClientRequest.setHeader(request, "authorization", `Bearer ${access.accessToken}`);
-
-  /**
-   * One request with the current token. A 401 gets one refresh and one more try: Patchy refuses a
-   * token before it runs anything, so a change is never sent twice. A second 401 ends the
-   * connection here, as Patchy has.
-   */
-  const forward = Effect.fn("PatchyAccount.forward")(function* (
-    request: HttpClientRequest.HttpClientRequest,
-  ) {
-    const attemptWith = (access: Access) =>
-      http.execute(withToken(request, access)).pipe(Effect.option);
-    const first = yield* credentials.access.pipe(Effect.result);
-    if (first._tag === "Failure") {
-      if (first.failure._tag === "PatchyUnreachable") {
-        yield* setProblem({ kind: "offline", message: null });
-        return { kind: "offline" } as const;
-      }
-      return { kind: first.failure._tag === "ConnectionEnded" ? "ended" : "notSignedIn" } as const;
-    }
-    let access = first.success;
-    let response = yield* attemptWith(access);
-    if (Option.isSome(response) && response.value.status === 401) {
-      const refreshed = yield* credentials.refreshAfter(access).pipe(Effect.result);
-      if (refreshed._tag === "Failure") {
-        if (refreshed.failure._tag === "PatchyUnreachable") {
-          yield* setProblem({ kind: "offline", message: null });
-          return { kind: "offline" } as const;
-        }
-        return {
-          kind: refreshed.failure._tag === "ConnectionEnded" ? "ended" : "notSignedIn",
-        } as const;
-      }
-      access = refreshed.success;
-      response = yield* attemptWith(access);
-      if (Option.isSome(response) && response.value.status === 401) {
-        yield* credentials.endAfter(access);
-        return { kind: "ended" } as const;
-      }
-    }
-    if (Option.isNone(response)) {
-      yield* setProblem({ kind: "offline", message: null });
-      return { kind: "offline" } as const;
-    }
-    yield* clearTransient;
-    return { kind: "answer", response: response.value } as const;
+  const forward = forwardThrough({
+    credentials,
+    http,
+    offline: setProblem({ kind: "offline", message: null }),
+    answered: clearTransient,
   });
 
   /**
@@ -254,7 +346,7 @@ export const make = Effect.gen(function* () {
     Effect.flatMap(forward(request), (forwarded) =>
       forwarded.kind === "answer"
         ? Effect.succeed(forwarded.response)
-        : forwarded.kind === "offline"
+        : forwarded.kind === "offline" || forwarded.kind === "accountChanged"
           ? Effect.fail(
               new HttpClientError.HttpClientError({
                 reason: new HttpClientError.TransportError({
@@ -288,7 +380,8 @@ export const make = Effect.gen(function* () {
   const noteToolResult = (result: unknown) => {
     const refusal = refusalOf(result);
     if (refusal?.code === "agent_access_off") {
-      return setProblem({ kind: "agentAccessOff", message: refusal.message });
+      // Patchy names the admins only in its sentence; their names are what the person needs.
+      return setProblem({ kind: "agentAccessOff", message: adminsOf(refusal.message) });
     }
     if (
       typeof result === "object" &&
@@ -356,39 +449,47 @@ export const make = Effect.gen(function* () {
     return outcome satisfies PatchyPatchList;
   });
 
-  const cancelSignIn = Effect.flatMap(Ref.getAndSet(attempt, Option.none()), (running) =>
-    Option.isSome(running) ? Fiber.interrupt(running.value) : Effect.void,
-  );
+  const cancelSignIn = attempts.cancel;
 
   const signIn = Effect.gen(function* () {
     if (file !== undefined || instance === undefined || clientId === undefined) {
       return yield* new SignInFailed({ reason: "unavailable" });
     }
-    yield* cancelSignIn;
-    const endpoints = yield* discover(instance);
-    const secrets = yield* freshSecrets;
-    const scope = yield* Scope.make();
-    const listener = yield* listen({ state: secrets.state, issuer: endpoints.issuer }).pipe(
-      Scope.provide(scope),
-      Effect.onError(() => Scope.close(scope, Exit.void)),
-    );
+    // Reserved before discovery, so a cancel, a sign-out or a newer start always has it to end.
+    const id = yield* attempts.reserve;
+    yield* setProblem(null);
+    /** Sets a problem only while this attempt is the current one. */
+    const report = (next: PatchyProblem | null) => attempts.whileCurrent(id, setProblem(next));
+    const begun = yield* Effect.gen(function* () {
+      const endpoints = yield* discover(instance);
+      const secrets = yield* freshSecrets;
+      const pairId = Base64Url.encode(yield* random.randomBytes(16));
+      if (!(yield* attempts.isCurrent(id))) return yield* new SignInFailed({ reason: "cancelled" });
+      const scope = yield* Scope.make();
+      const listener = yield* listen({ state: secrets.state, issuer: endpoints.issuer }).pipe(
+        Scope.provide(scope),
+        Effect.onError(() => Scope.close(scope, Exit.void)),
+      );
+      return { endpoints, secrets, pairId, scope, listener };
+    }).pipe(Effect.onError(() => attempts.finish(id)));
+    const { endpoints, secrets, pairId, scope, listener } = begun;
     const grant = grantOf(instance, clientId, endpoints);
     const settle = Effect.gen(function* () {
       const arrived = yield* listener.arrived.pipe(
         Effect.timeoutOption(Duration.millis(ANSWER_WAIT_MS)),
       );
-      if (Option.isNone(arrived)) return yield* setProblem({ kind: "expired", message: null });
+      if (Option.isNone(arrived)) return yield* report({ kind: "expired", message: null });
       const { callback, reply } = arrived.value;
       if (callback.kind === "denied") {
         reply({ kind: "page", text: replyText.cancelled });
-        return yield* setProblem({
+        return yield* report({
           kind: callback.error === "access_denied" ? "cancelled" : "callbackFailed",
           message: null,
         });
       }
       if (callback.kind === "failed") {
         reply({ kind: "page", text: replyText.failed });
-        return yield* setProblem({ kind: "callbackFailed", message: null });
+        return yield* report({ kind: "callbackFailed", message: null });
       }
       // At once, with the exact redirect: the code lives a minute and is never exchanged twice.
       const tokens = yield* tokenRequest(endpoints.tokenEndpoint, {
@@ -401,21 +502,28 @@ export const make = Effect.gen(function* () {
       }).pipe(Effect.provideService(HttpClient.HttpClient, http), Effect.option);
       if (Option.isNone(tokens)) {
         reply({ kind: "page", text: replyText.failed });
-        return yield* setProblem({ kind: "exchangeFailed", message: null });
+        return yield* report({ kind: "exchangeFailed", message: null });
       }
-      yield* credentials.connect({ ...grant, ...tokens.value, person: null, company: null });
-      yield* setProblem(null);
+      // Committed only while this attempt is current: a cancel or sign-out since leaves it unused.
+      const committed = yield* attempts.whileCurrent(
+        id,
+        credentials
+          .connect({ ...grant, ...tokens.value, person: null, company: null, pairId })
+          .pipe(Effect.andThen(setProblem(null))),
+      );
+      if (Option.isNone(committed)) {
+        reply({ kind: "page", text: replyText.failed });
+        return;
+      }
       // The view lands on Patchy's Home, signed in, as the person's own window now is.
       reply({ kind: "home", url: `${instance}/` });
       // Who it acts as comes from the connection itself.
       yield* listPatches(true).pipe(Effect.ignore, Effect.forkIn(layerScope));
-    }).pipe(
-      Effect.ensuring(Scope.close(scope, Exit.void)),
-      Effect.ensuring(Ref.set(attempt, Option.none())),
-    );
-    yield* setProblem(null);
+    }).pipe(Effect.ensuring(Scope.close(scope, Exit.void)), Effect.ensuring(attempts.finish(id)));
     const fiber = yield* Effect.forkIn(settle, layerScope);
-    yield* Ref.set(attempt, Option.some(fiber));
+    if (!(yield* attempts.attach(id, fiber))) {
+      return yield* new SignInFailed({ reason: "cancelled" });
+    }
     return {
       authorizeUrl: authorizeUrl(endpoints, {
         clientId,
@@ -432,13 +540,25 @@ export const make = Effect.gen(function* () {
   );
 
   const signOut = Effect.gen(function* () {
-    yield* cancelSignIn;
+    yield* attempts.cancel;
     const held = yield* credentials.held;
-    if (held.kind === "none") return;
-    yield* credentials.signOut;
+    // Local calls stop at once; the result says whether the saved pair can still load.
+    const cleaned = yield* credentials.signOut;
     listed = undefined;
+    if (!cleaned) {
+      yield* setProblem({ kind: "signOutIncomplete", message: null });
+      return false;
+    }
     // A test file's connection was never listed by a sign-in of the app's; nothing stays behind.
-    yield* setProblem(held.kind === "pair" ? { kind: "signedOutHere", message: null } : null);
+    const before = yield* Ref.get(problem);
+    yield* setProblem(
+      held.kind === "pair" ||
+        before?.kind === "signOutIncomplete" ||
+        before?.kind === "signedOutHere"
+        ? { kind: "signedOutHere", message: null }
+        : null,
+    );
+    return true;
   });
 
   const status = Effect.gen(function* () {
@@ -457,7 +577,7 @@ export const make = Effect.gen(function* () {
     return {
       connected: state === "connected",
       state,
-      signingIn: Option.isSome(yield* Ref.get(attempt)),
+      signingIn: yield* attempts.active,
       problem: yield* Ref.get(problem),
       generation: held.generation,
       building: link?.cli !== undefined,
