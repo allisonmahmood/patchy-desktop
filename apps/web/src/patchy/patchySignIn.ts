@@ -138,7 +138,8 @@ export function signInWindow(where: "inline" | "page"): string | null {
 
 /**
  * Closes the sign-in view, and stops what it was waiting on: its own consent attempt (never a newer
- * one), or adding this computer, which building then offers to finish.
+ * one), and adding this computer, which building then offers to finish. Full-window, adding this
+ * computer starts while the view still holds the consent attempt.
  */
 export async function closePatchySignIn() {
   const { view } = usePatchySignInView.getState();
@@ -147,7 +148,8 @@ export async function closePatchySignIn() {
   if (environmentId === null || view === null) return;
   if (view.attempt !== null) {
     await run(patchyCancelSignIn, { environmentId, input: { attempt: view.attempt } });
-  } else if (view.computer !== undefined || readPatchyStatus()?.building.state === "settingUp") {
+  }
+  if (view.computer !== undefined || readPatchyStatus()?.building.state === "settingUp") {
     await run(patchyCancelBuildingSetup, { environmentId, input: {} });
   }
 }

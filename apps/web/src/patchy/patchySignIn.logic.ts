@@ -208,7 +208,8 @@ const plainlyDiffer = (a: string, b: string) =>
 const STOPPED: Record<NonNullable<PatchyStatus["building"]["stopped"]>, string> = {
   denied: "Patchy didn't add this computer.",
   expired: "Adding this computer ran out.",
-  lost: "Adding this computer didn't finish.",
+  // Its completing answer lost: Patchy may have added it all the same.
+  lost: "Adding this computer didn't finish. It may already be listed on Your agents, where you can remove it.",
   cli: "The patchy command couldn't be set up.",
 };
 
