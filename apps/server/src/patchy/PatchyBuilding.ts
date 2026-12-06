@@ -128,20 +128,26 @@ export interface MachineLogin {
   readonly machine: typeof Machine.Type | undefined;
 }
 
+/** The login file's hosts: none when there is no file, `unreadable` when it can't be read as one. */
 const readHosts = (stateDir: string) =>
   Effect.promise(() =>
-    NodeFSP.readFile(NodePath.join(stateDir, "credentials.json"), "utf8").catch(() => ""),
-  ).pipe(Effect.map((text) => Option.getOrUndefined(decodeHosts(text))?.hosts));
+    NodeFSP.readFile(NodePath.join(stateDir, "credentials.json"), "utf8").then(
+      (text): Readonly<Record<string, unknown>> | "unreadable" =>
+        Option.getOrUndefined(decodeHosts(text))?.hosts ?? "unreadable",
+      (error: NodeJS.ErrnoException): Readonly<Record<string, unknown>> | "unreadable" =>
+        error.code === "ENOENT" ? {} : "unreadable",
+    ),
+  );
 
 /** Where this computer has a login in the CLI's state dir: the origins it was saved under. */
 const savedOrigins = (stateDir: string) =>
-  Effect.map(readHosts(stateDir), (hosts) => Object.keys(hosts ?? {}));
+  Effect.map(readHosts(stateDir), (hosts) => (hosts === "unreadable" ? hosts : Object.keys(hosts)));
 
 /** This computer's login for `apiUrl` in the CLI's state dir, if there is one. */
 export const readMachineLogin = (stateDir: string, apiUrl: string) =>
   readHosts(stateDir).pipe(
     Effect.map((hosts): MachineLogin | undefined => {
-      const login = hosts === undefined ? undefined : decodeHostLogin(hosts[apiUrl]);
+      const login = hosts === "unreadable" ? undefined : decodeHostLogin(hosts[apiUrl]);
       return login === undefined || Option.isNone(login)
         ? undefined
         : { token: login.value.token, machine: login.value.machine };
@@ -379,12 +385,67 @@ const folderFor = (release: typeof Release.Type) => {
   return `${release.release.replace(/[^\w.-]/g, "_")}-${digest.toString("hex").slice(0, 16)}`;
 };
 
+/** How long a stage waits before looking again at a lock another stage holds. */
+const LOCK_RETRY = Duration.millis(250);
+
+/** Whether process `pid` still runs: a lock it holds is still held. */
+const stillRuns = (pid: number) => {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/**
+ * `work` holding `<root>/stage.lock`, which the app and `patchy-update` (another process) share, so
+ * only one stages, switches and prunes at a time. A lock whose process is gone is taken over.
+ */
+const withStageLock = <A, E, R>(dirs: BuildingDirs, work: Effect.Effect<A, E, R>) => {
+  const lock = NodePath.join(dirs.root, "stage.lock");
+  const attempt = Effect.promise(async () => {
+    await NodeFSP.mkdir(dirs.root, { recursive: true });
+    try {
+      await NodeFSP.writeFile(lock, String(process.pid), { flag: "wx" });
+      return true;
+    } catch {
+      const holder = Number(await NodeFSP.readFile(lock, "utf8").catch(() => ""));
+      if (!stillRuns(holder)) await NodeFSP.rm(lock, { force: true });
+      return false;
+    }
+  });
+  const take: Effect.Effect<void> = Effect.flatMap(attempt, (taken) =>
+    taken
+      ? Effect.void
+      : Effect.logInfo("Patchy's CLI is being staged elsewhere; waiting.").pipe(
+          Effect.andThen(Effect.sleep(LOCK_RETRY)),
+          Effect.andThen(Effect.suspend(() => take)),
+        ),
+  );
+  const release = Effect.promise(() => NodeFSP.rm(lock, { force: true }));
+  return Effect.acquireUseRelease(
+    take,
+    () => work,
+    () => release,
+  );
+};
+
 /**
  * The instance's current CLI release staged and the launchers switched to it: fetched, checked
  * against its SHA-512, unpacked into a versioned folder, probed, then made current. A release already
- * staged is only switched to. Older folders but the one before are removed. The release's name.
+ * staged is only switched to. Older folders but the one before are removed. Its folder. One at a
+ * time (`withStageLock`): a second waits, then finds the release staged.
  */
-export const stageRelease = Effect.fn("PatchyBuilding.stageRelease")(function* (input: {
+export const stageRelease = (input: {
+  readonly http: HttpClient.HttpClient;
+  readonly instance: string;
+  readonly dirs: BuildingDirs;
+  readonly runtime: Runtime;
+}) => withStageLock(input.dirs, stageUnlocked(input));
+
+const stageUnlocked = Effect.fn("PatchyBuilding.stageRelease")(function* (input: {
   readonly http: HttpClient.HttpClient;
   readonly instance: string;
   readonly dirs: BuildingDirs;
@@ -717,6 +778,7 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
   let checkedAt = Number.NEGATIVE_INFINITY;
   let folder: string | undefined;
   let running: Fiber.Fiber<unknown, unknown> | undefined;
+  let installing = false;
   const set = (next: { login?: Login; cli?: Cli }) =>
     Effect.sync(() => {
       if (next.login !== undefined) login = next.login;
@@ -801,6 +863,19 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
     ),
   );
 
+  /**
+   * Stages the CLI in a fiber of its own unless a stage is already under way. Closing the setup view
+   * stops only the wait for approval: an install it interrupted would leave building setting up.
+   */
+  const install = Effect.fn("PatchyBuilding.install")(function* (instance: string) {
+    if (installing) return;
+    installing = true;
+    const done = Effect.sync(() => {
+      installing = false;
+    });
+    yield* Effect.forkIn(Effect.ensuring(stage(instance), done), scope);
+  });
+
   /** Runs `work` as the one setup in flight, ending any before it. */
   const runOnly = Effect.fn("PatchyBuilding.runOnly")(function* (work: Effect.Effect<void>) {
     if (running !== undefined) yield* Fiber.interrupt(running);
@@ -817,20 +892,15 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
       login: existing === undefined ? { kind: "starting" } : login,
       cli: cli === "ready" ? "ready" : "staging",
     });
+    yield* install(instance);
     yield* runOnly(
-      Effect.all(
-        [
-          stage(instance),
-          Effect.gen(function* () {
-            if (existing !== undefined) {
-              yield* identify(instance, existing.token);
-              if (login.kind !== "expired") return;
-            }
-            yield* addComputer(instance, existing?.machine?.id);
-          }),
-        ],
-        { concurrency: 2, discard: true },
-      ),
+      Effect.gen(function* () {
+        if (existing !== undefined) {
+          yield* identify(instance, existing.token);
+          if (login.kind !== "expired") return;
+        }
+        yield* addComputer(instance, existing?.machine?.id);
+      }),
     );
   });
 
@@ -843,12 +913,8 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
     if (folder !== undefined) cli = "ready";
     const existing = yield* readMachineLogin(dirs.state, instance);
     if (existing === undefined) return yield* set({ login: { kind: "none" } });
-    yield* runOnly(
-      Effect.all([stage(instance), identify(instance, existing.token)], {
-        concurrency: 2,
-        discard: true,
-      }),
-    );
+    yield* install(instance);
+    yield* runOnly(identify(instance, existing.token));
   });
 
   /**
@@ -863,7 +929,7 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
     yield* identify(instance, existing.token);
   });
 
-  /** Stops a setup in flight; this computer stays as it was before it. */
+  /** Stops waiting for approval; an install under way goes on, and this computer stays as it was. */
   const cancel = Effect.gen(function* () {
     if (running !== undefined) yield* Fiber.interrupt(running);
     running = undefined;
@@ -878,7 +944,7 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
     const now = yield* Clock.currentTimeMillis;
     if (now - checkedAt < Duration.toMillis(FRESH_FOR)) return;
     checkedAt = now;
-    yield* Effect.forkIn(stage(instance), scope);
+    yield* install(instance);
   });
 
   /**
@@ -890,8 +956,10 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
   const end = Effect.gen(function* () {
     if (running !== undefined) yield* Fiber.interrupt(running);
     running = undefined;
-    let confirmed = true;
-    for (const origin of yield* savedOrigins(dirs.state)) {
+    // A login file that can't be read can't be ended on Patchy: not confirmed, and removed.
+    const origins = yield* savedOrigins(dirs.state);
+    let confirmed = origins !== "unreadable";
+    for (const origin of origins === "unreadable" ? [] : origins) {
       const saved = yield* readMachineLogin(dirs.state, origin);
       if (saved !== undefined && !(yield* endComputerLogin(http, origin, saved.token))) {
         confirmed = false;

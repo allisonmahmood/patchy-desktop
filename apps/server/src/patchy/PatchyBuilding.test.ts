@@ -7,7 +7,10 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -149,22 +152,26 @@ describe("the app's own CLI", () => {
 const INSTANCE = "https://cloud.example";
 const runtime = { execPath: process.execPath, electron: false, windows: false, entry: undefined };
 
+type Answer = readonly [number, unknown];
+
 /**
- * A fake Patchy: each path answers from `routes` (a status and a JSON body, or bytes). Every call is logged and
+ * A fake Patchy: each path answers from `routes` (a status and a JSON body, or bytes; or an Effect
+ * of one, to hold an answer back). Every call is logged and
  * marked on `events`, as every change building reports is, so a test waits on what happened.
  */
 const patchy = (
-  routes: Readonly<Record<string, () => readonly [number, unknown]>>,
+  routes: Readonly<Record<string, () => Answer | Effect.Effect<Answer>>>,
   events: Queue.Queue<void>,
 ) => {
   const calls: Array<string> = [];
   const http = HttpClient.make((request) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
       const path = new URL(request.url).pathname;
       const bearer = request.headers.authorization === undefined ? "" : " (bearer)";
       calls.push(`${request.method} ${path}${bearer}`);
       Queue.offerUnsafe(events, undefined);
-      const [status, answer] = routes[path]?.() ?? [404, {}];
+      const route = routes[path]?.() ?? [404, {}];
+      const [status, answer] = Effect.isEffect(route) ? yield* route : route;
       const body = answer instanceof Uint8Array ? answer : JSON.stringify(answer);
       const headers = { "content-type": "application/json" };
       return HttpClientResponse.fromWeb(request, new Response(body, { status, headers }));
@@ -413,5 +420,96 @@ describe("a login Patchy ended", () => {
       assert.isUndefined(building.cli());
       assert.strictEqual(fake.calls.filter((call) => call === "GET /api/me (bearer)").length, 2);
     }),
+  );
+});
+
+describe("one stage at a time", () => {
+  it.effect("closing setup once the computer is approved leaves the CLI's install to finish", () =>
+    Effect.gen(function* () {
+      const dirs = buildingDirs(yield* temporaryHome);
+      const events = yield* Queue.unbounded<void>();
+      const download = yield* Deferred.make<void>();
+      const shipped = release("0.51.0");
+      const fake = patchy(
+        {
+          "/api/release": () => [200, shipped.answer],
+          "/cli.tgz": () => Effect.as(Deferred.await(download), [200, shipped.tarball] as const),
+          "/api/login/device": started("ABCD-EFGH"),
+          "/api/login/device/token": () => [
+            200,
+            {
+              ok: true,
+              status: "complete",
+              token: "machine-token",
+              machine: { id: "mtk_1", name: "laptop" },
+              company: { handle: "brightline", name: "Brightline" },
+              user: { email: "jordan@brightline.studio" },
+              expiresAt: "2999-01-01T00:00:00Z",
+            },
+          ],
+          "/api/me": () => [
+            200,
+            { user: { id: "u1", email: "jordan@brightline.studio", name: "Jordan Lee" } },
+          ],
+        },
+        events,
+      );
+      const building = yield* makeBuilding({
+        http: fake.http,
+        instance: () => INSTANCE,
+        dirs,
+        runtime,
+        changed: () => Queue.offerUnsafe(events, undefined),
+      });
+      yield* building.setUp;
+      yield* until(events, () => building.status().approval !== null);
+      yield* TestClock.adjust("5 seconds");
+      // Approved while the CLI still downloads, then the view closes.
+      yield* until(events, () => building.status().account !== null);
+      assert.strictEqual(building.status().state, "settingUp");
+      yield* building.cancel;
+      yield* Deferred.succeed(download, undefined);
+      yield* until(events, () => building.status().state === "ready");
+      assert.isDefined(yield* readMachineLogin(dirs.state, INSTANCE));
+    }),
+  );
+
+  it.effect(
+    "the app and patchy-update never switch at once: the second waits, then finds it staged",
+    () =>
+      Effect.gen(function* () {
+        const dirs = buildingDirs(yield* temporaryHome);
+        const events = yield* Queue.unbounded<void>();
+        const waiting = yield* Queue.unbounded<void>();
+        const download = yield* Deferred.make<void>();
+        const shipped = release("0.51.0");
+        const fake = patchy(
+          {
+            "/api/release": () => [200, shipped.answer],
+            "/cli.tgz": () => Effect.as(Deferred.await(download), [200, shipped.tarball] as const),
+          },
+          events,
+        );
+        const stage = stageRelease({ http: fake.http, instance: INSTANCE, dirs, runtime });
+        const first = yield* Effect.forkChild(stage);
+        yield* until(events, () => fake.calls.includes("GET /cli.tgz"));
+        const heard = Logger.make(({ message }) => {
+          if (String(message).includes("staged elsewhere")) Queue.offerUnsafe(waiting, undefined);
+        });
+        const second = yield* Effect.forkChild(
+          stage.pipe(Effect.provide(Logger.layer([heard], { mergeWithExisting: false }))),
+        );
+        yield* Queue.take(waiting);
+        yield* Deferred.succeed(download, undefined);
+        const folder = yield* Fiber.join(first);
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Fiber.join(second), folder);
+        // One download; the second asked for the release only once the first had switched.
+        assert.deepStrictEqual(fake.calls, [
+          "GET /api/release",
+          "GET /cli.tgz",
+          "GET /api/release",
+        ]);
+      }),
   );
 });
