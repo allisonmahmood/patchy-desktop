@@ -512,34 +512,49 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
   Patchy's page says a terminal ran `patchy login`, and it was this app. It polls
   `POST /api/login/device/token` at Patchy's interval, five seconds more on `slow_down`, until
   approved, denied, expired, or an answer was lost (`unknown`: Patchy may list the computer with no
-  login here). The machine login goes into the CLI's own state dir (`<home>/patchy/cli/state`,
-  `credentials.json` keyed by instance, owner-only, as `patchy login` writes it). Closing the view
-  part-way stops it: using tools still works and building says Finish setting up.
+  login here, and the line says it can be removed on Your agents). The machine login goes into the
+  CLI's own state dir (`<home>/patchy/cli/state`, `credentials.json` keyed by instance, owner-only,
+  as `patchy login` writes it). Closing the view part-way stops it, full-window too, where it starts
+  while the view still holds the consent attempt: using tools still works and building says Finish
+  setting up.
 - **The CLI.** `GET /api/release`; the tarball is checked against its SHA-512, unpacked (plain files
   and folders under `package/` only) into `<home>/patchy/cli/releases/<release>-<digest>`, probed
   (`--version` must print the release), and only then is the launcher switched to it; the one before
-  stays for a command that started on it. It runs on the app's own runtime: the server's executable
-  with `ELECTRON_RUN_AS_NODE=1`, through `bin/patchy-node`, whose preload points `process.execPath` at
-  itself, so what the CLI starts again (its dev loop keeps only `PATH` and `HOME`) runs as Node too.
+  stays for a command that started on it. Archive paths are refused under either slash, and each file
+  is checked inside its folder before it is written. It runs on the app's own runtime: the server's
+  executable with `ELECTRON_RUN_AS_NODE=1`, through `bin/patchy-node`, whose preload points
+  `process.execPath` at itself, so what the CLI starts again (its dev loop keeps only `PATH` and
+  `HOME`) runs as Node too.
   `bin/patchy` pins the instance with `--api-url` (a worktree's dev config and `PATCHY_API_URL` don't
   win), sets the state dir and unsets `PATCHY_API_TOKEN`. A release already staged works at launch,
   offline included; a newer one is fetched when the app starts and when the person sends a message
-  (at most every ten minutes), never on a timer.
+  (at most every ten minutes), never on a timer. `bin/patchy-update` does the same from a session,
+  when the CLI says its release doesn't match: it runs the server's own entry again
+  (`__patchy-update-cli`, dispatched in `binMain.ts`), and a failure keeps the CLI it had.
 - **Sessions** get the launcher folder first on `PATH`, the CLI's variables and, in the standing
   instructions, the path of the release's own skill (`global-skill/SKILL.md`), which `patchy setup`
   would have linked into every agent's home. That skill's examples save pages to `~/Patchy`, so the
   instructions say a page goes in the app's projects folder too, wherever the skill says
-  `~/Patchy`. New patch works from the sidebar.
+  `~/Patchy`. They also say never to run Patchy's install line or `patchy login` here: on a release
+  mismatch, `patchy-update`; when told to log in, tell the person this computer's login ended and
+  New patch offers Reconnect. New patch works from the sidebar, and decides its folder when it makes
+  it, so the first sign-in after launch gets an empty patch folder.
 - **Who it acts as.** `/api/me` with the machine login, shown in Settings › Patchy › Building beside
-  the connection's person; when the names plainly differ, one line says so with Sign out.
+  the connection's person; when the names plainly differ, one line says so with Sign out. It is asked
+  at launch, at sign-in and when New patch opens, which waits for the answer: a login Patchy ended
+  (say, disconnected on Your agents) opens it on Reconnect, not the form. Nothing asks on a timer.
 - **States**, one line each with a way out, in the Patchy row of the first open and welcome page and
   in Settings: not set up (Finish setting up, with why the last try stopped), setting up (the code
   while it waits), ready, this computer's login ran out (Reconnect, using tools still works), the CLI
   couldn't be set up (Try again), offline (Try again).
-- **Sign out** also ends this computer's login (`POST /api/logout` with it), so it leaves Your agents,
-  and removes the CLI's state dir; unconfirmed, the "couldn't confirm" line says so. The staged
-  release and launchers stay; they hold no account.
-- RPCs: `patchy.setUpBuilding`, `patchy.cancelBuildingSetup`; the status carries `building`.
+- **Sign out** also ends this computer's login (`POST /api/logout` with it) at the origin saved with
+  it, even when the connection had already ended, so it leaves Your agents, and removes it here
+  (`credentials.json`, `device-login.json`). Unconfirmed, the "couldn't confirm" line says so; a
+  login the disk wouldn't remove says sign-out didn't finish. The rest of the CLI's state stays:
+  `patches.json` (which page is which patch) and publishes to recover, so a page published again
+  after signing back in updates its patch. The staged release and launchers stay too.
+- RPCs: `patchy.setUpBuilding`, `patchy.cancelBuildingSetup`, `patchy.recheckBuilding` (New patch);
+  the status carries `building`.
 
 ## Today and the assistant screens
 
@@ -1270,7 +1285,7 @@ Shell (stage 3)
 Projects, palette and refresh (stage 4)
 
 - `apps/server/src/project/ManagedProjectFolders.ts` named projects are empty patch folders in the
-  projects folder while connected
+  projects folder while connected, decided when each is made
 - `apps/server/src/serverRuntimeStartup.ts` lists the projects folder's folders as projects
 - `apps/server/src/provider/CodexDeveloperInstructions.ts`, `CodexAdapterV2.ts` pass the working
   folder to the instructions
@@ -1323,6 +1338,8 @@ Signing in to Patchy (stage 1S)
 - `packages/contracts/src/desktopBootstrap.ts` the bootstrap carries `patchyCredentialKey`
 - `apps/desktop/src/backend/DesktopBackendConfiguration.ts` the primary backend's bootstrap gets it
   (`patchy/patchyCredentialKey.ts`)
+- `apps/server/src/binMain.ts` dispatches `__patchy-update-cli`, behind the app's `patchy-update`, to
+  `PatchyBuilding.runPatchyUpdateCli`
 - `apps/server/src/cli/config.ts` hands it to `PatchyCredentials.setPatchyCredentialKey`
 - `package.json` `patchy:app`
 - the client's status and patch-list queries moved out of `packages/client-runtime/src/state/server.ts`
@@ -1434,12 +1451,14 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - **Tools from `find_patches`.** Its answer has no tier or title: a patch with tools for agents
   is listed under Tools and any other under Pages (Brightline's Kudos and Design Review, tier 2
   without an agent area, land under Pages), and names are the slug title-cased.
-- **Building on a packaged app.** The app's own runtime runs the CLI (init, publish, the dev loop),
-  but inside a patch repo agents run the repo's pinned CLI with `pnpm patchy …`, and `init` and
-  `refresh` call `pnpm`. A person with no Node and no pnpm has neither: a packaged build needs to
-  bring a `pnpm` (its standalone binary, or its JS behind a shim) and put a `node` on sessions'
-  `PATH` that is the app's own `patchy-node`; with both and nothing else, init, publish, the dev loop,
-  `pnpm patchy` and `pnpm typecheck` ran here. On Windows the launcher is a `.cmd` without the
+- **No Node, no package manager.** A computer with no Node and no package manager can't build a patch
+  project yet: the app's CLI runs on what the app carries, but a project's build calls both directly.
+  The downloadable build brings them (ticket 1734).
+- **A repo inside a Patchy checkout.** Inside a patch repo, `pnpm patchy` runs the repo's own pinned
+  CLI, which takes the app's instance from the environment; a repo sitting inside a Patchy
+  development checkout with its own local instance config follows that config instead. Only
+  developers of Patchy itself meet this.
+- **Windows and AppImage launchers.** On Windows the launcher is a `.cmd` without the
   `process.execPath` preload, so the dev loop there would start the app itself, not Node. A Linux
   AppImage's runtime path changes every launch; the launchers are rewritten at each start, so one
   written while offline points at the last run's path.
