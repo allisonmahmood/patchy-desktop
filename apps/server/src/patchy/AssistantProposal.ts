@@ -28,6 +28,29 @@ const NEVER_MAX = 300;
 const QUIET_MAX = 200;
 const INSTRUCTION_MAX = 500;
 
+/** One schedule as a tool gives it, loosely typed like the rest (`normalizeSchedules`). */
+export const ScheduleInput = Schema.Struct({
+  when: Schema.Struct({
+    type: Schema.String.annotate({ description: '"fixed_time" or "once".' }),
+    timeOfDay: Schema.optionalKey(
+      Schema.String.annotate({ description: "fixed_time: HH:MM, this computer's time." }),
+    ),
+    weekdays: Schema.optionalKey(
+      Schema.Array(Schema.Number).annotate({
+        description: "fixed_time: 0 (Sunday) to 6 (Saturday); every day when left out.",
+      }),
+    ),
+    runAt: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "once: an ISO date and time to the minute, with an offset, in the future.",
+      }),
+    ),
+  }),
+  instruction: Schema.String.annotate({
+    description: `What one run does, written to the assistant that runs it. At most ${INSTRUCTION_MAX} characters.`,
+  }),
+});
+
 /**
  * The tool's input, loosely typed so a wrong value gets a plain refusal from `normalizeProposal`
  * rather than a schema error.
@@ -55,32 +78,9 @@ export const MakeAssistantInput = Schema.Struct({
     description:
       "Other servers Patchy adds that it may use, by name, true for on; any left out is off. Patchy itself is `patchy`.",
   }),
-  schedules: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        when: Schema.Struct({
-          type: Schema.String.annotate({ description: '"fixed_time" or "once".' }),
-          timeOfDay: Schema.optionalKey(
-            Schema.String.annotate({ description: "fixed_time: HH:MM, this computer's time." }),
-          ),
-          weekdays: Schema.optionalKey(
-            Schema.Array(Schema.Number).annotate({
-              description: "fixed_time: 0 (Sunday) to 6 (Saturday); every day when left out.",
-            }),
-          ),
-          runAt: Schema.optionalKey(
-            Schema.String.annotate({
-              description:
-                "once: an ISO date and time to the minute, with an offset, in the future.",
-            }),
-          ),
-        }),
-        instruction: Schema.String.annotate({
-          description: `What one run does, written to the new assistant. At most ${INSTRUCTION_MAX} characters.`,
-        }),
-      }),
-    ),
-  ).annotate({ description: "When it runs by itself; leave out for only when asked. At most 5." }),
+  schedules: Schema.optionalKey(Schema.Array(ScheduleInput)).annotate({
+    description: "When it runs by itself; leave out for only when asked. At most 5.",
+  }),
 });
 export type MakeAssistantInput = typeof MakeAssistantInput.Type;
 
@@ -108,7 +108,10 @@ export interface Proposal {
 /** The agent, model and modes the new assistant's conversation and runs start with. */
 export interface Launch {
   readonly modelSelection: ModelSelection;
+  /** The mode its conversation is made with (the base's default for new threads). */
   readonly runtimeMode: RuntimeMode;
+  /** The mode its agent actually runs that in, as the base resolves it (`providerRuntimeMode`). */
+  readonly effectiveRuntimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   /** How the card names them. */
   readonly agentName: string;
@@ -126,6 +129,8 @@ export interface Plan {
 /** What a proposal is checked against, read again when it is acted on. */
 export interface ProposalFacts {
   readonly assistants: number;
+  /** Every assistant's name, archived ones included. */
+  readonly names: ReadonlyArray<string>;
   readonly servers: ReadonlyArray<string>;
   readonly now: number;
 }
@@ -270,6 +275,24 @@ const patchyLevel = (input: MakeAssistantInput): Checked<AssistantReachLevel> =>
   return { ok: level ?? switches[0] ?? "off" };
 };
 
+/** Schedules as a proposal gives them, each checked; at most `MAX_SCHEDULES` of them. */
+export function normalizeSchedules(
+  given: NonNullable<MakeAssistantInput["schedules"]>,
+): Checked<ReadonlyArray<ProposedSchedule>> {
+  if (given.length > MAX_SCHEDULES) {
+    return {
+      refused: `That is ${given.length} schedules; an assistant has at most ${MAX_SCHEDULES}.`,
+    };
+  }
+  const schedules: Array<ProposedSchedule> = [];
+  for (const [index, schedule] of given.entries()) {
+    const checked = normalizeSchedule(schedule, index);
+    if ("refused" in checked) return checked;
+    schedules.push(checked.ok);
+  }
+  return { ok: schedules };
+}
+
 /** The checks that don't depend on what exists, and the frozen proposal they leave. */
 export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> {
   const name = decodeName(asParagraph(input.name));
@@ -290,18 +313,8 @@ export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> 
   const servers = Object.entries(input.mcpServers ?? {}).filter(
     ([server]) => server.toLowerCase() !== PATCHY_MCP_SERVER_NAME,
   );
-  const given = input.schedules ?? [];
-  if (given.length > MAX_SCHEDULES) {
-    return {
-      refused: `That is ${given.length} schedules; an assistant has at most ${MAX_SCHEDULES}.`,
-    };
-  }
-  const schedules: Array<ProposedSchedule> = [];
-  for (const [index, schedule] of given.entries()) {
-    const checked = normalizeSchedule(schedule, index);
-    if ("refused" in checked) return checked;
-    schedules.push(checked.ok);
-  }
+  const schedules = normalizeSchedules(input.schedules ?? []);
+  if ("refused" in schedules) return schedules;
   return {
     ok: deepFreeze({
       name: name.value,
@@ -314,17 +327,23 @@ export function normalizeProposal(input: MakeAssistantInput): Checked<Proposal> 
         .map(([server]) => server)
         .toSorted(),
       listedServers: servers.map(([server]) => server).toSorted(),
-      schedules,
+      schedules: schedules.ok,
     }),
   };
 }
 
 /**
- * The checks against what exists now: how many assistants there are, which servers Patchy adds,
- * and whether a once schedule's time is still ahead. Run before asking, and again when acting,
+ * The checks against what exists now: no assistant already has its name (ignoring case and the
+ * space around it), how many assistants there are, which servers Patchy adds, and whether a once
+ * schedule's time is still ahead. Run before asking, and again when acting,
  * since any of them may change while the person reads.
  */
 export function refusalFor(proposal: Proposal, facts: ProposalFacts): string | undefined {
+  const named = (name: string) => name.trim().toLowerCase();
+  const taken = facts.names.find((name) => named(name) === named(proposal.name));
+  if (taken !== undefined) {
+    return `There is already an assistant called "${taken}". Propose it under another name, or ask the person whether to change that one instead.`;
+  }
   if (facts.assistants >= MAX_ASSISTANTS) {
     return `There are already ${facts.assistants} assistants, the most there can be. Delete one that is no longer needed, then ask again.`;
   }
@@ -462,7 +481,7 @@ export function assistantCard(plan: Plan): AssistantProposalCard {
         ? []
         : [`Of the other servers Patchy adds, it uses ${listed([...proposal.mcpServers])}.`]),
     ],
-    agent: `${agentLine(launch)}. ${MODE_WORDS[launch.runtimeMode]}.${
+    agent: `${agentLine(launch)}. ${MODE_WORDS[launch.effectiveRuntimeMode]}.${
       launch.interactionMode === "plan" ? " It plans before it acts." : ""
     }`,
     runs: proposal.schedules.map((schedule) => schedule.when),

@@ -33,6 +33,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as AssistantProposals from "./AssistantProposals.ts";
+import { STOPPED_BY_STOP } from "./AssistantProposals.ts";
 import { oneAtATime, runThreadFor, settleCardReply } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
@@ -287,16 +288,32 @@ export class RunThreadMessageRefused extends Schema.TaggedError<RunThreadMessage
 }
 
 /**
- * Each command a client sends: a message to a run thread is refused; one to a conversation older than
- * a sign-in change detaches it first (PatchyFollow.ts); an assistant's conversation takes messages one
- * at a time, marking a card a message replies to once it is accepted, and closing a proposal's card
- * still waiting there (the person wrote instead). Hook: ws.ts, around each dispatch.
+ * Each client command: a message to a run thread is refused; one to a stale conversation detaches it
+ * first (PatchyFollow.ts); an assistant's conversation takes messages one at a time, marks a replied
+ * card once accepted, and a message or Stop there closes a waiting proposal. Hook: ws.ts.
  */
 export const patchyDispatch =
   (command: { readonly type: string; readonly threadId?: string }) =>
   <A, E, R>(dispatch: Effect.Effect<A, E, R>): Effect.Effect<A, E | RunThreadMessageRefused, R> => {
     if (command.type !== "message.dispatch" || command.threadId === undefined) {
-      return oneAtATime(command)(dispatch);
+      const stoppedIn =
+        (command.type === "thread.stop" || command.type === "run.interrupt") &&
+        command.threadId !== undefined
+          ? command.threadId
+          : undefined;
+      return stoppedIn === undefined
+        ? oneAtATime(command)(dispatch)
+        : oneAtATime(command)(dispatch).pipe(
+            Effect.tap(() =>
+              Effect.flatMap(
+                Effect.serviceOption(AssistantProposals.AssistantProposals),
+                Option.match({
+                  onNone: () => Effect.void,
+                  onSome: (proposals) => proposals.closeWaiting(stoppedIn, STOPPED_BY_STOP),
+                }),
+              ),
+            ),
+          );
     }
     const threadId = command.threadId;
     if (runThreadFor(threadId) !== undefined) {

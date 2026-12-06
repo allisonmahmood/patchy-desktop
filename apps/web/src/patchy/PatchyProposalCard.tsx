@@ -95,12 +95,10 @@ function AssistantRows(props: {
     ["It never", [card.never]],
     ["It stays quiet when", [card.quietWhen]],
     ["It can reach", card.reach],
-    [
-      "It runs",
-      card.runs.length === 0
-        ? ["When you ask"]
-        : card.runs.map((when) => scheduleWhen(when, clock)),
-    ],
+    // Create makes it run when asked; a schedule is the next card's to allow.
+    card.runs.length === 0
+      ? ["It runs", ["When you ask"]]
+      : ["Proposed schedule", card.runs.map((when) => scheduleWhen(when, clock))],
     ["Agent", [card.agent]],
   ];
   return (

@@ -19,6 +19,7 @@ import { readThreadShell, waitForThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { withPatchyMentions } from "~/patchy/PatchyRunCards"; // Patchy
 
 export type SideChatMessage = Pick<
   StartThreadTurnInput["message"],
@@ -99,7 +100,7 @@ export function useSideChat(input: {
     }
     // Send before showing the tab: closing a tab whose side chat has no run deletes it.
     if (message) {
-      const { titleSeed, ...content } = message;
+      const { titleSeed, ...content } = withPatchyMentions(message); // Patchy: @ chips' records
       const turn = await startThreadTurn({
         environmentId: threadRef.environmentId,
         input: {

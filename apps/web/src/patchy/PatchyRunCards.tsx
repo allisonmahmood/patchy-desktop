@@ -168,7 +168,7 @@ export function usePatchyTimelineRows(
   threadKey: string,
 ): MessagesTimelineRow[] {
   const { assistant, cards, active } = useConversationRuns(threadKey);
-  const proposals = useConversationProposals(assistant?.isDefault ? assistant.threadId : null);
+  const proposals = useConversationProposals(assistant?.threadId ?? null);
   const items = runItems(cards, active);
   if (items.length === 0 && proposals.length === 0) return rows;
   const toRow = (item: RunItem): MessagesTimelineRow => ({
@@ -352,6 +352,14 @@ const replyBanner = (card: AssistantCard, onDismiss: () => void): ComposerBanner
   dismissLabel: "Cancel reply",
   onDismiss,
 });
+
+/** A message `{text, context}` with a record for each of its `@` chips (a side chat's send). */
+export function withPatchyMentions<
+  M extends { readonly text: string; readonly context?: OrchestrationMessageContext },
+>(message: M): M {
+  const context = withPatchyReply(null, message.context, message.text);
+  return context === undefined ? message : { ...message, context };
+}
 
 /**
  * The chip a reply's message shows for its card, by the card's title, or for an `@` mention; null

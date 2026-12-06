@@ -82,22 +82,25 @@ export function matchPatchyMentions(input: {
               },
             },
           ];
-    })
-    .slice(0, MAX_ASSISTANTS);
-  const patches = input.patches
-    .flatMap((patch) => {
-      const found = rank([patch.title, patch.name], query);
-      return found === null
-        ? []
-        : [
-            {
-              rank: found,
-              mention: { kind: "patch" as const, name: patch.name, title: patch.title },
-            },
-          ];
-    })
-    .slice(0, MAX_PATCHES);
-  return [...assistants, ...patches]
+    });
+  const patches = input.patches.flatMap((patch) => {
+    const found = rank([patch.title, patch.name], query);
+    return found === null
+      ? []
+      : [
+          {
+            rank: found,
+            mention: { kind: "patch" as const, name: patch.name, title: patch.title },
+          },
+        ];
+  });
+  // Each list is ranked before it is cut, so weaker matches earlier in it never hide a better one.
+  const best = <T extends { readonly rank: number }>(list: ReadonlyArray<T>, max: number) =>
+    list
+      .map((entry, order) => ({ ...entry, order }))
+      .toSorted((a, b) => a.rank - b.rank || a.order - b.order)
+      .slice(0, max);
+  return [...best(assistants, MAX_ASSISTANTS), ...best(patches, MAX_PATCHES)]
     .map((entry, order) => ({ ...entry, order }))
     .toSorted((a, b) => a.rank - b.rank || a.order - b.order)
     .map((entry) => entry.mention);

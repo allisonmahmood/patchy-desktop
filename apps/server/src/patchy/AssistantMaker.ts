@@ -1,7 +1,7 @@
 // Patchy prototype: making another assistant from the default assistant's proposal: checked, frozen
 // with the agent and modes it will have, shown on the app's own card (AssistantProposals.ts) and
-// made only on Create, from that plan. Its schedules are a second card, made only on Allow. One
-// proposal waits per conversation; nothing of it outlives the call.
+// made only on Create, from that plan. Its schedules are a second card, made only on Allow, which
+// any assistant can also ask for itself (`proposeSchedules`). One proposal waits per conversation.
 import {
   type Assistant,
   type AssistantSchedule,
@@ -14,20 +14,21 @@ import * as Effect from "effect/Effect";
 import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { localTimeZone } from "./AssistantContext.ts";
 import {
-  asParagraph,
   assistantCard,
   describeMoment,
   describeWhen,
   freezePlan,
   type MakeAssistantInput,
+  MAX_SCHEDULES,
   normalizeProposal,
+  normalizeSchedules,
   type ProposedSchedule,
   type Proposal,
   refusalFor,
   schedulesCard,
 } from "./AssistantProposal.ts";
 import type { Ask, Asked } from "./AssistantProposals.ts";
-import { isDefaultConversation } from "./AssistantRegistry.ts";
+import { assistantForThread, isDefaultConversation } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 
@@ -35,31 +36,52 @@ export interface MakeOutcome {
   readonly made: boolean;
   /** For the agent to relay in its own words. */
   readonly message: string;
+  /** What the person wrote instead of answering, as they wrote it: their words, not the tool's. */
+  readonly said?: string;
 }
 
 export const NOT_HERE =
   "make_assistant works only in the default assistant's own conversation. Here, just answer.";
+export const SCHEDULES_HERE =
+  "propose_schedule works only in an assistant's own conversation, for that assistant.";
 export const ONE_AT_A_TIME =
   "Another proposal in this conversation is waiting for the person's answer. Wait for it, and propose again only if they ask.";
 
 type NotAccepted = Exclude<Asked<unknown>, { readonly answer: "accepted" }>;
 
-/** What the person wrote instead of answering a card, quoted for the agent as their words. */
-const wrote = (said: string) => `They wrote: "${asParagraph(said).slice(0, 2000)}"`;
+/** At most this many characters of what the person wrote go back with the answer. */
+const SAID_MAX = 2000;
 
-const notMade = (asked: NotAccepted) =>
-  asked.answer === "replaced"
-    ? `The person wrote to you instead of answering, so nothing was made and the card is closed. ${wrote(asked.said)} If they want it changed, propose it again with their changes; otherwise answer them.`
-    : asked.answer === "declined"
-      ? "The person chose Not now, so nothing was made. Carry on with the conversation, and don't propose it again unless they ask."
-      : "The conversation stopped before the person answered, so nothing was made.";
+/** The person's words for `said`: well formed, cut between characters, never quoted into the message. */
+const theirWords = (said: string) => Array.from(said.toWellFormed()).slice(0, SAID_MAX).join("");
 
-const noSchedules = (asked: NotAccepted) =>
-  asked.answer === "replaced"
-    ? `The person wrote to you instead of answering about its schedules, so it has none. ${wrote(asked.said)}`
-    : asked.answer === "declined"
-      ? "The person chose Not now for its schedules, so it has none and runs only when asked."
-      : "The conversation stopped before the person answered about its schedules, so it has none.";
+/** Why nothing (or no schedule) was made, for the agent; their words ride in `said` beside it. */
+const notMade = (asked: NotAccepted, what: "assistant" | "schedules"): MakeOutcome => {
+  const none = what === "assistant" ? "nothing was made" : "no schedule was made";
+  switch (asked.answer) {
+    case "replaced":
+      return {
+        made: false,
+        message: `The person wrote to you instead of answering, so ${none} and the card is closed. What they wrote is in \`said\`. If they want it changed, propose it again with their changes; otherwise answer them.`,
+        said: theirWords(asked.said),
+      };
+    case "declined":
+      return {
+        made: false,
+        message: `The person chose Not now, so ${none}. Carry on with the conversation, and don't propose it again unless they ask.`,
+      };
+    case "expired":
+      return {
+        made: false,
+        message: `No answer came within an hour, so ${none}. Propose it again only if they ask.`,
+      };
+    case "stopped":
+      return {
+        made: false,
+        message: `The conversation stopped before the person answered, so ${none}.`,
+      };
+  }
+};
 
 const invalid = (message: string) => new PatchyAssistantError({ reason: "invalid", message });
 
@@ -74,6 +96,14 @@ const claim = (threadId: string) =>
     return Effect.void;
   });
 
+/** Runs `use` holding the conversation's one waiting proposal, given back on every way out. */
+const holdingTheConversation = <A, E, R>(threadId: string, use: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    claim(threadId),
+    () => use,
+    () => Effect.sync(() => waiting.delete(threadId)),
+  );
+
 /** Each schedule's next run from now, as the base's scheduler computes it; null when it has none. */
 const firstRunsOf = (schedules: ReadonlyArray<ProposedSchedule>) =>
   Effect.map(DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone), (now) =>
@@ -87,10 +117,11 @@ const firstRunsOf = (schedules: ReadonlyArray<ProposedSchedule>) =>
  * Proposes a new assistant from the default assistant's conversation `threadId`, made only if the
  * person presses Create, and its schedules only if they then press Allow. Refused, with a reason to
  * relay, anywhere else, while another proposal there waits, or when a check fails before asking or
- * again on acting.
+ * again on acting. `runId` is the run asking: its cards close when it ends.
  */
 export const makeFromProposal = Effect.fn("AssistantMaker.makeFromProposal")(function* (input: {
   readonly threadId: string;
+  readonly runId?: string | null;
   readonly proposal: MakeAssistantInput;
   readonly ask: Ask;
   readonly timeZone?: string;
@@ -98,11 +129,10 @@ export const makeFromProposal = Effect.fn("AssistantMaker.makeFromProposal")(fun
   if (!isDefaultConversation(input.threadId)) return yield* invalid(NOT_HERE);
   const normalized = normalizeProposal(input.proposal);
   if ("refused" in normalized) return yield* invalid(normalized.refused);
-  // One resource: claimed without interruption, and given back on every way out.
-  return yield* Effect.acquireUseRelease(
-    claim(input.threadId),
-    () => propose(input.threadId, normalized.ok, input.ask, input.timeZone ?? localTimeZone()),
-    () => Effect.sync(() => waiting.delete(input.threadId)),
+  const ask: Ask = (request) => input.ask({ ...request, runId: input.runId ?? null });
+  return yield* holdingTheConversation(
+    input.threadId,
+    propose(input.threadId, normalized.ok, ask, input.timeZone ?? localTimeZone()),
   );
 });
 
@@ -135,27 +165,69 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
       (made) => [made, { assistantId: made.id }] as const,
     ),
   });
-  if (asked.answer !== "accepted") {
-    return { made: false, message: notMade(asked) } satisfies MakeOutcome;
-  }
+  if (asked.answer !== "accepted") return notMade(asked, "assistant");
   const made = asked.value;
   const listed = `${made.name} is made and listed under Assistants.`;
   if (proposal.schedules.length === 0) {
     return { made: true, message: `${listed} It runs only when asked.` } satisfies MakeOutcome;
   }
-  return {
-    made: true,
-    message: `${listed} ${yield* askForSchedules(threadId, made, proposal.schedules, ask, timeZone)}`,
-  } satisfies MakeOutcome;
+  const scheduled = yield* askForSchedules(threadId, made, proposal.schedules, ask, timeZone);
+  return { ...scheduled, made: true, message: `${listed} ${scheduled.message}` };
 });
 
 /**
- * The new assistant's schedules, on a card of their own with the first runs as they are now, made
- * only on Allow. Whatever happens it has been made, so this says what became of its schedules.
+ * An assistant asks the person for schedules of its own, from its conversation `threadId`: the
+ * schedules card, made only on Allow. Its existing schedules count toward the cap.
+ */
+export const proposeSchedules = Effect.fn("AssistantMaker.proposeSchedules")(function* (input: {
+  readonly threadId: string;
+  readonly runId?: string | null;
+  readonly schedules: NonNullable<MakeAssistantInput["schedules"]>;
+  readonly ask: Ask;
+  readonly timeZone?: string;
+}) {
+  const own = assistantForThread(input.threadId);
+  if (own === undefined || own.threadId !== input.threadId) return yield* invalid(SCHEDULES_HERE);
+  const normalized = normalizeSchedules(input.schedules);
+  if ("refused" in normalized) return yield* invalid(normalized.refused);
+  if (normalized.ok.length === 0) {
+    return yield* invalid("Give at least one schedule: when it runs and what one run does.");
+  }
+  const assistant = yield* (yield* Assistants.Assistants).get(own.id);
+  const existing = (yield* (yield* AssistantSchedules.AssistantSchedules).list(own.id)).schedules
+    .length;
+  if (existing + normalized.ok.length > MAX_SCHEDULES) {
+    return yield* invalid(
+      `${assistant.name} has ${existing} schedules; an assistant has at most ${MAX_SCHEDULES}. Ask the person which to drop first, on its page under When it runs.`,
+    );
+  }
+  const now = DateTime.toEpochMillis(yield* DateTime.now);
+  const passed = normalized.ok.findIndex(
+    (schedule) => schedule.when.type === "once" && Date.parse(schedule.when.runAt) <= now,
+  );
+  if (passed !== -1) {
+    return yield* invalid(`Schedule ${passed + 1}'s time has passed. Pick a time in the future.`);
+  }
+  const ask: Ask = (request) => input.ask({ ...request, runId: input.runId ?? null });
+  return yield* holdingTheConversation(
+    input.threadId,
+    askForSchedules(
+      input.threadId,
+      assistant,
+      normalized.ok,
+      ask,
+      input.timeZone ?? localTimeZone(),
+    ),
+  );
+});
+
+/**
+ * Schedules for `assistant`, on a card of their own with the first runs as they are now, made only
+ * on Allow; what became of them, for the agent.
  */
 const askForSchedules = Effect.fn("AssistantMaker.askForSchedules")(function* (
   threadId: string,
-  made: Assistant,
+  assistant: Pick<Assistant, "id" | "name">,
   schedules: ReadonlyArray<ProposedSchedule>,
   ask: Ask,
   timeZone: string,
@@ -163,29 +235,38 @@ const askForSchedules = Effect.fn("AssistantMaker.askForSchedules")(function* (
   const firstRuns = yield* firstRunsOf(schedules);
   const gone = firstRuns.indexOf(null);
   if (gone !== -1) {
-    return `Schedule ${gone + 1} has no time ahead to run at any more, so it has no schedules; the person can add one on its page.`;
+    return {
+      made: false,
+      message: `Schedule ${gone + 1} has no time ahead to run at any more, so none was made; the person can add one on its page.`,
+    } satisfies MakeOutcome;
   }
   const shown = firstRuns.filter((run) => run !== null);
   return yield* ask({
     threadId,
-    card: schedulesCard(made.name, schedules, shown),
-    onCreate: Effect.as(createSchedules(made, schedules, shown, timeZone), [
+    card: schedulesCard(assistant.name, schedules, shown),
+    onCreate: Effect.as(createSchedules(assistant, schedules, shown, timeZone), [
       undefined,
-      { assistantId: made.id },
+      { assistantId: assistant.id },
     ] as const),
   }).pipe(
-    Effect.map((asked) =>
+    Effect.map((asked): MakeOutcome =>
       asked.answer === "accepted"
-        ? shown
-            .map(
-              (run, index) =>
-                `Schedule ${index + 1} (${describeWhen(schedules[index]!.when)}) first runs ${describeMoment(run, timeZone)}.`,
-            )
-            .join(" ")
-        : noSchedules(asked),
+        ? {
+            made: true,
+            message: shown
+              .map(
+                (run, index) =>
+                  `Schedule ${index + 1} (${describeWhen(schedules[index]!.when)}) first runs ${describeMoment(run, timeZone)}.`,
+              )
+              .join(" "),
+          }
+        : notMade(asked, "schedules"),
     ),
     Effect.catch((error) =>
-      Effect.succeed(`Its schedules weren't made: ${error.message} It runs only when asked.`),
+      Effect.succeed({
+        made: false,
+        message: `The schedules weren't made: ${error.message}`,
+      } satisfies MakeOutcome),
     ),
   );
 });
@@ -195,7 +276,7 @@ const askForSchedules = Effect.fn("AssistantMaker.askForSchedules")(function* (
  * once all exist. If any part fails, the schedules made so far are removed; the assistant stays.
  */
 const createSchedules = Effect.fn("AssistantMaker.createSchedules")(function* (
-  made: Assistant,
+  made: Pick<Assistant, "id">,
   schedules: ReadonlyArray<ProposedSchedule>,
   shown: ReadonlyArray<number>,
   timeZone: string,

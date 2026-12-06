@@ -33,6 +33,7 @@ import {
 import { Atom } from "effect/reactivity";
 import type { RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
+import { mentionRecords } from "~/patchy/patchyMentions.logic"; // Patchy
 import {
   queuedRunEditDraftId,
   useComposerDraftStore,
@@ -194,6 +195,7 @@ async function submitQueuedRunEdit(input: {
                   (record) => [record.contextId, record] as const,
                 ),
               ).values(),
+              ...mentionRecords(editText, [...keptRecords, ...newRecords]), // Patchy: @ chips
             ],
           },
         },

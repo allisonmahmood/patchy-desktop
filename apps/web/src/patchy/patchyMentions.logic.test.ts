@@ -43,6 +43,23 @@ describe("the @ list", () => {
   });
 });
 
+describe("the @ list's cut", () => {
+  it("ranks before it cuts, so weaker matches earlier in the catalogue never hide a better one", () => {
+    const weak = Array.from({ length: 9 }, (_, index) => ({
+      name: `archive-${index}`,
+      title: `Archive ${index} (sales)`,
+    }));
+    const found = matchPatchyMentions({
+      query: "sales",
+      assistants: [],
+      patches: [...weak, { name: "sales-board", title: "Sales Board" }],
+      threadId: null,
+    });
+    expect(found[0]).toEqual({ kind: "patch", name: "sales-board", title: "Sales Board" });
+    expect(found).toHaveLength(8);
+  });
+});
+
 describe("a sent mention", () => {
   it("carries a record per chip: an assistant by id only, a patch by the name Patchy gives it", () => {
     const [deals] = matchPatchyMentions({

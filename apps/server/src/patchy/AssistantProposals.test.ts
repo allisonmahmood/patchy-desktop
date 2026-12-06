@@ -1,14 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off - a temporary home on disk, opened again as a restart would.
 // The app's own card for a proposed assistant: what can go wrong without anyone noticing. Not now
-// makes nothing, a card the person wrote over can't make what it showed, a card left by a restart
-// or a stopped conversation can't be answered, and a Create that fails says why on the card. The
-// real service over a real database; schedules only pass its announcements on.
+// makes nothing; a card the person wrote over can't make what it showed; Stop, its run ending, an
+// archive, an hour without an answer or a restart close a card for good; a failed Create says why.
+// The real service over a real database; schedules pass its announcements on, runs come as events.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
   type AssistantProposalCard,
+  CommandId,
+  type OrchestrationV2DomainEvent,
   PatchyAssistantError,
   ThreadId,
 } from "@patchy-desktop/contracts";
@@ -19,11 +21,16 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as AssistantProposals from "./AssistantProposals.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
+import { patchyDispatch } from "./PatchyRpc.ts";
 
 const THREAD = ThreadId.make("thread-wren");
 
@@ -54,11 +61,30 @@ const announcing = Layer.unwrap(
   ),
 );
 
+/** The base's domain events, as its orchestration publishes them. */
+class Events extends Context.Service<Events, PubSub.PubSub<OrchestrationV2DomainEvent>>()(
+  "patchy-desktop/patchy/AssistantProposals.test/Events",
+) {}
+
+const orchestration = Layer.unwrap(
+  Effect.map(Effect.service(Events), (events) =>
+    Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.fromPubSub(events) }),
+  ),
+);
+
+/** Publishes what the base does when a run ends, or a thread is archived. */
+const publish = (event: { type: string; threadId: string; payload?: unknown }) =>
+  Effect.flatMap(Effect.service(Events), (events) =>
+    PubSub.publish(events, event as unknown as OrchestrationV2DomainEvent),
+  );
+
 /** The service over the database at `file`, as a start of the server opens it. */
 const serviceAt = (file: string) =>
   AssistantProposals.layer.pipe(
     Layer.provideMerge(AssistantsDatabase.layerFromPath(file)),
     Layer.provideMerge(announcing),
+    Layer.provideMerge(orchestration),
+    Layer.provideMerge(Layer.effect(Events, PubSub.unbounded<OrchestrationV2DomainEvent>())),
     Layer.provideMerge(Layer.effect(Announced, Queue.unbounded<void>())),
     Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
   );
@@ -85,12 +111,13 @@ const waitingCard = Effect.gen(function* () {
   }
 });
 
-/** Asks `card`, counting each time its Create runs. */
-const asking = (card: AssistantProposalCard, made: { count: number }) =>
+/** Asks `card` from run `runId`, counting each time its Create runs. */
+const asking = (card: AssistantProposalCard, made: { count: number }, runId = "run-1") =>
   Effect.gen(function* () {
     const proposals = yield* AssistantProposals.AssistantProposals;
     return yield* proposals.ask({
       threadId: THREAD,
+      runId,
       card,
       onCreate: Effect.sync(() => {
         made.count += 1;
@@ -193,20 +220,85 @@ describe("a proposal's card", () => {
     ),
   );
 
-  it.effect("stops when its conversation stops, and says why", () =>
+  it.effect("closes when the person presses Stop, and then makes nothing", () =>
     withHome((file) =>
       Effect.gen(function* () {
         const proposals = yield* AssistantProposals.AssistantProposals;
-        const fiber = yield* Effect.forkChild(asking(cardNamed("Deal Watch"), { count: 0 }));
+        const made = { count: 0 };
+        const fiber = yield* Effect.forkChild(asking(cardNamed("Deal Watch"), made));
         const card = yield* waitingCard;
-        yield* Fiber.interrupt(fiber);
+        // The app's Stop, as the client sends it and the server takes it in.
+        yield* patchyDispatch({
+          type: "thread.stop",
+          threadId: THREAD,
+          commandId: CommandId.make("stop-1"),
+        } as { readonly type: string; readonly threadId: string })(Effect.void);
+        assert.deepEqual(yield* Fiber.join(fiber), { answer: "stopped" });
         const [stopped] = yield* proposals.list({ threadId: THREAD });
         assert.equal(stopped!.state, "stopped");
         assert.equal(stopped!.outcome, AssistantProposals.STOPPED_BY_STOP);
+        const late = yield* Effect.flip(proposals.answer({ id: card.id, create: true }));
+        assert.equal(late.reason, "invalid");
+        assert.equal(made.count, 0);
+      }).pipe(Effect.provide(serviceAt(file))),
+    ),
+  );
+
+  it.effect("closes when the run that asked ends, or its conversation is archived", () =>
+    withHome((file) =>
+      Effect.gen(function* () {
+        const proposals = yield* AssistantProposals.AssistantProposals;
+        const ended = yield* Effect.forkChild(asking(cardNamed("Deal Watch"), { count: 0 }));
+        yield* waitingCard;
+        // Another run of the conversation ending leaves it be; the one that asked ending closes it.
+        yield* publish({
+          type: "run.updated",
+          threadId: THREAD,
+          payload: { id: "run-0", status: "completed" },
+        });
+        yield* publish({
+          type: "run.updated",
+          threadId: THREAD,
+          payload: { id: "run-1", status: "failed" },
+        });
+        assert.deepEqual(yield* Fiber.join(ended), { answer: "stopped" });
+
+        const archived = yield* Effect.forkChild(
+          asking(cardNamed("Spend Watch"), { count: 0 }, "run-2"),
+        );
+        yield* waitingCard;
+        yield* publish({ type: "thread.archived", threadId: THREAD, payload: {} });
+        assert.deepEqual(yield* Fiber.join(archived), { answer: "stopped" });
+        assert.deepEqual(
+          (yield* proposals.list({ threadId: THREAD })).map((entry) => [
+            entry.state,
+            entry.outcome,
+          ]),
+          [
+            ["stopped", AssistantProposals.STOPPED_BY_STOP],
+            ["stopped", AssistantProposals.STOPPED_BY_CLOSE],
+          ],
+        );
+      }).pipe(Effect.provide(serviceAt(file))),
+    ),
+  );
+
+  it.effect("closes after an hour without an answer, and says so", () =>
+    withHome((file) =>
+      Effect.gen(function* () {
+        const proposals = yield* AssistantProposals.AssistantProposals;
+        const made = { count: 0 };
+        const fiber = yield* Effect.forkChild(asking(cardNamed("Deal Watch"), made));
+        const card = yield* waitingCard;
+        yield* TestClock.adjust("61 minutes");
+        assert.deepEqual(yield* Fiber.join(fiber), { answer: "expired" });
+        const [expired] = yield* proposals.list({ threadId: THREAD });
+        assert.equal(expired!.outcome, AssistantProposals.STOPPED_BY_DEADLINE);
         assert.equal(
           (yield* Effect.flip(proposals.answer({ id: card.id, create: true }))).reason,
           "invalid",
         );
+        assert.equal(made.count, 0);
       }).pipe(Effect.provide(serviceAt(file))),
     ),
   );

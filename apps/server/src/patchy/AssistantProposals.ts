@@ -1,7 +1,7 @@
-// Patchy prototype: the app's own card for what the default assistant proposes (AssistantMaker.ts).
-// Written once with exactly what Create makes and answered by its id; a message the person sends
-// instead replaces it. The tool call waits for the answer, so it works on every agent. Kept in
-// `assistants.sqlite`; a card a restart left waiting reads as stopped.
+// Patchy prototype: the app's own card for what an assistant proposes (AssistantMaker.ts). Written once
+// with exactly what Create makes and answered by its id; a message the person sends instead replaces
+// it. The tool call waits for the answer (at most an hour), so it works on every agent; Stop, the
+// run ending, or an archive or delete of its conversation closes it. Kept in `assistants.sqlite`.
 import {
   type AnswerAssistantProposalInput,
   type AssistantProposal,
@@ -20,12 +20,17 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 
-/** How the person answered a card: Create, Not now, a message instead, or none before a stop. */
-export type ProposalAnswer = "accepted" | "declined" | "replaced" | "stopped";
+/**
+ * How the person answered a card: Create, Not now, a message instead, none before the conversation
+ * stopped, or none within the hour a card waits.
+ */
+export type ProposalAnswer = "accepted" | "declined" | "replaced" | "stopped" | "expired";
 
 /** What a card's Create made, recorded on the card: the assistant it made or scheduled. */
 export interface Created {
@@ -36,10 +41,12 @@ export type Asked<A> =
   | { readonly answer: "accepted"; readonly value: A }
   /** `said`: what the person wrote instead, so the agent reads it at once. */
   | { readonly answer: "replaced"; readonly said: string }
-  | { readonly answer: "declined" | "stopped" };
+  | { readonly answer: "declined" | "stopped" | "expired" };
 
 export interface AskRequest<A, E, R> {
   readonly threadId: string;
+  /** The run that asked: its card closes when that run ends. */
+  readonly runId?: string | null | undefined;
   readonly card: AssistantProposalCard;
   /** What Create does, once, to its end; it fails with what the card then says. */
   readonly onCreate: Effect.Effect<readonly [A, Created], E, R>;
@@ -63,12 +70,20 @@ export class AssistantProposals extends Context.Service<
     ) => Effect.Effect<AssistantProposal, PatchyAssistantError>;
     /** The person wrote `said` to the conversation: a card waiting there is replaced, making nothing. */
     readonly replaceWaiting: (threadId: string, said: string) => Effect.Effect<void>;
+    /** A card waiting in `threadId` is closed, making nothing, with `why` as its line. */
+    readonly closeWaiting: (threadId: string, why: string) => Effect.Effect<void>;
   }
 >()("patchy-desktop/patchy/AssistantProposals") {}
 
 /** Why a card stopped waiting without an answer. */
 export const STOPPED_BY_RESTART = "Patchy closed before you answered.";
 export const STOPPED_BY_STOP = "The conversation stopped before you answered.";
+export const STOPPED_BY_CLOSE = "Its conversation was archived or deleted before you answered.";
+export const STOPPED_BY_DEADLINE = "No answer came within an hour.";
+
+/** How long a card waits for an answer: inside the 65 minutes Claude and Codex give the call. */
+export const ANSWER_WAIT = "60 minutes";
+const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
 interface Row {
   readonly id: string;
@@ -118,8 +133,11 @@ const NO_LONGER_WAITING: Record<Exclude<AssistantProposalState, "waiting">, stri
 
 interface Waiter {
   readonly threadId: string;
+  readonly runId: string | null;
   /** What the person wrote instead, once replaced. */
   said: string;
+  /** Why it closed without an answer, once stopped. */
+  why: string;
   readonly answer: Deferred.Deferred<ProposalAnswer>;
   /** Done once the card's state is recorded for its answer. */
   readonly settled: Deferred.Deferred<void>;
@@ -128,6 +146,7 @@ interface Waiter {
 export const make = Effect.gen(function* () {
   const { sql } = yield* AssistantsDatabase.AssistantsDatabase;
   const schedules = yield* AssistantSchedules.AssistantSchedules;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
   const random = yield* SecureRandom.SecureRandom;
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
@@ -168,7 +187,9 @@ export const make = Effect.gen(function* () {
     const id = yield* random.uuidV4();
     const waiter: Waiter = {
       threadId: request.threadId,
+      runId: request.runId ?? null,
       said: "",
+      why: STOPPED_BY_STOP,
       answer: yield* Deferred.make<ProposalAnswer>(),
       settled: yield* Deferred.make<void>(),
     };
@@ -191,13 +212,20 @@ export const make = Effect.gen(function* () {
           VALUES (${id}, ${request.threadId}, ${encodeCard(request.card)}, 'waiting', ${yield* nowIso})
         `.pipe(Effect.mapError(failed));
       yield* schedules.announce;
-      const answer = yield* Deferred.await(waiter.answer);
+      const answer = yield* Deferred.await(waiter.answer).pipe(
+        Effect.timeoutOption(ANSWER_WAIT),
+        Effect.map(Option.getOrElse((): ProposalAnswer => "expired")),
+      );
       if (answer === "replaced") {
         yield* settle(answer);
         return { answer, said: waiter.said } as const;
       }
+      if (answer === "expired") {
+        yield* settle("stopped", { outcome: STOPPED_BY_DEADLINE });
+        return { answer } as const;
+      }
       if (answer !== "accepted") {
-        yield* settle(answer, answer === "stopped" ? { outcome: STOPPED_BY_STOP } : {});
+        yield* settle(answer, answer === "stopped" ? { outcome: waiter.why } : {});
         return { answer } as const;
       }
       // What Create does runs to its end once started, and its outcome is on the card.
@@ -264,19 +292,59 @@ export const make = Effect.gen(function* () {
     return proposal;
   });
 
-  const replaceWaiting = (threadId: string, said: string) =>
+  /** Answers every waiting card that `matches` as `answer`, after `before` notes why on it. */
+  const answerWaiting = (
+    matches: (waiter: Waiter) => boolean,
+    answer: ProposalAnswer,
+    before: (waiter: Waiter) => void,
+  ) =>
     Effect.forEach(
-      [...waiters.values()].filter((waiter) => waiter.threadId === threadId),
+      [...waiters.values()].filter(matches),
       (waiter) =>
         Effect.suspend(() => {
-          waiter.said = said;
-          return Deferred.succeed(waiter.answer, "replaced");
+          before(waiter);
+          return Deferred.succeed(waiter.answer, answer);
         }),
       { discard: true },
     );
 
-  return AssistantProposals.of({ ask, list, answer, replaceWaiting });
+  const replaceWaiting = (threadId: string, said: string) =>
+    answerWaiting(
+      (waiter) => waiter.threadId === threadId,
+      "replaced",
+      (waiter) => (waiter.said = said),
+    );
+
+  const closeWaiting = (threadId: string, why: string) =>
+    answerWaiting(
+      (waiter) => waiter.threadId === threadId,
+      "stopped",
+      (waiter) => (waiter.why = why),
+    );
+
+  // A card closes when the run that asked ends (stopped, failed or done without an answer), and
+  // when its conversation is archived or deleted, however that happened.
+  yield* Effect.forkScoped(
+    Stream.runForEach(orchestrator.streamDomainEvents, (event) => {
+      if (event.type === "run.updated" && TERMINAL_RUN.has(event.payload.status)) {
+        const runId = event.payload.id;
+        return answerWaiting(
+          (waiter) => waiter.runId === runId,
+          "stopped",
+          (waiter) => (waiter.why = STOPPED_BY_STOP),
+        );
+      }
+      return event.type === "thread.archived" || event.type === "thread.deleted"
+        ? closeWaiting(event.threadId, STOPPED_BY_CLOSE)
+        : Effect.void;
+    }).pipe(
+      Effect.catchCause((cause) => Effect.logWarning("Proposals stopped following runs", cause)),
+    ),
+    { startImmediately: true },
+  );
+
+  return AssistantProposals.of({ ask, list, answer, replaceWaiting, closeWaiting });
 });
 
-/** Beside the assistants (Assistants.layer), over their database and schedules' announcements. */
+/** Beside the assistants (Assistants.layer), over their database, schedules' announcements and runs. */
 export const layer = Layer.effect(AssistantProposals, make);

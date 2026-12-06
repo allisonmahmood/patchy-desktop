@@ -56,6 +56,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { providerRuntimeMode } from "../orchestration-v2/RuntimePolicy.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -897,6 +898,7 @@ export const make = Effect.gen(function* () {
         const known = yield* knownTools(row, null);
         const refusal = input.refuse?.({
           assistants: all.length,
+          names: all.map((existing) => existing.name),
           servers: known.mcpServers.map((server) => server.name),
           now: DateTime.toEpochMillis(yield* DateTime.now),
         });
@@ -995,6 +997,7 @@ export const make = Effect.gen(function* () {
     const known = yield* knownTools({ id: "new", project_id: null }, null);
     return {
       assistants: all.length,
+      names: all.map((row) => row.name),
       servers: known.mcpServers.map((server) => server.name),
     };
   }).pipe(Effect.withSpan("Assistants.proposalFacts"));
@@ -1010,6 +1013,11 @@ export const make = Effect.gen(function* () {
     );
     return {
       ...launch,
+      // An agent without the mode runs it as the base's own rule says (Supervised).
+      effectiveRuntimeMode:
+        provider === undefined
+          ? "approval-required"
+          : providerRuntimeMode(launch.runtimeMode, provider.supportedRuntimeModes),
       agentName: provider?.displayName ?? launch.modelSelection.instanceId,
       modelName:
         provider?.models.find((model) => model.slug === launch.modelSelection.model)?.name ??
