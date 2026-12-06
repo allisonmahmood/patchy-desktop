@@ -744,8 +744,25 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   as the app's timestamp setting says (12-hour, 24-hour or the locale's).
 
 - **An assistant's conversation** is the base's chat view. Its header (`PatchyAssistantHeader.tsx`,
-  in `ChatHeader.tsx`) is the assistant's sticker and name, which open its profile, and the base's
-  guest sharing indicator with its Stop sharing while a share is on.
+  in `ChatHeader.tsx`) is the assistant's sticker and name, which open its profile, the base's
+  guest sharing indicator with its Stop sharing while a share is on, and a menu (`…`) with Profile
+  and **Start fresh** (`PatchyFreshStart.tsx`). Start fresh is offered once the conversation has had
+  a turn and while nothing runs or waits on the person (no turn going or queued, no approval or
+  question open, no background work: the server's own rule, `canStartFresh` in
+  `patchyUpkeep.logic.ts`). It asks the server (`startAssistantFresh`); until a message uses the ask,
+  the composer shows "Your next message starts fresh" with "<name> keeps its instructions and
+  memory.", and its Don't start fresh takes it back (`cancelAssistantFreshStart`). The banner reads
+  the assistant's `freshStartArmed`, so it shows in developer mode too while an ask holds.
+- **Where it started fresh** (`PatchyFreshStart.tsx`; words and place in `patchyUpkeep.logic.ts`, with
+  tests): one quiet line across the conversation (the base's own divider) just before each message
+  whose turn started fresh, in place of the base's "New session" line there. After a quiet gap it
+  says how long ("Started fresh after 2 days": minutes under an hour, hours under two days, then
+  days, from `idleSince` to the reset's `at`); asked for, "Started fresh". Its tooltip: "From here it
+  starts without the messages above. It keeps its instructions and memory." Nothing above it is
+  hidden. The line follows the base's own marker on the message, and the server's reset records
+  (`listAssistantResets`) give the reason once the run has started; until then it reads "Started
+  fresh". It sits after any run card from before the message, so the cards from the quiet spell are
+  above it with what the assistant no longer has in front of it.
 - **Run cards in the conversation** (`PatchyRunCards.tsx`; which and where in
   `patchyRunCards.logic.ts`, with tests). A run worth the person's time (a report to read, a
   failure, a timeout, no report: the server's cards) is a card; a run waiting on them is Today's
@@ -791,8 +808,11 @@ Outside developer mode only; developer mode keeps every base screen as it is.
 - **Profile** (`PatchyAssistantProfile.tsx`, `/patchy?assistant=<id>`, the route's own file): a page
   with an index (hidden on a narrow window). The name, editable; Escape puts the old one back. What
   it does: `IDENTITY.md`, rendered, and its skills under Knows how to. What it remembers:
-  `MEMORY.md`, and Add appends one line as a list item. The page calls them its instructions and its
-  memory, never by file name. Edit and Add follow `fileEditor` (`patchyProfile.logic.ts`, with
+  `MEMORY.md`, and Add appends one line as a list item; under it, **Starts fresh after**: 6 hours,
+  18 hours, 2 days or Never, as the profile's other choices are drawn, saved as the server's
+  `idleResetMinutes` (360, 1080, 2880, null). A limit set another way (the server takes 1 minute to
+  30 days) shows as a choice of its own, in its place, while it is the current one ("1 minute",
+  "12 hours", "7 days"). The page calls them its instructions and its memory, never by file name. Edit and Add follow `fileEditor` (`patchyProfile.logic.ts`, with
   tests): a draft saves against the hash it was read with for its whole life; while a save or an add
   is in flight its field is read-only, and each answer lands only on the attempt that sent it.
   Refused because the file moved on, the page says so, and once the file has been read again it
@@ -842,8 +862,12 @@ leaves the list by itself, through the base app's own settling (`apps/server/src
   base's settings service, and marks that in `assistants.sqlite` (`PatchyHomeDefaults.ts`), so a
   person's later choice is never overridden. A home whose window already differed from the base's
   default keeps it. The base's own Settings › Threads › Auto-settle offers whole days and off, and
-  its "reset to default" gives a week, which then stays. Quiet means no message, run start or run
-  end on the thread for that long. The base sweeps every minute and when a run ends.
+  its "reset to default" gives a week, which then stays. Settings › General › Patchy has the same
+  window as one row, "Finished chats leave Recent": After a day, After two days or Never
+  (`PatchyRecentRow` in `PatchyDeveloperModeSection.tsx`). It reads and writes the base's setting
+  through the same scoped settings as the base's row, so the two always agree; a window set there
+  that isn't one of these shows as its own choice ("After 7 days"). Quiet means no message, run start
+  or run end on the thread for that long. The base sweeps every minute and when a run ends.
 - **Never settled**, whatever the window. The base already keeps a conversation that is running,
   waiting on a modelled request, holding work it awaits, pinned or snoozed. Just before it settles
   one, `keptInRecent` (in place of its terminal check) also keeps: an assistant's conversation or
@@ -859,9 +883,14 @@ leaves the list by itself, through the base app's own settling (`apps/server/src
   the base's rules apply; a read that fails keeps the chat.
 - **Out of the list, not gone.** Outside Developer mode the sidebar leaves settled conversations out,
   except the one open. Cmd+K finds them by typing: the palette's thread rows include settled ones,
-  and for older ones the base's search returns their rows. One action brings one back: Un-settle in
-  its menu, in the palette's actions for the open thread, or its shortcut; any message sent to it
-  does too, and it then waits for a whole new quiet window. Nothing is archived or deleted.
+  and for older ones the base's search returns their rows. Open, it shows the base's "Settled 2d
+  ago · Un-settle". One action brings one back: that Un-settle, Un-settle in its menu, in the
+  palette's actions for the open thread, or its shortcut; it then stays in Recent until a message is
+  sent to it. Any message sent to it brings it back too, and it then waits for a whole new quiet
+  window. Nothing is archived or deleted. The person-facing word is the base's, "settled",
+  everywhere it shows (the open chat's line, the menu, the palette); Patchy's own row names no state
+  ("Finished chats leave Recent"). "Archived" is never used for it: Archive is the base's other,
+  stronger action, in the same menus.
 
 ## Auto by default
 
@@ -957,8 +986,8 @@ Its screens are below (Today and the assistant screens); the calls follow.
   The fresh turn's header adds one line: the session is fresh because the conversation sat idle
   since a given time, or because the person asked, so rely on `MEMORY.md`, not on recall. Identity,
   memory and skills are read again as at any session start. Each reset point is listed with the
-  message and run it precedes, when, and why. The base already marks a fresh-context message in the
-  conversation; drawing why is the client's. Scheduled runs are fresh sessions of their own on their
+  message and run it precedes, when, and why; the conversation draws it as a line saying why (Today
+  and the assistant screens, above). Scheduled runs are fresh sessions of their own on their
   run threads, and never a reset point. The fresh start is the orchestrator's, the same for every
   agent: a new provider thread with no native session to resume and none of the earlier items handed
   over. Tried on Claude and Codex: each fresh run went to a new provider thread (Claude wrote a new
@@ -1647,11 +1676,13 @@ Schedules' screens (stage 1B)
 - `apps/web/src/components/chat/MessagesTimeline.logic.ts` the row union has `patchy-run`
   (`PatchyRunTimelineRow`), and the rows' equality compares it
 - `apps/web/src/components/chat/MessagesTimeline.tsx` the rows go through `usePatchyTimelineRows`
-  before they are made stable, and a `patchy-run` row is drawn by `PatchyRunRow`
+  before they are made stable, and a `patchy-run` row is drawn by `PatchyRunRow` (since stage 1C
+  also the line where an assistant's conversation started fresh, through the same two hooks)
 - `apps/web/src/components/chat/UserMessageContextChips.tsx` the chips' fallback draws a reply's
   `patchy-run` chip (`patchyContextChip`)
 - `apps/web/src/components/ChatView.tsx` the composer's banners add "Replying to"
-  (`usePatchyComposerBanners`), on both of its paths
+  (`usePatchyComposerBanners`), on both of its paths, and since stage 1C "Your next message starts
+  fresh" through the same hook
 - `apps/web/src/components/chat/useComposerSend.ts` a message's context gets the card it replies to
   (`withPatchyReply`)
 - `packages/client-runtime/src/rpc/client.ts` the Patchy status line also lists
@@ -1795,7 +1826,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   agent.
 - The screens leave out what the mock shows but the app can't do or know yet: a live line of what a
   working assistant is doing, Reply on This morning's reports (Reply is on the conversation's card),
-  fresh-start dividers (#1646), Run now beside each skill (no call runs a skill by itself), a switch per tool
+  Run now beside each skill (no call runs a skill by itself), a switch per tool
   under Patchy (reach is per connection), Forget beside each memory (Edit covers it), status tags
   and the phone tab bar. A narrow window gets the base's own collapsed sidebar.
 - The schedule form has no name and no time limit: a schedule is named after its skill or its
@@ -1944,6 +1975,13 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   settling of a finished subagent, aren't checked by `keptInRecent`.
 - A preview started in the moments before the terminal poll catches up can still be closed by
   settling.
+- **Fresh starts on screen.** Start fresh set in one window shows in another at that window's next
+  run start or end; one install is one person. So does a limit changed outside the profile. A line's
+  reason comes once its run has started, so a message just sent fresh reads "Started fresh" for a
+  moment. A message sent fresh whose run never started (stopped first) keeps the base's marker and
+  reads "Started fresh" though the agent never got it; the ask returns and the next message gets its
+  own line. Past an assistant's newest 200 reset points a line has no reason. In a narrow window the
+  composer's banner cuts its second half behind the base's details button.
 - A home that had deliberately chosen a week before Patchy's one-time window existed is taken as
   never set, and moved to a day.
 - While a message to an assistant's conversation is being taken in, a second message or steer to
