@@ -8,8 +8,10 @@ import { isElectron } from "~/env";
 import { usePrimaryEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 
 import { type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
+import { useOpenPatchyPage } from "./openPatchyPage";
 import {
   clearWindowLogout,
+  useComputerStep,
   logOutWindow,
   usePatchyWindowLogout,
   windowLoggedOut,
@@ -101,6 +103,8 @@ function settleCheck(key: string, page: Page | null) {
 
 export function PatchySessionHost() {
   const status = usePatchyStatus();
+  // Adding this computer follows consent in the same view.
+  useComputerStep(useOpenPatchyPage());
   const environmentId = usePrimaryEnvironmentId();
   // Only while the server is there to hear an acknowledgement is one sent, or sent again.
   const serverThere = usePrimaryEnvironment()?.connection.phase === "connected";

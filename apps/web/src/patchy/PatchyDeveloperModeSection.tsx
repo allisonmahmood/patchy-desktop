@@ -7,7 +7,13 @@ import { updateClientSettings } from "~/hooks/useSettings";
 
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { usePatchyWindow } from "./patchySignIn";
-import { actionLabel, type PatchyAction, patchyLine, windowHasSession } from "./patchySignIn.logic";
+import {
+  actionLabel,
+  buildingLine,
+  type PatchyAction,
+  patchyLine,
+  windowHasSession,
+} from "./patchySignIn.logic";
 import { useDeveloperMode, usePatchyStatus } from "./patchyState";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
@@ -56,11 +62,41 @@ function PatchyAccountRow() {
   );
 }
 
+/** Building: who this computer builds as, or what stands in the way, with its way out. */
+function PatchyBuildingRow() {
+  const status = usePatchyStatus();
+  const openPage = useOpenPatchyPage();
+  const line = status === null ? null : buildingLine(status);
+  if (line === null) return null;
+  return (
+    <SettingsRow
+      title="Building"
+      description={line.text}
+      control={
+        line.action === null ? null : (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              void runPatchyAction(line.action!, "page").then((url) => {
+                if (url !== null) openPage(url);
+              })
+            }
+          >
+            {actionLabel[line.action]}
+          </Button>
+        )
+      }
+    />
+  );
+}
+
 export function PatchyDeveloperModeSection() {
   const developerMode = useDeveloperMode();
   return (
     <SettingsSection id="patchy" title="Patchy">
       <PatchyAccountRow />
+      <PatchyBuildingRow />
       <SettingsRow
         title="Developer mode"
         description="Show projects, branches, worktrees, terminals, pull requests and the code settings."

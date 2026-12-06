@@ -8,6 +8,7 @@ import {
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { type Assistant, WS_METHODS } from "@patchy-desktop/contracts";
+import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
@@ -35,20 +36,30 @@ export const assistantsQuery = createEnvironmentRpcQueryAtomFamily(connectionAto
   refreshTrigger: () => threadCount,
 });
 
+// The window regaining focus counts too: a schedule may have fired while it was away.
+const windowFocus = Atom.make((get) => {
+  const onFocus = () => get.setSelf(get.self<number>().pipe(Option.getOrElse(() => 0)) + 1);
+  window.addEventListener("focus", onFocus);
+  get.addFinalizer(() => window.removeEventListener("focus", onFocus));
+  return 0;
+});
+
+// Runs and schedules are asked again on run activity, on focus and on a screen's refresh; never on
+// a timer, so nothing ticks while the app sits idle.
+const runsOrFocus = Atom.make((get) => `${get(runActivity)}:${get(windowFocus)}`);
+
 export const assistantRunsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistant-runs",
   tag: WS_METHODS.listAssistantRuns,
   staleTimeMs: 5_000,
-  refreshIntervalMs: 30_000,
-  refreshTrigger: () => runActivity,
+  refreshTrigger: () => runsOrFocus,
 });
 
 export const assistantSchedulesQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistant-schedules",
   tag: WS_METHODS.listAssistantSchedules,
   staleTimeMs: 5_000,
-  refreshIntervalMs: 30_000,
-  refreshTrigger: () => runActivity,
+  refreshTrigger: () => runsOrFocus,
 });
 
 export const assistantFileQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {

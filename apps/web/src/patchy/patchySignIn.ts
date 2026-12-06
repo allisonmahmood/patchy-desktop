@@ -14,12 +14,15 @@ import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
 
 import { previewBridge } from "~/components/preview/previewBridge";
 import { toastManager } from "~/components/ui/toast";
+import { isElectron } from "~/env";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
 import {
+  patchyCancelBuildingSetup,
   patchyCancelSignIn,
   patchyListPatchesNow,
+  patchySetUpBuilding,
   patchySignIn,
   patchySignOut,
   patchyWindowLoggedOut,
@@ -39,10 +42,14 @@ export const usePatchySignInView = create<{
     readonly where: "inline" | "page";
     /** The consent attempt the server is waiting on; null for signing the window in again. */
     readonly attempt: number | null;
+    /** Adding this computer: the code Patchy's approval page shows. */
+    readonly computer?: string | undefined;
   } | null;
   /** Whether the server has been seen waiting on this view's attempt, so its end can be told apart. */
   readonly sawWaiting: boolean;
-}>(() => ({ view: null, sawWaiting: false }));
+  /** Where adding this computer shows once Patchy gives its code: after consent, or a button. */
+  readonly computerWhere: "inline" | "page" | null;
+}>(() => ({ view: null, sawWaiting: false, computerWhere: null }));
 
 /**
  * The sign-in view and whether its consent attempt is over: the server stopped waiting on it,
@@ -128,14 +135,78 @@ export function signInWindow(where: "inline" | "page"): string | null {
   return url;
 }
 
-/** Closes the sign-in view, and stops its own consent attempt if still waiting, never a newer one. */
+/**
+ * Closes the sign-in view, and stops what it was waiting on: its own consent attempt (never a newer
+ * one), or adding this computer, which building then offers to finish.
+ */
 export async function closePatchySignIn() {
   const { view } = usePatchySignInView.getState();
-  usePatchySignInView.setState({ view: null, sawWaiting: false });
+  usePatchySignInView.setState({ view: null, sawWaiting: false, computerWhere: null });
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
-  if (view?.attempt != null && environmentId !== null) {
+  if (environmentId === null || view === null) return;
+  if (view.attempt !== null) {
     await run(patchyCancelSignIn, { environmentId, input: { attempt: view.attempt } });
+  } else if (view.computer !== undefined || readPatchyStatus()?.building.state === "settingUp") {
+    await run(patchyCancelBuildingSetup, { environmentId, input: {} });
   }
+}
+
+/**
+ * Sets building up (Finish setting up, Reconnect, Try again); adding this computer shows `where`
+ * once Patchy gives its code.
+ */
+export async function setUpBuilding(where: "inline" | "page") {
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId === null) return;
+  usePatchySignInView.setState({ computerWhere: isElectron ? where : null });
+  const result = await run(patchySetUpBuilding, { environmentId, input: {} });
+  if (result._tag === "Failure") {
+    usePatchySignInView.setState({ computerWhere: null });
+    toastManager.add({ type: "error", title: "Building couldn't start setting up." });
+  }
+}
+
+/**
+ * Adding this computer, in the sign-in view: once consent finishes (or a button asks), the view moves
+ * on to Patchy's approval page with the code beside it, and closes when building is ready or stops
+ * (full-window, onto Home). PatchySessionHost keeps it running; `openPage` follows a full-window view.
+ */
+export function useComputerStep(openPage: (url: string) => void) {
+  const status = usePatchyStatus();
+  const approval = status?.building.approval ?? null;
+  const state = status?.building.state ?? "off";
+  const homeUrl = status?.homeUrl ?? null;
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server's device login is outside React
+  useEffect(() => {
+    const { view, computerWhere } = usePatchySignInView.getState();
+    if (approval !== null) {
+      const where = view?.where ?? computerWhere;
+      if (where === null || view?.computer === approval.userCode) return;
+      usePatchySignInView.setState({
+        view: { url: approval.verificationUrl, where, attempt: null, computer: approval.userCode },
+        sawWaiting: false,
+        computerWhere: where,
+      });
+      if (where === "page") openPage(approval.verificationUrl);
+      return;
+    }
+    if (state === "settingUp") {
+      // Consent finished with building to set up, before Patchy gave the code: the view waits.
+      if (view !== null && computerWhere === null) {
+        usePatchySignInView.setState({ computerWhere: view.where });
+      }
+      return;
+    }
+    if (view?.computer === undefined && computerWhere === null) return;
+    // Ready, or stopped (the line says why): the computer view is done.
+    usePatchySignInView.setState({
+      view: view?.computer === undefined ? view : null,
+      sawWaiting: false,
+      computerWhere: null,
+    });
+    if (view?.computer !== undefined && view.where === "page" && homeUrl !== null)
+      openPage(homeUrl);
+  }, [approval, state, homeUrl, openPage]);
 }
 
 /**

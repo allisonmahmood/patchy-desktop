@@ -26,6 +26,8 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { setUpBuilding } from "./patchySignIn";
+import { actionLabel, buildingLine } from "./patchySignIn.logic";
 import { usePatchyStatus } from "./patchyState";
 
 const useNewPatchRequest = create<{ readonly open: boolean }>(() => ({ open: false }));
@@ -45,11 +47,15 @@ export function PatchyNewPatchDialogHost() {
 }
 
 function PatchyNewPatchDialog() {
-  const building = usePatchyStatus()?.building === true;
+  const building = usePatchyStatus()?.building.state === "ready";
   return building ? <NewPatchForm /> : <BuildingNotSetUp />;
 }
 
+/** Building isn't ready: its own line, and its way out (Finish setting up, Reconnect, Try again). */
 function BuildingNotSetUp() {
+  const status = usePatchyStatus();
+  const line = status === null ? null : buildingLine(status);
+  const action = line?.action === "signOut" ? null : (line?.action ?? null);
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <DialogPopup className="sm:max-w-sm" showCloseButton={false}>
@@ -58,10 +64,22 @@ function BuildingNotSetUp() {
         </DialogHeader>
         <DialogPanel>
           <p className="text-sm text-muted-foreground">
-            Building patches from the app isn't set up yet.
+            {line?.text ?? "Building patches from the app isn't set up yet."}
           </p>
         </DialogPanel>
         <DialogFooter>
+          {action === null ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                close();
+                void setUpBuilding("page");
+              }}
+            >
+              {actionLabel[action]}
+            </Button>
+          )}
           <Button type="button" onClick={close}>
             Close
           </Button>

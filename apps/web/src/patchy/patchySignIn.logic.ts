@@ -14,7 +14,10 @@ export type PatchyAction =
   | "retrySignOut"
   | "retryWindowLogout"
   | "finishWindowLogoutHere"
-  | "retryWindowCheck";
+  | "retryWindowCheck"
+  | "finishSetup"
+  | "reconnectBuilding"
+  | "retryBuilding";
 
 export interface PatchyLine {
   readonly text: string;
@@ -133,7 +136,7 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
           return { text: "Can't reach Patchy.", action: "signIn", ok: false };
         case "signedOutLocally":
           return {
-            text: "Signed out in this app. Patchy couldn't confirm it, so its own session may stay open until it ends.",
+            text: "Signed out in this app. Patchy couldn't confirm it, so its own session or this computer's login may stay open until it ends.",
             action: "signIn",
             ok: false,
           };
@@ -198,6 +201,74 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
   }
 }
 
+/** Two names that plainly differ: compared as written, ignoring case and spacing. */
+const plainlyDiffer = (a: string, b: string) =>
+  a.trim().replace(/\s+/g, " ").toLowerCase() !== b.trim().replace(/\s+/g, " ").toLowerCase();
+
+const STOPPED: Record<NonNullable<PatchyStatus["building"]["stopped"]>, string> = {
+  denied: "Patchy didn't add this computer.",
+  expired: "Adding this computer ran out.",
+  lost: "Adding this computer didn't finish.",
+  cli: "The patchy command couldn't be set up.",
+};
+
+/**
+ * Building in one line, while connected: who this computer builds as once it is ready (a different
+ * person than the connection says so, with Sign out), or what stands in the way, with its way out.
+ */
+export function buildingLine(status: PatchyStatus): PatchyLine | null {
+  const building = status.building;
+  if (!status.connected || building.state === "off") return null;
+  switch (building.state) {
+    case "settingUp":
+      return {
+        text:
+          building.approval === null
+            ? "Setting up building…"
+            : `Confirm this computer in Patchy: the code is ${building.approval.userCode}.`,
+        action: null,
+        ok: false,
+      };
+    case "ready": {
+      const account = building.account;
+      if (
+        account !== null &&
+        status.person !== null &&
+        plainlyDiffer(account.name, status.person)
+      ) {
+        return {
+          text: `This computer builds as ${account.name}, not ${status.person}.`,
+          action: "signOut",
+          ok: false,
+        };
+      }
+      return {
+        text:
+          account === null
+            ? "Building is set up."
+            : `Builds as ${account.name} (${account.email}).`,
+        action: null,
+        ok: true,
+      };
+    }
+    case "notSetUp":
+      return {
+        text:
+          building.stopped === null
+            ? "Building isn't set up on this computer."
+            : STOPPED[building.stopped],
+        action: "finishSetup",
+        ok: false,
+      };
+    case "expired":
+      return { text: "This computer's login ran out.", action: "reconnectBuilding", ok: false };
+    case "failed":
+      return { text: STOPPED.cli, action: "retryBuilding", ok: false };
+    case "offline":
+      return { text: "Can't reach Patchy to set up building.", action: "retryBuilding", ok: false };
+  }
+}
+
 /** The label of an action's button. */
 export const actionLabel: Record<PatchyAction, string> = {
   signIn: "Sign in",
@@ -209,6 +280,9 @@ export const actionLabel: Record<PatchyAction, string> = {
   retryWindowLogout: "Try again",
   finishWindowLogoutHere: "Sign out here",
   retryWindowCheck: "Try again",
+  finishSetup: "Finish setting up",
+  reconnectBuilding: "Reconnect",
+  retryBuilding: "Try again",
 };
 
 /** A sign-out's window logout, as the server keeps it. */

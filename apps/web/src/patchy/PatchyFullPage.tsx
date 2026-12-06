@@ -36,6 +36,18 @@ export interface PatchyWebview extends HTMLElement {
   loadURL: (url: string) => Promise<void>;
 }
 
+/** The view's title while adding this computer: the code to compare with Patchy's page. */
+export const computerTitle = (code: string) => `Add this computer · ${code}`;
+
+/** Beside Patchy's approval page, which says a terminal ran `patchy login`: this app did. */
+export function PatchyComputerNote() {
+  return (
+    <p className="border-b border-border/60 px-3 py-1.5 text-xs text-muted-foreground">
+      Patchy's page says a terminal ran patchy login: that was this app, adding this computer.
+    </p>
+  );
+}
+
 export function openInSystemBrowser(url: string) {
   const api = readLocalApi();
   if (api) void api.shell.openExternal(url);
@@ -56,7 +68,12 @@ export function PatchyFullPage(props: { readonly url: string }) {
   );
   const signingIn = firstCheck && signIn === null;
   const pageTitle = usePatchyPageTitle(props.url) ?? "Patchy";
-  const title = signIn !== null ? "Sign in to Patchy" : pageTitle;
+  const title =
+    signIn?.computer !== undefined
+      ? computerTitle(signIn.computer)
+      : signIn !== null
+        ? "Sign in to Patchy"
+        : pageTitle;
   const environmentId = usePrimaryEnvironmentId();
   const webviewRef = useRef<PatchyWebview | null>(null);
   const [reloads, setReloads] = useState(0);
@@ -71,19 +88,21 @@ export function PatchyFullPage(props: { readonly url: string }) {
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the window's own check is outside React
   useEffect(() => {
     // The window's own sign-in is done once its check says signed in: on to All patches.
-    if (signIn === null || signIn.attempt !== null || !windowSignedIn) return;
+    if (signIn === null || signIn.attempt !== null || signIn.computer !== undefined) return;
+    if (!windowSignedIn) return;
     void closePatchySignIn();
     if (homeUrl !== null) openPage(homeUrl);
   }, [signIn, windowSignedIn, homeUrl, openPage]);
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server's sign-in attempt is outside React
   useEffect(() => {
-    if (signIn === null || !attemptOver) return;
+    // Adding this computer comes next, in this view (PatchySessionHost's computer step).
+    if (signIn === null || !attemptOver || status?.building.state === "settingUp") return;
     void closePatchySignIn();
     // Signed in: the view becomes All patches; otherwise back, where the sidebar says why.
     if (connected && homeUrl !== null) openPage(homeUrl);
     else router.history.push(cameFrom.href ?? "/");
-  }, [signIn, attemptOver, connected, homeUrl, openPage, router, cameFrom.href]);
+  }, [signIn, attemptOver, connected, homeUrl, openPage, router, cameFrom.href, status]);
 
   return (
     <SidebarInset role="main" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
@@ -103,6 +122,7 @@ export function PatchyFullPage(props: { readonly url: string }) {
           onOpenInBrowser={() => openInSystemBrowser(webviewRef.current?.getURL() ?? props.url)}
           onClose={close}
         />
+        {signIn?.computer !== undefined ? <PatchyComputerNote /> : null}
         {isElectron && signingIn ? (
           <div className="flex-1" />
         ) : isElectron && environmentId !== null ? (

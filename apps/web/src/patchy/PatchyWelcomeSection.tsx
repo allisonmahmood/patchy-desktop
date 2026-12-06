@@ -11,19 +11,26 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { PatchyGlyph } from "./PatchyMark";
 import { PatchyPageHeader } from "./PatchyPageHeader";
-import { openInSystemBrowser, type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
+import {
+  computerTitle,
+  openInSystemBrowser,
+  PatchyComputerNote,
+  type PatchyWebview,
+  PatchyWebviewFrame,
+} from "./PatchyFullPage";
 import {
   closePatchySignIn,
   finishWindowLogoutHere,
   retryPatchy,
   retryWindowLogout,
+  setUpBuilding,
   signInWindow,
   signOutOfPatchy,
   startPatchySignIn,
   usePatchySignInProgress,
   usePatchyWindow,
 } from "./patchySignIn";
-import { actionLabel, type PatchyAction, patchyLine } from "./patchySignIn.logic";
+import { actionLabel, buildingLine, type PatchyAction, patchyLine } from "./patchySignIn.logic";
 import { recheckPatchyWindow, usePatchyStatus } from "./patchyState";
 
 /** Runs a line's way out; the welcome row shows Patchy's pages inline. */
@@ -55,6 +62,11 @@ export async function runPatchyAction(action: PatchyAction, where: "inline" | "p
       // Asks Patchy again (the tool list), not just this app's own status.
       await retryPatchy();
       return null;
+    case "finishSetup":
+    case "reconnectBuilding":
+    case "retryBuilding":
+      await setUpBuilding(where);
+      return null;
   }
 }
 
@@ -67,10 +79,18 @@ export function PatchyWelcomeSection() {
   const windowState = patchyWindow.signIn;
   const inline = view?.where === "inline" && isElectron && environmentId !== null ? view : null;
   const line = status === null ? null : patchyLine(status, patchyWindow);
+  // Building's own line, beneath, only while it isn't ready.
+  const building = status === null || line?.ok !== true ? null : buildingLine(status);
   const connected = status?.connected === true;
+  // Adding this computer comes next, in this same view, while building sets up.
+  const buildingNext = status?.building.state === "settingUp";
   const done =
     inline !== null &&
-    ((inline.attempt !== null && attemptOver && (!connected || windowState === "signedIn")) ||
+    inline.computer === undefined &&
+    ((inline.attempt !== null &&
+      attemptOver &&
+      !buildingNext &&
+      (!connected || windowState === "signedIn")) ||
       (inline.attempt === null && windowState === "signedIn"));
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- folds the view once the server and the window agree
@@ -107,13 +127,32 @@ export function PatchyWelcomeSection() {
             ))
           ) : null}
         </div>
+        {building !== null && !building.ok ? (
+          <div className="flex h-8 items-center gap-3 ps-7">
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+              {building.text}
+            </span>
+            {building.action !== null && inline === null ? (
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => void runPatchyAction(building.action!, "inline")}
+              >
+                {actionLabel[building.action]}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {inline !== null && environmentId !== null ? (
           <div className="mt-2 flex h-96 flex-col overflow-hidden rounded-lg border border-border">
             <PatchyPageHeader
-              title="Sign in to Patchy"
+              title={
+                inline.computer === undefined ? "Sign in to Patchy" : computerTitle(inline.computer)
+              }
               onReload={() => webviewRef.current?.reload()}
               onClose={() => void closePatchySignIn()}
             />
+            {inline.computer === undefined ? null : <PatchyComputerNote />}
             <PatchyWebviewFrame
               key={inline.url}
               environmentId={environmentId}

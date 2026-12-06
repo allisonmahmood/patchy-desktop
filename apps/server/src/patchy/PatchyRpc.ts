@@ -42,7 +42,7 @@ const signedOut: PatchyStatus = {
   problem: null,
   generation: 0,
   windowLogout: null,
-  building: false,
+  building: { state: "off", approval: null, account: null, stopped: null },
   person: null,
   email: null,
   company: null,
@@ -173,6 +173,10 @@ export const patchyRpcHandlers = {
       (account) => Effect.as(account.windowLoggedOut(input.id, input.confirmed), {}),
       Effect.succeed({}),
     ),
+  [M.patchySetUpBuilding]: (_input: {}) =>
+    withAccount((account) => Effect.as(account.setUpBuilding, {}), Effect.succeed({})),
+  [M.patchyCancelBuildingSetup]: (_input: {}) =>
+    withAccount((account) => Effect.as(account.cancelBuildingSetup, {}), Effect.succeed({})),
   [M.listAssistants]: use((a, _input: {}) => Effect.map(a.list, (assistants) => ({ assistants }))),
   [M.getAssistant]: use((a, input: AssistantRefInput) => a.get(input.id)),
   [M.createAssistant]: use((a, input: CreateAssistantInput) => a.create(input)),
@@ -262,5 +266,10 @@ export const patchyDispatch =
         onSome: (assistants) => Effect.asVoid(assistants.followConnection(threadId)),
       }),
     );
-    return Effect.andThen(follow, oneAtATime(command)(dispatch));
+    // The person may be about to build: a newer CLI release is fetched (it returns at once).
+    const freshen = Effect.flatMap(
+      Effect.serviceOption(PatchyAccount.PatchyAccount),
+      Option.match({ onNone: () => Effect.void, onSome: (account) => account.freshenBuilding }),
+    );
+    return Effect.andThen(Effect.andThen(freshen, follow), oneAtATime(command)(dispatch));
   };

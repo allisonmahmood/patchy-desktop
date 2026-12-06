@@ -68,6 +68,16 @@ export const patchyWindowLoggedOut = createEnvironmentRpcCommand(connectionAtomR
   label: "environment-data:patchy:window-logged-out",
   tag: WS_METHODS.patchyWindowLoggedOut,
 });
+/** Sets building up as far as it can; the pushed status follows. */
+export const patchySetUpBuilding = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:set-up-building",
+  tag: WS_METHODS.patchySetUpBuilding,
+});
+/** Stops adding this computer part-way. */
+export const patchyCancelBuildingSetup = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:cancel-building-setup",
+  tag: WS_METHODS.patchyCancelBuildingSetup,
+});
 /** The tool list asked of Patchy now, skipping the server's short cache (Try again). */
 export const patchyListPatchesNow = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:patchy:list-patches-now",

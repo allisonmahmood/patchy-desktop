@@ -2,6 +2,7 @@ import type { PatchyStatus } from "@patchy-desktop/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  buildingLine,
   type HomePage,
   patchyLine,
   type PatchyWindow,
@@ -18,7 +19,7 @@ const base: PatchyStatus = {
   problem: null,
   generation: 0,
   windowLogout: null,
-  building: false,
+  building: { state: "off", approval: null, account: null, stopped: null },
   person: null,
   email: null,
   company: null,
@@ -94,7 +95,7 @@ describe("the connection in one line", () => {
       secondary: "finishWindowLogoutHere",
     });
     expect(line({ ...base, problem: { kind: "signedOutLocally", message: null } })).toMatchObject({
-      text: "Signed out in this app. Patchy couldn't confirm it, so its own session may stay open until it ends.",
+      text: "Signed out in this app. Patchy couldn't confirm it, so its own session or this computer's login may stay open until it ends.",
       action: "signIn",
     });
     expect(line(base, { logout: "pending" }).text).toBe("Signing out…");
@@ -206,5 +207,52 @@ describe("a sign-out's window logout, as each window follows the server's", () =
     expect(
       windowLogoutStep({ ...pending, id: "logout-8" }, { id: "logout-7", outcome: "failed" }),
     ).toMatchObject({ kind: "start", id: "logout-8" });
+  });
+});
+
+describe("building, in one line", () => {
+  const building = (part: Partial<PatchyStatus["building"]>): PatchyStatus => ({
+    ...connected,
+    building: { state: "ready", approval: null, account: null, stopped: null, ...part },
+  });
+  const jordan = { name: "Jordan Lee", email: "jordan@brightline.studio" };
+
+  it("says who this computer builds as, and a different person with Sign out", () => {
+    expect(buildingLine(building({ account: jordan }))).toMatchObject({
+      text: "Builds as Jordan Lee (jordan@brightline.studio).",
+      ok: true,
+    });
+    expect(buildingLine(building({ account: { ...jordan, name: "  jordan  lee" } }))?.ok).toBe(
+      true,
+    );
+    expect(
+      buildingLine(building({ account: { name: "Priya Shah", email: "priya@brightline.studio" } })),
+    ).toMatchObject({
+      text: "This computer builds as Priya Shah, not Jordan Lee.",
+      action: "signOut",
+    });
+  });
+
+  it("gives every state short of ready its way out", () => {
+    const approval = {
+      userCode: "ABCD-EFGH",
+      verificationUrl: "https://cloud.example/login/device",
+    };
+    expect(buildingLine(building({ state: "settingUp", approval }))).toMatchObject({
+      text: "Confirm this computer in Patchy: the code is ABCD-EFGH.",
+      action: null,
+    });
+    expect(buildingLine(building({ state: "notSetUp" }))?.action).toBe("finishSetup");
+    expect(buildingLine(building({ state: "notSetUp", stopped: "denied" }))).toMatchObject({
+      text: "Patchy didn't add this computer.",
+      action: "finishSetup",
+    });
+    expect(buildingLine(building({ state: "expired" }))?.action).toBe("reconnectBuilding");
+    expect(buildingLine(building({ state: "failed", stopped: "cli" }))?.action).toBe(
+      "retryBuilding",
+    );
+    expect(buildingLine(building({ state: "offline" }))?.action).toBe("retryBuilding");
+    // Not signed in: building has nothing to say.
+    expect(buildingLine({ ...base, building: { ...base.building, state: "off" } })).toBeNull();
   });
 });

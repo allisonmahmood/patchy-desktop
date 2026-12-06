@@ -31,6 +31,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
 import {
   connectionFromFile,
   type PatchyConnection,
@@ -39,6 +40,7 @@ import {
   setPatchyConnection,
 } from "./PatchyConnection.ts";
 import * as PatchyApps from "./PatchyApps.ts";
+import { appRuntime, type Building, buildingDirs, makeBuilding } from "./PatchyBuilding.ts";
 import {
   type Access,
   type AccountChanged,
@@ -224,6 +226,12 @@ export class PatchyAccount extends Context.Service<
      * line says so.
      */
     readonly windowLoggedOut: (id: string, confirmed: boolean) => Effect.Effect<void>;
+    /** Sets building up as far as it can: Finish setting up, Reconnect, Try again. */
+    readonly setUpBuilding: Effect.Effect<void>;
+    /** Stops adding this computer part-way. */
+    readonly cancelBuildingSetup: Effect.Effect<void>;
+    /** The person is about to build: a newer CLI release is fetched, at most every few minutes. */
+    readonly freshenBuilding: Effect.Effect<void>;
     /** The Patchy app behind the apps door, once an instance is set up. */
     readonly app: PatchyApps.AppConnection | undefined;
   }
@@ -285,8 +293,11 @@ export function patchesOf(answer: typeof FindAnswer.Type): ReadonlyArray<PatchyP
   }));
 }
 
-/** The connection the synchronous readers see for what is held. */
-const connectionOf = (held: Held): PatchyConnection | undefined => {
+/**
+ * The connection the synchronous readers see for what is held; a sign-in's carries the app's own CLI
+ * (`cli`) while building is ready.
+ */
+const connectionOf = (held: Held, cli?: PatchyConnection["cli"]): PatchyConnection | undefined => {
   if (held.kind === "pair") {
     return {
       source: "signIn",
@@ -294,6 +305,7 @@ const connectionOf = (held: Held): PatchyConnection | undefined => {
       homeUrl: `${held.pair.instanceUrl}/`,
       person: { name: held.pair.person, company: held.pair.company, email: null },
       mcp: { url: held.pair.resource },
+      ...(cli === undefined ? {} : { cli }),
     };
   }
   if (held.kind === "file") {
@@ -585,6 +597,23 @@ export const make = Effect.gen(function* () {
   const notify = () => listeners.forEach((listener) => listener());
   const touched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.ensuring(effect, Effect.sync(notify));
+  // Building from the app, under its home; without the server's config (tests) there is none.
+  let building: Building | undefined;
+  const mirror = () =>
+    setPatchyConnection(connectionOf(heldNow, building?.cli()), heldNow.generation);
+  const config = Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig.ServerConfig));
+  if (config !== undefined) {
+    building = yield* makeBuilding({
+      http,
+      instance: () => (heldNow.kind === "pair" ? heldNow.pair.instanceUrl : undefined),
+      dirs: buildingDirs(config.baseDir),
+      runtime: yield* appRuntime,
+      changed: () => {
+        mirror();
+        notify();
+      },
+    });
+  }
 
   const credentials: Credentials = yield* makeCredentials({
     endpoint: yield* httpTokenEndpoint,
@@ -599,13 +628,17 @@ export const make = Effect.gen(function* () {
             endpointsAllowed(instance, pair),
     changed: (held) => {
       heldNow = held;
-      setPatchyConnection(connectionOf(held), held.generation);
+      mirror();
       notify();
     },
   });
   if (file !== undefined) yield* credentials.connect({ kind: "file", accessToken: file.mcp.token });
   heldNow = yield* credentials.held;
-  setPatchyConnection(connectionOf(heldNow), heldNow.generation);
+  mirror();
+  // Signed in at launch: building checks what is there once.
+  if (building !== undefined && heldNow.kind === "pair") {
+    yield* Effect.forkIn(building.start, layerScope);
+  }
 
   const setProblem = (next: PatchyProblem | null) => touched(Ref.set(problem, next));
   /** Clears what a working call disproves: Patchy unreachable, or agent access off. */
@@ -738,6 +771,8 @@ export const make = Effect.gen(function* () {
       reply({ kind: "home", url: `${instance}/` });
       // Who it acts as comes from the connection itself.
       yield* listPatches(true).pipe(Effect.ignore, Effect.forkIn(layerScope));
+      // On to building: the CLI and this computer, in the same view.
+      if (building !== undefined) yield* building.setUp;
     }).pipe(
       Effect.ensuring(Scope.close(scope, Exit.void)),
       Effect.ensuring(touched(attempts.finish(id))),
@@ -775,7 +810,16 @@ export const make = Effect.gen(function* () {
     // Local calls stop at once; the result says whether the saved pair can still load. A cleanup
     // the disk refused shows in the status however the pair was dropped (cleanupPending). The
     // window's logout is noted for the Patchy origin it belongs to.
-    return yield* credentials.signOut(connectionOf(held)?.instanceUrl ?? instance);
+    const origin = connectionOf(held)?.instanceUrl ?? instance;
+    const cleaned = yield* credentials.signOut(origin);
+    // This computer's login ends too, and the CLI's state goes; unconfirmed, the line says so.
+    if (
+      building !== undefined &&
+      !(yield* building.end(held.kind === "pair" ? origin : undefined))
+    ) {
+      yield* setProblem({ kind: "signedOutLocally", message: null });
+    }
+    return cleaned;
   }).pipe(touched);
 
   // Where Patchy sends a browser to sign in, from its own door's `x-patchy-sign-in-url`, asked of the
@@ -806,7 +850,7 @@ export const make = Effect.gen(function* () {
   const status = Effect.gen(function* () {
     if (advertisedSignIn === undefined) yield* Effect.forkIn(learnSignIn, layerScope);
     const held = yield* credentials.held;
-    const link = connectionOf(held);
+    const link = connectionOf(held, building?.cli());
     const available = file !== undefined || (instance !== undefined && clientId !== undefined);
     const state =
       held.kind === "pair" || held.kind === "file"
@@ -827,7 +871,15 @@ export const make = Effect.gen(function* () {
         : yield* Ref.get(problem),
       generation: held.generation,
       windowLogout: (yield* credentials.windowLogout) ?? null,
-      building: link?.cli !== undefined,
+      building:
+        held.kind === "pair" && building !== undefined
+          ? building.status()
+          : {
+              state: link?.cli === undefined ? "off" : "ready",
+              approval: null,
+              account: null,
+              stopped: null,
+            },
       person: link?.person.name ?? null,
       email: link?.person.email ?? null,
       company: link?.person.company ?? null,
@@ -857,6 +909,9 @@ export const make = Effect.gen(function* () {
   );
 
   return PatchyAccount.of({
+    setUpBuilding: building === undefined ? Effect.void : building.setUp,
+    cancelBuildingSetup: building === undefined ? Effect.void : building.cancel,
+    freshenBuilding: building === undefined ? Effect.void : building.freshen,
     status,
     statusChanges,
     signIn,

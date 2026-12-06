@@ -34,6 +34,8 @@ export const PATCHY_WS_METHODS = {
   patchyCancelSignIn: "patchy.cancelSignIn",
   patchySignOut: "patchy.signOut",
   patchyWindowLoggedOut: "patchy.windowLoggedOut",
+  patchySetUpBuilding: "patchy.setUpBuilding",
+  patchyCancelBuildingSetup: "patchy.cancelBuildingSetup",
   ...PATCHY_ASSISTANT_WS_METHODS,
   ...PATCHY_SCHEDULE_WS_METHODS,
 } as const;
@@ -76,6 +78,35 @@ export const PatchyProblem = Schema.Struct({
 });
 export type PatchyProblem = typeof PatchyProblem.Type;
 
+/**
+ * Building from the app: `off` while not signed in; this computer not added yet (`notSetUp`, with
+ * why a setup stopped); `settingUp` (the CLI being fetched, or this computer waiting on approval);
+ * `ready`; this computer's login ran out (`expired`); the CLI couldn't be fetched or didn't check out
+ * (`failed`); `offline`.
+ */
+export const PatchyBuildingState = Schema.Literals([
+  "off",
+  "notSetUp",
+  "settingUp",
+  "ready",
+  "expired",
+  "failed",
+  "offline",
+]);
+
+export const PatchyBuilding = Schema.Struct({
+  state: PatchyBuildingState,
+  /** While this computer waits on approval: the code Patchy's page shows, and that page. */
+  approval: Schema.NullOr(
+    Schema.Struct({ userCode: Schema.String, verificationUrl: Schema.String }),
+  ),
+  /** Who this computer's login acts as, once Patchy said. */
+  account: Schema.NullOr(Schema.Struct({ name: Schema.String, email: Schema.String })),
+  /** Why the last setup stopped: refused, ran out, its answer lost, or the CLI didn't check out. */
+  stopped: Schema.NullOr(Schema.Literals(["denied", "expired", "lost", "cli"])),
+});
+export type PatchyBuilding = typeof PatchyBuilding.Type;
+
 /** Whether this app is connected to Patchy, as whom, and where its pages live. */
 export const PatchyStatus = Schema.Struct({
   /** True exactly while `state` is `connected`. */
@@ -92,8 +123,8 @@ export const PatchyStatus = Schema.Struct({
    * new sign-in waits for it.
    */
   windowLogout: Schema.NullOr(Schema.Struct({ origin: Schema.String, id: Schema.String })),
-  /** Whether the app can build and publish patches (a signed-in `patchy` command it provides). */
-  building: Schema.Boolean,
+  /** Whether the app can build and publish patches (its own `patchy` command, this computer added). */
+  building: PatchyBuilding,
   /** The person and company the connection itself reports, once it has. */
   person: Schema.NullOr(Schema.String),
   email: Schema.NullOr(Schema.String),
@@ -202,6 +233,23 @@ export const WsPatchyWindowLoggedOutRpc = Rpc.make(PATCHY_WS_METHODS.patchyWindo
   error: EnvironmentAuthorizationError,
 });
 
+/** Sets building up as far as it can (Finish setting up, Reconnect, Try again); the status follows. */
+export const WsPatchySetUpBuildingRpc = Rpc.make(PATCHY_WS_METHODS.patchySetUpBuilding, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
+});
+
+/** Stops adding this computer part-way; using tools goes on, building says Finish setting up. */
+export const WsPatchyCancelBuildingSetupRpc = Rpc.make(
+  PATCHY_WS_METHODS.patchyCancelBuildingSetup,
+  {
+    payload: Schema.Struct({}),
+    success: Schema.Struct({}),
+    error: EnvironmentAuthorizationError,
+  },
+);
+
 /** Every Patchy call, for the base's RPC group. */
 export const PATCHY_RPCS = [
   WsPatchySubscribeStatusRpc,
@@ -210,6 +258,8 @@ export const PATCHY_RPCS = [
   WsPatchyCancelSignInRpc,
   WsPatchySignOutRpc,
   WsPatchyWindowLoggedOutRpc,
+  WsPatchySetUpBuildingRpc,
+  WsPatchyCancelBuildingSetupRpc,
   ...PATCHY_ASSISTANT_RPCS,
   ...PATCHY_SCHEDULE_RPCS,
 ] as const;

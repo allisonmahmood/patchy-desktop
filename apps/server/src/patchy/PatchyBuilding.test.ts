@@ -1,0 +1,309 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the tests build a small gzipped tarball and read the files building writes
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
+
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
+import * as TestClock from "effect/testing/TestClock";
+import { HttpClient, HttpClientResponse } from "effect/http";
+
+import {
+  buildingDirs,
+  makeBuilding,
+  readMachineLogin,
+  renderLaunchers,
+  saveMachineLogin,
+  untarGz,
+} from "./PatchyBuilding.ts";
+
+/** A gzipped ustar archive of `entries` (a folder has no data; `type` overrides the kind). */
+const tarGz = (
+  entries: ReadonlyArray<{ readonly name: string; readonly data?: string; readonly type?: string }>,
+) => {
+  const blocks: Array<Uint8Array> = [];
+  for (const entry of entries) {
+    const header = new Uint8Array(512);
+    const put = (text: string, at: number) => header.set(new TextEncoder().encode(text), at);
+    const data = new TextEncoder().encode(entry.data ?? "");
+    put(entry.name, 0);
+    put("0000755\0", 100);
+    put(`${data.length.toString(8).padStart(11, "0")}\0`, 124);
+    put(entry.type ?? (entry.data === undefined ? "5" : "0"), 156);
+    put("ustar\0", 257);
+    put("        ", 148);
+    const sum = header.reduce((total, byte) => total + byte, 0);
+    put(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+    blocks.push(header, data, new Uint8Array((512 - (data.length % 512)) % 512));
+  }
+  blocks.push(new Uint8Array(1024));
+  return new Uint8Array(NodeZlib.gzipSync(Buffer.concat(blocks)));
+};
+
+const temporaryHome = Effect.promise(() =>
+  NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "patchy-building-test-")),
+);
+const exists = (path: string) =>
+  Effect.promise(() =>
+    NodeFSP.stat(path).then(
+      () => true,
+      () => false,
+    ),
+  );
+
+describe("the app's own CLI", () => {
+  it("unpacks the package's files and folders, and refuses links and paths outside it", () => {
+    const entries = untarGz(
+      tarGz([
+        { name: "package/" },
+        { name: "package/dist/bin.js", data: "console.log('0.51.0')" },
+        { name: "package/global-skill/SKILL.md", data: "# Patchy" },
+      ]),
+    );
+    assert.deepStrictEqual(
+      entries.map((entry) => entry.path),
+      ["dist/bin.js", "global-skill/SKILL.md"],
+    );
+    assert.throws(() => untarGz(tarGz([{ name: "package/../outside.js", data: "x" }])));
+    assert.throws(() => untarGz(tarGz([{ name: "package/link", data: "", type: "2" }])));
+  });
+
+  it("runs on the app's own runtime as Node, pinned to its instance, with its own state", () => {
+    const dirs = buildingDirs("/home/person/.patchy-desktop-app");
+    const launchers = renderLaunchers({
+      dirs,
+      release: `${dirs.releases}/0.51.0-abc`,
+      instance: "https://cloud.example",
+      runtime: { execPath: "/opt/Patchy/patchy", electron: true, windows: false },
+    });
+    assert.deepStrictEqual(Object.keys(launchers).toSorted(), [
+      "patchy",
+      "patchy-node",
+      "patchy-node.cjs",
+    ]);
+    const patchy = launchers.patchy!;
+    assert.include(patchy, "unset PATCHY_API_TOKEN");
+    assert.include(patchy, `export PATCHY_STATE_DIR='${dirs.state}'`);
+    // The flag outranks a worktree's dev config and PATCHY_API_URL.
+    assert.include(
+      patchy,
+      `'${dirs.releases}/0.51.0-abc/dist/bin.js' --api-url 'https://cloud.example' "$@"`,
+    );
+    assert.include(
+      launchers["patchy-node"]!,
+      "ELECTRON_RUN_AS_NODE=1 exec '/opt/Patchy/patchy' --require",
+    );
+    // What the CLI starts again (its dev loop drops ELECTRON_RUN_AS_NODE) comes back through it.
+    assert.include(launchers["patchy-node.cjs"]!, `process.execPath = "${dirs.bin}/patchy-node"`);
+  });
+
+  it.effect("keeps this computer's login where and as the CLI keeps its own", () =>
+    Effect.gen(function* () {
+      const dirs = buildingDirs(yield* temporaryHome);
+      yield* saveMachineLogin(dirs.state, "https://cloud.example", {
+        token: "machine-token",
+        machine: { id: "mtk_1", name: "laptop" },
+      });
+      const file = NodePath.join(dirs.state, "credentials.json");
+      const saved = JSON.parse(yield* Effect.promise(() => NodeFSP.readFile(file, "utf8")));
+      assert.deepInclude(saved.hosts["https://cloud.example"], {
+        token: "machine-token",
+        source: "login",
+        machine: { id: "mtk_1", name: "laptop" },
+      });
+      assert.strictEqual((yield* Effect.promise(() => NodeFSP.stat(file))).mode & 0o777, 0o600);
+      assert.deepStrictEqual(yield* readMachineLogin(dirs.state, "https://cloud.example"), {
+        token: "machine-token",
+        machine: { id: "mtk_1", name: "laptop" },
+      });
+      assert.isUndefined(yield* readMachineLogin(dirs.state, "https://other.example"));
+    }),
+  );
+});
+
+const INSTANCE = "https://cloud.example";
+const runtime = { execPath: process.execPath, electron: false, windows: false };
+
+/**
+ * A fake Patchy: each path answers from `routes` (a status and a JSON body). Every call is logged and
+ * marked on `events`, as every change building reports is, so a test waits on what happened.
+ */
+const patchy = (
+  routes: Readonly<Record<string, () => readonly [number, unknown]>>,
+  events: Queue.Queue<void>,
+) => {
+  const calls: Array<string> = [];
+  const http = HttpClient.make((request) =>
+    Effect.sync(() => {
+      const path = new URL(request.url).pathname;
+      const bearer = request.headers.authorization === undefined ? "" : " (bearer)";
+      calls.push(`${request.method} ${path}${bearer}`);
+      Queue.offerUnsafe(events, undefined);
+      const [status, answer] = routes[path]?.() ?? [404, {}];
+      const headers = { "content-type": "application/json" };
+      return HttpClientResponse.fromWeb(
+        request,
+        new Response(JSON.stringify(answer), { status, headers }),
+      );
+    }),
+  );
+  return { http, calls };
+};
+
+/** Takes events (a request made, a change reported) until `ready` holds. */
+const until = (events: Queue.Queue<void>, ready: () => boolean) =>
+  Effect.gen(function* () {
+    while (!ready()) yield* Queue.take(events);
+  });
+
+const started = (code: string) => () =>
+  [
+    201,
+    {
+      ok: true,
+      deviceCode: `device-${code}`,
+      userCode: code,
+      verificationUrl: `${INSTANCE}/login/device?code=${code}`,
+      verificationUrlBare: `${INSTANCE}/login/device`,
+      interval: 5,
+      expiresAt: "2999-01-01T00:00:00Z",
+    },
+  ] as const;
+
+describe("adding this computer", () => {
+  it.effect("polls at Patchy's pace, slows down when told, and keeps the login once approved", () =>
+    Effect.gen(function* () {
+      const dirs = buildingDirs(yield* temporaryHome);
+      const events = yield* Queue.unbounded<void>();
+      const answers = [{ status: "pending" }, { status: "slow_down" }, { status: "pending" }];
+      const fake = patchy(
+        {
+          "/api/release": () => [503, {}],
+          "/api/login/device": started("ABCD-EFGH"),
+          "/api/login/device/token": () => [
+            200,
+            answers.shift() ?? {
+              ok: true,
+              status: "complete",
+              token: "machine-token",
+              machine: { id: "mtk_1", name: "laptop" },
+              company: { handle: "brightline", name: "Brightline" },
+              user: { email: "jordan@brightline.studio" },
+              expiresAt: "2999-01-01T00:00:00Z",
+            },
+          ],
+          "/api/me": () => [
+            200,
+            { user: { id: "u1", email: "jordan@brightline.studio", name: "Jordan Lee" } },
+          ],
+        },
+        events,
+      );
+      const building = yield* makeBuilding({
+        http: fake.http,
+        instance: () => INSTANCE,
+        dirs,
+        runtime,
+        changed: () => Queue.offerUnsafe(events, undefined),
+      });
+      yield* building.setUp;
+      yield* until(events, () => building.status().approval !== null);
+      assert.deepStrictEqual(building.status().approval, {
+        userCode: "ABCD-EFGH",
+        verificationUrl: `${INSTANCE}/login/device?code=ABCD-EFGH`,
+      });
+      const polls = () => fake.calls.filter((call) => call.endsWith("/token")).length;
+      // Every 5 seconds, then every 10 once Patchy says slow down.
+      for (const [seconds, expected] of [
+        [5, 1],
+        [5, 2],
+        [5, 2],
+        [5, 3],
+        [10, 4],
+      ] as const) {
+        yield* TestClock.adjust(`${seconds} seconds`);
+        if (expected > polls()) yield* until(events, () => polls() >= expected);
+        assert.strictEqual(polls(), expected);
+      }
+      yield* until(events, () => building.status().account !== null);
+      assert.deepStrictEqual(yield* readMachineLogin(dirs.state, INSTANCE), {
+        token: "machine-token",
+        machine: { id: "mtk_1", name: "laptop" },
+      });
+      // Approved, and who it builds as said; the CLI itself couldn't be fetched here.
+      assert.deepInclude(building.status(), {
+        state: "failed",
+        account: { name: "Jordan Lee", email: "jordan@brightline.studio" },
+      });
+    }),
+  );
+
+  it.effect("a refusal stops it, and closing it part-way leaves it to finish later", () =>
+    Effect.gen(function* () {
+      const dirs = buildingDirs(yield* temporaryHome);
+      const events = yield* Queue.unbounded<void>();
+      let refuse = true;
+      const fake = patchy(
+        {
+          "/api/release": () => [503, {}],
+          "/api/login/device": started("WXYZ-1234"),
+          "/api/login/device/token": () =>
+            refuse
+              ? [410, { ok: false, error: "Denied.", code: "denied" }]
+              : [200, { status: "pending" }],
+        },
+        events,
+      );
+      const building = yield* makeBuilding({
+        http: fake.http,
+        instance: () => INSTANCE,
+        dirs,
+        runtime,
+        changed: () => Queue.offerUnsafe(events, undefined),
+      });
+      yield* building.setUp;
+      yield* until(events, () => building.status().approval !== null);
+      yield* TestClock.adjust("5 seconds");
+      yield* until(events, () => building.status().approval === null);
+      // Refused: nothing waits on the person, and no login was kept.
+      assert.isUndefined(yield* readMachineLogin(dirs.state, INSTANCE));
+      refuse = false;
+      yield* building.setUp;
+      yield* until(events, () => building.status().approval !== null);
+      assert.strictEqual(building.status().approval?.userCode, "WXYZ-1234");
+      yield* building.cancel;
+      assert.isNull(building.status().approval);
+    }),
+  );
+
+  it.effect("signing out ends this computer's login on Patchy and removes the CLI's state", () =>
+    Effect.gen(function* () {
+      const dirs = buildingDirs(yield* temporaryHome);
+      const events = yield* Queue.unbounded<void>();
+      const login = { token: "machine-token", machine: { id: "m", name: "n" } };
+      yield* saveMachineLogin(dirs.state, INSTANCE, login);
+      let answer = 200;
+      const fake = patchy(
+        { "/api/logout": () => [answer, { ok: true, alreadyRevoked: false }] },
+        events,
+      );
+      const building = yield* makeBuilding({
+        http: fake.http,
+        instance: () => INSTANCE,
+        dirs,
+        runtime,
+        changed: () => {},
+      });
+      assert.isTrue(yield* building.end(INSTANCE));
+      assert.deepStrictEqual(fake.calls, ["POST /api/logout (bearer)"]);
+      assert.isFalse(yield* exists(dirs.state));
+      // Unconfirmed, it says so; the state goes either way.
+      yield* saveMachineLogin(dirs.state, INSTANCE, login);
+      answer = 500;
+      assert.isFalse(yield* building.end(INSTANCE));
+      assert.isFalse(yield* exists(dirs.state));
+    }),
+  );
+});

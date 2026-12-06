@@ -51,7 +51,14 @@ export interface PatchyConnection {
   };
   /** Patchy's own MCP door, which only the app's server calls. */
   readonly mcp: { readonly url: string };
-  readonly cli?: { readonly binDir: string; readonly stateDir: string } | undefined;
+  readonly cli?:
+    | {
+        readonly binDir: string;
+        readonly stateDir: string;
+        /** The CLI's own skill, which the app gives each session instead of installing it globally. */
+        readonly skill?: string | undefined;
+      }
+    | undefined;
   readonly devSignInUrl?: string | undefined;
 }
 
@@ -287,7 +294,7 @@ export function patchyStandingInstructions(
       ? []
       : builds
         ? [
-            `Building tools: the \`patchy\` command is installed and signed in. Follow the patchy skill, or \`patchy --help\` if it isn't loaded. ${where} While you build, run its dev loop and show it; publish when they say so. A published patch is listed under Tools in this app's sidebar, so point them there rather than to its name or address.`,
+            `Building tools: the \`patchy\` command is installed and signed in. Follow the patchy skill${connection.cli?.skill === undefined ? ", or `patchy --help` if it isn't loaded" : `: read ${connection.cli.skill} before you start (its references are beside it)`}. ${where} While you build, run its dev loop and show it; publish when they say so. A published patch is listed under Tools in this app's sidebar, so point them there rather than to its name or address.`,
           ]
         : [
             "Building new patches isn't set up in this app yet. If they ask for a new tool, say so plainly, and don't try to build or publish one another way.",
