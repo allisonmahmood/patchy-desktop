@@ -514,9 +514,10 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
   approved, denied, expired, or an answer was lost (`unknown`: Patchy may list the computer with no
   login here, and the line says it can be removed on Your agents). The machine login goes into the
   CLI's own state dir (`<home>/patchy/cli/state`, `credentials.json` keyed by instance, owner-only,
-  as `patchy login` writes it). Closing the view part-way stops it, full-window too, where it starts
-  while the view still holds the consent attempt: using tools still works and building says Finish
-  setting up.
+  as `patchy login` writes it). Closing the view while it waits for approval stops that wait,
+  full-window too, where it starts while the view still holds the consent attempt: using tools still
+  works and building says Finish setting up. A CLI install under way is never stopped by closing:
+  approved with the download still running, building goes on to ready, or to Try again.
 - **The CLI.** `GET /api/release`; the tarball is checked against its SHA-512, unpacked (plain files
   and folders under `package/` only) into `<home>/patchy/cli/releases/<release>-<digest>`, probed
   (`--version` must print the release), and only then is the launcher switched to it; the one before
@@ -530,27 +531,33 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
   offline included; a newer one is fetched when the app starts and when the person sends a message
   (at most every ten minutes), never on a timer. `bin/patchy-update` does the same from a session,
   when the CLI says its release doesn't match: it runs the server's own entry again
-  (`__patchy-update-cli`, dispatched in `binMain.ts`), and a failure keeps the CLI it had.
+  (`__patchy-update-cli`, dispatched in `binMain.ts`), and a failure keeps the CLI it had. The two
+  take `<home>/patchy/cli/stage.lock` in turn around stage, switch and prune (a lock whose process
+  is gone is taken over); the second waits, then finds the release staged.
 - **Sessions** get the launcher folder first on `PATH`, the CLI's variables and, in the standing
   instructions, the path of the release's own skill (`global-skill/SKILL.md`), which `patchy setup`
   would have linked into every agent's home. That skill's examples save pages to `~/Patchy`, so the
   instructions say a page goes in the app's projects folder too, wherever the skill says
   `~/Patchy`. They also say never to run Patchy's install line or `patchy login` here: on a release
-  mismatch, `patchy-update`; when told to log in, tell the person this computer's login ended and
-  New patch offers Reconnect. New patch works from the sidebar, and decides its folder when it makes
-  it, so the first sign-in after launch gets an empty patch folder.
+  mismatch, `patchy-update` for the app's own `patchy`, `pnpm patchy refresh` for a repo's pinned
+  CLI; when a login is missing or refused (told to log in, or "Missing or invalid API token"), tell
+  the person to press New patch and Reconnect. New patch works from the sidebar, and decides its
+  folder when it makes it, so the first sign-in after launch gets an empty patch folder.
 - **Who it acts as.** `/api/me` with the machine login, shown in Settings › Patchy › Building beside
   the connection's person; when the names plainly differ, one line says so with Sign out. It is asked
-  at launch, at sign-in and when New patch opens, which waits for the answer: a login Patchy ended
-  (say, disconnected on Your agents) opens it on Reconnect, not the form. Nothing asks on a timer.
+  at launch, at sign-in and when New patch opens. New patch says it is checking until Patchy
+  answers, and shows the form only once building is ready: a login Patchy ended (say, disconnected
+  on Your agents) shows Reconnect, a pushed status that moved on since the answer replaces it, and a
+  check that failed offers Try again. Nothing asks on a timer.
 - **States**, one line each with a way out, in the Patchy row of the first open and welcome page and
   in Settings: not set up (Finish setting up, with why the last try stopped), setting up (the code
   while it waits), ready, this computer's login ran out (Reconnect, using tools still works), the CLI
   couldn't be set up (Try again), offline (Try again).
 - **Sign out** also ends this computer's login (`POST /api/logout` with it) at the origin saved with
   it, even when the connection had already ended, so it leaves Your agents, and removes it here
-  (`credentials.json`, `device-login.json`). Unconfirmed, the "couldn't confirm" line says so; a
-  login the disk wouldn't remove says sign-out didn't finish. The rest of the CLI's state stays:
+  (`credentials.json`, `device-login.json`). Unconfirmed, the "couldn't confirm" line says so, as it
+  does for a login file that can't be read (only a missing one means no login); a login the disk
+  wouldn't remove says sign-out didn't finish. The rest of the CLI's state stays:
   `patches.json` (which page is which patch) and publishes to recover, so a page published again
   after signing back in updates its patch. The staged release and launchers stay too.
 - RPCs: `patchy.setUpBuilding`, `patchy.cancelBuildingSetup`, `patchy.recheckBuilding` (New patch);
