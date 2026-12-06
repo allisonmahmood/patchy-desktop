@@ -5,9 +5,9 @@ A prototype of a Patchy desktop app. It is for trying the idea, not for merging 
 You talk to your own agent (Claude or Codex, with your own subscription). You sign in to Patchy once,
 inside the app, and every agent session is connected to your company's Patchy as you: it can use
 the company's tools (patches) and open what it used beside the conversation. The company's tools are
-listed in the sidebar and open full-window, already signed in as you. Building and publishing from
-the app is the next ticket; with the test connection file below, agents can build with the `patchy`
-CLI too.
+listed in the sidebar and open full-window, already signed in as you. The same Sign in adds this
+computer, so your agent can build a new tool and publish it with the app's own copy of the `patchy`
+CLI, without you installing it or Node.
 
 ## Try it
 
@@ -207,9 +207,9 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   `all`: a read-only session gets the CLI's off values where the agent can switch them. A terminal
   decides as the thread's sessions do (settings, project, agent and record), so it keeps the CLI only
   at `all`, and a thread that can't be read opens without it;
-- only with the test file, which brings a signed-in CLI: every provider and terminal gets
-  `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on `PATH`, and an empty
-  `PATCHY_API_TOKEN` (the CLI reads an empty variable as unset). A sign-in brings no CLI yet, so none
+- only while the app provides a signed-in CLI (its own, once building is ready; or the test file's):
+  every provider and terminal gets `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on
+  `PATH`, and an empty `PATCHY_API_TOKEN` (the CLI reads an empty variable as unset). Otherwise none
   of this is set and the person's own environment is left alone. The base app
   replaces `PATH` after startup (the desktop's shell snapshot, login-shell re-reads); each time, the
   Patchy environment is applied again. Where the base app gives a session its own environment, the
@@ -226,7 +226,8 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   while off;
 - every session gets standing instructions built from the person, the company and the session's
   working folder, unless Patchy is off for it. Building is described only when the app provides the
-  `patchy` command (the test file); after a sign-in they say building isn't set up in this app yet. Their wording is chosen in one place (provider-core's
+  `patchy` command, with the path of the CLI's own skill to read first; until then they say building
+  isn't set up in this app yet. Their wording is chosen in one place (provider-core's
   `wording`, keyed on the same route as the tools): the `patchy` server's tools for a native session,
   the door's tools for one through the door (read-only says plainly that it can read but not change
   anything, and leaves building out), the CLI only where the harness describes only the CLI, and
@@ -497,6 +498,46 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   failure drops it once the server has let go of the id. The browser client, with no window of its own, reports it done at once. It clears Patchy's
   cookies and nothing else in the shared profile. Patchy keeps listing the connection on Your agents
   until the person disconnects it there or it idles out; the app says so.
+
+## Building
+
+Sign in goes straight on to building (`PatchyBuilding.ts`, owned by `PatchyAccount.ts`): the app keeps
+its own copy of the `patchy` CLI and adds this computer to Patchy itself. Nothing touches a CLI the
+person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `install.mjs` and
+`patchy setup` never run.
+
+- **This computer.** Once consent finishes, the app starts Patchy's device login
+  (`POST /api/login/device`, named after the computer), opens Patchy's approval page in the same view,
+  and shows the code in the view's own header (`Add this computer · ABCD-EFGH`) with one line beneath:
+  Patchy's page says a terminal ran `patchy login`, and it was this app. It polls
+  `POST /api/login/device/token` at Patchy's interval, five seconds more on `slow_down`, until
+  approved, denied, expired, or an answer was lost (`unknown`: Patchy may list the computer with no
+  login here). The machine login goes into the CLI's own state dir (`<home>/patchy/cli/state`,
+  `credentials.json` keyed by instance, owner-only, as `patchy login` writes it). Closing the view
+  part-way stops it: using tools still works and building says Finish setting up.
+- **The CLI.** `GET /api/release`; the tarball is checked against its SHA-512, unpacked (plain files
+  and folders under `package/` only) into `<home>/patchy/cli/releases/<release>-<digest>`, probed
+  (`--version` must print the release), and only then is the launcher switched to it; the one before
+  stays for a command that started on it. It runs on the app's own runtime: the server's executable
+  with `ELECTRON_RUN_AS_NODE=1`, through `bin/patchy-node`, whose preload points `process.execPath` at
+  itself, so what the CLI starts again (its dev loop keeps only `PATH` and `HOME`) runs as Node too.
+  `bin/patchy` pins the instance with `--api-url` (a worktree's dev config and `PATCHY_API_URL` don't
+  win), sets the state dir and unsets `PATCHY_API_TOKEN`. A release already staged works at launch,
+  offline included; a newer one is fetched when the app starts and when the person sends a message
+  (at most every ten minutes), never on a timer.
+- **Sessions** get the launcher folder first on `PATH`, the CLI's variables and, in the standing
+  instructions, the path of the release's own skill (`global-skill/SKILL.md`), which `patchy setup`
+  would have linked into every agent's home. New patch works from the sidebar.
+- **Who it acts as.** `/api/me` with the machine login, shown in Settings › Patchy › Building beside
+  the connection's person; when the names plainly differ, one line says so with Sign out.
+- **States**, one line each with a way out, in the Patchy row of the first open and welcome page and
+  in Settings: not set up (Finish setting up, with why the last try stopped), setting up (the code
+  while it waits), ready, this computer's login ran out (Reconnect, using tools still works), the CLI
+  couldn't be set up (Try again), offline (Try again).
+- **Sign out** also ends this computer's login (`POST /api/logout` with it), so it leaves Your agents,
+  and removes the CLI's state dir; unconfirmed, the "couldn't confirm" line says so. The staged
+  release and launchers stay; they hold no account.
+- RPCs: `patchy.setUpBuilding`, `patchy.cancelBuildingSetup`; the status carries `building`.
 
 ## Today and the assistant screens
 
@@ -1391,8 +1432,20 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - **Tools from `find_patches`.** Its answer has no tier or title: a patch with tools for agents
   is listed under Tools and any other under Pages (Brightline's Kudos and Design Review, tier 2
   without an agent area, land under Pages), and names are the slug title-cased.
-- With a sign-in, the app provides no `patchy` command, so New patch says building isn't set up and
-  the agent is told so; building lands with the next ticket.
+- **Building on a packaged app.** The app's own runtime runs the CLI (init, publish, the dev loop),
+  but inside a patch repo agents run the repo's pinned CLI with `pnpm patchy …`, and `init` and
+  `refresh` call `pnpm`. A person with no Node and no pnpm has neither: a packaged build needs to
+  bring a `pnpm` (its standalone binary, or its JS behind a shim) and put a `node` on sessions'
+  `PATH` that is the app's own `patchy-node`; with both and nothing else, init, publish, the dev loop,
+  `pnpm patchy` and `pnpm typecheck` ran here. On Windows the launcher is a `.cmd` without the
+  `process.execPath` preload, so the dev loop there would start the app itself, not Node. A Linux
+  AppImage's runtime path changes every launch; the launchers are rewritten at each start, so one
+  written while offline points at the last run's path.
+- The launcher's release check needs Patchy; a session that sets up while Patchy is unreachable
+  keeps the release already staged.
+- Two windows, or a sign-in as someone else mid-build, get nothing special: one install is one
+  person. A computer added for someone other than the connection's person is shown, with Sign out,
+  not refused.
 - Browser client: full-window is a fallback, and the welcome page's Sign in opens a system browser
   tab, which does not sign in the server-hosted browser. There, the first Patchy page beside a chat
   shows Patchy's own sign-in, inside the panel, once.
