@@ -1572,8 +1572,8 @@ Connection (stage 2)
   working folder, on a local beside the base's runtime info; re-exports `codexThreadRuntimeParams`
   for the switch's test
 - `packages/provider-acp/src/server/adapter.ts` Patchy MCP over the stdio bridge in the lists an agent
-  without HTTP takes; the CLI's variables in the thread's process environment, and its folder on the
-  PATH an ACP agent's terminals inherit; the instructions' switch; re-exports `acpMcpContext`
+  without HTTP takes (it wraps the one source list both are built from); the CLI's variables in the thread's process environment, and its folder on the
+  PATH an ACP agent's terminals inherit; the instructions' switch
 - `packages/provider-acp/src/server/AcpSessionRuntime.ts` the spawn takes the thread's variables
   (Grok passes them through) and the CLI's folder placed on its own `PATH`
 - `packages/provider-opencode/src/server/adapter.ts` a server started for a session gets the CLI's
@@ -1614,10 +1614,10 @@ Shell (stage 3)
 - `apps/web/src/components/preview/PreviewView.tsx`, `PreviewChromeRow.tsx` reduced Patchy header
 - `apps/web/src/components/preview/agentOpenedPreviews.ts` agent-opened Patchy pages beside the chat
 - `apps/web/src/rightPanelStore.ts` `openBrowser(..., automatic)` (no focus move)
-- `apps/web/src/components/onboarding/WelcomePage.tsx` title, sections, Patchy row (project import
-  and the phone section only in developer mode)
-- `apps/web/src/i18n/translations/en.json` one line the generator drops with the welcome page's
-  old subtitle
+- `apps/web/src/components/onboarding/WelcomePage.tsx` sections, Patchy row (project import, the
+  phone section and the projects hint only in developer mode)
+- `apps/web/src/i18n/translations/en.json` regenerated: drops the base's Welcome description that
+  `SettingsPanels.tsx` replaces
 - `apps/web/src/routeTree.gen.ts` generated for the `/patchy` route
 - `package.json` `patchy:desktop`, `patchy:web`
 
@@ -1635,7 +1635,6 @@ Projects, palette and refresh (stage 4)
 - `apps/web/src/components/sidebar/SidebarThreadHeader.tsx` New patch beside New chat
 - `apps/web/src/components/sidebar/SidebarThreadRow.tsx` a patch's name on its conversations' rows
 - `apps/web/src/components/chat/ChatHeader.tsx`, `DraftHeroHeadline.tsx` a patch's chat names it
-- `apps/web/src/components/onboarding/WelcomePage.tsx` machine-name line only in developer mode
 - `apps/desktop/src/app/DesktopUserData.ts` `PATCHY_DESKTOP_USER_DATA`
 - `apps/desktop/scripts/dev-electron.mjs` `PATCHY_DESKTOP_ELECTRON_FLAGS`
 
@@ -1738,6 +1737,7 @@ Today and the assistant screens
 - `apps/web/src/routes/_chat.index.tsx` its comment says so
 - `apps/web/src/components/Sidebar.tsx` Today and the assistants above Recent; Recent without
   assistants' conversations (`useRecentThreads`, the run-thread hook changed); no empty-list line
+  (in `canShowEmptyState`)
 - `apps/web/src/components/chat/ChatHeader.tsx` an assistant's conversation gets its own header
 - `apps/web/src/components/onboarding/WelcomePage.tsx` on the primary computer, once its agent is
   ready, first open is `PatchyFirstOpen`

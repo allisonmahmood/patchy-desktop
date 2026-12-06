@@ -28,7 +28,9 @@ import type * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectionStoreService from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadSettlementService from "../orchestration-v2/ThreadSettlementService.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -173,6 +175,9 @@ const sweep = (
         ),
       }),
       Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
+      Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
+        resolve: () => Effect.succeed(null),
+      }),
       Layer.mock(GitManager.GitManager)({
         branchPullRequest: () => Effect.succeed(null),
         invalidateStatus: () => Effect.void,
@@ -202,7 +207,8 @@ const sweep = (
       ),
       FileSystem.layerNoop({}),
       Path.layer,
-    );
+      // PendingSettleScripts needs the base's database.
+    ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
     yield* Effect.scoped(
       Effect.gen(function* () {
         const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;

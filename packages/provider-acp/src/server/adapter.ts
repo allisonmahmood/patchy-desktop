@@ -13349,6 +13349,3 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
     ),
   });
 });
-
-// Patchy: exported for the Patchy switch's test.
-export { acpMcpContext };
