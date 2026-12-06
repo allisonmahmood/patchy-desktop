@@ -57,6 +57,7 @@ import {
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
 import { usePatchyMentionItems } from "~/patchy/PatchyMentions"; // Patchy
+import { useRecentThreads } from "~/patchy/patchyAssistants"; // Patchy: no assistant's threads
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -126,7 +127,7 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
-  const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
+  const environmentThreadShells = useRecentThreads(useVisibleThreadShells(isPathTrigger)); // Patchy
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(

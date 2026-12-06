@@ -317,11 +317,12 @@ export const patchyDispatch =
     );
     // A reply to a card it carries is marked only once the base has accepted it.
     const messageId = "messageId" in command ? String(command.messageId) : null;
+    const said = "text" in command ? String(command.text) : "";
     const replaced = Effect.flatMap(
       Effect.serviceOption(AssistantProposals.AssistantProposals),
       Option.match({
         onNone: () => Effect.void,
-        onSome: (proposals) => proposals.replaceWaiting(threadId),
+        onSome: (proposals) => proposals.replaceWaiting(threadId, said),
       }),
     );
     const settled = dispatch.pipe(

@@ -82,7 +82,7 @@ export function PatchyMentionMark(props: { readonly item: { readonly type: strin
   return mention.kind === "assistant" ? (
     <AssistantMark name={mention.name} id={mention.id} isDefault={mention.isDefault} size={16} />
   ) : (
-    <PatchMark name={mention.title} size={14} />
+    <PatchMark name={mention.name} size={14} />
   );
 }
 
@@ -91,23 +91,39 @@ export function PatchyMentionMark(props: { readonly item: { readonly type: strin
  * kind. Hooks: composerContextPresentation.tsx's and UserMessageContextChips.tsx's fallbacks.
  */
 export function patchyMentionChip(kind: string, label: string) {
+  return kind === PATCHY_ASSISTANT_MENTION_KIND || kind === PATCHY_PATCH_MENTION_KIND ? (
+    <MentionChip kind={kind} label={label} />
+  ) : null;
+}
+
+/** A mention's chip, its mark tinted as the sidebar tints that assistant or patch. */
+function MentionChip(props: { readonly kind: string; readonly label: string }) {
+  const { assistants } = useAssistants();
+  const patches = usePatchyPatches().data?.patches;
+  const { kind, label } = props;
   if (kind === PATCHY_ASSISTANT_MENTION_KIND) {
+    const assistant = assistants?.find((entry) => entry.name === label);
     return (
       <ContextChipShell
-        icon={<AssistantMark name={label} id={label} isDefault={false} size={14} />}
+        icon={
+          <AssistantMark
+            name={label}
+            id={assistant?.id ?? label}
+            isDefault={assistant?.isDefault ?? false}
+            size={14}
+          />
+        }
         label={label}
         aria-label={`Assistant ${label}`}
       />
     );
   }
-  if (kind === PATCHY_PATCH_MENTION_KIND) {
-    return (
-      <ContextChipShell
-        icon={<PatchMark name={label} size={12} />}
-        label={label}
-        aria-label={`Patch ${label}`}
-      />
-    );
-  }
-  return null;
+  const patch = patches?.find((entry) => entry.title === label);
+  return (
+    <ContextChipShell
+      icon={<PatchMark name={patch?.name ?? label} size={12} />}
+      label={label}
+      aria-label={`Patch ${label}`}
+    />
+  );
 }

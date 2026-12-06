@@ -34,7 +34,9 @@ export interface Created {
 
 export type Asked<A> =
   | { readonly answer: "accepted"; readonly value: A }
-  | { readonly answer: Exclude<ProposalAnswer, "accepted"> };
+  /** `said`: what the person wrote instead, so the agent reads it at once. */
+  | { readonly answer: "replaced"; readonly said: string }
+  | { readonly answer: "declined" | "stopped" };
 
 export interface AskRequest<A, E, R> {
   readonly threadId: string;
@@ -59,8 +61,8 @@ export class AssistantProposals extends Context.Service<
     readonly answer: (
       input: AnswerAssistantProposalInput,
     ) => Effect.Effect<AssistantProposal, PatchyAssistantError>;
-    /** The person wrote to the conversation: a card waiting there is replaced, so nothing is made. */
-    readonly replaceWaiting: (threadId: string) => Effect.Effect<void>;
+    /** The person wrote `said` to the conversation: a card waiting there is replaced, making nothing. */
+    readonly replaceWaiting: (threadId: string, said: string) => Effect.Effect<void>;
   }
 >()("patchy-desktop/patchy/AssistantProposals") {}
 
@@ -116,6 +118,8 @@ const NO_LONGER_WAITING: Record<Exclude<AssistantProposalState, "waiting">, stri
 
 interface Waiter {
   readonly threadId: string;
+  /** What the person wrote instead, once replaced. */
+  said: string;
   readonly answer: Deferred.Deferred<ProposalAnswer>;
   /** Done once the card's state is recorded for its answer. */
   readonly settled: Deferred.Deferred<void>;
@@ -164,6 +168,7 @@ export const make = Effect.gen(function* () {
     const id = yield* random.uuidV4();
     const waiter: Waiter = {
       threadId: request.threadId,
+      said: "",
       answer: yield* Deferred.make<ProposalAnswer>(),
       settled: yield* Deferred.make<void>(),
     };
@@ -187,6 +192,10 @@ export const make = Effect.gen(function* () {
         `.pipe(Effect.mapError(failed));
       yield* schedules.announce;
       const answer = yield* Deferred.await(waiter.answer);
+      if (answer === "replaced") {
+        yield* settle(answer);
+        return { answer, said: waiter.said } as const;
+      }
       if (answer !== "accepted") {
         yield* settle(answer, answer === "stopped" ? { outcome: STOPPED_BY_STOP } : {});
         return { answer } as const;
@@ -255,10 +264,14 @@ export const make = Effect.gen(function* () {
     return proposal;
   });
 
-  const replaceWaiting = (threadId: string) =>
+  const replaceWaiting = (threadId: string, said: string) =>
     Effect.forEach(
       [...waiters.values()].filter((waiter) => waiter.threadId === threadId),
-      (waiter) => Deferred.succeed(waiter.answer, "replaced"),
+      (waiter) =>
+        Effect.suspend(() => {
+          waiter.said = said;
+          return Deferred.succeed(waiter.answer, "replaced");
+        }),
       { discard: true },
     );
 

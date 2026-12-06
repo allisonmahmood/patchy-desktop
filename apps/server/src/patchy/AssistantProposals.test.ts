@@ -125,8 +125,11 @@ describe("a proposal's card", () => {
         const first = yield* Effect.forkChild(asking(cardNamed("Deal Watch"), made));
         const old = yield* waitingCard;
         // "Make it 9:00 instead": the message closes the card, and the agent proposes again.
-        yield* proposals.replaceWaiting(THREAD);
-        assert.deepEqual(yield* Fiber.join(first), { answer: "replaced" });
+        yield* proposals.replaceWaiting(THREAD, "Make it 9:00 instead.");
+        assert.deepEqual(yield* Fiber.join(first), {
+          answer: "replaced",
+          said: "Make it 9:00 instead.",
+        });
         const second = yield* Effect.forkChild(asking(cardNamed("Deal Watch at nine"), made));
         const newer = yield* waitingCard;
         assert.notEqual(newer.id, old.id);

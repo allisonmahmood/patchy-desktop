@@ -42,7 +42,8 @@ export function ProposalCard(props: {
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-xl border-[1.5px] border-foreground bg-card px-4 py-3.5 text-sm",
+        // Room on the right and below for the shadow a waiting card casts.
+        "me-1 mb-1 flex min-w-0 flex-col gap-3 rounded-xl border-[1.5px] border-foreground bg-card px-4 py-3.5 text-sm",
         waiting && "shadow-[4px_4px_0_var(--foreground)]",
       )}
     >

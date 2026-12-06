@@ -418,6 +418,7 @@ const person = (
       shown.push(request.card);
       if (shown.length - 1 === onCard) yield* meanwhile;
       const answer = queue[Math.min(shown.length - 1, queue.length - 1)]!;
+      if (answer === "replaced") return { answer, said: "Make it 9:00 instead." };
       if (answer !== "accepted") return { answer };
       const [value] = yield* request.onCreate;
       return { answer, value };
@@ -666,6 +667,10 @@ describe("make_assistant", () => {
           assert.isFalse(outcome.made);
           assert.include(outcome.message, "nothing was made");
           assert.equal(asked.shown.length, 1);
+          // What the person wrote instead reaches the agent with the answer, before their message.
+          if (answer === "replaced") {
+            assert.include(outcome.message, 'They wrote: "Make it 9:00 instead."');
+          }
           assert.deepEqual(yield* others(wren.id), []);
           assert.equal(schedulesMade.size, 0);
           assert.deepEqual(NodeFS.readdirSync(NodePath.join(home, "assistants")), [wren.id]);

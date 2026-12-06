@@ -4,6 +4,7 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 
 import { toastManager } from "~/components/ui/toast";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { newMessageId } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { readThreadShell } from "~/state/entities";
@@ -27,8 +28,15 @@ export function useAskForAnotherAssistant(): (() => void) | null {
   const threadId = first.threadId;
   return () => {
     openThread(threadId);
-    const shell = readThreadShell(scopeThreadRef(environmentId, threadId));
+    const ref = scopeThreadRef(environmentId, threadId);
+    const shell = readThreadShell(ref);
     if (shell === null) return;
+    // A model the person picked in that conversation's composer goes with it, as with a typed one.
+    const draft = useComposerDraftStore.getState().getComposerDraft(ref);
+    const picked =
+      draft?.modelSelectionExplicit === true && draft.activeProvider !== null
+        ? draft.modelSelectionByProvider[draft.activeProvider]
+        : undefined;
     // Queued behind a turn still going, so it never steers into one.
     void startTurn({
       environmentId,
@@ -40,6 +48,7 @@ export function useAskForAnotherAssistant(): (() => void) | null {
           text: ANOTHER_ASSISTANT_REQUEST,
           attachments: [],
         },
+        ...(picked === undefined ? {} : { modelSelection: picked }),
         runtimeMode: shell.runtimeMode,
         interactionMode: shell.interactionMode,
         dispatchMode: "queue",

@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { localTimeZone } from "./AssistantContext.ts";
 import {
+  asParagraph,
   assistantCard,
   describeMoment,
   describeWhen,
@@ -25,7 +26,7 @@ import {
   refusalFor,
   schedulesCard,
 } from "./AssistantProposal.ts";
-import type { Ask, ProposalAnswer } from "./AssistantProposals.ts";
+import type { Ask, Asked } from "./AssistantProposals.ts";
 import { isDefaultConversation } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
@@ -41,21 +42,24 @@ export const NOT_HERE =
 export const ONE_AT_A_TIME =
   "Another proposal in this conversation is waiting for the person's answer. Wait for it, and propose again only if they ask.";
 
-const NOT_MADE: Record<Exclude<ProposalAnswer, "accepted">, string> = {
-  declined:
-    "The person chose Not now, so nothing was made. Carry on with the conversation, and don't propose it again unless they ask.",
-  replaced:
-    "The person wrote to you instead of answering, so nothing was made and the card is closed. Read their message: if they want it changed, propose it again with their changes.",
-  stopped: "The conversation stopped before the person answered, so nothing was made.",
-};
+type NotAccepted = Exclude<Asked<unknown>, { readonly answer: "accepted" }>;
 
-const NO_SCHEDULES: Record<Exclude<ProposalAnswer, "accepted">, string> = {
-  declined: "The person chose Not now for its schedules, so it has none and runs only when asked.",
-  replaced:
-    "The person wrote to you instead of answering about its schedules, so it has none. Read their message.",
-  stopped:
-    "The conversation stopped before the person answered about its schedules, so it has none.",
-};
+/** What the person wrote instead of answering a card, quoted for the agent as their words. */
+const wrote = (said: string) => `They wrote: "${asParagraph(said).slice(0, 2000)}"`;
+
+const notMade = (asked: NotAccepted) =>
+  asked.answer === "replaced"
+    ? `The person wrote to you instead of answering, so nothing was made and the card is closed. ${wrote(asked.said)} If they want it changed, propose it again with their changes; otherwise answer them.`
+    : asked.answer === "declined"
+      ? "The person chose Not now, so nothing was made. Carry on with the conversation, and don't propose it again unless they ask."
+      : "The conversation stopped before the person answered, so nothing was made.";
+
+const noSchedules = (asked: NotAccepted) =>
+  asked.answer === "replaced"
+    ? `The person wrote to you instead of answering about its schedules, so it has none. ${wrote(asked.said)}`
+    : asked.answer === "declined"
+      ? "The person chose Not now for its schedules, so it has none and runs only when asked."
+      : "The conversation stopped before the person answered about its schedules, so it has none.";
 
 const invalid = (message: string) => new PatchyAssistantError({ reason: "invalid", message });
 
@@ -132,7 +136,7 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
     ),
   });
   if (asked.answer !== "accepted") {
-    return { made: false, message: NOT_MADE[asked.answer] } satisfies MakeOutcome;
+    return { made: false, message: notMade(asked) } satisfies MakeOutcome;
   }
   const made = asked.value;
   const listed = `${made.name} is made and listed under Assistants.`;
@@ -178,7 +182,7 @@ const askForSchedules = Effect.fn("AssistantMaker.askForSchedules")(function* (
                 `Schedule ${index + 1} (${describeWhen(schedules[index]!.when)}) first runs ${describeMoment(run, timeZone)}.`,
             )
             .join(" ")
-        : NO_SCHEDULES[asked.answer],
+        : noSchedules(asked),
     ),
     Effect.catch((error) =>
       Effect.succeed(`Its schedules weren't made: ${error.message} It runs only when asked.`),
