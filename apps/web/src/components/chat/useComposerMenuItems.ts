@@ -56,6 +56,7 @@ import {
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
+import { usePatchyMentionItems } from "~/patchy/PatchyMentions"; // Patchy
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -141,6 +142,7 @@ export function useComposerMenuItems({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
+  const patchyMentions = usePatchyMentionItems(composerTrigger, activeThreadId); // Patchy
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
@@ -212,6 +214,7 @@ export function useComposerMenuItems({
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
       return [
+        ...patchyMentions, // Patchy
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,

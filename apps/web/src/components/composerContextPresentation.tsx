@@ -63,6 +63,7 @@ import {
   UnresolvedChip,
 } from "./contextChipParts";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { patchyMentionChip } from "~/patchy/PatchyMentions"; // Patchy
 
 export interface ComposerImageContextAttachment extends Omit<ComposerImageAttachment, "file"> {
   readonly file: File | null;
@@ -625,7 +626,9 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
         ),
     },
   ],
-  fallback: (_kind, _entry, context) => <UnresolvedContextChip label={context.label} />,
+  fallback: (kind, _entry, context) =>
+    // Patchy: an @ mention's chip
+    patchyMentionChip(kind, context.label) ?? <UnresolvedContextChip label={context.label} />,
 });
 
 export function ComposerContextReferenceChip(props: {

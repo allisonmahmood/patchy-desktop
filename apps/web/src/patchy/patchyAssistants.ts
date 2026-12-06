@@ -52,7 +52,8 @@ const activitySubscription = createEnvironmentRpcSubscriptionAtomFamily(connecti
   tag: WS_METHODS.patchySubscribeActivity,
 });
 
-const changedOrFocus = (environmentId: EnvironmentId) =>
+/** Asks again when the server says something changed (`patchy.subscribeActivity`) or on focus. */
+export const changedOrFocus = (environmentId: EnvironmentId) =>
   Atom.make((get) => {
     const activity = AsyncResult.getOrElse(
       get(activitySubscription({ environmentId, input: {} })),

@@ -37,8 +37,10 @@ import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
+import { type PatchyMentionItem, PatchyMentionMark } from "~/patchy/PatchyMentions"; // Patchy
 
 export type ComposerCommandItem =
+  | PatchyMentionItem // Patchy: an assistant or a patch
   | {
       id: string;
       type: "path";
@@ -263,6 +265,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           theme={props.resolvedTheme}
         />
       ) : null}
+      <PatchyMentionMark item={props.item} />
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}

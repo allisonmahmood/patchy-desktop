@@ -101,6 +101,7 @@ import {
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import { useDeveloperMode } from "~/patchy/patchyState";
+import { patchyMentionChipText } from "~/patchy/PatchyMentions"; // Patchy
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
 import {
@@ -2288,6 +2289,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (applied) {
         setComposerHighlightedItemId(null);
       }
+      return;
+    }
+    if (item.type === "patchy-mention") {
+      // Patchy: an assistant or a patch, as a chip; the message gets its record when sent.
+      const chip = patchyMentionChipText(item, trigger, snapshot.value);
+      if (chip && applyPromptReplacement(...chip)) setComposerHighlightedItemId(null);
       return;
     }
     if (item.type === "environment") {

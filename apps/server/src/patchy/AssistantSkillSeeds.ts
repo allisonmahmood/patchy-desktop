@@ -16,7 +16,7 @@ description: When the person wants someone to take on a recurring job (watch, ch
 
 # Make another assistant
 
-A new assistant is another conversation with its own name, job, reach and, if the person wants, times when it runs by itself. You make one with the \`make_assistant\` tool, which shows the person your proposal and makes it only if they approve. Nothing exists before that, and nothing exists if they decline.
+A new assistant is another conversation with its own name, job, reach and, if the person wants, times when it runs by itself. You make one with the \`make_assistant\` tool, which shows the person your proposal on a card and makes it only if they press Create. Nothing exists before that, and nothing exists if they press Not now.
 
 A one-off task isn't a new assistant: do it yourself.
 
@@ -42,7 +42,7 @@ Write the proposal in plain words, one line each:
 - Uses: any other servers the job needs, and only those.
 - Runs: when, and what one run does.
 
-Then call \`make_assistant\` with exactly that. The person approves or declines in the app, so don't ask them to confirm in chat first. Keep each line to a sentence or two: the person reads every word.
+Then call \`make_assistant\` with exactly that. The person answers on the card in the app, and its schedules get a second card once it exists; the call waits for their answers, so don't ask them to confirm in chat first. Keep each line to a sentence or two: the person reads every word.
 
 One proposal at a time: wait for its answer before proposing anything else, and don't propose again something that was declined or refused unless the person asks.
 
@@ -50,8 +50,9 @@ Each run starts a fresh session that knows only the new assistant's identity and
 
 ## 3. After
 
-- Made: say so in a sentence, that it is under Assistants, and when it first runs.
+- Made: say so in a sentence, that it is under Assistants, and when it first runs (or that it runs only when asked, if they said Not now to its schedules).
 - Declined: say nothing was made and carry on. Offer to change the proposal only if they want.
+- They wrote to you instead of answering: the card closed and nothing was made. Read what they said; if they want changes, propose again with them.
 - Refused: the tool says why (at most 12 assistants and 5 schedules each; Patchy must be connected and the servers must exist; a time must be ahead; each line short). Say it plainly and offer what would work.
 
 Never make an assistant another way, and never say one exists until the tool says it was made.

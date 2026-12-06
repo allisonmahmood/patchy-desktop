@@ -287,6 +287,8 @@ export class AssistantSchedules extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<AssistantRunStep>, PatchyAssistantError>;
     /** A number that moves on every change to a schedule, a run or a card: now, then on each. */
     readonly changes: Stream.Stream<number>;
+    /** Moves `changes` for a change kept elsewhere (a proposal's card, AssistantProposals.ts). */
+    readonly announce: Effect.Effect<void>;
     readonly runThreads: Effect.Effect<
       ReadonlyArray<{
         readonly threadId: ThreadId;
@@ -2182,6 +2184,7 @@ export const make = Effect.gen(function* () {
     cardReplyContext,
     runSteps: stepsOf,
     changes,
+    announce: changed,
     runThreads,
     pauseAll: announcing(pauseAll),
     refuseWhileWorking,

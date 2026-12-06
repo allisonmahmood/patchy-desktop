@@ -224,6 +224,30 @@ const migrations = [
       yield* sql`PRAGMA user_version = 6`;
     }),
   ],
+  [
+    7,
+    "Proposals",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // The cards the default assistant's proposals show in its conversation: what each one makes
+      // (`card`, JSON, never changed once written), and how the person answered it. No foreign key
+      // to the assistant it made: the card stays in the conversation after a delete.
+      yield* sql`
+        CREATE TABLE assistant_proposals (
+          id TEXT PRIMARY KEY,
+          thread_id TEXT NOT NULL,
+          card TEXT NOT NULL,
+          state TEXT NOT NULL,
+          outcome TEXT,
+          assistant_id TEXT,
+          created_at TEXT NOT NULL,
+          decided_at TEXT
+        )
+      `;
+      yield* sql`CREATE INDEX assistant_proposals_thread ON assistant_proposals (thread_id)`;
+      yield* sql`PRAGMA user_version = 7`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

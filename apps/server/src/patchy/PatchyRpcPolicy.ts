@@ -57,6 +57,8 @@ export const PATCHY_RPC_SCOPES = {
   [M.runAssistantScheduleNow]: operate,
   [M.cancelAssistantRun]: operate,
   [M.acknowledgeAssistantCard]: operate,
+  [M.listAssistantProposals]: read,
+  [M.answerAssistantProposal]: operate,
 } as const satisfies Record<
   PatchyWsMethod,
   typeof read | typeof operate | typeof readFiles | typeof writeFiles

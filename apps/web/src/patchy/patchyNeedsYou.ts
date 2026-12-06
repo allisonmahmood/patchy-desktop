@@ -1,7 +1,7 @@
-// Patchy prototype: what waits on the person, for Today's Needs you and the count on the sidebar's
-// Today row (the same list). A thread waits while its conversation would show the person something
-// to answer (an assistant's conversation, one of its run threads, a Recent chat), read from the
-// requests the conversation itself derives; a schedule waits while its newest run failed.
+// Patchy prototype: what waits on the person, for Today's Needs you and the sidebar's Today count. A
+// thread waits while its conversation would show the person something to answer (read from the
+// requests the conversation itself derives); a schedule while its newest run failed; a proposal's
+// card until Create or Not now.
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
@@ -10,6 +10,7 @@ import { Atom } from "effect/reactivity";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
 import { useAllSchedules, useAssistants } from "./patchyAssistants";
+import { useWaitingProposals } from "./patchyProposals";
 import {
   type Answerable,
   answerableKey,
@@ -67,5 +68,5 @@ export function useFailedSchedules() {
 }
 
 export function useNeedsYouCount(): number {
-  return useWaitingThreads().length + useFailedSchedules().length;
+  return useWaitingThreads().length + useFailedSchedules().length + useWaitingProposals().length;
 }

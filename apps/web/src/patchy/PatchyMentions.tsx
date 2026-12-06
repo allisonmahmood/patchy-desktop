@@ -1,0 +1,113 @@
+// Patchy prototype: `@` finds assistants and patches first in the composer's list, outside developer
+// mode (patchyMentions.logic.ts). Hooks: useComposerMenuItems.ts (items), ComposerCommandMenu.tsx
+// (item type, mark), ChatComposer.tsx (the pick), composerContextPresentation.tsx and
+// UserMessageContextChips.tsx (chips); the records ride on send (PatchyRunCards.tsx).
+import {
+  PATCHY_ASSISTANT_MENTION_KIND,
+  PATCHY_PATCH_MENTION_KIND,
+} from "@patchy-desktop/contracts";
+
+import type { ComposerTrigger } from "~/composer-logic";
+import { extendReplacementRangeForTrailingSpace } from "~/composer-logic";
+import { ContextChipShell } from "~/components/contextChipParts";
+import { formatInlineContextReference } from "~/lib/composerContextReferences";
+
+import { useAssistants } from "./patchyAssistants";
+import { matchPatchyMentions, mentionReference, type PatchyMention } from "./patchyMentions.logic";
+import { AssistantMark, PatchMark } from "./PatchyMark";
+import { useDeveloperMode, usePatchyPatches } from "./patchyState";
+
+/** An assistant or a patch in the composer's `@` list (a member of `ComposerCommandItem`). */
+export interface PatchyMentionItem {
+  readonly id: string;
+  readonly type: "patchy-mention";
+  readonly mention: PatchyMention;
+  /** The chip a pick puts in the message. */
+  readonly reference: ReturnType<typeof mentionReference>;
+  readonly label: string;
+  readonly description: string;
+}
+
+const NONE: ReadonlyArray<PatchyMentionItem> = [];
+
+const isMentionItem = (item: { readonly type: string }): item is PatchyMentionItem =>
+  item.type === "patchy-mention";
+
+/** What `@` plus what follows finds of ours; none for another trigger or in developer mode. */
+export function usePatchyMentionItems(
+  trigger: ComposerTrigger | null,
+  threadId: string | null,
+): ReadonlyArray<PatchyMentionItem> {
+  const developerMode = useDeveloperMode();
+  const { assistants } = useAssistants();
+  const patches = usePatchyPatches().data?.patches;
+  if (trigger?.kind !== "path" || developerMode) return NONE;
+  return matchPatchyMentions({
+    query: trigger.query,
+    assistants: assistants ?? [],
+    patches: patches ?? [],
+    threadId,
+  }).map((mention) => ({
+    id:
+      mention.kind === "assistant"
+        ? `patchy-assistant:${mention.id}`
+        : `patchy-patch:${mention.name}`,
+    type: "patchy-mention",
+    mention,
+    reference: mentionReference(mention),
+    label: mention.kind === "assistant" ? mention.name : mention.title,
+    description: mention.kind === "assistant" ? "Assistant" : "Patch",
+  }));
+}
+
+/**
+ * The text a pick puts in place of the `@` it was picked from (the chip and a space), as the
+ * composer's replacement takes it; null outside an `@`. Hook: ChatComposer.tsx's pick.
+ */
+export function patchyMentionChipText(
+  item: PatchyMentionItem,
+  trigger: ComposerTrigger,
+  prompt: string,
+): readonly [number, number, string, { readonly expectedText: string }] | null {
+  if (trigger.kind !== "path") return null;
+  const text = `${formatInlineContextReference(item.reference)} `;
+  const end = extendReplacementRangeForTrailingSpace(prompt, trigger.rangeEnd, text);
+  return [trigger.rangeStart, end, text, { expectedText: prompt.slice(trigger.rangeStart, end) }];
+}
+
+/** An item's mark in the list, for ours: an assistant's sticker, or a patch's square. */
+export function PatchyMentionMark(props: { readonly item: { readonly type: string } }) {
+  if (!isMentionItem(props.item)) return null;
+  const { mention } = props.item;
+  return mention.kind === "assistant" ? (
+    <AssistantMark name={mention.name} id={mention.id} isDefault={mention.isDefault} size={16} />
+  ) : (
+    <PatchMark name={mention.title} size={14} />
+  );
+}
+
+/**
+ * The chip of a mention, in the composer and in a sent message, by its label; null for any other
+ * kind. Hooks: composerContextPresentation.tsx's and UserMessageContextChips.tsx's fallbacks.
+ */
+export function patchyMentionChip(kind: string, label: string) {
+  if (kind === PATCHY_ASSISTANT_MENTION_KIND) {
+    return (
+      <ContextChipShell
+        icon={<AssistantMark name={label} id={label} isDefault={false} size={14} />}
+        label={label}
+        aria-label={`Assistant ${label}`}
+      />
+    );
+  }
+  if (kind === PATCHY_PATCH_MENTION_KIND) {
+    return (
+      <ContextChipShell
+        icon={<PatchMark name={label} size={12} />}
+        label={label}
+        aria-label={`Patch ${label}`}
+      />
+    );
+  }
+  return null;
+}

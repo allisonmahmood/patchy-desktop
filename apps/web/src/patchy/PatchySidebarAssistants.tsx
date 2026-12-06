@@ -1,10 +1,10 @@
-// Patchy prototype: the top of the sidebar outside developer mode. A Today row with a count of what
-// waits on the person, the assistants (each opens its one conversation; no status tags), archived
-// ones folded under a row with Restore, and the label over Recent, the base's own conversation list
-// below it (assistants' conversations and run threads left out, patchyAssistants.ts).
+// Patchy prototype: the top of the sidebar outside developer mode: Today with a count of what waits,
+// the assistants (each opens its conversation; no status tags) with a "+" that asks the first for
+// another (askForAnotherAssistant.ts), archived ones under Archived with Restore, and the label over
+// Recent (the base's list without assistants' conversations or run threads, patchyAssistants.ts).
 import type { Assistant } from "@patchy-desktop/contracts";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { ChevronRightIcon, SunIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon, SunIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -18,6 +18,7 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { useAskForAnotherAssistant } from "./askForAnotherAssistant";
 import { useOpenOwnThread } from "./openAssistant";
 import { restoreAssistant, useAssistants } from "./patchyAssistants";
 import { AssistantMark } from "./PatchyMark";
@@ -30,6 +31,7 @@ export function PatchySidebarAssistants() {
   const openThread = useOpenOwnThread();
   const { assistants, refresh } = useAssistants();
   const count = useNeedsYouCount();
+  const askForAnother = useAskForAnotherAssistant();
   const pathname = useLocation({ select: (location) => location.pathname });
   const profileOf = useLocation({
     select: (location) =>
@@ -58,7 +60,25 @@ export function PatchySidebarAssistants() {
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-      {live.length > 0 || archived.length > 0 ? <SectionLabel>Assistants</SectionLabel> : null}
+      {live.length > 0 || archived.length > 0 ? (
+        <SectionLabel
+          action={
+            askForAnother === null ? null : (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label="New assistant"
+                title="New assistant"
+                onClick={askForAnother}
+              >
+                <PlusIcon />
+              </Button>
+            )
+          }
+        >
+          Assistants
+        </SectionLabel>
+      ) : null}
       <SidebarMenu>
         {live.map((assistant) => (
           <SidebarMenuItem key={assistant.id}>

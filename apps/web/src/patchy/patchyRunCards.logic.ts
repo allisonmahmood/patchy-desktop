@@ -1,11 +1,13 @@
 // Patchy prototype: what scheduled runs put in their assistant's conversation. A run worth the
 // person's time (a report, a failure, a timeout, no report) is a card, one waiting on them a card
-// they answer; anything else is only logged. Each sits before the first message sent after it.
-import type { AssistantCard, AssistantRun } from "@patchy-desktop/contracts";
+// they answer; anything else is only logged. Each sits before the first message sent after it. The
+// default assistant's proposals (a new assistant, its schedules) are cards of the same rows.
+import type { AssistantCard, AssistantProposal, AssistantRun } from "@patchy-desktop/contracts";
 
 export type RunItem =
   | { readonly kind: "card"; readonly at: string; readonly card: AssistantCard }
-  | { readonly kind: "waiting"; readonly at: string; readonly run: AssistantRun };
+  | { readonly kind: "waiting"; readonly at: string; readonly run: AssistantRun }
+  | { readonly kind: "proposal"; readonly at: string; readonly proposal: AssistantProposal };
 
 /**
  * The conversation's run items, oldest first: every card, and every run waiting on the person. The
@@ -26,17 +28,25 @@ export function runItems(
 
 /** A run item's key: the same run keeps it from waiting to its card. */
 export const runItemId = (item: RunItem) =>
-  `patchy-run:${item.kind === "card" ? item.card.id : item.run.id}`;
+  item.kind === "proposal"
+    ? `patchy-proposal:${item.proposal.id}`
+    : `patchy-run:${item.kind === "card" ? item.card.id : item.run.id}`;
+
+/** A conversation's proposal cards as items, oldest first. */
+export const proposalItems = (
+  proposals: ReadonlyArray<AssistantProposal>,
+): ReadonlyArray<RunItem> =>
+  proposals.map((proposal) => ({ kind: "proposal", at: proposal.createdAt, proposal }));
 
 /**
- * `rows` with each item's row placed before the first of the person's messages sent after it
- * happened (`personSentAt` names them), or at the end. The rows' own order is kept.
+ * `rows` with each item's row placed before the first row `sentAt` names that was sent after it
+ * happened (the person's messages, for a run), or at the end. The rows' own order is kept.
  */
-export function placeRunItems<Row>(
+export function placeRunItems<Row, Item extends { readonly at: string }>(
   rows: ReadonlyArray<Row>,
-  items: ReadonlyArray<RunItem>,
+  items: ReadonlyArray<Item>,
   personSentAt: (row: Row) => string | null,
-  toRow: (item: RunItem) => Row,
+  toRow: (item: Item) => Row,
 ): Array<Row> {
   const placed: Array<Row> = [];
   let next = 0;

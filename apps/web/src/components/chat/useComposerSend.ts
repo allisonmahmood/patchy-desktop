@@ -1152,7 +1152,7 @@ export function useComposerSend(input: ComposerSendInput) {
         })),
       });
     const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) =>
-      withPatchyReply(patchyReply, buildComposerMessageContext(attachmentIds)); // Patchy
+      withPatchyReply(patchyReply, buildComposerMessageContext(attachmentIds), messageTextForSend); // Patchy
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );

@@ -1,8 +1,9 @@
 // Patchy prototype: answers the UI's Patchy calls: the pushed status, patchy.listPatches, signing in
-// and out (all PatchyAccount.ts), the assistants' calls (Assistants.ts) and their schedules'
-// (AssistantSchedules.ts). ws.ts spreads patchyRpcHandlers into the base's handlers. The tool list
+// and out (all PatchyAccount.ts), the assistants' calls (Assistants.ts), their schedules'
+// (AssistantSchedules.ts) and the cards of what the default assistant proposes (AssistantProposals.ts). ws.ts spreads patchyRpcHandlers into the base's handlers. The tool list
 // comes from Patchy MCP's find_patches, so using tools never waits on the `patchy` command.
 import {
+  type AnswerAssistantProposalInput,
   type AssistantFileRef,
   type AssistantRef,
   type AssistantRunRef,
@@ -10,6 +11,7 @@ import {
   type CreateAssistantInput,
   type CreateAssistantScheduleInput,
   type ListAssistantCardsInput,
+  type ListAssistantProposalsInput,
   type ListAssistantRunsInput,
   type ListAssistantSchedulesInput,
   type RunAssistantScheduleNowInput,
@@ -30,6 +32,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as AssistantProposals from "./AssistantProposals.ts";
 import { oneAtATime, runThreadFor, settleCardReply } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
@@ -76,8 +79,9 @@ export const patchyRpcServices = Effect.map(
     Effect.serviceOption(Assistants.Assistants),
     Effect.serviceOption(AssistantSchedules.AssistantSchedules),
     Effect.serviceOption(PatchyAccount.PatchyAccount),
+    Effect.serviceOption(AssistantProposals.AssistantProposals),
   ]),
-  ([assistants, schedules, account]) =>
+  ([assistants, schedules, account, proposals]) =>
     Layer.mergeAll(
       Option.match(account, {
         onNone: () => Layer.empty,
@@ -90,6 +94,10 @@ export const patchyRpcServices = Effect.map(
       Option.match(schedules, {
         onNone: () => Layer.empty,
         onSome: (service) => Layer.succeed(AssistantSchedules.AssistantSchedules, service),
+      }),
+      Option.match(proposals, {
+        onNone: () => Layer.empty,
+        onSome: (service) => Layer.succeed(AssistantProposals.AssistantProposals, service),
       }),
     ),
 );
@@ -132,6 +140,22 @@ const useSchedules =
       Option.match({
         onNone: () => Effect.fail(unavailable),
         onSome: (schedules) => f(schedules, input),
+      }),
+    );
+
+const useProposals =
+  <I, A>(
+    f: (
+      proposals: AssistantProposals.AssistantProposals["Service"],
+      input: I,
+    ) => Effect.Effect<A, PatchyAssistantError>,
+  ) =>
+  (input: I) =>
+    Effect.flatMap(
+      Effect.serviceOption(AssistantProposals.AssistantProposals),
+      Option.match({
+        onNone: () => Effect.fail(unavailable),
+        onSome: (proposals) => f(proposals, input),
       }),
     );
 
@@ -233,6 +257,12 @@ export const patchyRpcHandlers = {
   [M.listRunThreads]: useSchedules((s, _input: {}) =>
     Effect.map(s.runThreads, (threads) => ({ threads })),
   ),
+  [M.listAssistantProposals]: useProposals((p, input: ListAssistantProposalsInput) =>
+    Effect.map(p.list(input), (proposals) => ({ proposals })),
+  ),
+  [M.answerAssistantProposal]: useProposals((p, input: AnswerAssistantProposalInput) =>
+    p.answer(input),
+  ),
   // A server without schedules (the base's own ws tests) answers once and stays quiet.
   [M.patchySubscribeActivity]: (_input: {}) =>
     Stream.unwrap(
@@ -259,7 +289,8 @@ export class RunThreadMessageRefused extends Schema.TaggedError<RunThreadMessage
 /**
  * Each command a client sends: a message to a run thread is refused; one to a conversation older than
  * a sign-in change detaches it first (PatchyFollow.ts); an assistant's conversation takes messages one
- * at a time, marking a card a message replies to once it is accepted. Hook: ws.ts, around each dispatch.
+ * at a time, marking a card a message replies to once it is accepted, and closing a proposal's card
+ * still waiting there (the person wrote instead). Hook: ws.ts, around each dispatch.
  */
 export const patchyDispatch =
   (command: { readonly type: string; readonly threadId?: string }) =>
@@ -286,9 +317,20 @@ export const patchyDispatch =
     );
     // A reply to a card it carries is marked only once the base has accepted it.
     const messageId = "messageId" in command ? String(command.messageId) : null;
-    const settled =
-      messageId === null
-        ? dispatch
-        : dispatch.pipe(Effect.onExit((exit) => settleCardReply(messageId, Exit.isSuccess(exit))));
+    const replaced = Effect.flatMap(
+      Effect.serviceOption(AssistantProposals.AssistantProposals),
+      Option.match({
+        onNone: () => Effect.void,
+        onSome: (proposals) => proposals.replaceWaiting(threadId),
+      }),
+    );
+    const settled = dispatch.pipe(
+      Effect.onExit((exit) =>
+        Effect.andThen(
+          messageId === null ? Effect.void : settleCardReply(messageId, Exit.isSuccess(exit)),
+          Exit.isSuccess(exit) ? replaced : Effect.void,
+        ),
+      ),
+    );
     return Effect.andThen(Effect.andThen(freshen, follow), oneAtATime(command)(settled));
   };

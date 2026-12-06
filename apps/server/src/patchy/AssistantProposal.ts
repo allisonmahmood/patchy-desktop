@@ -1,9 +1,10 @@
 // Patchy prototype: a new assistant as the default assistant proposes it through `make_assistant`
 // (PatchyMakeAssistantTool.ts). Pure: the tool's input, the checks and limits it is held to, the
-// approval the person reads and the IDENTITY.md it writes. Everything that is made comes from the
-// one frozen plan the approval was rendered from, so what is shown is what is made.
+// cards the person reads (AssistantProposals.ts) and the IDENTITY.md it writes. Everything that is
+// made comes from the one frozen plan its card was built from, so what is shown is what is made.
 import {
   AssistantName,
+  type AssistantProposalCard,
   type AssistantReachLevel,
   AssistantScheduleWhen,
   isInstant,
@@ -12,6 +13,7 @@ import {
   type ProviderInteractionMode,
   type RuntimeMode,
 } from "@patchy-desktop/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -25,13 +27,6 @@ const JOB_MAX = 400;
 const NEVER_MAX = 300;
 const QUIET_MAX = 200;
 const INSTRUCTION_MAX = 500;
-/**
- * The longest card shown, in UTF-16 units. The web client shows an approval's text whole up to
- * 100,000 units and 2,000 runs of characters it names rather than draws (`APPROVAL_TEXT_LIMIT` in
- * packages/client-runtime/src/state/threadRequests.ts); past them it hides the middle. Fields are
- * stripped of every such character and capped, so a card stays far inside both.
- */
-export const CARD_MAX = 8_000;
 
 /**
  * The tool's input, loosely typed so a wrong value gets a plain refusal from `normalizeProposal`
@@ -126,8 +121,6 @@ export interface Launch {
 export interface Plan {
   readonly proposal: Proposal;
   readonly launch: Launch;
-  /** Each schedule's first run, in epoch milliseconds, as the base's scheduler computes it. */
-  readonly firstRuns: ReadonlyArray<number>;
 }
 
 /** What a proposal is checked against, read again when it is acted on. */
@@ -353,23 +346,6 @@ export function refusalFor(proposal: Proposal, facts: ProposalFacts): string | u
 /** A plan frozen with everything it makes. */
 export const freezePlan = (plan: Plan): Plan => deepFreeze(plan);
 
-/** Everything a plan makes, as one string: an approval counts only for the plan it shows. */
-export const planState = (plan: Plan): string =>
-  JSON.stringify({
-    name: plan.proposal.name,
-    job: plan.proposal.job,
-    never: plan.proposal.never,
-    quietWhen: plan.proposal.quietWhen,
-    patchy: plan.proposal.patchy,
-    mcpServers: plan.proposal.mcpServers,
-    schedules: plan.proposal.schedules,
-    modelSelection: plan.launch.modelSelection,
-    shellFollowsReach: plan.launch.shellFollowsReach,
-    runtimeMode: plan.launch.runtimeMode,
-    interactionMode: plan.launch.interactionMode,
-    firstRuns: plan.firstRuns,
-  });
-
 /** The new assistant's IDENTITY.md: the three lines the person approved, under fixed headings. */
 export const renderIdentity = (proposal: Proposal): string =>
   [
@@ -467,38 +443,45 @@ export const PATCHY_REACH_WORDS: Record<AssistantReachLevel, string> = {
   all: "It can read and change your company's tools.",
 };
 
-/** A value on the card: one paragraph between curly quotes, so it can't pass for a label. */
-const quoted = (value: string) => `“${value}”`;
-
 /**
- * What the person approves: every part of the plan, from the plan itself, each value quoted after
- * its fixed label, ending with a reference unique to this asking so no two cards read the same.
+ * The card Create is pressed on: every part of the plan that is made, worded from the plan itself.
+ * Its schedules are listed by when they run and approved on their own card once it exists.
  */
-export function renderApproval(plan: Plan, reference: string, timeZone: string): string {
+export function assistantCard(plan: Plan): AssistantProposalCard {
   const { proposal, launch } = plan;
-  const servers = proposal.mcpServers;
-  return [
-    "Make this assistant?",
-    "",
-    `Name: ${quoted(proposal.name)}`,
-    `Job: ${quoted(proposal.job)}`,
-    `Never: ${quoted(proposal.never)}`,
-    `Stays quiet when: ${quoted(proposal.quietWhen)}`,
-    `Agent: ${agentLine(launch)}. ${MODE_WORDS[launch.runtimeMode]}.${
+  return {
+    kind: "assistant",
+    name: proposal.name,
+    job: proposal.job,
+    never: proposal.never,
+    quietWhen: proposal.quietWhen,
+    reach: [
+      PATCHY_REACH_WORDS[proposal.patchy],
+      ...(proposal.patchy === "all" || launch.shellFollowsReach ? [] : [SHELL_KEEPS_PATCHY]),
+      ...(proposal.mcpServers.length === 0
+        ? []
+        : [`Of the other servers Patchy adds, it uses ${listed([...proposal.mcpServers])}.`]),
+    ],
+    agent: `${agentLine(launch)}. ${MODE_WORDS[launch.runtimeMode]}.${
       launch.interactionMode === "plan" ? " It plans before it acts." : ""
     }`,
-    PATCHY_REACH_WORDS[proposal.patchy],
-    ...(proposal.patchy === "all" || launch.shellFollowsReach ? [] : [SHELL_KEEPS_PATCHY]),
-    ...(servers.length === 0
-      ? []
-      : [`Of the other servers Patchy adds, it uses: ${listed(servers)}.`]),
-    "Your own agent settings still apply to it.",
-    ...(proposal.schedules.length === 0
-      ? ["Schedules: none. It runs only when asked."]
-      : proposal.schedules.flatMap((schedule, index) => [
-          `Schedule ${index + 1}: ${describeWhen(schedule.when)}. First run: ${describeMoment(plan.firstRuns[index]!, timeZone)}.`,
-          `  It does: ${quoted(schedule.instruction)}`,
-        ])),
-    `Reference: ${reference}`,
-  ].join("\n");
+    runs: proposal.schedules.map((schedule) => schedule.when),
+  };
+}
+
+/** The card Allow is pressed on: each schedule, what one run does and when it first runs. */
+export function schedulesCard(
+  name: string,
+  schedules: ReadonlyArray<ProposedSchedule>,
+  firstRuns: ReadonlyArray<number>,
+): AssistantProposalCard {
+  return {
+    kind: "schedules",
+    name,
+    schedules: schedules.map((schedule, index) => ({
+      when: schedule.when,
+      instruction: schedule.instruction,
+      firstRunAt: DateTime.formatIso(DateTime.makeUnsafe(firstRuns[index]!)),
+    })),
+  };
 }

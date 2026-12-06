@@ -86,6 +86,7 @@ import {
   refusalFor,
   renderIdentity,
 } from "./AssistantProposal.ts";
+import { jobOf, mentionText } from "./AssistantMentions.ts";
 import { DEFAULT_ASSISTANT_SKILLS } from "./AssistantSkillSeeds.ts";
 import {
   type AssistantMessage,
@@ -99,9 +100,11 @@ import {
   runThreadFor,
   setAssistants,
   setIntakeHook,
+  setMentionHook,
   setPromptHook,
 } from "./AssistantRegistry.ts";
 import { hasWorkingDelegates, STILL_WORKING } from "./AssistantRunRules.ts";
+import * as AssistantProposals from "./AssistantProposals.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { listAgentTools, routeNow } from "./PatchyAgentTools.ts";
@@ -1797,11 +1800,24 @@ export const make = Effect.gen(function* () {
       Patchy.setAssistantSource(undefined);
       setPromptHook(undefined);
       setIntakeHook(undefined);
+      setMentionHook(undefined);
       clearAssistants();
     }),
   );
   setPromptHook(headedPrompt);
   setIntakeHook(freshIntake);
+  // An @ mention tells a conversation an assistant's name and job, read from its instructions.
+  setMentionHook((assistantId) =>
+    Effect.gen(function* () {
+      const row = yield* findRow(assistantId);
+      if (row === undefined) return mentionText(null);
+      const identity = yield* readFile(assistantId, IDENTITY_FILE).pipe(
+        Effect.map((file) => file.content),
+        Effect.orElseSucceed(() => ""),
+      );
+      return mentionText({ name: row.name, isDefault: row.is_default === 1, job: jobOf(identity) });
+    }).pipe(Effect.orElseSucceed(() => mentionText(null))),
+  );
   // A family thread whose session resolved on the other side of everything from its stored switch.
   const outOfStep = yield* Queue.unbounded<string>();
   setOutOfStepHook((assistantId) => Queue.offerUnsafe(outOfStep, assistantId));
@@ -1921,6 +1937,8 @@ export const make = Effect.gen(function* () {
 
 /** The server's assistants and their schedules, with the base projections they read. */
 export const layer = Layer.effect(Assistants, make).pipe(
+  // The cards of what the default assistant proposes, which announce through the schedules.
+  Layer.provideMerge(AssistantProposals.layer),
   Layer.provideMerge(AssistantSchedules.layer),
   // The apps door's apps and live routes ride along, so the app's own MCP server has them with no
   // server line, and so does the Patchy account they and the local `patchy` endpoint call through.

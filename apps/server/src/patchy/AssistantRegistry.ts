@@ -2,14 +2,17 @@
 // terminals, `report`) know about assistants, kept by the assistants and schedules services. Keyed by
 // thread: its conversation and its schedules' run threads are the assistant; another thread in its
 // folder is not, though threads launched from one of them resolve their tools under its record.
-import type {
-  AssistantReachLevel,
-  ComposerContextRecord,
-  OrchestrationMessageContext,
-  RuntimeMode,
-  ThreadToolOverrides,
+import {
+  type AssistantReachLevel,
+  type ComposerContextRecord,
+  MentionedAssistant,
+  type OrchestrationMessageContext,
+  PATCHY_ASSISTANT_MENTION_KIND,
+  type RuntimeMode,
+  type ThreadToolOverrides,
 } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { isSlashCommandMessage } from "../orchestration-v2/ContextHandoffDelivery.ts";
@@ -430,12 +433,73 @@ export function setReplyHooks(hooks: CardReplyHooks | undefined): void {
 export const settleCardReply = (messageId: string, accepted: boolean): Effect.Effect<void> =>
   replyHooks === undefined ? Effect.void : replyHooks.settle(messageId, accepted);
 
+let mentionHook: ((assistantId: string) => Effect.Effect<string>) | undefined;
+
+/** Registered by the assistants service: what a conversation may know of a mentioned assistant. */
+export function setMentionHook(hook: typeof mentionHook): void {
+  mentionHook = hook;
+}
+
+const isMentionedAssistant = Schema.is(MentionedAssistant);
+
 /**
- * A person's message to an assistant's conversation: started fresh when the assistants service says
- * so, and carrying what a run reported when its composer replies to that card (never a slash
- * command); the composer's ask is never passed on. Hook: ThreadMessageIntake.dispatchCommand.
+ * A message's `@` mentions of assistants, each record's payload swapped for what any conversation
+ * may know of that assistant: its name and job (AssistantMentions.ts), never its reach or memory.
+ * The thread's tools and overrides are untouched. Every person's message, any conversation's.
  */
-export const assistantIntake = <C extends AssistantMessage>(command: C): Effect.Effect<C> => {
+export const withMentions = <
+  M extends { readonly context?: OrchestrationMessageContext | undefined },
+>(
+  message: M,
+): Effect.Effect<M> => {
+  const hook = mentionHook;
+  const context = message.context;
+  if (
+    hook === undefined ||
+    context === undefined ||
+    !context.records.some((record) => record.kind === PATCHY_ASSISTANT_MENTION_KIND)
+  ) {
+    return Effect.succeed(message);
+  }
+  return Effect.map(
+    Effect.forEach(context.records, (record) =>
+      record.kind === PATCHY_ASSISTANT_MENTION_KIND &&
+      "payload" in record &&
+      isMentionedAssistant(record.payload)
+        ? Effect.map(hook(record.payload.assistantId), (text) => ({ ...record, payload: text }))
+        : Effect.succeed(record),
+    ),
+    (records) => ({ ...message, context: { ...context, records } }),
+  );
+};
+
+/** A launch's first message, with its mentions as `withMentions` has them. Hook: its launch intake. */
+export const launchIntake = <
+  L extends {
+    readonly initialMessage?:
+      | { readonly context?: OrchestrationMessageContext | undefined }
+      | undefined;
+  },
+>(
+  input: L,
+): Effect.Effect<L> =>
+  input.initialMessage === undefined
+    ? Effect.succeed(input)
+    : Effect.map(withMentions(input.initialMessage), (initialMessage) => ({
+        ...input,
+        initialMessage,
+      }));
+
+/**
+ * A person's message: its `@` mentions of assistants worded (`withMentions`); and to an assistant's
+ * conversation, started fresh when the assistants service says so, and carrying what a run reported
+ * when its composer replies to that card (never a slash command); the composer's ask is never
+ * passed on. Hook: ThreadMessageIntake.dispatchCommand.
+ */
+export const assistantIntake = <C extends AssistantMessage>(command: C): Effect.Effect<C> =>
+  Effect.flatMap(withMentions(command), conversationIntake);
+
+const conversationIntake = <C extends AssistantMessage>(command: C): Effect.Effect<C> => {
   const assistant = byThread.get(command.threadId);
   if (assistant === undefined || runThreadFor(command.threadId) !== undefined) {
     return Effect.succeed(command);

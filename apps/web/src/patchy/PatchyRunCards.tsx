@@ -1,7 +1,7 @@
-// Patchy prototype: scheduled runs in their assistant's conversation (`patchyRunCards.logic.ts`): a
-// card with Reply (the composer's next message carries the card) and View run (its steps), or a
-// waiting run's card, answered or cancelled in place. Hooks: MessagesTimeline.tsx, ChatView.tsx (the
-// Replying banner), useComposerSend.ts (the card on the message), UserMessageContextChips.tsx.
+// Patchy prototype: scheduled runs' cards in their assistant's conversation, with Reply and View run,
+// a waiting run answered in place, and the default assistant's proposal cards (PatchyProposalCard).
+// Hooks: MessagesTimeline.tsx, ChatView.tsx (Replying banner), useComposerSend.ts (the card and @
+// mentions on the message), UserMessageContextChips.tsx (chips).
 import { parseScopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import {
   ASSISTANT_CARD_REPLY_KIND,
@@ -34,12 +34,22 @@ import {
   assistantRunsQuery,
   assistantsQuery,
 } from "./patchyAssistants";
+import { mentionRecords } from "./patchyMentions.logic";
+import { patchyMentionChip } from "./PatchyMentions";
 import { useWaitingThreads } from "./patchyNeedsYou";
-import { placeRunItems, type RunItem, runItemId, runItems } from "./patchyRunCards.logic";
+import { ProposalCard } from "./PatchyProposalCard";
+import { useConversationProposals } from "./patchyProposals";
+import {
+  placeRunItems,
+  proposalItems,
+  type RunItem,
+  runItemId,
+  runItems,
+} from "./patchyRunCards.logic";
 import { useDeveloperMode } from "./patchyState";
 import { Card, CardHead, RunWaitControls, WaitingCard } from "./PatchyToday";
 
-/** A run's row in the base's timeline (a member of `MessagesTimelineRow`). */
+/** A run's or a proposal's row in the base's timeline (a member of `MessagesTimelineRow`). */
 export interface PatchyRunTimelineRow {
   readonly kind: "patchy-run";
   readonly id: string;
@@ -132,38 +142,55 @@ export function usePatchyReplyRecord(threadKey: string): ComposerContextRecord |
   };
 }
 
-/** A message's context with the reply's record added, when it carries one. */
+/**
+ * A message's context with the reply's record added, when it carries one, and a record for each `@`
+ * mention of an assistant or a patch in its `text` (patchyMentions.logic.ts).
+ */
 export function withPatchyReply(
   record: ComposerContextRecord | null,
   context: OrchestrationMessageContext | undefined,
+  text: string,
 ): OrchestrationMessageContext | undefined {
-  return record === null
+  const existing = context?.records ?? [];
+  const added = [...(record === null ? [] : [record]), ...mentionRecords(text, existing)];
+  return added.length === 0
     ? context
-    : { ...context, version: 1, records: [...(context?.records ?? []), record] };
+    : { ...context, version: 1, records: [...existing, ...added] };
 }
 
 /**
- * The timeline's rows with the assistant's run cards where they happened; the rows as they are in
- * any other thread, or in developer mode. Hook: MessagesTimeline.tsx, before its stable rows.
+ * The timeline's rows with the assistant's run cards where they happened, and in the default
+ * assistant's conversation its proposals' cards where they came up; the rows as they are in any
+ * other thread, or in developer mode. Hook: MessagesTimeline.tsx, before its stable rows.
  */
 export function usePatchyTimelineRows(
   rows: MessagesTimelineRow[],
   threadKey: string,
 ): MessagesTimelineRow[] {
-  const { cards, active } = useConversationRuns(threadKey);
+  const { assistant, cards, active } = useConversationRuns(threadKey);
+  const proposals = useConversationProposals(assistant?.isDefault ? assistant.threadId : null);
   const items = runItems(cards, active);
-  if (items.length === 0) return rows;
-  return placeRunItems(
+  if (items.length === 0 && proposals.length === 0) return rows;
+  const toRow = (item: RunItem): MessagesTimelineRow => ({
+    kind: "patchy-run",
+    id: runItemId(item),
+    createdAt: item.at,
+    item,
+    threadKey,
+  });
+  // A run's card sits before the person's next message; a proposal's, inside the agent's turn
+  // that made it, before the next message of either.
+  const withRuns = placeRunItems(
     rows,
     items,
     (row) => (row.kind === "message" && row.message.role === "user" ? row.createdAt : null),
-    (item): MessagesTimelineRow => ({
-      kind: "patchy-run",
-      id: runItemId(item),
-      createdAt: item.at,
-      item,
-      threadKey,
-    }),
+    toRow,
+  );
+  return placeRunItems(
+    withRuns,
+    proposalItems(proposals),
+    (row) => (row.kind === "message" ? row.createdAt : null),
+    toRow,
   );
 }
 
@@ -174,7 +201,9 @@ export function PatchyRunRow(props: { readonly row: PatchyRunTimelineRow }) {
   if (environmentId === null) return null;
   return (
     <div className="w-full">
-      {item.kind === "card" ? (
+      {item.kind === "proposal" ? (
+        <ProposalCard proposal={item.proposal} />
+      ) : item.kind === "card" ? (
         <RunCard card={item.card} environmentId={environmentId} threadKey={threadKey} />
       ) : (
         <WaitingRun run={item.run} />
@@ -325,11 +354,13 @@ const replyBanner = (card: AssistantCard, onDismiss: () => void): ComposerBanner
 });
 
 /**
- * The chip a reply's message shows for its card, by the card's title; null for any other kind the
- * base doesn't know. Hook: UserMessageContextChips.tsx's fallback.
+ * The chip a reply's message shows for its card, by the card's title, or for an `@` mention; null
+ * for any other kind the base doesn't know. Hook: UserMessageContextChips.tsx's fallback.
  */
 export function patchyContextChip(kind: string, label: string) {
   return kind === ASSISTANT_CARD_REPLY_KIND ? (
     <ContextChipShell icon={<ReplyIcon />} label={label} aria-label={`Reply to ${label}`} />
-  ) : null;
+  ) : (
+    patchyMentionChip(kind, label)
+  );
 }

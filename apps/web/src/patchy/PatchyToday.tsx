@@ -52,6 +52,8 @@ import {
 } from "./patchyAssistants";
 import { AssistantMark, PatchMark } from "./PatchyMark";
 import { type WaitingThread, useFailedSchedules, useWaitingThreads } from "./patchyNeedsYou";
+import { ProposalCard } from "./PatchyProposalCard";
+import { useWaitingProposals } from "./patchyProposals";
 import { givesUpAt } from "./patchyRunCards.logic";
 import { useRunThreadList } from "./patchyRunThreads";
 import { Count } from "./PatchySidebarAssistants";
@@ -170,9 +172,11 @@ function useActiveRuns(): ReadonlyArray<AssistantRun> {
 function NeedsYou() {
   const threads = useWaitingThreads();
   const failed = useFailedSchedules();
+  const proposals = useWaitingProposals();
   const who = useWho();
   const active = useActiveRuns();
-  const count = threads.length + failed.length;
+  const openOwnThread = useOpenOwnThread();
+  const count = threads.length + failed.length + proposals.length;
   return (
     <Section title="Needs you" count={count}>
       {count === 0 ? (
@@ -182,6 +186,17 @@ function NeedsYou() {
         </p>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-2.5">
+          {proposals.map((proposal) => (
+            // A proposal reads whole before its button, so it takes the row.
+            <div key={proposal.id} className="col-span-full flex min-w-0 flex-col gap-2">
+              <CardHead
+                assistant={who(proposal.threadId)}
+                title={who(proposal.threadId)?.name ?? ""}
+                at={proposal.createdAt}
+              />
+              <ProposalCard proposal={proposal} onOpen={() => openOwnThread(proposal.threadId)} />
+            </div>
+          ))}
           {threads.map((entry) => (
             // Keyed by the request, so a request replaced by another gets a new card and closed menus.
             <WaitingCard

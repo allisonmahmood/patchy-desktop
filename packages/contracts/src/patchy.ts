@@ -6,9 +6,11 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { PATCHY_ASSISTANT_RPCS, PATCHY_ASSISTANT_WS_METHODS } from "./patchyAssistants.ts";
+import { PATCHY_PROPOSAL_RPCS, PATCHY_PROPOSAL_WS_METHODS } from "./patchyProposals.ts";
 import { PATCHY_SCHEDULE_RPCS, PATCHY_SCHEDULE_WS_METHODS } from "./patchySchedules.ts";
 
 export * from "./patchyAssistants.ts";
+export * from "./patchyProposals.ts";
 export * from "./patchySchedules.ts";
 
 /**
@@ -39,6 +41,7 @@ export const PATCHY_WS_METHODS = {
   patchyRecheckBuilding: "patchy.recheckBuilding",
   ...PATCHY_ASSISTANT_WS_METHODS,
   ...PATCHY_SCHEDULE_WS_METHODS,
+  ...PATCHY_PROPOSAL_WS_METHODS,
 } as const;
 export type PatchyWsMethod = (typeof PATCHY_WS_METHODS)[keyof typeof PATCHY_WS_METHODS];
 
@@ -271,6 +274,7 @@ export const PATCHY_RPCS = [
   WsPatchyRecheckBuildingRpc,
   ...PATCHY_ASSISTANT_RPCS,
   ...PATCHY_SCHEDULE_RPCS,
+  ...PATCHY_PROPOSAL_RPCS,
 ] as const;
 
 /** Addresses on the connected Patchy instance get the reduced Patchy header beside a chat. */

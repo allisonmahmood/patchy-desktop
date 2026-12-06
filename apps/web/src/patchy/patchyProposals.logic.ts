@@ -1,0 +1,35 @@
+// Patchy prototype: how a proposal's card words what became of it, as a plain function.
+import type { AssistantProposal } from "@patchy-desktop/contracts";
+
+/** What became of a card that no longer waits, in one line. */
+export function proposalOutcome(proposal: AssistantProposal): string {
+  const why = proposal.outcome === null ? "" : `: ${proposal.outcome}`;
+  if (proposal.card.kind === "assistant") {
+    switch (proposal.state) {
+      case "waiting":
+        return "";
+      case "created":
+        return `${proposal.card.name} joined your assistants`;
+      case "declined":
+        return "Not created";
+      case "replaced":
+        return "Not created: you replied instead";
+      case "stopped":
+      case "failed":
+        return `Not created${why}`;
+    }
+  }
+  switch (proposal.state) {
+    case "waiting":
+      return "";
+    case "created":
+      return "Scheduled";
+    case "declined":
+      return "No schedule: it runs when you ask";
+    case "replaced":
+      return "No schedule: you replied instead";
+    case "stopped":
+    case "failed":
+      return `No schedule${why}`;
+  }
+}
