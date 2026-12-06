@@ -38,8 +38,8 @@ For real use, `pnpm patchy:app` runs the app on its own home (`~/.patchy-desktop
 repos in `~/Patchy` and Patchy at `https://cloud.patchyhq.com`. Its sign-in needs the production
 client id, which has no address yet: until it does, the app says sign-in isn't available.
 
-For a file someone downloads and opens, `pnpm patchy:dist` builds a Linux AppImage (The downloadable
-build, below).
+For a file someone downloads and opens, `pnpm patchy:dist` builds a Linux AppImage, or on a Mac a dmg
+(The downloadable build, below).
 
 Five things to try:
 
@@ -571,49 +571,74 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
 
 ## The downloadable build
 
-`pnpm patchy:dist` (`scripts/patchy-dist.ts`) builds `release/Patchy-<version>-x86_64.AppImage`:
-about 280 MB, in about three and a half minutes from cold on this machine (a minute warm). Linux x64
-only for now. It:
+`pnpm patchy:dist` (`scripts/patchy-dist.ts`) builds an app someone downloads and opens, on the
+computer it is for:
+
+- **Linux**: `release/Patchy-<version>-x86_64.AppImage`, about 280 MB, in about three and a half
+  minutes from cold (a minute warm).
+- **Mac**: `release/Patchy-<version>-arm64.dmg` for Apple silicon, about 260 MB, in about five
+  minutes from cold on an M-series Mac mini (two warm). `--x64` builds `Patchy-<version>-x64.dmg`
+  for Intel Macs instead.
+
+It:
 
 - refuses a checkout with uncommitted changes (`--allow-dirty` builds one anyway) and any `.env`
   file a build would read (the repo root's, or an app's), clears the old output, and builds with
-  only the environment the tools need: the image is what the commit says;
+  only the environment the tools need: the app is what the commit says;
 - builds the production bundles: the desktop's main process, and the server with the web client in
   it;
 - stages them with only the packages they load from disk (the base's own lists of runtime externals
-  in `scripts/lib`), installed frozen to the workspace lockfile, cut to one importer of their
-  entries, with the workspace's settings, catalogs, overrides, patches, pnpmfile and pinned pnpm;
-  the release age is never lowered;
-- brings pnpm: pnpm's own native binary for Linux x64 (`@pnpm/exe.linux-x64` 12.20.0, which the
-  `pnpm` package would otherwise download on first use), from its npm release, checked against a
-  pinned SHA-512, into `resources/pnpm`. Nothing is fetched when the app runs;
-- packs an unsigned AppImage with the base's electron-builder, on Electron's release zip checked
-  against the checksum Electron's own npm package pins (`checksums.json`) and unpacked fresh: a
-  mismatch refuses the build. No rebuild of native packages: `node-pty` ships its own prebuild.
-  The static AppImage runtime (FUSE 3 is enough). No signing, no publishing, no update feed;
-- carries the base's MIT notice verbatim in `resources/third-party-licenses/`, and fails when the
-  finished image doesn't;
-- puts Cursor's pinned Linux helper beside the archive (`resources/node_modules/@cursor`), where its
-  SDK looks for real files, and leaves dependencies' own tests out.
+  in `scripts/lib`), installed frozen to the workspace lockfile for the target's system and chip,
+  cut to one importer of their entries, with the workspace's settings, catalogs, overrides,
+  patches, pnpmfile and pinned pnpm; the release age is never lowered;
+- brings pnpm: pnpm's own native binary for the target (`@pnpm/exe.linux-x64`, `.darwin-arm64` or
+  `.darwin-x64`, 12.20.0, which the `pnpm` package would otherwise download on first use), from its
+  npm release, checked against a pinned SHA-512 for each, into `resources/pnpm`. Nothing is fetched
+  when the app runs;
+- packs it unsigned with the base's electron-builder, on Electron's release zip for the target
+  checked against the checksum Electron's own npm package pins (`checksums.json`) and unpacked
+  fresh: a mismatch refuses the build. No rebuild of native packages: `node-pty` and the others ship
+  their own prebuilds, and only the target's are kept. No Developer ID, no notarising, no
+  publishing, no update feed;
+- on a Mac, signs the app ad hoc (`-`): Apple silicon runs no unsigned code, and a bundle whose seal
+  verifies is what lets macOS offer Open Anyway for a download instead of calling it damaged.
+  electron-builder signs every executable inside (the helpers, the frameworks, pnpm, the native
+  modules, Cursor's helper) with no hardened runtime, which is for notarising. The finished dmg is
+  mounted and refused unless its app verifies (`codesign --verify --deep --strict`) and every
+  Mach-O file in it is validly signed and has code for the target chip (the first build found an
+  Intel-only module in the Apple silicon app, which macOS 28 won't open);
+- carries the base's MIT notice verbatim in the app's `resources/third-party-licenses/` (on a Mac,
+  `Patchy.app/Contents/Resources/third-party-licenses/`), and fails when the finished file doesn't;
+- puts Cursor's pinned helper for the target beside the archive (`resources/node_modules/@cursor`),
+  where its SDK looks for real files, and leaves dependencies' own tests out.
 
 Left out on purpose: the base's optional native helpers (process telemetry's resource monitor,
-browser cookie import, window capture), so those features don't work in it. Building needs what the
-repo already needs, `unzip`, a C/C++ toolchain and Python for `node-pty`'s install step, and the
-network (npm, Electron's release, the AppImage runtime).
+browser cookie import, window capture, and on a Mac its Apple Speech dictation), so those features
+don't work in it; passkeys in the browser panel also need a signed Mac app's entitlements. Building
+needs what the repo already needs, and the network (npm, Electron's release, the packager's AppImage
+runtime or dmg tools): on Linux `unzip`, a C/C++ toolchain and Python for `node-pty`'s install step;
+on a Mac Apple's command line developer tools (`codesign`, `ditto`, `hdiutil` and `lipo` come with
+macOS and them).
 
-**The oldest system it runs on**: glibc 2.30 or newer, so Ubuntu 20.04, Debian 11, Fedora 31 or
-later. That is the newest symbol any binary in it needs (the file finder's library; the terminal's
-`node-pty` prebuild needs 2.28, Electron 2.25). Tried only on this machine (Arch).
+**The oldest system it runs on**: on Linux glibc 2.30 or newer, so Ubuntu 20.04, Debian 11, Fedora
+31 or later (the file finder's library; the terminal's `node-pty` prebuild needs 2.28, Electron
+2.25); tried only on Arch. On a Mac, macOS 13 (the app's declared minimum); tried only on macOS 27.2
+on Apple silicon. The Intel dmg passes the same checks but hasn't been opened on an Intel Mac.
 
 The packaged app is the real-use launch, sharing nothing with the dev launches:
 
 - **Home `~/.patchy-desktop`**, the base's default for an installed app (the dev runner strips it
-  from dev launches for that reason): server state in `userdata/`, building in `patchy/cli/`, the
-  base's `bin/patchy-desktop`. `PATCHY_DESKTOP_HOME` moves it. `pnpm patchy:desktop` keeps its home
-  in `~/.local/share/patchy-desktop-dev/home` and `pnpm patchy:app` in `~/.patchy-desktop-app`; a
-  plain base `pnpm dev:desktop` (not one of ours) uses `~/.patchy-desktop/dev`.
-- **Chromium profile `~/.config/patchy-desktop`**; the dev launches keep theirs in their homes.
-  `PATCHY_DESKTOP_USER_DATA` moves it.
+  from dev launches for that reason): server state in `userdata/` (the sealed sign-in in
+  `userdata/secrets/`), building in `patchy/cli/`, the base's `bin/patchy-desktop`.
+  `PATCHY_DESKTOP_HOME` moves it. `pnpm patchy:desktop` keeps its home in
+  `~/.local/share/patchy-desktop-dev/home` and `pnpm patchy:app` in `~/.patchy-desktop-app`; a plain
+  base `pnpm dev:desktop` (not one of ours) uses `~/.patchy-desktop/dev`.
+- **Chromium profile**: `~/.config/patchy-desktop` on Linux, `~/Library/Application
+  Support/patchy-desktop` on a Mac, beside the base's `patchy-desktop-backend-recovery`; the key file
+  the sign-in is sealed with (`patchy-credential-key.bin`) is in it. The dev launches keep theirs in
+  their homes. `PATCHY_DESKTOP_USER_DATA` moves it.
+- **The OS's secret store** holds that key's own key: on a Mac the login keychain's "Patchy Safe
+  Storage" (account "Patchy Key"), made at the first open.
 - Patches' repos in `~/Patchy`, Patchy at `https://cloud.patchyhq.com`, no connection file, no dev
   runner and no seeding. Its server takes the first free port from 4773.
 - **Without a client id** (production has none yet) it says "Sign-in to Patchy isn't available here
@@ -621,16 +646,24 @@ The packaged app is the real-use launch, sharing nothing with the dev launches:
   `PATCHY_DESKTOP_CLIENT_ID` point it at a test instance. The base still asks npm for agents' latest
   versions, Meta's API from a provider check, and Chromium for its component updates.
 - **Building on a computer with no developer tools**: sessions find `node` and `pnpm` in building's
-  fallback folder, last on PATH (Building › Sessions), so a person's own come first. The app's own
-  `patchy` stays first, as in Building.
+  fallback folder, last on PATH (Building › Sessions), so a person's own come first. On a Mac the
+  base also adds whatever Homebrew folders the person's shell has, so a Homebrew `node` or `pnpm`
+  wins there too. The app's own `patchy` stays first, as in Building.
 
 On a real install it also writes, in the person's home: `~/.local/bin/patchy-desktop`, a link to the
 home's `bin/patchy-desktop` (the base's first-launch command; a line in a shell file only if the
-person asks in Settings); a hidden URL handler,
-`~/.local/share/applications/com.patchyhq.PatchyDesktop.desktop`, with its icon; and
-`x-scheme-handler/patchy-desktop` in `~/.config/mimeapps.list`. It adds no menu entry.
+person asks in Settings). On Linux, a hidden URL handler,
+`~/.local/share/applications/com.patchyhq.PatchyDesktop.desktop`, with its icon, and
+`x-scheme-handler/patchy-desktop` in `~/.config/mimeapps.list`; it adds no menu entry. On a Mac, the
+app declares `patchy-desktop:` itself, and macOS keeps its preferences in
+`~/Library/Preferences/com.patchyhq.patchydesktop.plist`.
 
-The first open on Linux, where an unsigned build gets no warning:
+A newer build means downloading the new file and opening it instead: the home stays, so nothing is
+lost. There is no updater.
+
+### First open on Linux
+
+An unsigned build gets no warning:
 
 1. Download the file and make it executable (its Properties › Allow executing as program, or
    `chmod +x`).
@@ -644,23 +677,61 @@ The first open on Linux, where an unsigned build gets no warning:
 4. To open it again, double-click the file again (the app adds no menu entry; AppImageLauncher or
    Gear Lever can).
 
-A newer build means downloading the new file and opening it instead: the home stays, so nothing is
-lost. There is no updater.
+### First open on a Mac
 
-### macOS and Windows (not built yet)
+What a person does on macOS 27 with the unsigned dmg. Tried on the Mac mini (macOS 27.2.1, Apple
+silicon) with a copy carrying the quarantine attribute Safari gives a download. Over ssh there is no
+screen-recording permission, so macOS's own dialogs were seen in its logs and window list, not on
+screen; each step says what was seen.
 
-macOS:
+1. Download `Patchy-<version>-arm64.dmg` (an Intel Mac takes `-x64`) and open it from Downloads. It
+   opens as "Patchy <version>-arm64" with Patchy and a link to Applications. _Seen: it mounted, as a
+   quarantined disk image._
+2. Drag Patchy onto Applications, then eject the disk image. Open Patchy from Applications, not
+   from the disk image. _Seen with `ditto` standing in for Finder: the copy kept the download's
+   quarantine. Finder also records the move, which a `ditto` copy doesn't, so this copy still ran
+   from a temporary location._
+3. Open Patchy (Launchpad, Spotlight, or double-click). macOS refuses it with a dialog, on macOS 15
+   and later titled "“Patchy” Not Opened": Apple could not verify it is free of malware. Press
+   **Done**, not Move to Trash. _Seen: Gatekeeper rejected the app ("Code did not match any
+   currently allowed policy"), held its process before it ran, and a system alert opened. Its
+   text couldn't be read here; the wording is Apple's for this case. It wasn't the "damaged" alert,
+   which has no way past it: the app's signature verified._
+4. Open **System Settings › Privacy & Security** and scroll to Security: "“Patchy” was blocked to
+   protect your Mac." Press **Open Anyway** and enter the Mac's password (or use Touch ID). _Not
+   reached: it needs a click and the owner's password._
+5. macOS asks once more; press **Open Anyway**. Patchy opens, and opens normally from then on.
+   _Not reached._
+6. Answer the dialog of step 3 first: while it is on screen, every later open of Patchy waits
+   behind it, from Applications or a fresh copy at the same place. _Seen: two later opens sat
+   before the app's first instruction until killed._ A copy that was never quarantined, at a path
+   macOS hadn't seen, opened at once, which is how the rest was tried.
+7. The first open: with Claude Code or Codex installed and signed in, Patchy's own first open (the
+   agents, Patchy's row, name your assistant); without one, the base's welcome page offers to
+   install it (step 3 of the Linux list). _Seen with agents ready: the row said "Sign-in to Patchy
+   isn't available here yet."; against a test instance, Sign in, Patchy's sign-in and consent, the
+   computer step with the same code in the app and on Patchy's page, then "Jordan Lee at Brightline
+   Studio · Signed in to Patchy". The key landed in the login keychain at the first open, the
+   sign-in survived a restart with no keychain prompt, a Claude turn read New Business through
+   Patchy, and a tool was built and published with the app's own `node` (v24.22.1) and `pnpm`
+   (12.20.0) on a PATH without either._
+8. The first time the app or an agent runs `git` on a Mac without Apple's command line developer
+   tools, macOS offers to install them (free, a few minutes); Patchy's CLI uses git only to label a
+   publish. _Not seen: the mini has the tools._
+9. A newer build: download it, drag it onto Applications and Replace. As a new unsigned app it goes
+   through steps 3 to 5 again, and macOS may ask once for the Mac's login password so the new build
+   can read "Patchy Safe Storage": press **Always Allow** (Deny means signing in to Patchy again).
 
-- Target: a dmg (and a zip), built on a Mac (electron-builder makes no dmg here), per architecture
-  or universal, with `node-pty`'s own darwin prebuild, Electron's darwin zip checked the same way,
-  and pnpm from `@pnpm/exe.darwin-arm64` or `-x64`, pinned the same way. The Mac mini could build it
-  once Allison says it may be used.
-- Unsigned first open: Gatekeeper refuses an app from an unidentified developer. Since macOS 15
-  there is no right-click Open: the person tries once, then System Settings › Privacy & Security ›
-  Open Anyway. Apple Silicon needs at least an ad hoc signature, which electron-builder applies.
-- The app's path is stable in /Applications, so nothing like the AppImage's moving runtime applies.
+### What signing would change on a Mac
 
-Windows:
+A Developer ID from the Apple Developer Program ($99 a year) and notarising each build would take
+steps 3 to 6 down to one "downloaded from the internet, are you sure?" with Open; the keychain would
+trust every build from the same team, so a newer build wouldn't ask for the password; and an updater
+becomes possible. It needs the Developer ID certificate, an app-specific password or API key for
+notarising, and the hardened runtime with Electron's entitlements in this script. Not done: it's
+Allison's call.
+
+### Windows (not built yet)
 
 - Target: an NSIS installer (or a portable exe), built on Windows, with `node-pty`'s win32 prebuild.
   The base ran its server there from a separate `server.asar` beside the app, which this script
@@ -1755,7 +1826,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - **Tools from `find_patches`.** Its answer has no tier or title: a patch with tools for agents
   is listed under Tools and any other under Pages (Brightline's Kudos and Design Review, tier 2
   without an agent area, land under Pages), and names are the slug title-cased.
-- **No Node, no package manager, from source.** The downloadable Linux build brings both. Run from
+- **No Node, no package manager, from source.** The downloadable build brings both. Run from
   source (`pnpm patchy:app`), a computer with no pnpm still can't build a patch project: only `node`
   falls back to the app's runtime there.
 - **A repo inside a Patchy checkout.** Inside a patch repo, `pnpm patchy` runs the repo's own pinned
@@ -1772,7 +1843,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   base's behaviour and left as they are.
 - **Windows launchers.** On Windows the launcher is a `.cmd` without the `process.execPath`
   preload, so the dev loop there would start the app itself, not Node (The downloadable build ›
-  macOS and Windows). An AppImage's moving runtime is followed at each launch, offline too.
+  Windows). An AppImage's moving runtime is followed at each launch, offline too.
 - The launcher's release check needs Patchy; a session that sets up while Patchy is unreachable
   keeps the release already staged.
 - Two windows, or a sign-in as someone else mid-build, get nothing special: one install is one
