@@ -689,7 +689,10 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   setup, `/welcome#agents:<environment>`).
 - **Sidebar** (`PatchySidebarAssistants.tsx`, in `Sidebar.tsx`): Today with a count of what waits;
   Assistants, each opening its one conversation, no status tags, archived ones folded under Archived
-  with Restore; Recent, the base's list without assistants' conversations or run threads
+  with Restore, and a "+" beside the label (`askForAnotherAssistant.ts`): no form, it opens the
+  first assistant's conversation and sends "I'd like another assistant." as the person's message
+  (queued behind a turn still going, with the model picked in that composer, if any), and the
+  bundled skill asks its few questions; Recent, the base's list without assistants' conversations or run threads
   (`useRecentThreads`); Tools. Every row of ours has the height and type of the base's Recent rows.
 - **Today** (`PatchyToday.tsx`, home at `/`, through `NoProjectsHero.tsx`): the date, then
   - _Needs you_ (`patchyNeedsYou.ts`; the rules in `patchyToday.logic.ts`, with tests): every thread
@@ -711,7 +714,9 @@ Outside developer mode only; developer mode keeps every base screen as it is.
     answer (picks, text or attachments) to it or would show something about the choices that the
     card doesn't (a preview under a choice, an answer already written in), then only Open. That a
     written answer is also allowed (the main agents leave it unset, which allows one) hides nothing
-    about the choices, and Open is on the card, so it still takes one click. Both are checked for the person's right to answer. Every item has Open, on the computer
+    about the choices, and Open is on the card, so it still takes one click. Both are checked for the person's right to answer. A proposal's card
+    that waits is there too, whole, with Create (or Allow) and Not now in place and Open, headed by
+    the assistant that proposed it. Every item has Open, on the computer
     the thread lives on. A scheduled run's request also says when the run gives up ("Gives up at
     9:30": its time limit counts from its start, waiting included) and has Cancel run, which stops
     it as Cancel does (it reads Stopping until it has). An approval's buttons answer nothing until
@@ -760,6 +765,27 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   the retry. **View run** shows what the run did, read only, in
   the card: what it said, each thing it did, what it asked and what went wrong
   (`patchy.getAssistantRunSteps`), never its prompt or its thinking. Outside developer mode only.
+- **Proposal cards in the first assistant's conversation** (`PatchyProposalCard.tsx`, rows of the
+  same timeline hook as run cards, `patchy-run`): each card sits inside the turn that proposed it,
+  before the next message of either side. A new assistant's card, as the mock's: its sticker and name,
+  then Its job, It never, It stays quiet when, It can reach, It runs and Agent, each as the server
+  worded it, and Create <name> and Not now. Its schedules' card follows Create: "Give <name> a
+  schedule", each schedule's days and time with its first run and what a run does, Allow and Not
+  now. While its own answer is on its way the buttons are off and read "Creating…" (no spinner). Then
+  one line: "<name> joined your assistants" with Open (its conversation, while it exists), "Not
+  created", "Not created: you replied instead", "Not created: <why>"; "Scheduled", "No schedule: it
+  runs when you ask", and so on. A waiting card has the mock's shadow.
+- **`@` in the composer** (`PatchyMentions.tsx`, `patchyMentions.logic.ts`, outside developer mode)
+  lists the person's assistants (not archived, never the one whose conversation this is) and their
+  company's patches (by title or the name Patchy gives them) first, best match first, before the
+  base's own items, which leave out assistants' conversations and run threads. A pick puts a chip in
+  the message; on send each chip gets its record, rebuilt from the chip (`withPatchyReply`). An
+  assistant's record names it only: the intake swaps it for its name and job, read from its
+  `IDENTITY.md` (the text under "## Job", else its first paragraph), and says the conversation can't
+  act as it, use its reach or read its memory (`AssistantMentions.ts`, `withMentions`, for every
+  message and a new chat's first). The conversation's own tools are untouched. A patch's record tells
+  the agent the name Patchy gives it, to use with its Patchy tools. The sent message shows each chip
+  with the assistant's sticker or the patch's square.
 - **Profile** (`PatchyAssistantProfile.tsx`, `/patchy?assistant=<id>`, the route's own file): a page
   with an index (hidden on a narrow window). The name, editable; Escape puts the old one back. What
   it does: `IDENTITY.md`, rendered, and its skills under Knows how to. What it remembers:
@@ -1010,34 +1036,36 @@ Its screens are below (Today and the assistant screens); the calls follow.
 - **One proposal at a time.** While one waits for the person's answer, another in the same
   conversation is refused with why. The claim is taken without interruption and given back on every
   way out, an interrupted call included.
-- **Nothing is made without the person's yes.** It asks through the base's own approval for a
-  built-in tool (`McpClientInput.askApproval`, an MCP elicitation the agent's adapter shows as an
-  approval card in the conversation), and only where the adapter shows the base's own requests with
-  the whole message and passes on the person's answer: Claude and Codex. There, only the person's
-  answer in the app counts, never the agent client's own reply. On any other agent it asks nothing
-  and says it can't.
-- **The card says exactly what is made.** It is rendered from a plan frozen before asking: each
-  value quoted after its fixed label, so none can pass for one; the agent, model and mode it will run
-  in ("Supervised: it asks before commands and file changes"); what it may do with the company's
-  tools, as a fixed line ("It can read your company's tools but not change anything.", "It can read
-  and change your company's tools." or "It doesn't use your company's tools."); which of the other
-  servers Patchy adds it uses, when any; below everything, on an agent whose shell keeps the CLI,
-  "Its agent keeps the patchy command, so shell commands can still change company data."; then a
-  fixed line that the person's own agent settings still apply; each schedule's days and
-  time and its first run as a full date and time with the zone and its UTC offset; and last, a reference unique to that
-  asking, so no two cards read the same and one answer can't approve two. A card past 8,000
-  characters is refused, far inside what the web client shows whole (100,000).
-- **What is made is what was shown** (`AssistantMaker.ts`). A client that answers by calling again
-  brings the answer with the state it was asked for, the whole plan, so a yes counts only for the plan
-  it was given for. A first run that moved by the time of the yes refuses it. Nothing is kept between
-  asking and acting: a restart drops a question in flight. On a yes: an assistant that is never the
-  default, its `IDENTITY.md` written from the job, never and quiet lines under fixed headings, a reach
-  row for every server Patchy adds (on only where switched on) and Patchy's level as approved, its conversation on the card's agent,
-  model and mode, then its schedules, made paused and switched on only once all exist, in one step
-  nothing interrupts, each checked to start when the card said; if one can't be, those already on
-  are paused again. If any part fails, what was made is removed; if that fails too, the answer says
-  an assistant by that name was left behind (its schedules paused) and to delete it. One
-  approval covers the schedules; to ask for them apart, the comment where they are made says how.
+- **Nothing is made without the person's Create** (`AssistantProposals.ts`). The proposal shows on the
+  app's own card in the conversation and on Today's Needs you (below, Today and the assistant
+  screens), and the tool call waits for its answer, so it works the same on every agent. Claude and
+  Codex give the app's own server 65 minutes per call; another agent waits as its own MCP client
+  allows. A card is written once, with exactly what Create makes, and is answered by its id:
+  Create runs what the waiting call holds for that card and nothing else; Not now makes nothing; a
+  message the person sends to the conversation instead closes it (`replaced`, once the base accepts
+  the message, `patchyDispatch`), and the call answers the agent with the person's words, so a newer
+  proposal is a new card and an older card can make nothing. A call that ends first (the
+  conversation stopped) stops its card, and a card a restart left waiting reads as stopped. A second
+  answer, or an answer to a card that no longer waits, is refused with why.
+- **The card says exactly what is made.** It is built from a plan frozen before asking
+  (`assistantCard`): the name, the job, what it never does, when it stays quiet, what it can reach
+  (a fixed line: "It can read your company's tools but not change anything.", "It can read and change
+  your company's tools." or "It doesn't use your company's tools."; on an agent whose shell keeps the
+  CLI, "Its agent keeps the patchy command, so shell commands can still change company data."; and
+  which of the other servers Patchy adds it uses, when any), when it runs, and the agent, model and
+  mode it will run in ("Supervised: it asks before commands and file changes"). The server words every
+  line; the client shows them as they are, each value in a field of its own.
+- **What is made is what was shown** (`AssistantMaker.ts`). On Create: an assistant that is never
+  the default, its `IDENTITY.md` written from the job, never and quiet lines under fixed headings, a
+  reach row for every server Patchy adds (on only where switched on) and Patchy's level as shown, its
+  conversation on the card's agent, model and mode. The limits are checked again then; a refusal is
+  the card's outcome ("Not created: …") and the agent's answer.
+- **Its schedules are a card of their own**, asked once it exists (`schedulesCard`): each one's days
+  and time, its first run as the scheduler has it now, and what one run does. On Allow they are made
+  paused and switched on only once all exist, in one step nothing interrupts, each checked to start
+  when the card said (one that would start at another time, because the person answered late, makes
+  none); if any part fails, the ones made so far are removed and the assistant stays, with no
+  schedule. Not now leaves it running only when asked.
 
 The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
 `reason`: `not_found`, `default_assistant`, `stale_file`, `failed`):
@@ -1066,6 +1094,15 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   `mcpServers: {patchy: true}` sets Patchy to `all` and `false` to `off`, as before;
   `connections: {patchy: "read"}` sets a level and wins over a switch given beside it. Any other
   connection name is refused (`invalid`).
+- `patchy.listAssistantProposals {threadId?, waiting?}` (`packages/contracts/src/patchyProposals.ts`):
+  `{proposals}`, oldest first, each with `id`, `threadId`, `card` (`assistant`: `name`, `job`,
+  `never`, `quietWhen`, `reach` lines, `agent` line and `runs`; or `schedules`: `name` and each
+  schedule's `when`, `instruction` and `firstRunAt`), `state` (`waiting`, `created`, `declined`,
+  `replaced`, `stopped`, `failed`), `outcome` (why it failed or stopped), `assistantId` (made or
+  scheduled), `createdAt` and `decidedAt`; with `waiting`, every card still waiting.
+  `patchy.answerAssistantProposal {id, create}`: Create or Not now, answered with the card once Create
+  has finished; refused (`invalid`) once it no longer waits. A change to a card is announced on
+  `patchy.subscribeActivity`.
 
 ## Schedules
 
@@ -1249,8 +1286,9 @@ own id, and tables arrive with the tickets that use them: the second adds `assis
 `assistant_scopes`, the third `assistant_schedule_links` and `assistant_runs`, the fourth each
 assistant's idle limit and fresh-start ask, `assistant_resets` and `applied_defaults` (the defaults
 Patchy sets once on a home), the fifth `assistant_connection_reach`, moving Patchy's on or off row
-out of `assistant_scopes` (on becomes `all`, off stays `off`). The base app's
-database gets no migration from us.
+out of `assistant_scopes` (on becomes `all`, off stays `off`), the sixth each run's title, the
+seventh `assistant_proposals` (a proposal's card and how it was answered). The base app's database
+gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
 private folder beside it (`assistants-check/`, removed on every exit and cleared at startup if a
@@ -1602,6 +1640,24 @@ Schedules' screens (stage 1B)
 - `packages/client-runtime/src/rpc/client.ts` the Patchy status line also lists
   `patchy.subscribeActivity` among the subscriptions
 
+Making another assistant and `@` (stage 1C)
+
+- `apps/server/src/orchestration-v2/ThreadMessageIntake.ts` a launch's first message goes through
+  `launchIntake`, so an `@` assistant in a new chat's first message is worded too (`assistantIntake`,
+  already hooked, words them in every other message); `patchyDispatch` (ws.ts, already hooked) also
+  closes a waiting proposal's card once the base accepts a message to its conversation
+- `apps/web/src/components/chat/useComposerMenuItems.ts` our `@` items lead the list
+  (`usePatchyMentionItems`), and the thread matches leave out assistants' threads (`useRecentThreads`)
+- `apps/web/src/components/chat/ComposerCommandMenu.tsx` the item union has `PatchyMentionItem`, drawn
+  with its mark (`PatchyMentionMark`)
+- `apps/web/src/components/chat/ChatComposer.tsx` a pick puts the chip in (`patchyMentionChipText`)
+- `apps/web/src/components/composerContextPresentation.tsx` the composer's chip fallback draws a
+  mention's chip (`patchyMentionChip`)
+- `apps/web/src/components/chat/useComposerSend.ts` the existing reply hook also gets the message's
+  text, for each chip's record (`withPatchyReply`)
+- `apps/web/src/components/chat/UserMessageContextChips.tsx` the existing fallback
+  (`patchyContextChip`) also draws a mention's chip
+
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
@@ -1716,8 +1772,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   agent.
 - The screens leave out what the mock shows but the app can't do or know yet: a live line of what a
   working assistant is doing, Reply on This morning's reports (Reply is on the conversation's card),
-  the "+" for a new assistant, the app's own card for a proposed assistant and `@` mentions (#1645), fresh-start
-  dividers (#1646), Run now beside each skill (no call runs a skill by itself), a switch per tool
+  fresh-start dividers (#1646), Run now beside each skill (no call runs a skill by itself), a switch per tool
   under Patchy (reach is per connection), Forget beside each memory (Edit covers it), status tags
   and the phone tab bar. A narrow window gets the base's own collapsed sidebar.
 - The schedule form has no name and no time limit: a schedule is named after its skill or its
@@ -1780,24 +1835,36 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   searches first.
 - A conversation that reaches Patchy only through the door, or not at all, still loads a person's
   own same-named `patchy` server from their agent's config (scopes govern only what we inject).
-- `make_assistant`'s approval works on Claude and Codex only, until the app has its own approval card.
-  The base's other adapters either don't show an MCP elicitation at all or, for an ACP agent that
-  passes one on, show the base's consent form as a question card without its message, so it refuses
-  there.
+- `make_assistant` waits for its card inside the agent's tool call. Claude and Codex give the app's
+  own server 65 minutes per call; only Claude (Haiku 5.5) was tried with the cards. On an agent that
+  gives up a call sooner (not tried), a card answered after that still makes what it shows, and the
+  agent doesn't hear of it; a message to the conversation closes such a card.
+- A message the person writes while a card waits closes it and reaches the agent twice: quoted in the
+  card's answer, so the agent can propose again at once, then as itself when its turn reads it, so
+  the agent may ask about it again.
 - A provider-native child that shares the default assistant's session may be offered
   `make_assistant` (unverified).
-- Its approval is the base's generic approval row ("App access approval") with the proposal as text
-  until a screen draws it. That row is a short scroll box, so Approve can be pressed before the
-  reader reaches the bottom of a long card: the app's own approval card must show the whole
-  proposal before its button. Times are in this computer's time zone.
+- The card leaves out two lines the old approval text had: that the person's own agent settings still
+  apply (the profile says it) and a reference (a card is answered by its id). Times are in this
+  computer's time zone.
+- Cards are kept for good (`assistant_proposals` isn't pruned); a deleted assistant's card keeps its
+  words, without Open. A schedules card shows what a run does in the agent's own words, which may
+  name the new assistant's `MEMORY.md`, though the screens otherwise never name its files.
+- `@` keeps the base's own items after ours (in an assistant's conversation, its own files too). An
+  assistant renamed after its chip was typed is told by its new name; the chip keeps the old one. A
+  chip's mark is found by its label, so two patches with one title share a tint. A mentioned
+  assistant's job is what its instructions say under "## Job", else their first paragraph; one with
+  none is said to have none written down.
+- Two windows get nothing special: a card answered in one shows its outcome in the other at the next
+  pushed change. One install is one person.
 - A process that stops while a new assistant's schedules are being switched on can leave some of
   them on and the rest paused; each is one the person approved.
-- Look-alike letters and look-alike quotation marks in a proposal are shown as they are. Every label
-  still starts its own line and no value can, and each value sits between curly quotes.
+- Look-alike letters in a proposal are shown as they are; each value sits in a field of its own under
+  its label, so none can pass for one.
 - A new assistant has no skills of its own, so its schedules follow an instruction.
 - A once schedule whose time passed while the machine slept with Patchy open runs late on waking: the
   base's scheduler fires it before anything of ours can look. Closing Patchy is handled.
-- Run threads are hidden in the sidebar and the palette only; another list that shows threads (a
+- Run threads are hidden in the sidebar, the palette and `@` only; another list that shows threads (a
   thread link picker, say) still offers them.
 - On Claude, an edit reaches a running conversation as a line asking it to read the file again,
   not in its system prompt. The assistant's own memory edits add that line to its next prompt too.
