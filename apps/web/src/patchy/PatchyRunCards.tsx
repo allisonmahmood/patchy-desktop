@@ -27,9 +27,9 @@ import {
   assistantCardsQuery,
   assistantRunStepsQuery,
   assistantRunsQuery,
+  assistantsQuery,
   cancelAssistantCardReply,
   replyToAssistantCard,
-  useConversationAssistant,
 } from "./patchyAssistants";
 import { useWaitingThreads } from "./patchyNeedsYou";
 import { placeRunItems, type RunItem, runItemId, runItems } from "./patchyRunCards.logic";
@@ -53,7 +53,17 @@ function useConversationRuns(threadKey: string | null) {
   const environmentId = usePrimaryEnvironmentId();
   const ref = threadKey === null ? null : parseScopedThreadKey(threadKey);
   const own = ref !== null && environmentId !== null && ref.environmentId === environmentId;
-  const assistant = useConversationAssistant(developerMode || !own ? null : ref.threadId);
+  // In developer mode, or on another computer's thread, nothing is asked for.
+  const assistants =
+    useEnvironmentQuery(
+      developerMode || !own || environmentId === null
+        ? null
+        : assistantsQuery({ environmentId, input: {} }),
+    ).data?.assistants ?? null;
+  const assistant =
+    !own || assistants === null
+      ? null
+      : (assistants.find((entry) => entry.threadId === ref.threadId) ?? null);
   const input = assistant === null || environmentId === null ? null : { environmentId, assistant };
   const cards = useEnvironmentQuery(
     input === null
