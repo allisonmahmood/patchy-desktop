@@ -120,11 +120,12 @@ async function main() {
   for (const folder of ["apps/desktop/dist-electron", "apps/server/dist"]) {
     NodeFS.cpSync(NodePath.join(repo, folder), NodePath.join(stage, folder), { recursive: true });
   }
-  NodeFS.mkdirSync(NodePath.join(stage, "build"));
-  NodeFS.copyFileSync(
-    NodePath.join(repo, "assets/prod/black-universal-1024.png"),
-    NodePath.join(stage, "build/icon.png"),
-  );
+  // The packager's icon, and the one the app looks for in its archive (window, URL handler).
+  const icon = NodePath.join(repo, "assets/prod/black-universal-1024.png");
+  for (const target of ["build/icon.png", "apps/desktop/prod-resources/icon.png"]) {
+    NodeFS.mkdirSync(NodePath.dirname(NodePath.join(stage, target)), { recursive: true });
+    NodeFS.copyFileSync(icon, NodePath.join(stage, target));
+  }
   await stagePnpm(NodePath.join(stage, "pnpm"));
 
   // Only what the bundles load from disk: the base's own lists of runtime externals, at the
