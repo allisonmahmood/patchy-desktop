@@ -1,7 +1,19 @@
 // Patchy prototype: Settings › General › Patchy: the account (who the app is signed in as, Sign out
-// or Sign in), the developer mode switch, and the settings pages it hides while off.
+// or Sign in), how long a finished chat stays in Recent, the developer mode switch, and the settings
+// pages it hides while off.
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import {
+  useScopedSettings,
+  useUpdateScopedSettings,
+} from "~/components/settings/useScopedSettings";
 import { Button } from "~/components/ui/button";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Switch } from "~/components/ui/switch";
 import { updateClientSettings } from "~/hooks/useSettings";
 
@@ -15,6 +27,7 @@ import {
   windowHasSession,
 } from "./patchySignIn.logic";
 import { useDeveloperMode, usePatchyStatus } from "./patchyState";
+import { choiceFromKey, choiceKey, recentWindowChoices } from "./patchyUpkeep.logic";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
 /** The account row: where the connection stands in one line, and Sign out or its way back in. */
@@ -91,12 +104,56 @@ function PatchyBuildingRow() {
   );
 }
 
+/**
+ * How long a finished chat stays in Recent: the base's own window (`sidebarAutoSettleAfterDays`,
+ * Settings › Threads), read and written through the same scoped settings as the base's row, so the
+ * two always agree. A window set there that isn't one of these choices shows as its own.
+ */
+function PatchyRecentRow() {
+  const days = useScopedSettings((settings) => settings.sidebarAutoSettleAfterDays);
+  const updateSettings = useUpdateScopedSettings();
+  const choices = recentWindowChoices(days);
+  const title = "Finished chats leave Recent";
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["sidebarAutoSettleAfterDays"]}
+      title={title}
+      control={
+        <Select
+          value={choiceKey(days)}
+          onValueChange={(key) => {
+            const choice = choiceFromKey(choices, key ?? undefined);
+            if (choice !== undefined) updateSettings({ sidebarAutoSettleAfterDays: choice.value });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={title}>
+            <SelectValue>{choiceFromKey(choices, choiceKey(days))?.label}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {choices.map((choice) => (
+              <SelectItem
+                hideIndicator
+                key={choiceKey(choice.value)}
+                value={choiceKey(choice.value)}
+              >
+                {choice.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 export function PatchyDeveloperModeSection() {
   const developerMode = useDeveloperMode();
   return (
     <SettingsSection id="patchy" title="Patchy">
       <PatchyAccountRow />
       <PatchyBuildingRow />
+      <PatchyRecentRow />
       <SettingsRow
         title="Developer mode"
         description="Show projects, branches, worktrees, terminals, pull requests and the code settings."

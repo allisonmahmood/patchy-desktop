@@ -1,6 +1,7 @@
 // Patchy prototype: an assistant's profile, a page of its own (`/patchy?assistant=<id>`) with an
-// index: its files and skills, its reach and the base's permissions picker for its conversation, When
-// it runs (PatchyWhenItRuns.tsx), and archive, restore and delete for any but the default one.
+// index: its files and skills, how long before it starts fresh (PatchyFreshStart.tsx), its reach and
+// the base's permissions picker for its conversation, When it runs (PatchyWhenItRuns.tsx), and
+// archive, restore and delete for any but the default one.
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
@@ -53,6 +54,7 @@ import {
   writeAssistantFile,
 } from "./patchyAssistants";
 import { AssistantMark, PatchyGlyph } from "./PatchyMark";
+import { IdleResetChoice } from "./PatchyFreshStart";
 import { conflictReady, type FileEditorEvent, withRemembered } from "./patchyProfile.logic";
 import {
   fileEditorKey,
@@ -166,6 +168,7 @@ function Profile(props: {
             </ProfileSection>
             <ProfileSection id="remembers" title="What it remembers">
               <AssistantFile {...props} file="MEMORY.md" label="What it remembers" remember />
+              <IdleResetChoice {...props} />
             </ProfileSection>
             <ProfileSection id="reaches" title="What it can reach">
               <Reach {...props} />

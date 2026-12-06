@@ -1,7 +1,7 @@
-// Patchy prototype: assistants, their files, reach, schedules, runs and cards, for the screens outside
-// developer mode, from the primary environment's server (packages/contracts/src/patchyAssistants.ts,
-// patchySchedules.ts). Schedules, runs and cards are asked again when the server says they changed,
-// on focus and on a screen's refresh; never on a timer.
+// Patchy prototype: assistants, their files, reach, fresh starts, schedules, runs and cards, for the
+// screens outside developer mode, from the primary environment's server (patchyAssistants.ts,
+// patchySchedules.ts in contracts). Each is asked again on a pushed change (a thread added, a run
+// starting or ending, the server's activity), on focus or on a screen's refresh; never on a timer.
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -31,11 +31,23 @@ const runActivity = Atom.make((get) => {
   return shells.filter((shell) => isThreadWorking(shell) || mayWait(shell)).length;
 });
 
+// A message that started fresh uses the person's ask once its run starts, and a run that ends
+// before starting gives it back, so the list (with `freshStartArmed`) is asked again then too.
+const threadsOrRuns = Atom.make((get) => `${get(threadCount)}:${get(runActivity)}`);
+
 export const assistantsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistants",
   tag: WS_METHODS.listAssistants,
   staleTimeMs: 5_000,
-  refreshTrigger: () => threadCount,
+  refreshTrigger: () => threadsOrRuns,
+});
+
+/** Where an assistant's conversation started fresh; a reset is listed once its run starts. */
+export const assistantResetsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:assistant-resets",
+  tag: WS_METHODS.listAssistantResets,
+  staleTimeMs: 5_000,
+  refreshTrigger: () => runActivity,
 });
 
 // The window regaining focus counts too: a schedule may have fired while it was away.
@@ -160,6 +172,14 @@ export const resumeAssistantSchedule = createEnvironmentRpcCommand(connectionAto
 export const deleteAssistantSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:patchy:delete-assistant-schedule",
   tag: WS_METHODS.deleteAssistantSchedule,
+});
+export const startAssistantFresh = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:start-assistant-fresh",
+  tag: WS_METHODS.startAssistantFresh,
+});
+export const cancelAssistantFreshStart = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:cancel-assistant-fresh-start",
+  tag: WS_METHODS.cancelAssistantFreshStart,
 });
 export const cancelAssistantRun = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:patchy:cancel-assistant-run",

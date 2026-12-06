@@ -1,7 +1,7 @@
-// Patchy prototype: scheduled runs' cards in their assistant's conversation, with Reply and View run,
-// a waiting run answered in place, and the default assistant's proposal cards (PatchyProposalCard).
-// Hooks: MessagesTimeline.tsx, ChatView.tsx (Replying banner), useComposerSend.ts (the card and @
-// mentions on the message), UserMessageContextChips.tsx (chips).
+// Patchy prototype: our rows in an assistant's conversation: run cards with Reply and View run, a
+// waiting run answered in place, proposal cards, and the line where it started fresh. Hooks:
+// MessagesTimeline.tsx, ChatView.tsx (Replying and starts-fresh banners), useComposerSend.ts (the
+// card and @ mentions on the message), UserMessageContextChips.tsx (chips).
 import { parseScopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import {
   ASSISTANT_CARD_REPLY_KIND,
@@ -10,6 +10,7 @@ import {
   type ComposerContextRecord,
   type EnvironmentId,
   type OrchestrationMessageContext,
+  type OrchestrationV2ProjectedTurnItem,
 } from "@patchy-desktop/contracts";
 import {
   sanitizeComposerContextLabel,
@@ -34,6 +35,7 @@ import {
   assistantRunsQuery,
   assistantsQuery,
 } from "./patchyAssistants";
+import { FreshStartDivider, useConversationResets, useFreshStartBanner } from "./PatchyFreshStart";
 import { mentionRecords } from "./patchyMentions.logic";
 import { patchyMentionChip } from "./PatchyMentions";
 import { useWaitingThreads } from "./patchyNeedsYou";
@@ -48,13 +50,17 @@ import {
 } from "./patchyRunCards.logic";
 import { useDeveloperMode } from "./patchyState";
 import { Card, CardHead, RunWaitControls, WaitingCard } from "./PatchyToday";
+import { type FreshStartItem, withFreshStarts } from "./patchyUpkeep.logic";
 
-/** A run's or a proposal's row in the base's timeline (a member of `MessagesTimelineRow`). */
+/**
+ * A run's or a proposal's row in the base's timeline (a member of `MessagesTimelineRow`), or the
+ * line where the conversation started fresh.
+ */
 export interface PatchyRunTimelineRow {
   readonly kind: "patchy-run";
   readonly id: string;
   readonly createdAt: string;
-  readonly item: RunItem;
+  readonly item: RunItem | FreshStartItem;
   /** The conversation it sits in, whose composer its Reply arms. */
   readonly threadKey: string;
 }
@@ -158,19 +164,48 @@ export function withPatchyReply(
     : { ...context, version: 1, records: [...existing, ...added] };
 }
 
+/** The message whose turn started fresh, by the base's own marker on it; null for any other row. */
+const freshMessageId = (row: MessagesTimelineRow) =>
+  row.kind === "message" &&
+  row.projectedItem?.item.type === "user_message" &&
+  row.projectedItem.item.freshContext === true
+    ? row.projectedItem.item.messageId
+    : null;
+
+// One unmarked copy per projected item, so the base's stable rows see the same object each time.
+const unmarkedItems = new WeakMap<
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2ProjectedTurnItem
+>();
+
+/** The message without the base's own "New session" line, which ours replaces. */
+function unmarkFresh(row: MessagesTimelineRow): MessagesTimelineRow {
+  if (row.kind !== "message" || row.projectedItem?.item.type !== "user_message") return row;
+  const projected = row.projectedItem;
+  let unmarked = unmarkedItems.get(projected);
+  if (unmarked === undefined) {
+    const { freshContext: _fresh, ...item } = row.projectedItem.item;
+    unmarked = { ...projected, item };
+    unmarkedItems.set(projected, unmarked);
+  }
+  return { ...row, projectedItem: unmarked };
+}
+
 /**
- * The timeline's rows with the assistant's run cards where they happened, and in the default
- * assistant's conversation its proposals' cards where they came up; the rows as they are in any
- * other thread, or in developer mode. Hook: MessagesTimeline.tsx, before its stable rows.
+ * The timeline's rows with the assistant's run cards where they happened, in the default
+ * assistant's conversation its proposals' cards where they came up, and a line where it started
+ * fresh, saying why; the rows as they are in any other thread, or in developer mode. Hook:
+ * MessagesTimeline.tsx, before its stable rows.
  */
 export function usePatchyTimelineRows(
   rows: MessagesTimelineRow[],
   threadKey: string,
 ): MessagesTimelineRow[] {
-  const { assistant, cards, active } = useConversationRuns(threadKey);
+  const { assistant, environmentId, cards, active } = useConversationRuns(threadKey);
   const proposals = useConversationProposals(assistant?.threadId ?? null);
+  const resets = useConversationResets(environmentId, assistant);
+  if (assistant === null) return rows;
   const items = runItems(cards, active);
-  if (items.length === 0 && proposals.length === 0) return rows;
   const toRow = (item: RunItem): MessagesTimelineRow => ({
     kind: "patchy-run",
     id: runItemId(item),
@@ -180,17 +215,41 @@ export function usePatchyTimelineRows(
   });
   // A run's card sits before the person's next message; a proposal's, inside the agent's turn
   // that made it, before the next message of either.
-  const withRuns = placeRunItems(
-    rows,
-    items,
-    (row) => (row.kind === "message" && row.message.role === "user" ? row.createdAt : null),
-    toRow,
-  );
-  return placeRunItems(
-    withRuns,
-    proposalItems(proposals),
-    (row) => (row.kind === "message" ? row.createdAt : null),
-    toRow,
+  const withRuns =
+    items.length === 0
+      ? rows
+      : placeRunItems(
+          rows,
+          items,
+          (row) => (row.kind === "message" && row.message.role === "user" ? row.createdAt : null),
+          toRow,
+        );
+  const withProposals =
+    proposals.length === 0
+      ? withRuns
+      : placeRunItems(
+          withRuns,
+          proposalItems(proposals),
+          (row) => (row.kind === "message" ? row.createdAt : null),
+          toRow,
+        );
+  // Last, so a card from before the fresh start sits above its line.
+  return withFreshStarts(
+    withProposals,
+    freshMessageId,
+    (messageId, row) => ({
+      kind: "patchy-run",
+      id: `patchy-fresh:${messageId}`,
+      createdAt: row.createdAt ?? "",
+      item: {
+        kind: "fresh",
+        at: row.createdAt ?? "",
+        messageId,
+        reset: resets.get(messageId) ?? null,
+      },
+      threadKey,
+    }),
+    unmarkFresh,
   );
 }
 
@@ -201,7 +260,9 @@ export function PatchyRunRow(props: { readonly row: PatchyRunTimelineRow }) {
   if (environmentId === null) return null;
   return (
     <div className="w-full">
-      {item.kind === "proposal" ? (
+      {item.kind === "fresh" ? (
+        <FreshStartDivider item={item} />
+      ) : item.kind === "proposal" ? (
         <ProposalCard proposal={item.proposal} />
       ) : item.kind === "card" ? (
         <RunCard card={item.card} environmentId={environmentId} threadKey={threadKey} />
@@ -332,15 +393,21 @@ function focusComposer() {
 }
 
 /**
- * "Replying to <card>" above the composer while the composer replies to a card, with Cancel reply.
- * Hook: ChatView.tsx's composer banners, on each of its paths.
+ * "Replying to <card>" above the composer while the composer replies to a card, with Cancel reply,
+ * and "Your next message starts fresh" while the assistant is set to. Hook: ChatView.tsx's composer
+ * banners, on each of its paths.
  */
 export function usePatchyComposerBanners(
   threadKey: string | null,
 ): ReadonlyArray<ComposerBannerStackItem> {
   const card = useComposerReply(threadKey);
-  if (card === null || threadKey === null) return [];
-  return [replyBanner(card, () => cancelReply(threadKey))];
+  const fresh = useFreshStartBanner(threadKey);
+  return [
+    ...(card === null || threadKey === null
+      ? []
+      : [replyBanner(card, () => cancelReply(threadKey))]),
+    ...(fresh === null ? [] : [fresh]),
+  ];
 }
 
 const replyBanner = (card: AssistantCard, onDismiss: () => void): ComposerBannerStackItem => ({

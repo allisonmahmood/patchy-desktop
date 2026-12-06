@@ -1,6 +1,7 @@
 // Patchy prototype: outside developer mode, an assistant's conversation is headed by the assistant:
-// its sticker and name, which open its profile, and the base's guest sharing indicator with its
-// Stop sharing while a share is on. Rendered by ChatHeader.tsx in place of its breadcrumb row.
+// its sticker and name, which open its profile, the base's guest sharing indicator with its Stop
+// sharing while a share is on, and a menu with Start fresh (PatchyFreshStart.tsx). Rendered by
+// ChatHeader.tsx in place of its breadcrumb row.
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { Assistant } from "@patchy-desktop/contracts";
 
@@ -10,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { useOpenProfile } from "./openAssistant";
+import { AssistantConversationMenu } from "./PatchyFreshStart";
 import { useConversationAssistant } from "./patchyAssistants";
 import { AssistantMark } from "./PatchyMark";
 
@@ -54,6 +56,7 @@ export function PatchyAssistantHeader(props: {
       {environmentId !== null && threadId !== null ? (
         <GuestShareIndicator threadRef={scopeThreadRef(environmentId, threadId)} />
       ) : null}
+      <AssistantConversationMenu assistant={props.assistant} />
     </div>
   );
 }
