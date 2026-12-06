@@ -366,6 +366,9 @@ const makeWorld = Effect.gen(function* () {
         (filter?.messageIds === undefined || filter.messageIds.includes(message.id)),
     ),
     turnItems: [],
+    // The base asks for these to see whether a fresh-session occurrence still waits on
+    // background work; none does here.
+    providerThreads: [],
     subagents: delegates.get(threadId) ?? [],
     runtimeRequests: [...requests.values()].filter((request) => request.threadId === threadId),
   });
