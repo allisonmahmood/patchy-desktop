@@ -196,8 +196,8 @@ const octal = (block: Uint8Array, start: number, length: number) =>
 
 /**
  * The entries of a gzipped ustar archive (what `npm pack` writes), under `package/` with that prefix
- * removed. Plain files and folders only, with pax and GNU long names; a link, an absolute path or a
- * `..` anywhere refuses the whole archive.
+ * removed. Plain files and folders only, with pax and GNU long names; a link, an absolute path, a
+ * drive or a `..` anywhere, split at either slash, refuses the whole archive.
  */
 export function untarGz(gzipped: Uint8Array): ReadonlyArray<TarEntry> {
   const archive = NodeZlib.gunzipSync(gzipped);
@@ -227,8 +227,12 @@ export function untarGz(gzipped: Uint8Array): ReadonlyArray<TarEntry> {
     if (type !== "0" && type !== "\0" && type !== "5") {
       throw new Error(`The archive holds something other than files and folders: ${name}`);
     }
-    const segments = name.split("/").filter((segment) => segment !== "" && segment !== ".");
-    if (name.startsWith("/") || segments.includes("..") || segments[0] !== "package") {
+    const segments = name.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".");
+    if (
+      /^[\\/]/.test(name) ||
+      segments.some((segment) => segment === ".." || segment.includes(":")) ||
+      segments[0] !== "package"
+    ) {
       throw new Error(`The archive holds a path outside its package: ${name}`);
     }
     const path = segments.slice(1).join("/");
@@ -238,11 +242,15 @@ export function untarGz(gzipped: Uint8Array): ReadonlyArray<TarEntry> {
   return entries;
 }
 
-/** Writes `entries` under `folder`, which must not exist yet. */
+/** Writes `entries` under `folder`, which must not exist yet; each lands inside it or none do. */
 const writeEntries = async (folder: string, entries: ReadonlyArray<TarEntry>) => {
   await NodeFSP.mkdir(folder, { recursive: true });
   for (const entry of entries) {
-    const target = NodePath.join(folder, ...entry.path.split("/"));
+    const target = NodePath.resolve(folder, ...entry.path.split("/"));
+    const inside = NodePath.relative(folder, target);
+    if (inside === "" || NodePath.isAbsolute(inside) || inside.split(NodePath.sep)[0] === "..") {
+      throw new Error(`The archive holds a path outside its package: ${entry.path}`);
+    }
     if (entry.data === undefined) {
       await NodeFSP.mkdir(target, { recursive: true });
       continue;

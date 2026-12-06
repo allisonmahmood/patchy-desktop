@@ -70,6 +70,15 @@ describe("the app's own CLI", () => {
       ["dist/bin.js", "global-skill/SKILL.md"],
     );
     assert.throws(() => untarGz(tarGz([{ name: "package/../outside.js", data: "x" }])));
+    // Windows' slash and drives too: there, either could reach outside the staging folder.
+    for (const name of [
+      "package\\..\\outside.js",
+      "package/dist\\..\\..\\outside.js",
+      "package/C:/outside.js",
+      "\\package\\outside.js",
+    ]) {
+      assert.throws(() => untarGz(tarGz([{ name, data: "x" }])), /outside its package/);
+    }
     assert.throws(() => untarGz(tarGz([{ name: "package/link", data: "", type: "2" }])));
   });
 
