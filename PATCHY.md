@@ -712,14 +712,18 @@ Outside developer mode only; developer mode keeps every base screen as it is.
     card doesn't (a preview under a choice, an answer already written in), then only Open. That a
     written answer is also allowed (the main agents leave it unset, which allows one) hides nothing
     about the choices, and Open is on the card, so it still takes one click. Both are checked for the person's right to answer. Every item has Open, on the computer
-    the thread lives on. Then each schedule whose newest run (`lastRun`) failed or timed out, of an
+    the thread lives on. A scheduled run's request also says when the run gives up ("Gives up at
+    9:30": its time limit counts from its start, waiting included) and has Cancel run, which stops
+    it as Cancel does (it reads Stopping until it has). Then each schedule whose newest run (`lastRun`) failed or timed out, of an
     assistant that isn't archived, with Run again. Empty: "Nothing waits on you." The sidebar's count
     is the same list.
   - _This morning_: every run that ended since local midnight (`listAssistantRuns {since}`). A report
     worth reading (`attention`) or a run that ended without reporting (`unreported`) is a card with
     View run (its run thread); quiet runs fold into "N runs had nothing to say", which opens to who,
-    which and when; each schedule's missed occurrences ("Spend check: Missed Mon 30 and Tue 1.", never
-    why) offer Run now, except an archived assistant's. Left out when empty.
+    which and when; each schedule's missed occurrences ("Spend check: Missed Mon 30 and Tue 1 while
+    Patchy wasn't running.", true whether Patchy was closed or the computer slept with it open, and
+    never that the computer was off) offer Run now, except an archived assistant's. Left out when
+    empty.
   - _Tools_: tier 2 tools as tiles, each opening full-window as from the sidebar.
 
   Run again and Run now carry what the card showed (the failed run, or the missed record), and the
@@ -727,12 +731,30 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   (the missed record must match exactly: the same record, its first and last occurrence and count). The date and
   This morning's cutoff turn over at the start of the next calendar day (one timer, re-armed after
   every firing, so a clock set back still turns it; a night whose midnight a clock change skips turns
-  at its first instant) and when the window regains focus on a new day. Schedules and runs are asked again when a thread starts or stops working or waiting, and every
-  30 s.
+  at its first instant) and when the window regains focus on a new day. Schedules, runs and cards are
+  asked again when the server says one changed (`patchy.subscribeActivity`, pushed), when the
+  window regains focus, and after the screen's own action; nothing asks on a timer. Times are written
+  as the app's timestamp setting says (12-hour, 24-hour or the locale's).
 
 - **An assistant's conversation** is the base's chat view. Its header (`PatchyAssistantHeader.tsx`,
   in `ChatHeader.tsx`) is the assistant's sticker and name, which open its profile, and the base's
   guest sharing indicator with its Stop sharing while a share is on.
+- **Run cards in the conversation** (`PatchyRunCards.tsx`; which and where in
+  `patchyRunCards.logic.ts`, with tests). A run worth the person's time (a report to read, a
+  failure, a timeout, no report: the server's cards) is a card; a run waiting on them is Today's
+  card for its request, answered or cancelled in place, with when it gives up. A quiet run, one still
+  working, one they cancelled and a missed occurrence are only logged (the profile's runs). Each sits
+  where it happened, before the first message the person sent after it, or at the end; the base's
+  timeline carries it as a row of its own (`patchy-run`). A card has the schedule's name and when it
+  ended, what the run reported (or why it failed), Reply and View run. **Reply** arms the card on the
+  server (`patchy.replyToAssistantCard`); the composer shows "Replying to <schedule>" with Cancel
+  reply; the person's next message to the conversation (not a `/` command) carries the run as
+  context: the server puts a reference at the message's start, which the conversation shows as a
+  chip with the schedule's name, and the run's report in the message's context record, which the
+  agent gets beside the person's words (`patchy.getAssistantCardReplyContext`'s text), and
+  acknowledges the card, whose Reply then goes. **View run** shows what the run did, read only, in
+  the card: what it said, each thing it did, what it asked and what went wrong
+  (`patchy.getAssistantRunSteps`), never its prompt or its thinking. Outside developer mode only.
 - **Profile** (`PatchyAssistantProfile.tsx`, `/patchy?assistant=<id>`, the route's own file): a page
   with an index (hidden on a narrow window). The name, editable; Escape puts the old one back. What
   it does: `IDENTITY.md`, rendered, and its skills under Knows how to. What it remembers:
@@ -760,8 +782,18 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   while the apps door checks reach on each call), the patchy-command line where read-only can't cover the shell, and
   "Your own agent settings and connections still apply." A permissions change reaches the
   assistant's idle run threads at once and a busy one when its run ends (`syncRunThread`); a run
-  dispatched before that lands still starts no broader than its conversation (below, Schedules). When it runs: its schedules and last ten runs, read only, each schedule with its `problem` line
-  when it has one; a once time stored before the calendar check is shown as written.
+  dispatched before that lands still starts no broader than its conversation (below, Schedules).
+  When it runs (`PatchyWhenItRuns.tsx`): its schedules, each with its `problem` line when it has
+  one, a switch that pauses and resumes it (Done instead for a once schedule whose time has passed),
+  and Edit; Add a schedule; one line per schedule with missed occurrences, with Run now; and its last
+  ten runs (missed records aren't runs). The form (`patchySchedules.logic.ts`, with tests): what it
+  does, one of its skills or an instruction the person writes, and when, a time on chosen days or
+  once on a day. Times are the computer's own clock, read in the zone the server reports (the same
+  computer): a repeating schedule keeps its time of day through clock changes; a once schedule is the
+  instant its day and time show, the earlier one when clocks go back, refused when clocks go forward
+  past it or when it has passed. A schedule is named after its skill or its instruction's first line.
+  Save sends it, Cancel drops the draft, and Delete asks once. A once time stored before the calendar
+  check is shown as written.
   For any assistant but the default: Archive or Restore, and Delete after a confirmation. A profile
   link to an assistant that is gone says so, with Back to Today.
 
@@ -1033,8 +1065,12 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 A schedule is a time trigger on an assistant (`apps/server/src/patchy/AssistantSchedules.ts`): a time
 of day on chosen days (`fixed_time`), or once. It runs one of the assistant's skills, or a short
 instruction the person wrote. Nothing else comes through our calls: no webhook or interval schedules
-(the base's own automations keep them, in Developer mode). Today shows its runs and offers Run now
-for missed ones; the profile lists schedules and last runs read only; nothing makes or edits one yet.
+(the base's own automations keep them, in Developer mode). The profile makes, edits, pauses,
+resumes and deletes them and offers Run now for missed ones; Today shows their runs; cards land in
+the assistant's conversation. Every change to a schedule, a run or a card is announced
+(`changes`, `patchy.subscribeActivity`): each write moves a number clients follow, so a window asks
+again on change and never on a timer. The server's own 15-second check of time limits announces only
+a run it moves.
 
 - **Three parts.** A row in `assistant_schedule_links`; a base scheduled task that fires it, in
   `fresh_session` mode, its id derived from the row's (`patchy-schedule:<id>`) and recorded before it
@@ -1092,10 +1128,19 @@ for missed ones; the profile lists schedules and last runs read only; nothing ma
   started and then failed the same way, and that one has its own record. Each record is written
   with the history's pruning, in one transaction.
 - **Cards.** An `attention`, `failed`, `timed_out` or `unreported` run is a card for the assistant's
-  conversation, with an acknowledged flag. A reply to one starts with the text
+  conversation, with an acknowledged flag. A reply to one carries the text
   `patchy.getAssistantCardReplyContext` returns: which run, when and how it ended, then the run's own
   report inside `<run-report>` as the run's words, not the person's (its own closing marker broken up),
-  and the run thread and run.
+  and the run thread and run. Reply arms a card per assistant (`patchy.replyToAssistantCard`, held
+  in memory; `patchy.cancelAssistantCardReply` drops it); the assistants' intake
+  (`assistantIntake`, AssistantRegistry.ts) takes it with the person's next message to the
+  conversation that isn't a `/` command, adds a `patchy-run` context record holding that text and a
+  reference to it at the message's start (`cardReplyAttachment`), and acknowledges the card. The
+  base sends the record to the agent beside the message, as it does any context it doesn't know.
+- **A run's steps** (`patchy.getAssistantRunSteps`, `runSteps`): its turn items in order, as what it
+  said, did (a tool, a command, a file, a helper), asked and what went wrong, with failures marked;
+  its prompt, its thinking and the base's bookkeeping are left out, and an answer the base keeps only
+  on its message is read from there.
 - **Stopping.** Cancel, and a run's time limit, ask the base to stop it: a queued run is taken off the
   queue, a going one interrupted (and one the base wouldn't dequeue is interrupted the moment it
   starts, so it may do some work first). It reads `stopping` until the base's run has ended, then
@@ -1172,9 +1217,15 @@ The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssi
   have, at most 14:00 either way; a date the calendar doesn't have is refused; turned into one UTC instant on the server, so
   nothing hangs on SQLite reading an offset) keeps every run that started or ended then or later; neither is cut to ten; `patchy.cancelAssistantRun {id}` (answers `stopping` until
   the run has stopped);
-- `patchy.listAssistantCards {assistantId, includeAcknowledged?}` (each with its `baseRunId`),
-  `patchy.acknowledgeAssistantCard {id}`, `patchy.getAssistantCardReplyContext {id}`: `{text}`;
-- `patchy.listRunThreads {}`: every run thread, with its assistant and schedule.
+- `patchy.listAssistantCards {assistantId, includeAcknowledged?}`: `{cards, replyingTo}` (each card
+  with its `baseRunId`; `replyingTo` the card Reply armed, or null),
+  `patchy.acknowledgeAssistantCard {id}`, `patchy.getAssistantCardReplyContext {id}`: `{text}`,
+  `patchy.replyToAssistantCard {id}`: the card, `patchy.cancelAssistantCardReply {assistantId}`;
+- `patchy.getAssistantRunSteps {id}`: `{steps}`, each `{kind, text, failed}` with `kind` one of
+  `said`, `did`, `asked`, `error`; none for a run that never started;
+- `patchy.listRunThreads {}`: every run thread, with its assistant and schedule;
+- `patchy.subscribeActivity {}` (a stream): a number, now and again on every change to a schedule,
+  a run or a card.
 
 ## Its own database, and the guard
 
@@ -1525,6 +1576,19 @@ Today and the assistant screens
 - `apps/web/src/routes/_chat.patchy.tsx` (the one file of ours outside `patchy/`, counted by the
   guard as a new file) also takes `?assistant=<id>`, the profile page
 
+Schedules' screens (stage 1B)
+
+- `apps/web/src/components/chat/MessagesTimeline.logic.ts` the row union has `patchy-run`
+  (`PatchyRunTimelineRow`), and the rows' equality compares it
+- `apps/web/src/components/chat/MessagesTimeline.tsx` the rows go through `usePatchyTimelineRows`
+  before they are made stable, and a `patchy-run` row is drawn by `PatchyRunRow`
+- `apps/web/src/components/chat/UserMessageContextChips.tsx` the chips' fallback draws a reply's
+  `patchy-run` chip (`patchyContextChip`)
+- `apps/web/src/components/ChatView.tsx` the composer's banners add "Replying to"
+  (`usePatchyComposerBanners`)
+- `packages/client-runtime/src/rpc/client.ts` the Patchy status line also lists
+  `patchy.subscribeActivity` among the subscriptions
+
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
@@ -1638,21 +1702,31 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - The stretch "Publish" button for local dev previews is not built; publishing is asked of the
   agent.
 - The screens leave out what the mock shows but the app can't do or know yet: a live line of what a
-  working assistant is doing, Reply on a report and run cards in a conversation (#1644), the "+" for
-  a new assistant, the app's own card for a proposed assistant and `@` mentions (#1645), fresh-start
+  working assistant is doing, Reply on This morning's reports (Reply is on the conversation's card),
+  the "+" for a new assistant, the app's own card for a proposed assistant and `@` mentions (#1645), fresh-start
   dividers (#1646), Run now beside each skill (no call runs a skill by itself), a switch per tool
   under Patchy (reach is per connection), Forget beside each memory (Edit covers it), status tags
   and the phone tab bar. A narrow window gets the base's own collapsed sidebar.
-- Making and editing schedules has no screen yet; the profile lists them read only.
+- The schedule form has no name and no time limit: a schedule is named after its skill or its
+  instruction's first line, and runs get the default 60 minutes (a skill that takes longer needs it
+  set through the call). The mock drew no editor; the form follows the profile's own editing idiom.
+- An armed Reply lives in the server's memory, one per assistant: a restart drops it (the banner goes
+  with it), and two windows share it. A card whose schedule was deleted in the meantime is dropped
+  without a word.
+- A card that lands while a turn is going sits at the end of the conversation until the person's
+  next message; a waiting run's card becomes its result's card (or nothing, for a quiet one) in the
+  same place.
+- View run shows each step's title, not its output; the run thread itself (Open on Today's card)
+  holds everything.
 - Today's approvals use the base's approval buttons (Decline, Approve, and more choices), not the
   mock's Allow and Not now. A question Today can't answer in one click opens its conversation.
 - A thread with several requests shows on Today one at a time, as its conversation does. Child
   threads that wait (a worker's approval) are listed under their own title.
 - This morning means since midnight; a report from yesterday is only in the profile's last runs.
   Failed runs wait until the schedule runs again, whatever their age; there is no dismiss.
-- Also left out: a missed-run row and Run now in the profile (Today has them), the report card's
-  direct link to the tool it is about, and a missed row's result after Run now: the row goes once
-  the run is dispatched, and the run shows up in This morning or Needs you when it ends.
+- Also left out: the report card's direct link to the tool it is about, and a missed row's result
+  after Run now: the row goes once the run is dispatched, and the run shows up in This morning,
+  Needs you, the profile's runs and (when it has something to say) the conversation when it ends.
 - View run and Open on a run open its schedule's run thread, which holds every run of it; the base
   has no way to open a thread at one run.
 - A home that had deliberately chosen full access before Patchy's one-time Auto default is taken as
