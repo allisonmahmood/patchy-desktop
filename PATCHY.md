@@ -718,15 +718,19 @@ screen; each step says what was seen.
 8. The first time the app or an agent runs `git` on a Mac without Apple's command line developer
    tools, macOS offers to install them (free, a few minutes); Patchy's CLI uses git only to label a
    publish. _Not seen: the mini has the tools._
-9. A newer build: download it, drag it onto Applications and Replace. As a new unsigned app it goes
-   through steps 3 to 5 again, and macOS may ask once for the Mac's login password so the new build
-   can read "Patchy Safe Storage": press **Always Allow** (Deny means signing in to Patchy again).
+9. A newer build: download it, drag it onto Applications and Replace. A new download is checked
+   again, so expect steps 3 to 5 again (not tried). The keychain trusts the app by its main
+   executable's signature, which an ad hoc build keeps while the version number and Electron stay
+   the same. _Seen: a newer build of the same version opened signed in, with no keychain prompt._
+   When either changes, macOS asks once for the Mac's login password before the new build can read
+   "Patchy Safe Storage": press **Always Allow** (Deny means signing in to Patchy again). _Not
+   seen._
 
 ### What signing would change on a Mac
 
 A Developer ID from the Apple Developer Program ($99 a year) and notarising each build would take
 steps 3 to 6 down to one "downloaded from the internet, are you sure?" with Open; the keychain would
-trust every build from the same team, so a newer build wouldn't ask for the password; and an updater
+trust every build from the same team, so a new version wouldn't ask for the password; and an updater
 becomes possible. It needs the Developer ID certificate, an app-specific password or API key for
 notarising, and the hardened runtime with Electron's entitlements in this script. Not done: it's
 Allison's call.
