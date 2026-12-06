@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
+import { scopedSettingsTargetMember } from "./scopedSettings";
 import { AuthSettingsWriteScope } from "@patchy-desktop/contracts";
 import { EnvironmentId, type PatchyDesktopProjectFileScript } from "@patchy-desktop/contracts";
 import {
@@ -40,7 +41,6 @@ export function ProjectActionsSettings() {
   const gt = useGT();
   const { scope, targets, target } = useSettingsScope();
   const { environments } = useEnvironments();
-  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const representativeConfig = target
     ? environments.find((environment) => environment.environmentId === target.environmentId)
         ?.serverConfig
@@ -53,16 +53,13 @@ export function ProjectActionsSettings() {
   );
   const canWriteSettings = useScopedSettingsWriteAllowed();
   const [request, setRequest] = useState<ProjectScriptEditorRequest | null>(null);
-  const memberById = new Map(
-    isProjectScope ? scope.members.map((member) => [member.id, member]) : [],
-  );
   const { saving, persist, submit } = useProjectScriptSettings(
     targets.flatMap((candidate) => {
       const environment = environments.find(
         (entry) => entry.environmentId === candidate.environmentId,
       );
       if (!environment?.serverConfig) return [];
-      const member = candidate.projectId ? memberById.get(candidate.projectId) : undefined;
+      const member = scopedSettingsTargetMember(scope, candidate);
       return [
         {
           environmentId: candidate.environmentId,
@@ -74,7 +71,7 @@ export function ProjectActionsSettings() {
     }),
   );
 
-  const representativeMember = target?.projectId ? memberById.get(target.projectId) : undefined;
+  const representativeMember = target ? scopedSettingsTargetMember(scope, target) : undefined;
   const patchyDesktopFile = usePatchyDesktopProjectFileState(
     representativeMember?.environmentId ?? EnvironmentId.make("none"),
     representativeMember?.workspaceRoot ?? null,
@@ -113,21 +110,19 @@ export function ProjectActionsSettings() {
         error:
           error instanceof Error
             ? (thrownErrorMessage(error, m) ?? error.message)
-            : gt("Failed to import action."),
+            : gt`Failed to import action.`,
       });
     }
   };
 
   return (
-    <SettingsSection id="project-actions" title={gt("Actions")}>
+    <SettingsSection id="project-actions" title={gt`Actions`}>
       <SettingsRow
         serverScoped
         settingKeys={["defaultProjectScripts"]}
         mixed={mixed}
-        title={gt("Actions")}
-        description={gt(
-          "Commands that run in this project's checkout or its worktree, with optional shortcuts.",
-        )}
+        title={gt`Actions`}
+        description={gt`Commands that run in this project's checkout or its worktree, with optional shortcuts.`}
         onResetOverride={() => void persist(() => null)}
         control={
           <div className="flex flex-wrap items-center gap-1.5">
@@ -188,10 +183,8 @@ export function ProjectActionsSettings() {
       />
       {mixed ? (
         <SettingsRow
-          title={gt("Different actions across checkouts")}
-          description={gt(
-            "Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.",
-          )}
+          title={gt`Different actions across checkouts`}
+          description={gt`Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.`}
         />
       ) : (
         <ProjectActionsList
@@ -203,10 +196,8 @@ export function ProjectActionsSettings() {
       )}
       {patchyDesktopFile.status === "invalid" ? (
         <SettingsRow
-          title={gt("patchy-desktop.json is invalid")}
-          description={gt(
-            "A patchy-desktop.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.",
-          )}
+          title={gt`patchy-desktop.json is invalid`}
+          description={gt`A patchy-desktop.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.`}
           className="text-warning"
         />
       ) : null}

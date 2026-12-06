@@ -5,10 +5,14 @@
 const PROVIDER_ENV_PREFIXES = ["ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENAI_", "PATCHY_DESKTOP_"];
 
 const KEPT_ENV = new Set([
-  // CI sets these so the transfer budget integration test writes its report for the job summary.
+  // CI sets these so the transfer budget and wire benchmark tests write reports for the job summary.
   "PATCHY_DESKTOP_TRANSFER_BUDGET_REPORT_PATH",
   "PATCHY_DESKTOP_TRANSFER_BUDGET_RESULT_PATH",
   "PATCHY_DESKTOP_TRANSFER_BUDGET_SCENARIOS_PATH",
+  "PATCHY_DESKTOP_WIRE_BENCHMARK_REPORT_PATH",
+  "PATCHY_DESKTOP_WIRE_BENCHMARK_RESULT_PATH",
+  "PATCHY_DESKTOP_CLIENT_WIRE_BENCHMARK_REPORT_PATH",
+  "PATCHY_DESKTOP_CLIENT_WIRE_BENCHMARK_RESULT_PATH",
   // Opt-in: points the HtmlRender tests at a headless browser, which they skip without.
   "PATCHY_DESKTOP_TEST_HEADLESS_SHELL",
 ]);

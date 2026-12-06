@@ -74,13 +74,7 @@ export function HostedChatUserProfilePage() {
   return (
     <ClerkUserProfilePage
       title="Hosted Chat"
-      description={gt(
-        "Link a paid Hosted Chat account for more Remote access tunnels: up to {pro} with Pro, {premier} with Premier.",
-        {
-          pro: HOSTED_CHAT_PLAN_TUNNEL_LIMITS.pro,
-          premier: HOSTED_CHAT_PLAN_TUNNEL_LIMITS.premier,
-        },
-      )}
+      description={gt`Link a paid Hosted Chat account for more Remote access tunnels: up to ${{ pro: HOSTED_CHAT_PLAN_TUNNEL_LIMITS.pro }} with Pro, ${{ premier: HOSTED_CHAT_PLAN_TUNNEL_LIMITS.premier }} with Premier.`}
       action={
         <ClerkUserProfileRefreshButton
           disabled={pending !== null}
@@ -106,7 +100,7 @@ export function HostedChatUserProfilePage() {
             <div className="flex items-start gap-4">
               <div className="min-w-0 flex-1">
                 <h3 className="truncate text-sm leading-4.5 font-medium text-foreground">
-                  {link ? link.email : gt("Not linked")}
+                  {link ? link.email : gt`Not linked`}
                 </h3>
                 <p className="mt-1 text-xs leading-4.5 text-muted-foreground">
                   {link ? (
@@ -125,7 +119,7 @@ export function HostedChatUserProfilePage() {
                       , then select Refresh.
                     </T>
                   ) : (
-                    gt("You confirm the link on chat.invalid.")
+                    gt`You confirm the link on chat.invalid.`
                   )}
                 </p>
               </div>
@@ -136,11 +130,11 @@ export function HostedChatUserProfilePage() {
                   disabled={pending !== null}
                   onClick={() => void handleUnlink()}
                 >
-                  {pending === "unlink" ? gt("Unlinking…") : gt("Unlink")}
+                  {pending === "unlink" ? gt`Unlinking…` : gt`Unlink`}
                 </Button>
               ) : (
                 <Button size="sm" disabled={pending !== null} onClick={() => void handleLink()}>
-                  {pending === "link" ? gt("Opening…") : gt("Link Hosted Chat")}
+                  {pending === "link" ? gt`Opening…` : gt`Link Hosted Chat`}
                 </Button>
               )}
             </div>

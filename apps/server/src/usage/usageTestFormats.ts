@@ -1,7 +1,7 @@
 import type { UsageProviderKind } from "@patchy-desktop/contracts";
 import type { TranscriptUsageFormat } from "@patchy-desktop/provider-core/server/usage";
 import { piUsageFormat } from "@patchy-desktop/provider-pi/server/usage";
-import { grokUsageFormat } from "@patchy-desktop/provider-grok/server/usage";
+import { grokUsageFormat } from "./grokTranscriptUsage.ts";
 import { museUsageFormat } from "@patchy-desktop/provider-muse/server/usage";
 
 import { claudeUsageFormat } from "../provider/Drivers/claudeUsage.ts";

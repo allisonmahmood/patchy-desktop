@@ -52,10 +52,20 @@ const PLACEHOLDER = /\{\{([^{}]*)\}\}/g;
 const MENTION =
   /[\p{Sc}@]|(?<=^|\s)\/(?=[^\s/]+(?:\s|$))|patchy-desktop-context(?=:)|webhook(?=-data)/giu;
 
+// The string constructor drops one leading "?", which in bare query or form text is data.
+const parseParams = (text: string) => new URLSearchParams(`?${text}`);
+
+// Match URLSearchParams.get, which named placeholders use: a repeated name keeps its first value.
+function paramsObject(params: URLSearchParams): Record<string, string> {
+  const first = new Map<string, string>();
+  for (const [name, value] of params) if (!first.has(name)) first.set(name, value);
+  return Object.fromEntries(first);
+}
+
 function parseBody(request: WebhookRequest): unknown {
-  const contentType = (request.headers["content-type"] ?? "").toLowerCase();
-  if (contentType.includes("application/x-www-form-urlencoded")) {
-    return Object.fromEntries(new URLSearchParams(request.bodyText));
+  const mediaType = (request.headers["content-type"] ?? "").split(";", 1)[0]!.trim().toLowerCase();
+  if (mediaType === "application/x-www-form-urlencoded") {
+    return paramsObject(parseParams(request.bodyText));
   }
   // Senders mislabel content types; accept any parseable JSON body.
   try {
@@ -66,6 +76,11 @@ function parseBody(request: WebhookRequest): unknown {
 }
 
 const WILDCARD = /^(.*)\[\]$/;
+
+/** Whether the resolver fans `expression` out over an array, so it may return a list. */
+export function hasWebhookWildcard(expression: string): boolean {
+  return expression.split(".").some((segment) => WILDCARD.test(segment));
+}
 
 /**
  * Walks `segments` from `root`; a `[]` segment applies the rest of the path to
@@ -137,9 +152,9 @@ export function webhookExpressionResolver(
       }
       case "query": {
         if (segments.length === 0) {
-          return Object.fromEntries(new URLSearchParams(redactQuery(request.query)));
+          return paramsObject(parseParams(redactQuery(request.query)));
         }
-        return new URLSearchParams(request.query).get(segments.join(".")) ?? undefined;
+        return parseParams(request.query).get(segments.join(".")) ?? undefined;
       }
       default:
         return undefined;

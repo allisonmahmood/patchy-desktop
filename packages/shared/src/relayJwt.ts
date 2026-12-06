@@ -16,6 +16,7 @@ export const RELAY_HEALTH_RESPONSE_TYP = "patchy-desktop-env-health+jwt";
 export const RELAY_ACTIVITY_PUBLISH_TYP = "patchy-desktop-env-activity+jwt";
 export const RELAY_MANAGED_TUNNEL_RECOVERY_TYP = "patchy-desktop-env-managed-tunnel-recovery+jwt";
 export const RELAY_HOOK_DELIVERY_TYP = "patchy-desktop-relay-hook-delivery+jwt";
+export const RELAY_HOST_REQUEST_TYP = "patchy-desktop-env-host-request+jwt";
 export const RELAY_HOOK_DELIVERY_HEADER = "x-patchy-desktop-relay-delivery";
 
 export class RelayJwtError extends Schema.TaggedError<RelayJwtError>()("RelayJwtError", {

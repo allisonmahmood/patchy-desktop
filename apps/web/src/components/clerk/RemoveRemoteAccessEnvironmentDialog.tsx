@@ -51,7 +51,7 @@ export function RemoveRemoteAccessEnvironmentDialog({
       <T>Remote access settings</T>
     </InlineButton>
   ) : (
-    gt("Remote access settings")
+    gt`Remote access settings`
   );
 
   return (
@@ -79,7 +79,7 @@ export function RemoveRemoteAccessEnvironmentDialog({
                   <Var>{accountPageLink}</Var> to free it.
                 </T>
               ) : shown.registration === "unregistered" ? (
-                gt("It's no longer on your Remote access account.")
+                gt`It's no longer on your Remote access account.`
               ) : (
                 <T>
                   This doesn't change your Remote access account. To deregister it there, use{" "}
