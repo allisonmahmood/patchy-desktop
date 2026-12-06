@@ -751,7 +751,7 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   question open, no background work: the server's own rule, `canStartFresh` in
   `patchyUpkeep.logic.ts`). It asks the server (`startAssistantFresh`); until a message uses the ask,
   the composer shows "Your next message starts fresh" with "<name> keeps its instructions and
-  memory.", and its Don't start fresh takes it back (`cancelAssistantFreshStart`). The banner reads
+  memory.", and its Cancel takes the ask back (`cancelAssistantFreshStart`; a conversation past its quiet limit still starts fresh). The banner reads
   the assistant's `freshStartArmed`, so it shows in developer mode too while an ask holds.
 - **Where it started fresh** (`PatchyFreshStart.tsx`; words and place in `patchyUpkeep.logic.ts`, with
   tests): one quiet line across the conversation (the base's own divider) just before each message

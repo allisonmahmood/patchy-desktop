@@ -124,7 +124,7 @@ export function AssistantConversationMenu(props: { readonly assistant: Assistant
 
 /**
  * Above the composer while the assistant's next message will start fresh: what that does, in one
- * line, and Don't start fresh to take it back before sending. Shown in developer mode too, since the
+ * line, and Cancel to take the ask back before sending. Shown in developer mode too, since the
  * ask holds there.
  */
 export function useFreshStartBanner(threadKey: string | null): ComposerBannerStackItem | null {
@@ -143,7 +143,8 @@ export function useFreshStartBanner(threadKey: string | null): ComposerBannerSta
     icon: <MessageSquareDashedIcon />,
     title: "Your next message starts fresh",
     description: `${assistant.name} keeps its instructions and memory.`,
-    dismissLabel: "Don't start fresh",
+    // Cancel, not "Don't start fresh": a conversation past its quiet limit starts fresh anyway.
+    dismissLabel: "Cancel",
     onDismiss: () =>
       void cancel({ environmentId, input: { id: assistant.id } }).then((result) => {
         refresh();

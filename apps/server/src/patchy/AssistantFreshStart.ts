@@ -4,6 +4,7 @@
 import type { OrchestrationV2ThreadShell } from "@patchy-desktop/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { isSlashCommandMessage } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import type { AssistantMessage } from "./AssistantRegistry.ts";
 
 export type FreshStartReason = "idle" | "asked";
@@ -74,8 +75,9 @@ export function freshStartFor(input: {
   if (thread.latestRunId === null || conversationBusy(thread)) return null;
   const mode = message.dispatchMode.type;
   if (mode === "steer_active" || mode === "restart_active") return null;
-  // A command (`/compact`, a skill) acts on the session as it is.
-  if (message.text.trimStart().startsWith("/")) return null;
+  // A command (`/compact`, a skill) acts on the session as it is. The base's own check tells a
+  // command from a message that opens with a path.
+  if (isSlashCommandMessage({ role: "user", text: message.text })) return null;
   if (input.armed) return { reason: "asked", idleSince: null };
   const since = idleSince(thread);
   if (input.idleResetMinutes === null || since === null) return null;
