@@ -396,15 +396,16 @@ const make = Effect.gen(function* () {
   });
 
   // Patchy: while connected, a named project is a patch: an empty folder in the projects folder,
-  // left for `patchy init` to fill (it refuses a folder with anything in it).
-  const patchyProjects = readPatchyConnection() !== undefined;
-  const namedProjectsRoot = patchyProjects
-    ? patchyProjectsFolder()
-    : path.resolve(config.baseDir, "projects");
+  // left for `patchy init` to fill (it refuses a folder with anything in it); decided per project.
+  const patchyProjects = () => readPatchyConnection() !== undefined;
+  const projectsRootFor = (patch: boolean) =>
+    patch ? patchyProjectsFolder() : path.resolve(config.baseDir, "projects");
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,
+    patchyProject: boolean,
   ) {
+    const namedProjectsRoot = projectsRootFor(patchyProject);
     yield* fileSystem
       .makeDirectory(namedProjectsRoot, { recursive: true })
       .pipe(
@@ -413,7 +414,7 @@ const make = Effect.gen(function* () {
         ),
       );
     // Patchy: patch names are at most 32 characters, and init names the patch after its folder.
-    const folderName = patchyProjects
+    const folderName = patchyProject
       ? newProjectFolderName(name).slice(0, 32).replace(/-+$/, "")
       : newProjectFolderName(name);
     const claimed = yield* claimFreeFolder(
@@ -484,10 +485,11 @@ const make = Effect.gen(function* () {
   const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
-    const workspaceRoot = yield* claimNamedFolder(input.name);
+    const patchyProject = patchyProjects();
+    const workspaceRoot = yield* claimNamedFolder(input.name, patchyProject);
     const removeFolder = fileSystem.remove(workspaceRoot, { recursive: true }).pipe(Effect.ignore);
     const prepared = yield* Effect.all([
-      (patchyProjects ? Effect.undefined : scaffoldRepository(workspaceRoot, input.name)).pipe(
+      (patchyProject ? Effect.undefined : scaffoldRepository(workspaceRoot, input.name)).pipe(
         Effect.mapError((cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause })),
       ),
       random
@@ -527,7 +529,9 @@ const make = Effect.gen(function* () {
     ensureScratchProject,
     isScratchProject,
     folderForThread,
-    namedProjectsRoot,
+    get namedProjectsRoot() {
+      return projectsRootFor(patchyProjects());
+    },
     createNamedProject,
   });
 });
