@@ -572,26 +572,38 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
 ## The downloadable build
 
 `pnpm patchy:dist` (`scripts/patchy-dist.ts`) builds `release/Patchy-<version>-x86_64.AppImage`:
-about 275 MB, in about three and a half minutes from cold on this machine (a minute warm). Linux x64
+about 280 MB, in about three and a half minutes from cold on this machine (a minute warm). Linux x64
 only for now. It:
 
+- refuses a checkout with uncommitted changes (`--allow-dirty` builds one anyway) and any `.env`
+  file a build would read (the repo root's, or an app's), clears the old output, and builds with
+  only the environment the tools need: the image is what the commit says;
 - builds the production bundles: the desktop's main process, and the server with the web client in
   it;
 - stages them with only the packages they load from disk (the base's own lists of runtime externals
-  in `scripts/lib`), at the versions the lockfile installed, with the repo's build approvals
-  (`node-pty` builds), its patches for those packages and its release-age exceptions; the release
-  age itself is never lowered;
+  in `scripts/lib`), installed frozen to the workspace lockfile, cut to one importer of their
+  entries, with the workspace's settings, catalogs, overrides, patches, pnpmfile and pinned pnpm;
+  the release age is never lowered;
 - brings pnpm: pnpm's own native binary for Linux x64 (`@pnpm/exe.linux-x64` 12.20.0, which the
   `pnpm` package would otherwise download on first use), from its npm release, checked against a
   pinned SHA-512, into `resources/pnpm`. Nothing is fetched when the app runs;
-- packs an unsigned AppImage with the base's electron-builder: Electron from the repo's own install,
-  `node-pty` rebuilt for it, the static AppImage runtime (FUSE 3 is enough). No signing, no
-  publishing, no update feed.
+- packs an unsigned AppImage with the base's electron-builder, on Electron's release zip checked
+  against the checksum Electron's own npm package pins (`checksums.json`) and unpacked fresh: a
+  mismatch refuses the build. No rebuild of native packages: `node-pty` ships its own prebuild.
+  The static AppImage runtime (FUSE 3 is enough). No signing, no publishing, no update feed;
+- carries the base's MIT notice verbatim in `resources/third-party-licenses/`, and fails when the
+  finished image doesn't;
+- puts Cursor's pinned Linux helper beside the archive (`resources/node_modules/@cursor`), where its
+  SDK looks for real files, and leaves dependencies' own tests out.
 
 Left out on purpose: the base's optional native helpers (process telemetry's resource monitor,
-browser cookie import, window capture) and Cursor's platform helpers, so those features don't work
-in it. Building needs what the repo already needs, a C/C++ toolchain and Python for `node-pty`, and
-the network (npm, Electron's headers, the AppImage runtime).
+browser cookie import, window capture), so those features don't work in it. Building needs what the
+repo already needs, `unzip`, a C/C++ toolchain and Python for `node-pty`'s install step, and the
+network (npm, Electron's release, the AppImage runtime).
+
+**The oldest system it runs on**: glibc 2.30 or newer, so Ubuntu 20.04, Debian 11, Fedora 31 or
+later. That is the newest symbol any binary in it needs (the file finder's library; the terminal's
+`node-pty` prebuild needs 2.28, Electron 2.25). Tried only on this machine (Arch).
 
 The packaged app is the real-use launch, sharing nothing with the dev launches:
 
@@ -640,8 +652,9 @@ lost. There is no updater.
 macOS:
 
 - Target: a dmg (and a zip), built on a Mac (electron-builder makes no dmg here), per architecture
-  or universal, with `node-pty` rebuilt there, and pnpm from `@pnpm/exe.darwin-arm64` or `-x64`,
-  pinned the same way. The Mac mini could build it once Allison says it may be used.
+  or universal, with `node-pty`'s own darwin prebuild, Electron's darwin zip checked the same way,
+  and pnpm from `@pnpm/exe.darwin-arm64` or `-x64`, pinned the same way. The Mac mini could build it
+  once Allison says it may be used.
 - Unsigned first open: Gatekeeper refuses an app from an unidentified developer. Since macOS 15
   there is no right-click Open: the person tries once, then System Settings › Privacy & Security ›
   Open Anyway. Apple Silicon needs at least an ad hoc signature, which electron-builder applies.
@@ -649,8 +662,9 @@ macOS:
 
 Windows:
 
-- Target: an NSIS installer (or a portable exe), built on Windows (`node-pty` needs MSVC). The base
-  ran its server there from a separate `server.asar` beside the app, which this script doesn't do.
+- Target: an NSIS installer (or a portable exe), built on Windows, with `node-pty`'s win32 prebuild.
+  The base ran its server there from a separate `server.asar` beside the app, which this script
+  doesn't do.
 - Unsigned first open: SmartScreen's "Windows protected your PC", then More info › Run anyway; some
   antivirus flags new unsigned installers.
 - The CLI's dev loop: `patchy.cmd` has no `process.execPath` preload, and the CLI starts its dev
@@ -1561,6 +1575,14 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   CLI, which takes the app's instance from the environment; a repo sitting inside a Patchy
   development checkout with its own local instance config follows that config instead. Only
   developers of Patchy itself meet this.
+- **What the downloadable build still fetches.** It fetches Patchy's CLI when building is set up and
+  when Patchy releases a newer one, checked against the release's own SHA-512, by design: the CLI
+  has to match the Patchy it talks to, which changes often, so a copy baked into the file would be
+  stale within days. Installing Claude from the welcome page runs Anthropic's own installer after
+  the person presses Enter; that is the base app's behaviour, and the agent is the person's own.
+- **What the downloadable build asks at first open.** The base app looks up agent versions on npm,
+  and Chromium's component updater runs. Neither sends anything about the person; both are the
+  base's behaviour and left as they are.
 - **Windows launchers.** On Windows the launcher is a `.cmd` without the `process.execPath`
   preload, so the dev loop there would start the app itself, not Node (The downloadable build ›
   macOS and Windows). An AppImage's moving runtime is followed at each launch, offline too.
