@@ -10,6 +10,7 @@ import * as NodePath from "node:path";
 import {
   CommandId,
   DEFAULT_SERVER_SETTINGS,
+  type OrchestrationV2TurnItem,
   type OrchestrationV2DomainEvent,
   type PatchyAssistantError,
   type ProjectId,
@@ -21,6 +22,7 @@ import {
   type ThreadToolOverrides,
 } from "@patchy-desktop/contracts";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
+import { projectComposerContextForProvider } from "@patchy-desktop/shared/composerContextReferences";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -55,14 +57,16 @@ import * as ServerActivation from "../serverActivation.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import {
+  type AssistantMessage,
   assistantForThread,
+  assistantIntake,
   assistantPrompt,
   contextForThread,
   reportForThread,
   runThreadFor,
   runThreadRuntimeMode,
 } from "./AssistantRegistry.ts";
-import { missedSince, SUMMARY_MAX_CHARS } from "./AssistantRunRules.ts";
+import { missedSince, runSteps, SUMMARY_MAX_CHARS } from "./AssistantRunRules.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
@@ -1977,6 +1981,132 @@ describe("a run's report", () => {
       }),
     ),
   );
+});
+
+describe("a reply to a card", () => {
+  it.effect("carries what its run reported on the person's next message, once", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { wren, schedule, baseRunId } = yield* scheduleWithRun(services, world, "running");
+        world.threads.get(schedule.runThreadId!)!.activeRunId = baseRunId;
+        yield* reportForThread(schedule.runThreadId!, {
+          summary:
+            "Two deals need you:\n1. Kestrel Health hasn't moved.\n2. Parkside Dental has no owner.",
+          needsAttention: true,
+        });
+        yield* world.moveRun(baseRunId, "completed");
+        const [card] = yield* waitFor(
+          services.schedules.listCards({ assistantId: wren.id }),
+          (cards) => cards.length === 1,
+          "the card",
+        );
+        const message = (text: string): AssistantMessage => ({
+          threadId: wren.threadId!,
+          messageId: `message:${text}`,
+          text,
+          dispatchMode: { type: "start_immediately" },
+        });
+        assert.equal((yield* assistantIntake(message("Hello"))).text, "Hello");
+        yield* services.schedules.replyToCard(card!.id);
+        assert.equal(yield* services.schedules.replyingTo(wren.id), card!.id);
+        // A command goes as written and leaves the reply armed.
+        assert.equal((yield* assistantIntake(message("/compact"))).text, "/compact");
+        const sent = yield* assistantIntake(message("Do the second one."));
+        // The message shows a chip before the person's words; the agent gets the run's report.
+        assert.match(sent.text, /^\[Check the calendar\.\]\(.+\) Do the second one\.$/);
+        const agentText = projectComposerContextForProvider({
+          text: sent.text,
+          records: sent.context?.records ?? [],
+        });
+        assert.include(agentText, "Do the second one.");
+        assert.include(agentText, "replying to a card from your scheduled run");
+        assert.include(agentText, "2. Parkside Dental has no owner.");
+        // Taken once: the card is acknowledged, and the next message goes as written.
+        assert.isNull(yield* services.schedules.replyingTo(wren.id));
+        const [answered] = yield* services.schedules.listCards({
+          assistantId: wren.id,
+          includeAcknowledged: true,
+        });
+        assert.isNotNull(answered?.acknowledgedAt);
+        assert.equal((yield* assistantIntake(message("Thanks"))).text, "Thanks");
+      }),
+    ),
+  );
+});
+
+describe("a schedule's changes", () => {
+  it.effect("are announced as they happen, and nothing is while nothing changes", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const seen: Array<number> = [];
+        const following = yield* Effect.forkChild(
+          Stream.runForEach(services.schedules.changes, (version) =>
+            Effect.sync(() => void seen.push(version)),
+          ),
+        );
+        yield* settle;
+        const wren = yield* services.assistants.create({ name: "Wren" });
+        const schedule = yield* services.schedules.create({
+          assistantId: wren.id,
+          when: daily(9, 0),
+          instruction: "Check the calendar.",
+        });
+        yield* settle;
+        const made = seen.at(-1)!;
+        assert.isAbove(made, seen[0]!);
+        // Two minutes of the server's own checks with nothing going announce nothing.
+        yield* advance(2 * 60_000);
+        assert.equal(seen.at(-1), made);
+        // A run starting does.
+        const baseRunId = yield* world.addRun(
+          schedule.runThreadId!,
+          "running",
+          taskIdFor(schedule.id),
+        );
+        yield* world.moveRun(baseRunId, "running");
+        yield* waitFor(
+          Effect.sync(() => seen.at(-1)!),
+          (version) => version > made,
+          "the run to be announced",
+        );
+        yield* Fiber.interrupt(following);
+      }),
+    ),
+  );
+});
+
+describe("a run's steps", () => {
+  it("are what it said, did and asked, in order, without its prompt or thinking", () => {
+    const item = (fields: Record<string, unknown>) =>
+      ({ title: null, status: "completed", ...fields }) as unknown as OrchestrationV2TurnItem;
+    const steps = runSteps(
+      [
+        item({
+          type: "assistant_message",
+          ordinal: 5,
+          messageId: "m-5",
+          text: "",
+          textOmitted: true,
+        }),
+        item({
+          type: "user_message",
+          ordinal: 0,
+          text: "Do the job. When you're done, call report.",
+        }),
+        item({ type: "reasoning", ordinal: 1, text: "Let me think." }),
+        item({ type: "dynamic_tool", ordinal: 2, toolName: "find_patches", title: null }),
+        item({ type: "command_execution", ordinal: 3, input: "ls", outputIndicatesFailure: true }),
+        item({ type: "approval_request", ordinal: 4, title: "Change New Business" }),
+      ],
+      (messageId) => (messageId === "m-5" ? "Found two deals." : undefined),
+    );
+    assert.deepEqual(steps, [
+      { kind: "did", text: "find_patches", failed: false },
+      { kind: "did", text: "Ran ls", failed: true },
+      { kind: "asked", text: "Change New Business", failed: false },
+      { kind: "said", text: "Found two deals.", failed: false },
+    ]);
+  });
 });
 
 describe("a run thread", () => {

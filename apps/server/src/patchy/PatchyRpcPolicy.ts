@@ -47,6 +47,8 @@ export const PATCHY_RPC_SCOPES = {
   [M.listAssistantCards]: read,
   [M.getAssistantCardReplyContext]: read,
   [M.listRunThreads]: read,
+  [M.getAssistantRunSteps]: read,
+  [M.patchySubscribeActivity]: read,
   [M.createAssistantSchedule]: operate,
   [M.updateAssistantSchedule]: operate,
   [M.pauseAssistantSchedule]: operate,
@@ -55,6 +57,8 @@ export const PATCHY_RPC_SCOPES = {
   [M.runAssistantScheduleNow]: operate,
   [M.cancelAssistantRun]: operate,
   [M.acknowledgeAssistantCard]: operate,
+  [M.replyToAssistantCard]: operate,
+  [M.cancelAssistantCardReply]: operate,
 } as const satisfies Record<
   PatchyWsMethod,
   typeof read | typeof operate | typeof readFiles | typeof writeFiles

@@ -4,6 +4,8 @@
 // folder is not, though threads launched from one of them resolve their tools under its record.
 import type {
   AssistantReachLevel,
+  ComposerContextRecord,
+  OrchestrationMessageContext,
   RuntimeMode,
   ThreadToolOverrides,
 } from "@patchy-desktop/contracts";
@@ -383,6 +385,7 @@ export interface AssistantMessage {
   readonly createdBy?: string | undefined;
   readonly scheduledTaskId?: string | undefined;
   readonly freshContext?: boolean | undefined;
+  readonly context?: OrchestrationMessageContext | undefined;
   readonly dispatchMode: { readonly type: string };
 }
 
@@ -393,19 +396,51 @@ export function setIntakeHook(hook: typeof intakeHook): void {
   intakeHook = hook;
 }
 
+/** What a reply to a card adds to the message: a reference at its start, and its record. */
+export interface CardReplyAttachment {
+  readonly reference: string;
+  readonly record: ComposerContextRecord;
+}
+
+let replyHook:
+  | ((assistantId: string, message: AssistantMessage) => Effect.Effect<CardReplyAttachment | null>)
+  | undefined;
+
+/** Registered by the schedules service: the card a message replies to, taken if one is armed. */
+export function setReplyHook(hook: typeof replyHook): void {
+  replyHook = hook;
+}
+
 /**
- * A person's message to an assistant's conversation (not a run thread), starting a fresh session in
- * the same conversation when the assistants service says so; any other message as it is. Hook:
- * ThreadMessageIntake.dispatchCommand, for each message a client sends.
+ * A person's message to an assistant's conversation (not a run thread): started fresh when the
+ * assistants service says so, and carrying the run a card the person pressed Reply on reported
+ * (`setReplyHook`); any other message as it is. Hook: ThreadMessageIntake.dispatchCommand, for each
+ * message a client sends.
  */
-export const assistantIntake = <C extends AssistantMessage>(command: C): Effect.Effect<C> =>
-  intakeHook === undefined ||
-  byThread.get(command.threadId) === undefined ||
-  runThreadFor(command.threadId) !== undefined
-    ? Effect.succeed(command)
-    : Effect.map(intakeHook(command), (fresh) =>
-        fresh && command.freshContext !== true ? { ...command, freshContext: true } : command,
-      );
+export const assistantIntake = <C extends AssistantMessage>(command: C): Effect.Effect<C> => {
+  const assistant = byThread.get(command.threadId);
+  if (assistant === undefined || runThreadFor(command.threadId) !== undefined) {
+    return Effect.succeed(command);
+  }
+  return Effect.gen(function* () {
+    const fresh = intakeHook === undefined ? false : yield* intakeHook(command);
+    const reply = replyHook === undefined ? null : yield* replyHook(assistant.id, command);
+    return {
+      ...command,
+      ...(fresh && command.freshContext !== true ? { freshContext: true } : {}),
+      ...(reply === null
+        ? {}
+        : {
+            text: `${reply.reference} ${command.text}`,
+            context: {
+              ...command.context,
+              version: 1 as const,
+              records: [...(command.context?.records ?? []), reply.record],
+            },
+          }),
+    };
+  });
+};
 
 const conversationLocks = new Map<string, Semaphore.Semaphore>();
 const conversationLock = (threadId: string) => {

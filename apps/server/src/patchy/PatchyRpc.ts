@@ -7,6 +7,7 @@ import {
   type AssistantRef,
   type AssistantRunRef,
   type AssistantScheduleRef,
+  type CancelAssistantCardReplyInput,
   type CreateAssistantInput,
   type CreateAssistantScheduleInput,
   type ListAssistantCardsInput,
@@ -136,6 +137,7 @@ const useSchedules =
 
 type ScheduleRefInput = typeof AssistantScheduleRef.Type;
 type RunRefInput = typeof AssistantRunRef.Type;
+type CancelReplyInput = typeof CancelAssistantCardReplyInput.Type;
 
 export const patchyRpcHandlers = {
   [M.patchySubscribeStatus]: (_input: {}) =>
@@ -218,7 +220,7 @@ export const patchyRpcHandlers = {
   [M.listAssistantRuns]: useSchedules((s, input: ListAssistantRunsInput) => s.listRuns(input)),
   [M.cancelAssistantRun]: useSchedules((s, input: RunRefInput) => s.cancelRun(input.id)),
   [M.listAssistantCards]: useSchedules((s, input: ListAssistantCardsInput) =>
-    Effect.map(s.listCards(input), (cards) => ({ cards })),
+    Effect.all({ cards: s.listCards(input), replyingTo: s.replyingTo(input.assistantId) }),
   ),
   [M.acknowledgeAssistantCard]: useSchedules((s, input: RunRefInput) =>
     s.acknowledgeCard(input.id),
@@ -226,9 +228,24 @@ export const patchyRpcHandlers = {
   [M.getAssistantCardReplyContext]: useSchedules((s, input: RunRefInput) =>
     Effect.map(s.cardReplyContext(input.id), (text) => ({ text })),
   ),
+  [M.replyToAssistantCard]: useSchedules((s, input: RunRefInput) => s.replyToCard(input.id)),
+  [M.cancelAssistantCardReply]: useSchedules((s, input: CancelReplyInput) =>
+    Effect.as(s.cancelCardReply(input.assistantId), {}),
+  ),
+  [M.getAssistantRunSteps]: useSchedules((s, input: RunRefInput) =>
+    Effect.map(s.runSteps(input.id), (steps) => ({ steps })),
+  ),
   [M.listRunThreads]: useSchedules((s, _input: {}) =>
     Effect.map(s.runThreads, (threads) => ({ threads })),
   ),
+  // A server without schedules (the base's own ws tests) answers once and stays quiet.
+  [M.patchySubscribeActivity]: (_input: {}) =>
+    Stream.unwrap(
+      Effect.map(
+        Effect.serviceOption(AssistantSchedules.AssistantSchedules),
+        Option.match({ onNone: () => Stream.make(0), onSome: (schedules) => schedules.changes }),
+      ),
+    ),
 };
 
 /**

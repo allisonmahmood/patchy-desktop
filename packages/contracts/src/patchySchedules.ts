@@ -22,7 +22,11 @@ export const PATCHY_SCHEDULE_WS_METHODS = {
   listAssistantCards: "patchy.listAssistantCards",
   acknowledgeAssistantCard: "patchy.acknowledgeAssistantCard",
   getAssistantCardReplyContext: "patchy.getAssistantCardReplyContext",
+  replyToAssistantCard: "patchy.replyToAssistantCard",
+  cancelAssistantCardReply: "patchy.cancelAssistantCardReply",
+  getAssistantRunSteps: "patchy.getAssistantRunSteps",
   listRunThreads: "patchy.listRunThreads",
+  patchySubscribeActivity: "patchy.subscribeActivity",
 } as const;
 
 const Uuid = Schema.String.check(
@@ -310,12 +314,43 @@ export const ListAssistantCardsInput = Schema.Struct({
 });
 export type ListAssistantCardsInput = typeof ListAssistantCardsInput.Type;
 
-export const AssistantCardList = Schema.Struct({ cards: Schema.Array(AssistantCard) });
+export const AssistantCardList = Schema.Struct({
+  cards: Schema.Array(AssistantCard),
+  /** The card the person's next message to the conversation replies to (Reply); null for none. */
+  replyingTo: Schema.NullOr(AssistantRunId),
+});
 export type AssistantCardList = typeof AssistantCardList.Type;
 
 /** What a reply to a card starts with, so every client words it the same. */
 export const AssistantCardReplyContext = Schema.Struct({ text: Schema.String });
 export type AssistantCardReplyContext = typeof AssistantCardReplyContext.Type;
+
+/**
+ * The context kind a reply carries on the person's message: the run's summary for the agent, the
+ * card's title for the chip the message shows.
+ */
+export const ASSISTANT_CARD_REPLY_KIND = "patchy-run";
+
+/**
+ * Reply arms the card for the person's next message to its assistant's conversation, which then
+ * carries the run's summary as context and acknowledges the card. Cancel disarms it.
+ */
+export const CancelAssistantCardReplyInput = Schema.Struct({ assistantId: AssistantId });
+
+/**
+ * What a run did, read only, in order: what it said, each thing it did (a tool, a command, a file),
+ * what it asked the person, and what went wrong. Its prompt, its thinking and the base's own
+ * bookkeeping are left out.
+ */
+export const AssistantRunStep = Schema.Struct({
+  kind: Schema.Literals(["said", "did", "asked", "error"]),
+  text: Schema.String,
+  failed: Schema.Boolean,
+});
+export type AssistantRunStep = typeof AssistantRunStep.Type;
+
+export const AssistantRunSteps = Schema.Struct({ steps: Schema.Array(AssistantRunStep) });
+export type AssistantRunSteps = typeof AssistantRunSteps.Type;
 
 export const RunThreadList = Schema.Struct({
   threads: Schema.Array(
@@ -392,5 +427,30 @@ export const PATCHY_SCHEDULE_RPCS = [
     success: AssistantCardReplyContext,
     error: errors,
   }),
+  Rpc.make(M.replyToAssistantCard, {
+    payload: AssistantRunRef,
+    success: AssistantCard,
+    error: errors,
+  }),
+  Rpc.make(M.cancelAssistantCardReply, {
+    payload: CancelAssistantCardReplyInput,
+    success: Schema.Struct({}),
+    error: errors,
+  }),
+  Rpc.make(M.getAssistantRunSteps, {
+    payload: AssistantRunRef,
+    success: AssistantRunSteps,
+    error: errors,
+  }),
   Rpc.make(M.listRunThreads, { payload: Schema.Struct({}), success: RunThreadList, error: errors }),
+  /**
+   * A number that moves whenever a schedule, a run or a card changes, now and then on each change;
+   * a client asks again then, never on a timer.
+   */
+  Rpc.make(M.patchySubscribeActivity, {
+    payload: Schema.Struct({}),
+    success: Schema.Number,
+    error: errors,
+    stream: true,
+  }),
 ] as const;

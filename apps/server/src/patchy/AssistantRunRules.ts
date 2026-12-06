@@ -1,14 +1,24 @@
 // Patchy prototype: the rules of an assistant's scheduled runs that need no service: what a run is
 // told, the prompt its trigger sends, how a base run's status maps to how our run went, which
-// occurrences were missed, and what a reply to a card starts with. AssistantSchedules.ts applies them.
+// occurrences were missed, what a reply to a card carries, and what a run's steps show.
+// AssistantSchedules.ts applies them.
 import {
+  ASSISTANT_CARD_REPLY_KIND,
   type AssistantCard,
   type AssistantRunStatus,
+  type AssistantRunStep,
   type AssistantScheduleWhen,
+  type ComposerContextRecord,
   isOrchestrationV2WorkActive,
   type OrchestrationV2RunStatus,
   type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
 } from "@patchy-desktop/contracts";
+import {
+  formatComposerContextReference,
+  sanitizeComposerContextLabel,
+  toKindScopedComposerContextId,
+} from "@patchy-desktop/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
 
 import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
@@ -245,4 +255,82 @@ export function renderCardReplyContext(
     "</run-report>",
     `The whole run is in thread ${card.runThreadId}${card.baseRunId === null ? "" : `, run ${card.baseRunId}`}.`,
   ].join("\n");
+}
+
+/**
+ * What a reply to a card adds to the person's message: a reference at its start, which the
+ * conversation shows as a chip with the card's title, and the record it points at, which the agent
+ * receives as the run's context (`renderCardReplyContext`) beside the person's own words.
+ */
+export function cardReplyAttachment(
+  card: Parameters<typeof renderCardReplyContext>[0] & Pick<AssistantCard, "id">,
+  timeZone: string,
+): { readonly reference: string; readonly record: ComposerContextRecord } {
+  const kind = ASSISTANT_CARD_REPLY_KIND;
+  const contextId = toKindScopedComposerContextId(kind, card.id);
+  const label = sanitizeComposerContextLabel(oneLine(card.scheduleTitle, 80), kind);
+  return {
+    reference: formatComposerContextReference({ kind, contextId, label }),
+    record: {
+      version: 1,
+      kind,
+      contextId,
+      label,
+      payload: renderCardReplyContext(card, timeZone),
+    },
+  };
+}
+
+const SAID_MAX_CHARS = 4000;
+const DID_MAX_CHARS = 160;
+
+/**
+ * What a run did, for the person to read (a card's View run), in order: what it said, each thing it
+ * did, what it asked the person and what went wrong. Its prompt, its thinking and the base's own
+ * bookkeeping are left out. An answer whose text the base keeps only on its message
+ * (`textOmitted`) is read from there.
+ */
+export function runSteps(
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+  messageText: (messageId: string) => string | undefined,
+): ReadonlyArray<AssistantRunStep> {
+  return items
+    .toSorted((a, b) => a.ordinal - b.ordinal)
+    .flatMap((item): ReadonlyArray<AssistantRunStep> => {
+      const failed = item.status === "failed";
+      const step = (kind: AssistantRunStep["kind"], fallback: string, failedToo = false) => [
+        {
+          kind,
+          text: oneLine(item.title?.trim() || fallback, DID_MAX_CHARS),
+          failed: failed || failedToo,
+        },
+      ];
+      switch (item.type) {
+        case "assistant_message": {
+          const text = (item.textOmitted === true ? messageText(item.messageId) : item.text) ?? "";
+          return text.trim() === ""
+            ? []
+            : [{ kind: "said", text: cut(text.trim(), SAID_MAX_CHARS), failed: false }];
+        }
+        case "command_execution":
+          return step("did", `Ran ${item.input}`, item.outputIndicatesFailure === true);
+        case "file_change":
+          return step("did", `Changed ${item.fileName}`);
+        case "file_search":
+        case "web_search":
+          return step("did", "Searched");
+        case "dynamic_tool":
+          return step("did", item.toolName ?? "Used a tool");
+        case "subagent":
+          return step("did", "Handed work to a helper");
+        case "approval_request":
+          return step("asked", "Asked for approval");
+        case "user_input_request":
+          return step("asked", "Asked a question");
+        case "error":
+          return step("error", "Something went wrong");
+        default:
+          return [];
+      }
+    });
 }
