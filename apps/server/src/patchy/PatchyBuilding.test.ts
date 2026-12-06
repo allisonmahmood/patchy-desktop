@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the tests build a small gzipped tarball and read the files building writes
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -16,6 +18,7 @@ import {
   readMachineLogin,
   renderLaunchers,
   saveMachineLogin,
+  stageRelease,
   untarGz,
 } from "./PatchyBuilding.ts";
 
@@ -76,12 +79,18 @@ describe("the app's own CLI", () => {
       dirs,
       release: `${dirs.releases}/0.51.0-abc`,
       instance: "https://cloud.example",
-      runtime: { execPath: "/opt/Patchy/patchy", electron: true, windows: false },
+      runtime: {
+        execPath: "/opt/Patchy/patchy",
+        electron: true,
+        windows: false,
+        entry: "/opt/Patchy/server/bin.mjs",
+      },
     });
     assert.deepStrictEqual(Object.keys(launchers).toSorted(), [
       "patchy",
       "patchy-node",
       "patchy-node.cjs",
+      "patchy-update",
     ]);
     const patchy = launchers.patchy!;
     assert.include(patchy, "unset PATCHY_API_TOKEN");
@@ -97,6 +106,11 @@ describe("the app's own CLI", () => {
     );
     // What the CLI starts again (its dev loop drops ELECTRON_RUN_AS_NODE) comes back through it.
     assert.include(launchers["patchy-node.cjs"]!, `process.execPath = "${dirs.bin}/patchy-node"`);
+    // In place of the instance's installer: the app's own staging, run by its server's entry.
+    assert.include(
+      launchers["patchy-update"]!,
+      `ELECTRON_RUN_AS_NODE=1 exec '/opt/Patchy/patchy' '/opt/Patchy/server/bin.mjs' '__patchy-update-cli' '/home/person/.patchy-desktop-app' 'https://cloud.example'`,
+    );
   });
 
   it.effect("keeps this computer's login where and as the CLI keeps its own", () =>
@@ -124,10 +138,10 @@ describe("the app's own CLI", () => {
 });
 
 const INSTANCE = "https://cloud.example";
-const runtime = { execPath: process.execPath, electron: false, windows: false };
+const runtime = { execPath: process.execPath, electron: false, windows: false, entry: undefined };
 
 /**
- * A fake Patchy: each path answers from `routes` (a status and a JSON body). Every call is logged and
+ * A fake Patchy: each path answers from `routes` (a status and a JSON body, or bytes). Every call is logged and
  * marked on `events`, as every change building reports is, so a test waits on what happened.
  */
 const patchy = (
@@ -142,11 +156,9 @@ const patchy = (
       calls.push(`${request.method} ${path}${bearer}`);
       Queue.offerUnsafe(events, undefined);
       const [status, answer] = routes[path]?.() ?? [404, {}];
+      const body = answer instanceof Uint8Array ? answer : JSON.stringify(answer);
       const headers = { "content-type": "application/json" };
-      return HttpClientResponse.fromWeb(
-        request,
-        new Response(JSON.stringify(answer), { status, headers }),
-      );
+      return HttpClientResponse.fromWeb(request, new Response(body, { status, headers }));
     }),
   );
   return { http, calls };
@@ -304,6 +316,87 @@ describe("adding this computer", () => {
       answer = 500;
       assert.isFalse(yield* building.end(INSTANCE));
       assert.isFalse(yield* exists(dirs.state));
+    }),
+  );
+});
+
+/** A release named `version` whose CLI prints `prints` for --version, as Patchy serves it. */
+const release = (version: string, prints = version) => {
+  const tarball = tarGz([
+    { name: "package/dist/bin.js", data: `console.log(${JSON.stringify(prints)})` },
+  ]);
+  const digest = NodeCrypto.createHash("sha512").update(tarball).digest("base64");
+  const pkg = { tarball: "/cli.tgz", integrity: `sha512-${digest}` };
+  return { tarball, answer: { release: version, package: pkg } };
+};
+
+describe("keeping the app's CLI current", () => {
+  it.effect("keeps the CLI that worked when a newer release can't take its place", () =>
+    Effect.gen(function* () {
+      const dirs = buildingDirs(yield* temporaryHome);
+      const events = yield* Queue.unbounded<void>();
+      let shipped = release("0.51.0");
+      const fake = patchy(
+        { "/api/release": () => [200, shipped.answer], "/cli.tgz": () => [200, shipped.tarball] },
+        events,
+      );
+      const stage = stageRelease({ http: fake.http, instance: INSTANCE, dirs, runtime });
+      const version = Effect.sync(() =>
+        NodeChildProcess.execFileSync(NodePath.join(dirs.bin, "patchy"), ["--version"], {
+          encoding: "utf8",
+        }).trim(),
+      );
+      const working = yield* stage;
+      assert.strictEqual(yield* version, "0.51.0");
+      // Patchy moves on (`patchy-update` stages this way), but what it ships doesn't run as that release.
+      shipped = release("0.52.0", "0.50.0");
+      assert.strictEqual((yield* Effect.flip(stage)).detail, "The CLI didn't run once unpacked.");
+      assert.strictEqual(yield* version, "0.51.0");
+      assert.deepStrictEqual(yield* Effect.promise(() => NodeFSP.readdir(dirs.releases)), [
+        NodePath.basename(working),
+      ]);
+    }),
+  );
+});
+
+describe("a login Patchy ended", () => {
+  it.effect("still says ready until New patch asks, then Reconnect", () =>
+    Effect.gen(function* () {
+      const dirs = buildingDirs(yield* temporaryHome);
+      const events = yield* Queue.unbounded<void>();
+      yield* saveMachineLogin(dirs.state, INSTANCE, {
+        token: "machine-token",
+        machine: { id: "mtk_1", name: "laptop" },
+      });
+      const shipped = release("0.51.0");
+      let me: readonly [number, unknown] = [
+        200,
+        { user: { id: "u1", email: "jordan@brightline.studio", name: "Jordan Lee" } },
+      ];
+      const fake = patchy(
+        {
+          "/api/release": () => [200, shipped.answer],
+          "/cli.tgz": () => [200, shipped.tarball],
+          "/api/me": () => me,
+        },
+        events,
+      );
+      const building = yield* makeBuilding({
+        http: fake.http,
+        instance: () => INSTANCE,
+        dirs,
+        runtime,
+        changed: () => Queue.offerUnsafe(events, undefined),
+      });
+      yield* building.start;
+      yield* until(events, () => building.status().state === "ready");
+      // Disconnected from Your agents: nothing asks on its own.
+      me = [401, { ok: false, error: "Unauthorized." }];
+      assert.strictEqual(building.status().state, "ready");
+      yield* building.recheck;
+      assert.strictEqual(building.status().state, "expired");
+      assert.isUndefined(building.cli());
+      assert.strictEqual(fake.calls.filter((call) => call === "GET /api/me (bearer)").length, 2);
     }),
   );
 });

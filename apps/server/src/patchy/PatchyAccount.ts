@@ -3,6 +3,7 @@
 // setPatchyConnection and pushed to clients (`statusChanges`), so everything follows live.
 // Provided with Assistants.layer, beside PatchyApps.
 import {
+  type PatchyBuilding,
   type PatchyPatch,
   type PatchyPatchList,
   type PatchyProblem,
@@ -230,6 +231,8 @@ export class PatchyAccount extends Context.Service<
     readonly setUpBuilding: Effect.Effect<void>;
     /** Stops adding this computer part-way. */
     readonly cancelBuildingSetup: Effect.Effect<void>;
+    /** New patch opening: whether this computer's login still works, asked of Patchy once. */
+    readonly recheckBuilding: Effect.Effect<PatchyBuilding>;
     /** The person is about to build: a newer CLI release is fetched, at most every few minutes. */
     readonly freshenBuilding: Effect.Effect<void>;
     /** The Patchy app behind the apps door, once an instance is set up. */
@@ -911,6 +914,10 @@ export const make = Effect.gen(function* () {
   return PatchyAccount.of({
     setUpBuilding: building === undefined ? Effect.void : building.setUp,
     cancelBuildingSetup: building === undefined ? Effect.void : building.cancel,
+    recheckBuilding: Effect.andThen(
+      building === undefined ? Effect.void : building.recheck,
+      Effect.map(status, (now) => now.building),
+    ),
     freshenBuilding: building === undefined ? Effect.void : building.freshen,
     status,
     statusChanges,

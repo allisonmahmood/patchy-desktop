@@ -78,6 +78,11 @@ export const patchyCancelBuildingSetup = createEnvironmentRpcCommand(connectionA
   label: "environment-data:patchy:cancel-building-setup",
   tag: WS_METHODS.patchyCancelBuildingSetup,
 });
+/** Asks Patchy whether this computer's login still works (New patch opening). */
+export const patchyRecheckBuilding = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:recheck-building",
+  tag: WS_METHODS.patchyRecheckBuilding,
+});
 /** The tool list asked of Patchy now, skipping the server's short cache (Try again). */
 export const patchyListPatchesNow = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:patchy:list-patches-now",

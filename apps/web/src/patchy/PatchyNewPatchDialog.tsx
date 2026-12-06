@@ -6,7 +6,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
 
 import { Button } from "~/components/ui/button";
@@ -26,7 +26,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { setUpBuilding } from "./patchySignIn";
+import { recheckBuilding, setUpBuilding } from "./patchySignIn";
 import { actionLabel, buildingLine } from "./patchySignIn.logic";
 import { usePatchyStatus } from "./patchyState";
 
@@ -48,6 +48,14 @@ export function PatchyNewPatchDialogHost() {
 
 function PatchyNewPatchDialog() {
   const building = usePatchyStatus()?.building.state === "ready";
+  // A login Patchy ended since launch still says ready: asked once, and opened once the pushed
+  // status agrees with the answer, so it opens on Reconnect instead of the form.
+  const [answer, setAnswer] = useState<string | null | undefined>(undefined);
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- whether the login still works is Patchy's answer
+  useEffect(() => {
+    void recheckBuilding().then(setAnswer);
+  }, []);
+  if (building && (answer === undefined || (answer !== null && answer !== "ready"))) return null;
   return building ? <NewPatchForm /> : <BuildingNotSetUp />;
 }
 

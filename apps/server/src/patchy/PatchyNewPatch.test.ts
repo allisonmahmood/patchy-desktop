@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -63,13 +64,15 @@ it.effect(
       const path = yield* Path.Path;
       const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "patchy-new-patch-" });
       const projectsFolder = path.join(home, "Patchy");
-      const before = process.env.PATCHY_DESKTOP_PROJECTS;
-      process.env.PATCHY_DESKTOP_PROJECTS = projectsFolder;
+      // The process's own environment, where the projects folder is read.
+      const env = yield* HostProcess.Environment;
+      const before = env.PATCHY_DESKTOP_PROJECTS;
+      env.PATCHY_DESKTOP_PROJECTS = projectsFolder;
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           setPatchyConnection(undefined, 0);
-          if (before === undefined) delete process.env.PATCHY_DESKTOP_PROJECTS;
-          else process.env.PATCHY_DESKTOP_PROJECTS = before;
+          if (before === undefined) delete env.PATCHY_DESKTOP_PROJECTS;
+          else env.PATCHY_DESKTOP_PROJECTS = before;
         }),
       );
       setPatchyConnection(undefined, 0);

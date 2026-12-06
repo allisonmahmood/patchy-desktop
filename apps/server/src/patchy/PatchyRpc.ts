@@ -177,6 +177,8 @@ export const patchyRpcHandlers = {
     withAccount((account) => Effect.as(account.setUpBuilding, {}), Effect.succeed({})),
   [M.patchyCancelBuildingSetup]: (_input: {}) =>
     withAccount((account) => Effect.as(account.cancelBuildingSetup, {}), Effect.succeed({})),
+  [M.patchyRecheckBuilding]: (_input: {}) =>
+    withAccount((account) => account.recheckBuilding, Effect.succeed(signedOut.building)),
   [M.listAssistants]: use((a, _input: {}) => Effect.map(a.list, (assistants) => ({ assistants }))),
   [M.getAssistant]: use((a, input: AssistantRefInput) => a.get(input.id)),
   [M.createAssistant]: use((a, input: CreateAssistantInput) => a.create(input)),

@@ -17,7 +17,9 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -26,6 +28,7 @@ import { withoutRedirects } from "./PatchyCredentials.ts";
 
 /** Where the app keeps its CLI: the CLI's own state dir, the staged releases, and the launchers. */
 export interface BuildingDirs {
+  readonly home: string;
   readonly root: string;
   readonly state: string;
   readonly releases: string;
@@ -35,6 +38,7 @@ export interface BuildingDirs {
 export const buildingDirs = (baseDir: string): BuildingDirs => {
   const root = NodePath.join(baseDir, "patchy", "cli");
   return {
+    home: baseDir,
     root,
     state: NodePath.join(root, "state"),
     releases: NodePath.join(root, "releases"),
@@ -42,19 +46,25 @@ export const buildingDirs = (baseDir: string): BuildingDirs => {
   };
 };
 
-/** The runtime the CLI runs on: the app's own executable, as Node when it is Electron. */
+/**
+ * The runtime the CLI runs on: the app's own executable, as Node when it is Electron. `entry` is the
+ * server's own script, which `patchy-update` runs again (none for a packaged server executable).
+ */
 export interface Runtime {
   readonly execPath: string;
   readonly electron: boolean;
   readonly windows: boolean;
+  readonly entry: string | undefined;
 }
 
 /** The server's own runtime: on Electron exactly when the desktop started it as Node. */
 export const appRuntime = Effect.gen(function* () {
+  const entry = (yield* HostProcess.IsExecutable) ? undefined : (yield* HostProcess.Arguments)[1];
   return {
     execPath: yield* HostProcess.ExecutablePath,
     electron: (yield* HostProcess.Environment).ELECTRON_RUN_AS_NODE === "1",
     windows: (yield* HostProcess.Platform) === "win32",
+    entry: entry === undefined ? undefined : NodePath.resolve(entry),
   } satisfies Runtime;
 });
 
@@ -241,11 +251,14 @@ const cmdWord = (value: string) => `"${value.replaceAll("%", "%%")}"`;
 
 export const LAUNCHER_MARKER = "Written by Patchy Desktop";
 
+/** The server's own subcommand behind `patchy-update` (binMain.ts). */
+export const UPDATE_COMMAND = "__patchy-update-cli";
+
 /**
  * The launchers in `dirs.bin`: `patchy` runs the release on the app's runtime, pinned to `instance`,
- * with the app's state dir and no ambient token. On Electron, `patchy-node` runs it as Node and its
- * preload points `process.execPath` at `patchy-node`, so what the CLI starts again (its dev loop
- * keeps only PATH and HOME) runs as Node too.
+ * with the app's state dir and no ambient token; `patchy-update` stages Patchy's release as the app
+ * does. On Electron, `patchy-node` runs it as Node and its preload points `process.execPath` at
+ * itself, so what the CLI starts again (its dev loop keeps only PATH and HOME) runs as Node too.
  */
 export function renderLaunchers(input: {
   readonly dirs: BuildingDirs;
@@ -255,7 +268,14 @@ export function renderLaunchers(input: {
 }): Readonly<Record<string, string>> {
   const { dirs, runtime } = input;
   const entry = NodePath.join(input.release, "dist", "bin.js");
+  const update = [
+    ...(runtime.entry === undefined ? [] : [runtime.entry]),
+    UPDATE_COMMAND,
+    dirs.home,
+    input.instance,
+  ];
   if (runtime.windows) {
+    const electron = runtime.electron ? ['set "ELECTRON_RUN_AS_NODE=1"'] : [];
     return {
       "patchy.cmd": [
         "@echo off",
@@ -263,8 +283,16 @@ export function renderLaunchers(input: {
         "setlocal EnableExtensions DisableDelayedExpansion",
         'set "PATCHY_API_TOKEN="',
         `set "PATCHY_STATE_DIR=${dirs.state.replaceAll("%", "%%")}"`,
-        ...(runtime.electron ? ['set "ELECTRON_RUN_AS_NODE=1"'] : []),
+        ...electron,
         `${cmdWord(runtime.execPath)} ${cmdWord(entry)} --api-url ${cmdWord(input.instance)} %*`,
+        "",
+      ].join("\r\n"),
+      "patchy-update.cmd": [
+        "@echo off",
+        `rem ${LAUNCHER_MARKER}: brings its patchy CLI up to its Patchy's release.`,
+        "setlocal EnableExtensions DisableDelayedExpansion",
+        ...electron,
+        [runtime.execPath, ...update].map(cmdWord).join(" "),
         "",
       ].join("\r\n"),
     };
@@ -291,6 +319,12 @@ export function renderLaunchers(input: {
       "unset PATCHY_API_TOKEN",
       `export PATCHY_STATE_DIR=${shellWord(dirs.state)}`,
       `exec ${shellWord(node)} ${shellWord(entry)} --api-url ${shellWord(input.instance)} "$@"`,
+      "",
+    ].join("\n"),
+    "patchy-update": [
+      "#!/bin/sh",
+      `# ${LAUNCHER_MARKER}: brings its patchy CLI up to its Patchy's release.`,
+      `${runtime.electron ? "ELECTRON_RUN_AS_NODE=1 " : ""}exec ${[runtime.execPath, ...update].map(shellWord).join(" ")}`,
       "",
     ].join("\n"),
   };
@@ -440,6 +474,33 @@ export const stageRelease = Effect.fn("PatchyBuilding.stageRelease")(function* (
   });
   return folder;
 });
+
+/**
+ * `patchy-update`, run from a session when the CLI says its release doesn't match Patchy's: stages
+ * the release as the app does, instead of the instance's installer, which would write a global CLI
+ * and skills. A failure keeps the CLI it had. Its own process: `__patchy-update-cli <home> <instance>`.
+ */
+export async function runPatchyUpdateCli(args: ReadonlyArray<string>): Promise<void> {
+  const [home, instance] = args;
+  if (home === undefined || instance === undefined) {
+    process.stderr.write(`${UPDATE_COMMAND} requires the app's home and its Patchy.\n`);
+    process.exitCode = 2;
+    return;
+  }
+  const update = Effect.gen(function* () {
+    const http = yield* HttpClient.HttpClient;
+    const runtime = yield* appRuntime;
+    yield* stageRelease({ http, instance, dirs: buildingDirs(home), runtime });
+    return "This app's patchy CLI now matches Patchy's release. Run your command again.";
+  }).pipe(Effect.provide(FetchHttpClient.layer), Effect.result);
+  const result = await Effect.runPromise(update);
+  if (Result.isSuccess(result)) {
+    process.stdout.write(`${result.success}\n`);
+    return;
+  }
+  process.stderr.write(`${result.failure.detail} The patchy CLI it had still works.\n`);
+  process.exitCode = 1;
+}
 
 const decodeCurrent = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ folder: Schema.String })),
@@ -620,7 +681,8 @@ const FRESH_FOR = Duration.minutes(10);
 /**
  * Building for one signed-in person: this computer's login and the app's CLI, each set up by the
  * app. `cli` is what sessions get while both are ready. Nothing here runs on a timer: it checks at
- * launch, when sign-in finishes, when the person asks, and when a session sets up to build.
+ * launch, when sign-in finishes, when the person asks, when New patch opens and when a session
+ * sets up to build.
  */
 export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
   readonly http: HttpClient.HttpClient;
@@ -772,6 +834,18 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
     );
   });
 
+  /**
+   * New patch opening: whether this computer's login still works. Patchy refusing it is the expired
+   * state (Reconnect); a login that's gone is not set up. Only a login that was working is asked.
+   */
+  const recheck = Effect.gen(function* () {
+    const instance = input.instance();
+    if (instance === undefined || (login.kind !== "ready" && login.kind !== "offline")) return;
+    const existing = yield* readMachineLogin(dirs.state, instance);
+    if (existing === undefined) return yield* set({ login: { kind: "none" } });
+    yield* identify(instance, existing.token);
+  });
+
   /** Stops a setup in flight; this computer stays as it was before it. */
   const cancel = Effect.gen(function* () {
     if (running !== undefined) yield* Fiber.interrupt(running);
@@ -822,6 +896,7 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
     setUp,
     start,
     cancel,
+    recheck,
     freshen,
     end,
   };

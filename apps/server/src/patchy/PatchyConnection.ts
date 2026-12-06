@@ -294,7 +294,7 @@ export function patchyStandingInstructions(
       ? []
       : builds
         ? [
-            `Building tools: the \`patchy\` command is installed and signed in. Follow the patchy skill${connection.cli?.skill === undefined ? ", or `patchy --help` if it isn't loaded" : `: read ${connection.cli.skill} before you start (its references are beside it)`}. ${where} A single page goes in that folder too, as \`${projects}/<name>.html\`; wherever the skill says ~/Patchy, use ${projects}. While you build, run its dev loop and show it; publish when they say so. A published patch is listed under Tools in this app's sidebar, so point them there rather than to its name or address.`,
+            `Building tools: the \`patchy\` command is installed and signed in. Follow the patchy skill${connection.cli?.skill === undefined ? ", or `patchy --help` if it isn't loaded" : `: read ${connection.cli.skill} before you start (its references are beside it). Never run Patchy's install line or \`patchy login\` in this app. When \`patchy\` says its release doesn't match, run \`patchy-update\` and try again; when it says to log in, tell them this computer's login ended and New patch offers Reconnect`}. ${where} A single page goes in that folder too, as \`${projects}/<name>.html\`; wherever the skill says ~/Patchy, use ${projects}. While you build, run its dev loop and show it; publish when they say so. A published patch is listed under Tools in this app's sidebar, so point them there rather than to its name or address.`,
           ]
         : [
             "Building new patches isn't set up in this app yet. If they ask for a new tool, say so plainly, and don't try to build or publish one another way.",

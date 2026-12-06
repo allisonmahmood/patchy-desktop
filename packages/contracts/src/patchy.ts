@@ -36,6 +36,7 @@ export const PATCHY_WS_METHODS = {
   patchyWindowLoggedOut: "patchy.windowLoggedOut",
   patchySetUpBuilding: "patchy.setUpBuilding",
   patchyCancelBuildingSetup: "patchy.cancelBuildingSetup",
+  patchyRecheckBuilding: "patchy.recheckBuilding",
   ...PATCHY_ASSISTANT_WS_METHODS,
   ...PATCHY_SCHEDULE_WS_METHODS,
 } as const;
@@ -250,6 +251,13 @@ export const WsPatchyCancelBuildingSetupRpc = Rpc.make(
   },
 );
 
+/** New patch opening: asks Patchy whether this computer's login still works; building as it stands. */
+export const WsPatchyRecheckBuildingRpc = Rpc.make(PATCHY_WS_METHODS.patchyRecheckBuilding, {
+  payload: Schema.Struct({}),
+  success: PatchyBuilding,
+  error: EnvironmentAuthorizationError,
+});
+
 /** Every Patchy call, for the base's RPC group. */
 export const PATCHY_RPCS = [
   WsPatchySubscribeStatusRpc,
@@ -260,6 +268,7 @@ export const PATCHY_RPCS = [
   WsPatchyWindowLoggedOutRpc,
   WsPatchySetUpBuildingRpc,
   WsPatchyCancelBuildingSetupRpc,
+  WsPatchyRecheckBuildingRpc,
   ...PATCHY_ASSISTANT_RPCS,
   ...PATCHY_SCHEDULE_RPCS,
 ] as const;

@@ -22,6 +22,7 @@ import {
   patchyCancelBuildingSetup,
   patchyCancelSignIn,
   patchyListPatchesNow,
+  patchyRecheckBuilding,
   patchySetUpBuilding,
   patchySignIn,
   patchySignOut,
@@ -257,6 +258,14 @@ export async function finishWindowLogoutHere() {
   }
   usePatchyWindowLogout.setState({ url: `${pending.origin}/`, id: pending.id, outcome: "local" });
   recheckPatchyWindow();
+}
+
+/** Whether this computer's login still works, asked of Patchy: building's state, or null if unknown. */
+export async function recheckBuilding() {
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId === null) return null;
+  const result = await run(patchyRecheckBuilding, { environmentId, input: {} });
+  return result._tag === "Success" ? result.value.state : null;
 }
 
 /** Asks Patchy again, after it couldn't be reached: the tool list does, and the status follows. */

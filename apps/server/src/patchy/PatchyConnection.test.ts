@@ -85,6 +85,7 @@ describe("a sign-in with building set up", () => {
     const text = buildRuntimeInstructions({ harness: "Test", patchy: "mcp" });
     expect(text).toContain("the `patchy` command is installed and signed in");
     expect(text).toContain(`read ${skill} before you start`);
+    expect(text).toContain("Never run Patchy's install line or `patchy login` in this app");
     // The skill's own examples say ~/Patchy; a page goes where the app keeps patches.
     expect(text).toContain("wherever the skill says ~/Patchy, use");
   });
