@@ -1,7 +1,6 @@
 // Patchy prototype: an assistant's profile, a page of its own (`/patchy?assistant=<id>`) with an
-// index: its files (IDENTITY.md, MEMORY.md, editable) and skills, its reach and the base's own
-// permissions picker for its conversation, its schedules and last runs (read only), and archive,
-// restore and delete for any assistant but the default one.
+// index: its files and skills, its reach and the base's permissions picker for its conversation, When
+// it runs (PatchyWhenItRuns.tsx), and archive, restore and delete for any but the default one.
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
@@ -18,7 +17,7 @@ import {
   type RuntimeMode,
 } from "@patchy-desktop/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, ClockIcon, PencilIcon } from "lucide-react";
+import { ArrowLeftIcon, PencilIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
@@ -45,7 +44,6 @@ import {
   assistantFileQuery,
   assistantReachQuery,
   assistantRunsQuery,
-  assistantSchedulesQuery,
   assistantSkillsQuery,
   deleteAssistant,
   restoreAssistant,
@@ -55,13 +53,7 @@ import {
   writeAssistantFile,
 } from "./patchyAssistants";
 import { AssistantMark, PatchyGlyph } from "./PatchyMark";
-import {
-  conflictReady,
-  type FileEditorEvent,
-  runResult,
-  scheduleWhen,
-  withRemembered,
-} from "./patchyProfile.logic";
+import { conflictReady, type FileEditorEvent, withRemembered } from "./patchyProfile.logic";
 import {
   fileEditorKey,
   forgetFileEditors,
@@ -70,6 +62,7 @@ import {
   useFileEditor,
 } from "./patchyFileEditors";
 import { usePatchyStatus } from "./patchyState";
+import { WhenItRuns } from "./PatchyWhenItRuns";
 
 const SECTIONS = [
   ["does", "What it does"],
@@ -688,74 +681,6 @@ function Permissions(props: {
         }
       />
     </li>
-  );
-}
-
-function WhenItRuns(props: {
-  readonly assistant: Assistant;
-  readonly environmentId: EnvironmentId;
-}) {
-  const { assistant, environmentId } = props;
-  const schedules =
-    useEnvironmentQuery(
-      assistantSchedulesQuery({ environmentId, input: { assistantId: assistant.id } }),
-    ).data?.schedules ?? null;
-  const runs =
-    useEnvironmentQuery(
-      assistantRunsQuery({ environmentId, input: { assistantId: assistant.id, limit: 10 } }),
-    ).data?.runs ?? [];
-  if (schedules === null) return null;
-  if (schedules.length === 0) {
-    return <p className="text-sm text-muted-foreground">No schedule. It works when you ask.</p>;
-  }
-  return (
-    <>
-      <ul className="flex flex-col rounded-lg border border-border bg-card text-sm">
-        {schedules.map((schedule) => (
-          <li
-            key={schedule.id}
-            className="flex min-h-11 items-center gap-2.5 border-t border-border px-3 py-1.5 first:border-t-0"
-          >
-            <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate">
-                <b className="font-semibold">{schedule.title}</b>
-                <span className="text-muted-foreground"> · {scheduleWhen(schedule.when)}</span>
-              </span>
-              {schedule.problem === null ? null : (
-                <span className="block text-xs text-warning">{schedule.problem}</span>
-              )}
-            </span>
-            {schedule.state === "scheduled" ? null : (
-              <span className="text-xs text-muted-foreground">
-                {schedule.state === "paused" ? "Paused" : "Done"}
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {runs.length > 0 ? (
-        <ol className="flex flex-col text-sm">
-          {runs.map((run) => (
-            <li
-              key={run.id}
-              className="flex gap-3 border-t border-border px-0.5 py-1.5 text-muted-foreground first:border-t-0"
-            >
-              <span className="w-28 shrink-0 text-secondary-foreground tabular-nums">
-                {new Date(run.startedAt).toLocaleString(undefined, {
-                  weekday: "short",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-              </span>
-              <span className="min-w-0 flex-1 truncate">
-                {run.scheduleTitle}: {runResult(run)}
-              </span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-    </>
   );
 }
 

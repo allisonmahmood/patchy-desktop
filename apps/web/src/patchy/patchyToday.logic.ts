@@ -10,10 +10,14 @@ import type {
 } from "@patchy-desktop/client-runtime/state/thread-requests";
 import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts";
 
-/** How dates and times are written; the person's own locale and zone unless a test fixes them. */
+/**
+ * How dates and times are written; the person's own locale and zone unless a test fixes them, and
+ * 12- or 24-hour as the app's timestamp setting says (undefined: as the locale writes it).
+ */
 export interface Clock {
   readonly locale?: string | undefined;
   readonly timeZone?: string | undefined;
+  readonly hour12?: boolean | undefined;
 }
 
 /**
@@ -172,7 +176,20 @@ export function timeOfDay(iso: string, clock: Clock = {}): string {
     hour: "numeric",
     minute: "2-digit",
     ...(clock.timeZone === undefined ? {} : { timeZone: clock.timeZone }),
+    ...(clock.hour12 === undefined ? {} : { hour12: clock.hour12 }),
   });
+}
+
+/**
+ * The one line for a schedule's missed occurrences: "Missed Thu 26 and Fri 27 while Patchy wasn't
+ * running". True whether Patchy was closed or the computer slept with it open; never claims the
+ * computer was off.
+ */
+export function missedLine(
+  missed: { readonly firstAt: string; readonly lastAt: string; readonly count: number },
+  clock: Clock = {},
+): string {
+  return `${missedText(missed, clock)} while Patchy wasn't running`;
 }
 
 /**

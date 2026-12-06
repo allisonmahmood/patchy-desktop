@@ -15,12 +15,17 @@ describe("a schedule's wording", () => {
     ({ type: "fixed_time", timeOfDay, ...(weekdays ? { weekdays } : {}) }) as const;
 
   it("names every day, weekdays, weekends or the days themselves", () => {
-    expect(scheduleWhen(daily("08:30"))).toBe("Every day at 8:30");
-    expect(scheduleWhen(daily("08:30", [0, 1, 2, 3, 4, 5, 6]))).toBe("Every day at 8:30");
-    expect(scheduleWhen(daily("08:30", [5, 1, 2, 3, 4]))).toBe("Weekdays at 8:30");
-    expect(scheduleWhen(daily("10:00", [6, 0]))).toBe("Weekends at 10:00");
-    expect(scheduleWhen(daily("17:00", [4, 1]))).toBe("Mon and Thu at 17:00");
-    expect(scheduleWhen(daily("07:05", [1, 3, 5]))).toBe("Mon, Wed and Fri at 7:05");
+    const gb = { locale: "en-GB" };
+    expect(scheduleWhen(daily("08:30"), gb)).toBe("Every day at 8:30");
+    expect(scheduleWhen(daily("08:30", [0, 1, 2, 3, 4, 5, 6]), gb)).toBe("Every day at 8:30");
+    expect(scheduleWhen(daily("08:30", [5, 1, 2, 3, 4]), gb)).toBe("Weekdays at 8:30");
+    expect(scheduleWhen(daily("10:00", [6, 0]), gb)).toBe("Weekends at 10:00");
+    expect(scheduleWhen(daily("17:00", [4, 1]), gb)).toBe("Mon and Thu at 17:00");
+    expect(scheduleWhen(daily("07:05", [1, 3, 5]), gb)).toBe("Mon, Wed and Fri at 7:05");
+    // As the app's timestamp setting writes times.
+    expect(scheduleWhen(daily("17:00", [4, 1]), { locale: "en-GB", hour12: true })).toBe(
+      "Mon and Thu at 5:00 pm",
+    );
   });
 
   it("gives a once schedule its date", () => {

@@ -88,7 +88,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeProjectClones
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve
-  | typeof WS_METHODS.patchySubscribeStatus; // Patchy: the status, pushed on change
+  | (typeof WS_METHODS)["patchySubscribeStatus" | "patchySubscribeActivity"]; // Patchy: pushed on change
 
 export type EnvironmentStreamCommandRpcTag =
   | typeof WS_METHODS.chatGptHandoffSubscribe

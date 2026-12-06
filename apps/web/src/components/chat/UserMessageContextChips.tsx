@@ -69,6 +69,7 @@ import {
 import { TimelineRowCtx } from "./timelineRowContext";
 import { userMessageFileLabel } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { patchyContextChip } from "~/patchy/PatchyRunCards"; // Patchy
 
 function UserMessageMentionChip(props: {
   record: Extract<KnownComposerContextRecord, { kind: "mention" }>;
@@ -554,7 +555,10 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
         ),
     },
   ],
-  fallback: (_kind, _record, context) => <UnavailableUserMessageContextChip {...context} />,
+  fallback: (kind, _record, context) =>
+    patchyContextChip(kind, context.reference.label) ?? ( // Patchy: a reply to a run's card
+      <UnavailableUserMessageContextChip {...context} />
+    ),
 });
 
 export function UserMessageContextReferenceChip(props: {

@@ -13,6 +13,7 @@ import {
   failedSchedules,
   firstAnswerable,
   mayWait,
+  missedLine,
   missedText,
   morningRuns,
   nextMidnight,
@@ -228,6 +229,14 @@ describe("missed runs", () => {
     );
     expect(missedText({ firstAt: first, lastAt: "2026-11-30T08:30:00Z", count: 3 }, clock)).toBe(
       "Missed 3 times since Thu 26",
+    );
+  });
+
+  it("say Patchy wasn't running, never that the computer was off", () => {
+    // Late on Sunday in Los Angeles is already Monday in UTC: the day is the person's.
+    const missed = { firstAt: "2026-11-30T06:30:00Z", lastAt: "2026-11-30T06:30:00Z", count: 1 };
+    expect(missedLine(missed, { locale: "en-GB", timeZone: "America/Los_Angeles" })).toBe(
+      "Missed Sun 29 while Patchy wasn't running",
     );
   });
 });

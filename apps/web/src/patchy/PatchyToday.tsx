@@ -1,7 +1,7 @@
 // Patchy prototype: Today, home outside developer mode (NoProjectsHero renders it). Needs you is
-// answered in place where a client can answer from outside the thread (an approval, a question
-// picked from its options), else opened in one click; This morning shows today's reports, folds quiet
-// runs and offers missed ones; Tools open full-window.
+// answered in place where it can be, else opened in one click (a waiting run also says when it gives
+// up, with Cancel run); This morning shows today's reports, folds quiet runs and offers missed ones;
+// Tools open full-window. A run's card in its conversation reuses `WaitingCard`.
 import { buildPendingUserInputAnswers } from "@patchy-desktop/client-runtime/state/pending-user-input";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
 import {
@@ -33,6 +33,7 @@ import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { cn } from "~/lib/utils";
 import { questionAttachmentDraftId, usePendingUserInputAnswers } from "~/questionAttachments";
 import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -41,18 +42,22 @@ import { useOpenOwnThread, useOpenThread } from "./openAssistant";
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { PatchyFirstOpen } from "./PatchyFirstOpen";
 import {
+  assistantRunsQuery,
+  cancelAssistantRun,
   runAssistantScheduleNow,
   useAllSchedules,
   useAssistants,
+  usePatchyClock,
   useRunsSince,
 } from "./patchyAssistants";
 import { AssistantMark, PatchMark } from "./PatchyMark";
 import { type WaitingThread, useFailedSchedules, useWaitingThreads } from "./patchyNeedsYou";
+import { givesUpAt } from "./patchyRunCards.logic";
 import { useRunThreadList } from "./patchyRunThreads";
 import { Count } from "./PatchySidebarAssistants";
 import { usePatchyPatches } from "./patchyState";
 import {
-  missedText,
+  missedLine,
   morningRuns,
   nextMidnight,
   oneClickQuestion,
@@ -149,10 +154,23 @@ function useWho() {
   };
 }
 
+/** Every scheduled run still going, any assistant's: a waiting one's card can cancel it. */
+function useActiveRuns(): ReadonlyArray<AssistantRun> {
+  const environmentId = usePrimaryEnvironmentId();
+  return (
+    useEnvironmentQuery(
+      environmentId === null
+        ? null
+        : assistantRunsQuery({ environmentId, input: { active: true } }),
+    ).data?.runs ?? []
+  );
+}
+
 function NeedsYou() {
   const threads = useWaitingThreads();
   const failed = useFailedSchedules();
   const who = useWho();
+  const active = useActiveRuns();
   const count = threads.length + failed.length;
   return (
     <Section title="Needs you" count={count}>
@@ -169,6 +187,7 @@ function NeedsYou() {
               key={`${entry.shell.environmentId}:${entry.shell.id}:${entry.key}`}
               entry={entry}
               assistant={who(entry.shell.id)}
+              run={active.find((run) => run.runThreadId === entry.shell.id) ?? null}
             />
           ))}
           {failed.map((schedule) => (
@@ -185,11 +204,12 @@ function NeedsYou() {
   );
 }
 
-function CardHead(props: {
+export function CardHead(props: {
   readonly assistant: Assistant | null;
   readonly title: string;
   readonly at: string | null;
 }) {
+  const clock = usePatchyClock();
   return (
     <div className="flex items-center gap-2 text-xs text-foreground">
       {props.assistant ? (
@@ -203,14 +223,14 @@ function CardHead(props: {
       <b className="min-w-0 truncate font-semibold">{props.title}</b>
       {props.at ? (
         <span className="ms-auto shrink-0 text-xs text-muted-foreground">
-          {timeOfDay(props.at)}
+          {timeOfDay(props.at, clock)}
         </span>
       ) : null}
     </div>
   );
 }
 
-function Card(props: { readonly className?: string; readonly children: React.ReactNode }) {
+export function Card(props: { readonly className?: string; readonly children: React.ReactNode }) {
   return (
     <div
       className={cn(
@@ -223,18 +243,26 @@ function Card(props: { readonly className?: string; readonly children: React.Rea
   );
 }
 
-function WaitingCard(props: {
+/**
+ * One thing a thread waits on the person for, answered in place where it can be. A scheduled run's
+ * (`run`) also says when it gives up and can be cancelled, here and on its card in the conversation.
+ */
+export function WaitingCard(props: {
   readonly entry: WaitingThread;
   readonly assistant: Assistant | null;
+  readonly run: AssistantRun | null;
+  /** Its head's title; the assistant's name, or the chat's title, by default. */
+  readonly title?: string;
 }) {
   const { shell, waiting } = props.entry;
-  const title = props.assistant?.name ?? shell.title;
+  const title = props.title ?? props.assistant?.name ?? shell.title;
   return waiting.kind === "approval" ? (
     <WaitingApproval
       entry={props.entry}
       assistant={props.assistant}
       title={title}
       approval={waiting.approval}
+      run={props.run}
     />
   ) : (
     <WaitingQuestion
@@ -242,7 +270,44 @@ function WaitingCard(props: {
       assistant={props.assistant}
       title={title}
       input={waiting.input}
+      run={props.run}
     />
+  );
+}
+
+/** A waiting run's time limit, and Cancel, which stops it as the person's own choice. */
+export function RunWaitControls(props: { readonly run: AssistantRun }) {
+  const { run } = props;
+  const environmentId = usePrimaryEnvironmentId();
+  const clock = usePatchyClock();
+  const cancel = useAtomCommand(cancelAssistantRun, { reportFailure: false });
+  const [cancelling, setCancelling] = useState(false);
+  const limit = givesUpAt(run);
+  const stopping = cancelling || run.status === "stopping";
+  return (
+    <>
+      {limit === null ? null : (
+        <span className="text-xs text-muted-foreground">
+          {stopping ? "Stopping" : `Gives up at ${timeOfDay(limit, clock)}`}
+        </span>
+      )}
+      <Button
+        size="xs"
+        variant="ghost"
+        disabled={stopping || environmentId === null}
+        onClick={async () => {
+          if (environmentId === null) return;
+          setCancelling(true);
+          const result = await cancel({ environmentId, input: { id: run.id } });
+          if (result._tag === "Failure") {
+            setCancelling(false);
+            toastManager.add({ type: "error", title: "Couldn't cancel the run" });
+          }
+        }}
+      >
+        Cancel run
+      </Button>
+    </>
   );
 }
 
@@ -251,6 +316,7 @@ function WaitingApproval(props: {
   readonly assistant: Assistant | null;
   readonly title: string;
   readonly approval: ThreadPendingApproval;
+  readonly run: AssistantRun | null;
 }) {
   const { approval } = props;
   const { shell } = props.entry;
@@ -309,6 +375,7 @@ function WaitingApproval(props: {
         <Button size="xs" variant="ghost" onClick={() => openThread(shell.environmentId, shell.id)}>
           Open
         </Button>
+        {props.run === null ? null : <RunWaitControls run={props.run} />}
       </div>
     </Card>
   );
@@ -337,6 +404,7 @@ function WaitingQuestion(props: {
   readonly assistant: Assistant | null;
   readonly title: string;
   readonly input: ThreadPendingUserInput;
+  readonly run: AssistantRun | null;
 }) {
   const { input } = props;
   const { shell } = props.entry;
@@ -399,6 +467,7 @@ function WaitingQuestion(props: {
         >
           Open
         </Button>
+        {props.run === null ? null : <RunWaitControls run={props.run} />}
       </div>
     </Card>
   );
@@ -483,6 +552,7 @@ function ThisMorning(props: { readonly since: Date }) {
   const { assistants } = useAssistants();
   const [quietOpen, setQuietOpen] = useState(false);
   const openThread = useOpenOwnThread();
+  const clock = usePatchyClock();
   const { reports, quiet } = morningRuns(runs, props.since);
   // An archived assistant's schedules are paused and can't run: their misses aren't offered.
   const archived = new Set(
@@ -549,7 +619,7 @@ function ThisMorning(props: { readonly since: Date }) {
                     {[
                       assistant?.name,
                       run.scheduleTitle,
-                      timeOfDay(run.finishedAt ?? run.startedAt),
+                      timeOfDay(run.finishedAt ?? run.startedAt, clock),
                     ]
                       .filter(Boolean)
                       .join(", ")}
@@ -575,13 +645,14 @@ function MissedRow(props: {
   readonly schedule: AssistantSchedule;
   readonly missed: NonNullable<AssistantSchedule["missed"]>;
 }) {
+  const clock = usePatchyClock();
   const runNow = useRunNow();
   const [starting, setStarting] = useState(false);
   return (
     <div className="flex min-h-11 items-center gap-2.5 border-t border-border px-3.5 py-2 first:border-t-0">
       <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 text-muted-foreground">
-        {props.schedule.title}: {missedText(props.missed)}.
+        {props.schedule.title}: {missedLine(props.missed, clock)}.
       </span>
       <Button
         size="xs"

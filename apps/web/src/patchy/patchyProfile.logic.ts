@@ -6,7 +6,7 @@ import {
   isInstant,
 } from "@patchy-desktop/contracts";
 
-import { type Clock, missedText } from "./patchyToday.logic";
+import { type Clock, missedText, timeOfDay } from "./patchyToday.logic";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
@@ -24,14 +24,9 @@ export function scheduleWhen(when: AssistantScheduleWhen, clock: Clock = {}): st
       month: "short",
       ...zone,
     });
-    const time = at.toLocaleTimeString(clock.locale, {
-      hour: "numeric",
-      minute: "2-digit",
-      ...zone,
-    });
-    return `Once, ${day} at ${time}`;
+    return `Once, ${day} at ${timeOfDay(when.runAt, clock)}`;
   }
-  const time = when.timeOfDay.replace(/^0(?=\d:)/, "");
+  const time = clockTime(when.timeOfDay, clock);
   const days = [...new Set(when.weekdays ?? [])].toSorted();
   if (days.length === 0 || days.length === 7) return `Every day at ${time}`;
   if (days.join() === "1,2,3,4,5") return `Weekdays at ${time}`;
@@ -40,6 +35,16 @@ export function scheduleWhen(when: AssistantScheduleWhen, clock: Clock = {}): st
   const list =
     names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return `${list} at ${time}`;
+}
+
+/** A time of day ("HH:MM", the computer's clock) as the app writes times: "8:30", "8:30 AM". */
+export function clockTime(timeOfDay: string, clock: Clock = {}): string {
+  const [hour, minute] = timeOfDay.split(":").map(Number);
+  return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(clock.locale, {
+    hour: "numeric",
+    minute: "2-digit",
+    ...(clock.hour12 === undefined ? {} : { hour12: clock.hour12 }),
+  });
 }
 
 /** A run's outcome in a few words, for the profile's list of recent runs. */

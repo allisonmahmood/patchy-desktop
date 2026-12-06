@@ -1,4 +1,5 @@
 import { useDeveloperMode } from "~/patchy/patchyState";
+import { usePatchyComposerBanners } from "~/patchy/PatchyRunCards";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
@@ -1445,6 +1446,7 @@ export default function ChatView(props: ChatViewProps) {
     automaticEnvironment,
     autoUpdateEnvironments,
   });
+  const patchyBannerItems = usePatchyComposerBanners(routeThreadKey); // Patchy: Reply to a run's card
   const providerInstanceEntries = providerInstanceEntriesFor(
     providerStatuses,
     settings,
@@ -2886,6 +2888,7 @@ export default function ChatView(props: ChatViewProps) {
         ...freshSessionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
+        ...patchyBannerItems,
       ];
     }
     return [

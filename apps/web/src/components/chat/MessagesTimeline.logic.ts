@@ -1,5 +1,6 @@
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
+import type { PatchyRunTimelineRow } from "~/patchy/PatchyRunCards"; // Patchy
 import { worktreeSetupAgentStarted } from "@patchy-desktop/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@patchy-desktop/client-runtime/user-message";
 import {
@@ -549,6 +550,7 @@ export type MessagesTimelineRow = MessagesTimelineRowContent & {
 };
 
 type MessagesTimelineRowContent =
+  | PatchyRunTimelineRow // Patchy: a scheduled run's card, in its assistant's conversation
   | {
       kind: "worktree-setup";
       id: string;
@@ -2797,6 +2799,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
   if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
 
   switch (a.kind) {
+    case "patchy-run": // Patchy
+      return JSON.stringify(a.item) === JSON.stringify((b as typeof a).item);
     case "working":
       return (
         a.createdAt === (b as typeof a).createdAt && a.compacting === (b as typeof a).compacting

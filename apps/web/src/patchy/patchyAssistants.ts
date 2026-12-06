@@ -1,24 +1,26 @@
-// Patchy prototype: assistants, their files, reach, schedules and runs, for the screens outside
-// developer mode (Today, the sidebar, an assistant's conversation and its profile). Everything comes
-// from the primary environment's server (packages/contracts/src/patchyAssistants.ts and
-// patchySchedules.ts); the calls are declared there.
+// Patchy prototype: assistants, their files, reach, schedules, runs and cards, for the screens outside
+// developer mode, from the primary environment's server (packages/contracts/src/patchyAssistants.ts,
+// patchySchedules.ts). Schedules, runs and cards are asked again when the server says they changed,
+// on focus and on a screen's refresh; never on a timer.
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
-import { type Assistant, WS_METHODS } from "@patchy-desktop/contracts";
+import { type Assistant, type EnvironmentId, WS_METHODS } from "@patchy-desktop/contracts";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { usePrimarySettings } from "~/hooks/useSettings";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { environmentThreadShells } from "~/state/threads";
 
 import { useDeveloperMode } from "./patchyState";
 import { useWithoutRunThreads } from "./patchyRunThreads";
-import { mayWait } from "./patchyToday.logic";
+import { type Clock, mayWait } from "./patchyToday.logic";
 
 // Making an assistant makes its conversation, so the list is asked again when a thread is added.
 const threadCount = Atom.make((get) => get(environmentThreadShells.threadShellsAtom).length);
@@ -44,22 +46,47 @@ const windowFocus = Atom.make((get) => {
   return 0;
 });
 
-// Runs and schedules are asked again on run activity, on focus and on a screen's refresh; never on
-// a timer, so nothing ticks while the app sits idle.
-const runsOrFocus = Atom.make((get) => `${get(runActivity)}:${get(windowFocus)}`);
+/** A number the server moves whenever a schedule, a run or a card changes, pushed on change. */
+const activitySubscription = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:activity",
+  tag: WS_METHODS.patchySubscribeActivity,
+});
+
+const changedOrFocus = (environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const activity = AsyncResult.getOrElse(
+      get(activitySubscription({ environmentId, input: {} })),
+      () => -1,
+    );
+    return `${activity}:${get(windowFocus)}`;
+  });
 
 export const assistantRunsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistant-runs",
   tag: WS_METHODS.listAssistantRuns,
   staleTimeMs: 5_000,
-  refreshTrigger: () => runsOrFocus,
+  refreshTrigger: ({ environmentId }) => changedOrFocus(environmentId),
 });
 
 export const assistantSchedulesQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistant-schedules",
   tag: WS_METHODS.listAssistantSchedules,
   staleTimeMs: 5_000,
-  refreshTrigger: () => runsOrFocus,
+  refreshTrigger: ({ environmentId }) => changedOrFocus(environmentId),
+});
+
+export const assistantCardsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:assistant-cards",
+  tag: WS_METHODS.listAssistantCards,
+  staleTimeMs: 5_000,
+  refreshTrigger: ({ environmentId }) => changedOrFocus(environmentId),
+});
+
+/** What a run did; asked once per run shown (a card's View run). */
+export const assistantRunStepsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:assistant-run-steps",
+  tag: WS_METHODS.getAssistantRunSteps,
+  staleTimeMs: 60_000,
 });
 
 export const assistantFileQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
@@ -113,6 +140,38 @@ export const runAssistantScheduleNow = createEnvironmentRpcCommand(connectionAto
   label: "environment-data:patchy:run-assistant-schedule-now",
   tag: WS_METHODS.runAssistantScheduleNow,
 });
+export const createAssistantSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:create-assistant-schedule",
+  tag: WS_METHODS.createAssistantSchedule,
+});
+export const updateAssistantSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:update-assistant-schedule",
+  tag: WS_METHODS.updateAssistantSchedule,
+});
+export const pauseAssistantSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:pause-assistant-schedule",
+  tag: WS_METHODS.pauseAssistantSchedule,
+});
+export const resumeAssistantSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:resume-assistant-schedule",
+  tag: WS_METHODS.resumeAssistantSchedule,
+});
+export const deleteAssistantSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:delete-assistant-schedule",
+  tag: WS_METHODS.deleteAssistantSchedule,
+});
+export const cancelAssistantRun = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:cancel-assistant-run",
+  tag: WS_METHODS.cancelAssistantRun,
+});
+export const replyToAssistantCard = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:reply-to-assistant-card",
+  tag: WS_METHODS.replyToAssistantCard,
+});
+export const cancelAssistantCardReply = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:cancel-assistant-card-reply",
+  tag: WS_METHODS.cancelAssistantCardReply,
+});
 
 /** The assistants list and its refresh; `assistants` is null until it first loads. */
 export function useAssistants() {
@@ -159,4 +218,10 @@ export function useRecentThreads<T extends { readonly environmentId: string; rea
   if (developerMode || assistants === null || assistants.length === 0) return withoutRuns;
   const conversations = new Set<string | null>(assistants.map((assistant) => assistant.threadId));
   return withoutRuns.filter((thread) => !conversations.has(thread.id));
+}
+
+/** How the screens write times: as the app's timestamp setting says (12-hour, 24-hour or the locale's). */
+export function usePatchyClock(): Clock {
+  const format = usePrimarySettings((settings) => settings.timestampFormat);
+  return format === "locale" ? {} : { hour12: format === "12-hour" };
 }
