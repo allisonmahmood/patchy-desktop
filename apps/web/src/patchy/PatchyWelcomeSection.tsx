@@ -127,12 +127,12 @@ export function PatchyWelcomeSection() {
             ))
           ) : null}
         </div>
-        {building !== null && !building.ok ? (
+        {building !== null && !building.ok && inline === null ? (
           <div className="flex h-8 items-center gap-3 ps-7">
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {building.text}
             </span>
-            {building.action !== null && inline === null ? (
+            {building.action !== null ? (
               <Button
                 size="xs"
                 variant="outline"
@@ -147,7 +147,9 @@ export function PatchyWelcomeSection() {
           <div className="mt-2 flex h-96 flex-col overflow-hidden rounded-lg border border-border">
             <PatchyPageHeader
               title={
-                inline.computer === undefined ? "Sign in to Patchy" : computerTitle(inline.computer)
+                inline.computer === undefined
+                  ? "Sign in to Patchy"
+                  : computerTitle(inline.computer, "inline")
               }
               onReload={() => webviewRef.current?.reload()}
               onClose={() => void closePatchySignIn()}

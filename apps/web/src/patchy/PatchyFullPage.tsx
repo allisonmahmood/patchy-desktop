@@ -37,7 +37,8 @@ export interface PatchyWebview extends HTMLElement {
 }
 
 /** The view's title while adding this computer: the code to compare with Patchy's page. */
-export const computerTitle = (code: string) => `Add this computer · ${code}`;
+export const computerTitle = (code: string, where: "inline" | "page") =>
+  where === "page" ? `Add this computer · ${code}` : `Code ${code}`;
 
 /** Beside Patchy's approval page, which says a terminal ran `patchy login`: this app did. */
 export function PatchyComputerNote() {
@@ -70,7 +71,7 @@ export function PatchyFullPage(props: { readonly url: string }) {
   const pageTitle = usePatchyPageTitle(props.url) ?? "Patchy";
   const title =
     signIn?.computer !== undefined
-      ? computerTitle(signIn.computer)
+      ? computerTitle(signIn.computer, "page")
       : signIn !== null
         ? "Sign in to Patchy"
         : pageTitle;
