@@ -675,6 +675,9 @@ export function buildingStatus(login: Login, cli: Cli): PatchyBuilding {
   return cli === "ready" ? of("ready") : of("settingUp");
 }
 
+/** The CLI's login in its state dir, and its pending one; nothing else there is the login. */
+const LOGIN_FILES = ["credentials.json", "device-login.json"];
+
 /** How long a release check after one answers again from what is staged. */
 const FRESH_FOR = Duration.minutes(10);
 
@@ -865,8 +868,9 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
   });
 
   /**
-   * Sign-out from `instance`: this computer's login ended on Patchy and the CLI's state dir removed,
-   * whatever Patchy said. True when Patchy confirmed it, or there was nothing to end.
+   * Sign-out from `instance`: this computer's login ended on Patchy and removed here, whatever Patchy
+   * said. The rest of the CLI's state stays: which page is which patch, and publishes to recover.
+   * True when Patchy confirmed it, or there was nothing to end.
    */
   const end = Effect.fn("PatchyBuilding.end")(function* (instance: string | undefined) {
     if (running !== undefined) yield* Fiber.interrupt(running);
@@ -877,7 +881,11 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
       existing === undefined || instance === undefined
         ? true
         : yield* endComputerLogin(http, instance, existing.token);
-    yield* Effect.promise(() => NodeFSP.rm(dirs.state, { recursive: true, force: true }));
+    yield* Effect.promise(() =>
+      Promise.all(
+        LOGIN_FILES.map((name) => NodeFSP.rm(NodePath.join(dirs.state, name), { force: true })),
+      ),
+    );
     yield* set({ login: { kind: "none" } });
     return confirmed;
   });

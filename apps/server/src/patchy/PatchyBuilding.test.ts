@@ -290,12 +290,14 @@ describe("adding this computer", () => {
     }),
   );
 
-  it.effect("signing out ends this computer's login on Patchy and removes the CLI's state", () =>
+  it.effect("signing out ends this computer's login and keeps which page is which patch", () =>
     Effect.gen(function* () {
       const dirs = buildingDirs(yield* temporaryHome);
       const events = yield* Queue.unbounded<void>();
       const login = { token: "machine-token", machine: { id: "m", name: "n" } };
       yield* saveMachineLogin(dirs.state, INSTANCE, login);
+      const patches = NodePath.join(dirs.state, "patches.json");
+      yield* Effect.promise(() => NodeFSP.writeFile(patches, "{}"));
       let answer = 200;
       const fake = patchy(
         { "/api/logout": () => [answer, { ok: true, alreadyRevoked: false }] },
@@ -310,12 +312,15 @@ describe("adding this computer", () => {
       });
       assert.isTrue(yield* building.end(INSTANCE));
       assert.deepStrictEqual(fake.calls, ["POST /api/logout (bearer)"]);
-      assert.isFalse(yield* exists(dirs.state));
-      // Unconfirmed, it says so; the state goes either way.
+      assert.isUndefined(yield* readMachineLogin(dirs.state, INSTANCE));
+      // The next publish of the same page updates its patch rather than making another.
+      assert.isTrue(yield* exists(patches));
+      // Unconfirmed, it says so; the login goes either way.
       yield* saveMachineLogin(dirs.state, INSTANCE, login);
       answer = 500;
       assert.isFalse(yield* building.end(INSTANCE));
-      assert.isFalse(yield* exists(dirs.state));
+      assert.isUndefined(yield* readMachineLogin(dirs.state, INSTANCE));
+      assert.isTrue(yield* exists(patches));
     }),
   );
 });
