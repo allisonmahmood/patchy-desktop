@@ -110,4 +110,21 @@ describe("the CLI's folder on PATH", () => {
     // No Patchy variable in the environment: left alone.
     expect(Patchy.withCliPath({ Path: "C:\\patchy\\bin" })).toEqual({ Path: "C:\\patchy\\bin" });
   });
+
+  it("puts the app's node and pnpm last, so a person's own always come first", () => {
+    Patchy.setPatchySession({
+      ...patchySession(testConnection)!,
+      binDir: "/app/bin",
+      fallbackDir: "/app/fallback",
+      windows: false,
+    });
+    const on = Patchy.withCliPath({
+      PATH: "/home/person/.local/bin:/usr/bin",
+      PATCHY_API_URL: "x",
+    });
+    expect(on.PATH).toBe("/app/bin:/home/person/.local/bin:/usr/bin:/app/fallback");
+    expect(Patchy.withCliPath({ ...on, PATCHY_API_URL: "" }).PATH).toBe(
+      "/home/person/.local/bin:/usr/bin",
+    );
+  });
 });

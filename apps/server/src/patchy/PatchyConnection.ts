@@ -57,6 +57,8 @@ export interface PatchyConnection {
         readonly stateDir: string;
         /** The CLI's own skill, which the app gives each session instead of installing it globally. */
         readonly skill?: string | undefined;
+        /** `node` and `pnpm` for a computer with none: last on PATH, so never in the person's way. */
+        readonly fallbackDir?: string | undefined;
       }
     | undefined;
   readonly devSignInUrl?: string | undefined;
@@ -146,7 +148,7 @@ export function setPatchyConnection(next: PatchyConnection | undefined, generati
   current = next;
   setConnectionGeneration(generation);
   if (before?.cli !== undefined && before.cli.binDir !== next?.cli?.binDir) {
-    removePatchyEnvironment(process.env, before.cli.binDir);
+    removePatchyEnvironment(process.env, before.cli);
   }
   applyPatchyEnvironment(process.env);
   setPatchySession(patchySession(next));
@@ -190,19 +192,23 @@ export function applyPatchyEnvironment(env: NodeJS.ProcessEnv): void {
   const key = pathKey(env);
   const rest = (env[key] ?? "")
     .split(NodePath.delimiter)
-    .filter((entry) => entry.length > 0 && entry !== cli.binDir);
-  env[key] = [cli.binDir, ...rest].join(NodePath.delimiter);
+    .filter((entry) => entry.length > 0 && entry !== cli.binDir && entry !== cli.fallbackDir);
+  const fallback = cli.fallbackDir === undefined ? [] : [cli.fallbackDir];
+  env[key] = [cli.binDir, ...rest, ...fallback].join(NodePath.delimiter);
 }
 
-/** Takes the CLI back out of an environment once its connection is gone. */
-function removePatchyEnvironment(env: NodeJS.ProcessEnv, binDir: string): void {
+/** Takes the CLI, and what it falls back on, back out of an environment once its connection is gone. */
+function removePatchyEnvironment(
+  env: NodeJS.ProcessEnv,
+  cli: { readonly binDir: string; readonly fallbackDir?: string | undefined },
+): void {
   delete env.PATCHY_API_URL;
   delete env.PATCHY_STATE_DIR;
   delete env.PATCHY_API_TOKEN;
   const key = pathKey(env);
   env[key] = (env[key] ?? "")
     .split(NodePath.delimiter)
-    .filter((entry) => entry.length > 0 && entry !== binDir)
+    .filter((entry) => entry.length > 0 && entry !== cli.binDir && entry !== cli.fallbackDir)
     .join(NodePath.delimiter);
 }
 
@@ -243,6 +249,7 @@ export function patchySession(
         route: sessionRoute,
         variables: (on) => patchyCliVariables(connection, on),
         binDir: connection.cli?.binDir,
+        fallbackDir: connection.cli?.fallbackDir,
         windows: NodePath.delimiter === ";",
         serverEnvironment: () => process.env,
       };

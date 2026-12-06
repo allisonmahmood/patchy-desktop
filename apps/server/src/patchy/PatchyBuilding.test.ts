@@ -19,6 +19,7 @@ import {
   buildingDirs,
   makeBuilding,
   readMachineLogin,
+  renderFallbacks,
   renderLaunchers,
   saveMachineLogin,
   stageRelease,
@@ -96,6 +97,7 @@ describe("the app's own CLI", () => {
         electron: true,
         windows: false,
         entry: "/opt/Patchy/server/bin.mjs",
+        pnpm: undefined,
       },
     });
     assert.deepStrictEqual(Object.keys(launchers).toSorted(), [
@@ -125,6 +127,25 @@ describe("the app's own CLI", () => {
     );
   });
 
+  it("falls back on the app's runtime as node, and the build's own pnpm, only where they exist", () => {
+    const dirs = buildingDirs("/home/person/.patchy-desktop");
+    const runtime = {
+      execPath: "/tmp/.mount_Patchy/patchy-desktop",
+      electron: true,
+      windows: false,
+      entry: "/tmp/.mount_Patchy/resources/app.asar/apps/server/dist/bin.mjs",
+      pnpm: "/tmp/.mount_Patchy/resources/pnpm/pnpm",
+    };
+    const fallbacks = renderFallbacks({ dirs, runtime });
+    assert.include(fallbacks.node!, `exec '${dirs.bin}/patchy-node' "$@"`);
+    assert.include(fallbacks.pnpm!, `exec '/tmp/.mount_Patchy/resources/pnpm/pnpm' "$@"`);
+    // From source there is no pnpm of the app's own: only node.
+    assert.deepStrictEqual(
+      Object.keys(renderFallbacks({ dirs, runtime: { ...runtime, pnpm: undefined } })),
+      ["node"],
+    );
+  });
+
   it.effect("keeps this computer's login where and as the CLI keeps its own", () =>
     Effect.gen(function* () {
       const dirs = buildingDirs(yield* temporaryHome);
@@ -150,7 +171,13 @@ describe("the app's own CLI", () => {
 });
 
 const INSTANCE = "https://cloud.example";
-const runtime = { execPath: process.execPath, electron: false, windows: false, entry: undefined };
+const runtime = {
+  execPath: process.execPath,
+  electron: false,
+  windows: false,
+  entry: undefined,
+  pnpm: undefined,
+};
 
 type Answer = readonly [number, unknown];
 

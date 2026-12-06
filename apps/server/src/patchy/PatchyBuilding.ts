@@ -26,13 +26,17 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { withoutRedirects } from "./PatchyCredentials.ts";
 
-/** Where the app keeps its CLI: the CLI's own state dir, the staged releases, and the launchers. */
+/**
+ * Where the app keeps its CLI: the CLI's own state dir, the staged releases, the launchers, and the
+ * `node` and `pnpm` sessions fall back on when the person has none (last on their PATH).
+ */
 export interface BuildingDirs {
   readonly home: string;
   readonly root: string;
   readonly state: string;
   readonly releases: string;
   readonly bin: string;
+  readonly fallback: string;
 }
 
 export const buildingDirs = (baseDir: string): BuildingDirs => {
@@ -43,28 +47,51 @@ export const buildingDirs = (baseDir: string): BuildingDirs => {
     state: NodePath.join(root, "state"),
     releases: NodePath.join(root, "releases"),
     bin: NodePath.join(root, "bin"),
+    fallback: NodePath.join(root, "fallback"),
   };
 };
 
 /**
  * The runtime the CLI runs on: the app's own executable, as Node when it is Electron. `entry` is the
  * server's own script, which `patchy-update` runs again (none for a packaged server executable).
+ * `pnpm` is the one a downloadable build brings (`pnpm patchy:dist`), beside its archive.
  */
 export interface Runtime {
   readonly execPath: string;
   readonly electron: boolean;
   readonly windows: boolean;
   readonly entry: string | undefined;
+  readonly pnpm: string | undefined;
 }
 
 /** The server's own runtime: on Electron exactly when the desktop started it as Node. */
 export const appRuntime = Effect.gen(function* () {
-  const entry = (yield* HostProcess.IsExecutable) ? undefined : (yield* HostProcess.Arguments)[1];
+  const argument = (yield* HostProcess.IsExecutable)
+    ? undefined
+    : (yield* HostProcess.Arguments)[1];
+  const entry = argument === undefined ? undefined : NodePath.resolve(argument);
+  // Packaged, the server runs from `<resources>/app.asar`; the build puts pnpm in `<resources>/pnpm`.
+  const archive = entry?.lastIndexOf(`${NodePath.sep}app.asar${NodePath.sep}`) ?? -1;
+  const bundled =
+    entry === undefined || archive === -1
+      ? undefined
+      : NodePath.join(entry.slice(0, archive), "pnpm", "pnpm");
+  const pnpm =
+    bundled !== undefined &&
+    (yield* Effect.promise(() =>
+      NodeFSP.access(bundled).then(
+        () => true,
+        () => false,
+      ),
+    ))
+      ? bundled
+      : undefined;
   return {
     execPath: yield* HostProcess.ExecutablePath,
     electron: (yield* HostProcess.Environment).ELECTRON_RUN_AS_NODE === "1",
     windows: (yield* HostProcess.Platform) === "win32",
-    entry: entry === undefined ? undefined : NodePath.resolve(entry),
+    entry,
+    pnpm,
   } satisfies Runtime;
 });
 
@@ -350,6 +377,24 @@ export function renderLaunchers(input: {
   };
 }
 
+/**
+ * What sessions fall back on, last on their PATH so the person's own always come first: `node` as
+ * the app's runtime (`patchy-node`), and the build's own `pnpm`. None on Windows yet.
+ */
+export function renderFallbacks(input: {
+  readonly dirs: BuildingDirs;
+  readonly runtime: Runtime;
+}): Readonly<Record<string, string>> {
+  const { dirs, runtime } = input;
+  if (runtime.windows) return {};
+  const script = (target: string) =>
+    ["#!/bin/sh", `# ${LAUNCHER_MARKER}: used only when there is no other.`, target, ""].join("\n");
+  return {
+    node: script(`exec ${shellWord(NodePath.join(dirs.bin, "patchy-node"))} "$@"`),
+    ...(runtime.pnpm === undefined ? {} : { pnpm: script(`exec ${shellWord(runtime.pnpm)} "$@"`) }),
+  };
+}
+
 /** Writes each launcher beside its name and renames it into place. */
 const writeLaunchers = async (bin: string, launchers: Readonly<Record<string, string>>) => {
   await NodeFSP.mkdir(bin, { recursive: true });
@@ -523,6 +568,7 @@ const stageUnlocked = Effect.fn("PatchyBuilding.stageRelease")(function* (input:
   yield* Effect.tryPromise({
     try: async () => {
       await writeLaunchers(dirs.bin, launchers);
+      await writeLaunchers(dirs.fallback, renderFallbacks({ dirs, runtime }));
       const current = NodePath.join(dirs.root, "current.json");
       await NodeFSP.writeFile(`${current}.tmp`, `${currentJson}\n`);
       await NodeFSP.rename(`${current}.tmp`, current);
@@ -910,7 +956,21 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
     if (instance === undefined) return;
     // A release already staged keeps working while the check for a newer one runs, or fails.
     folder = yield* stagedFolder(dirs);
-    if (folder !== undefined) cli = "ready";
+    if (folder !== undefined) {
+      cli = "ready";
+      // An AppImage's runtime moves every launch: the launchers follow it at once, offline too.
+      const release = folder;
+      yield* withStageLock(
+        dirs,
+        Effect.tryPromise({
+          try: async () => {
+            await writeLaunchers(dirs.bin, renderLaunchers({ dirs, release, instance, runtime }));
+            await writeLaunchers(dirs.fallback, renderFallbacks({ dirs, runtime }));
+          },
+          catch: () => cliFailed("The CLI's launcher couldn't be written."),
+        }).pipe(Effect.ignore),
+      );
+    }
     const existing = yield* readMachineLogin(dirs.state, instance);
     if (existing === undefined) return yield* set({ login: { kind: "none" } });
     yield* install(instance);
@@ -986,6 +1046,7 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
             binDir: dirs.bin,
             stateDir: dirs.state,
             skill: NodePath.join(folder, "global-skill", "SKILL.md"),
+            fallbackDir: dirs.fallback,
           }
         : undefined,
     setUp,

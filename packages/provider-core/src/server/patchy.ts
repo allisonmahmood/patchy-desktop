@@ -85,6 +85,8 @@ export interface PatchySession {
   readonly variables: (on: boolean) => Record<string, string>;
   /** The folder holding the `patchy` CLI the app provides; undefined when it provides none. */
   readonly binDir: string | undefined;
+  /** `node` and `pnpm` for a computer with none: last on PATH, so the person's own come first. */
+  readonly fallbackDir?: string | undefined;
   /** Windows spells PATH in any case and splits it on `;`. */
   readonly windows: boolean;
   /** The server's own environment, which every provider inherits. */
@@ -270,11 +272,18 @@ export function withCliPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const key = pathKey(env, session.windows);
   const delimiter = session.windows ? ";" : ":";
   const entries = (env[key] ?? "").split(delimiter).filter((entry) => entry.length > 0);
-  const present = entries.includes(binDir);
-  if (url === "" && !present) return env;
-  if (url !== "" && present) return env;
-  const path = url === "" ? entries.filter((entry) => entry !== binDir) : [binDir, ...entries];
-  return { ...env, [key]: path.join(delimiter) };
+  const fallback = session.fallbackDir === undefined ? [] : [session.fallbackDir];
+  const path =
+    url === ""
+      ? entries.filter((entry) => entry !== binDir && !fallback.includes(entry))
+      : [
+          ...(entries.includes(binDir) ? [] : [binDir]),
+          ...entries,
+          ...fallback.filter((entry) => !entries.includes(entry)),
+        ];
+  return path.join(delimiter) === entries.join(delimiter)
+    ? env
+    : { ...env, [key]: path.join(delimiter) };
 }
 
 /**
