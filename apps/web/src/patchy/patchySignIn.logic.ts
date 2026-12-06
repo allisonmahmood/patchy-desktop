@@ -221,14 +221,14 @@ export function buildingLine(status: PatchyStatus): PatchyLine | null {
   if (!status.connected || building.state === "off") return null;
   switch (building.state) {
     case "settingUp":
-      return {
-        text:
-          building.approval === null
-            ? "Setting up building…"
-            : `Confirm this computer in Patchy: the code is ${building.approval.userCode}.`,
-        action: null,
-        ok: false,
-      };
+      // Waiting on approval with its page closed: Finish setting up opens it again, with a new code.
+      return building.approval === null
+        ? { text: "Setting up building…", action: null, ok: false }
+        : {
+            text: `Confirm this computer in Patchy: the code is ${building.approval.userCode}.`,
+            action: "finishSetup",
+            ok: false,
+          };
     case "ready": {
       const account = building.account;
       if (

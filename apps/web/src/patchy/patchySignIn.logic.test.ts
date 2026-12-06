@@ -240,8 +240,9 @@ describe("building, in one line", () => {
     };
     expect(buildingLine(building({ state: "settingUp", approval }))).toMatchObject({
       text: "Confirm this computer in Patchy: the code is ABCD-EFGH.",
-      action: null,
+      action: "finishSetup",
     });
+    expect(buildingLine(building({ state: "settingUp" }))?.action).toBeNull();
     expect(buildingLine(building({ state: "notSetUp" }))?.action).toBe("finishSetup");
     expect(buildingLine(building({ state: "notSetUp", stopped: "denied" }))).toMatchObject({
       text: "Patchy didn't add this computer.",

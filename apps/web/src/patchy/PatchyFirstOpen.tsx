@@ -36,6 +36,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { createAssistant, useAssistants } from "./patchyAssistants";
 import { PatchyGlyph } from "./PatchyMark";
 import { usePatchySession, usePatchyStatus } from "./patchyState";
+import { usePatchySignInView } from "./patchySignIn";
 import { PatchyWelcomeSection } from "./PatchyWelcomeSection";
 
 const SUGGESTIONS = ["Juno", "Max", "Ada", "Pip"] as const;
@@ -80,6 +81,13 @@ function Steps(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const status = usePatchyStatus();
   const signedIn = usePatchySession((session) => session.state === "signedIn");
+  // Done once signed in with building ready: until then the row stays, with its view and its line.
+  const viewOpen = usePatchySignInView((state) => state.view !== null);
+  const patchyDone =
+    status?.connected === true &&
+    signedIn &&
+    !viewOpen &&
+    (status.building.state === "ready" || status.building.state === "off");
   const clientSettings = useClientSettings((current) => current);
   const settings = mergeEnvironmentSettings(
     serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
@@ -161,8 +169,8 @@ function Steps(props: {
                   </div>
                 )}
               </Step>
-              <Step n={2} state={status?.connected && signedIn ? "done" : "now"}>
-                {status?.connected && signedIn ? (
+              <Step n={2} state={patchyDone ? "done" : "now"}>
+                {patchyDone && status !== null ? (
                   <>
                     <b className="font-semibold">
                       {status.person ?? "You"} at {status.company ?? "your company"}
