@@ -962,7 +962,7 @@ export const make = Effect.gen(function* () {
           yield* announced(
             sql`
             UPDATE assistant_runs SET status = 'running', waiting_since = NULL
-            WHERE id = ${row.id} AND status = 'waiting'
+            WHERE id = ${row.id} AND status = 'waiting' AND stop_requested IS NULL
           `.pipe(Effect.mapError(dbFailed)),
           );
         }
@@ -1124,10 +1124,13 @@ export const make = Effect.gen(function* () {
       (other) => other.status === "pending" && other.kind !== "dynamic_tool_call",
     );
     if (open) return;
+    // A run being stopped keeps its waiting mark: stopping it ends its request first, and why it
+    // gave up ("waiting for an answer") is read from the mark when it ends.
     yield* announced(
       sql`
       UPDATE assistant_runs SET status = 'running', waiting_since = NULL
       WHERE run_thread_id = ${threadId} AND base_run_id = ${target} AND status = 'waiting'
+        AND stop_requested IS NULL
     `.pipe(Effect.mapError(dbFailed)),
     );
   });

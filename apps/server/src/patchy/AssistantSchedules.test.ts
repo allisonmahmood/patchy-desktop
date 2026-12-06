@@ -317,6 +317,17 @@ const makeWorld = Effect.gen(function* () {
             return yield* Effect.fail("The run can't be interrupted now.");
           }
           interrupts.push(command.runId!);
+          // As the base does, an interrupted run's open requests end before the run does.
+          for (const entry of requests.values()) {
+            if (entry.threadId !== command.threadId || entry.status !== "pending") continue;
+            entry.status = "resolved";
+            yield* PubSub.publish(events, {
+              type: "runtime-request.updated",
+              threadId: entry.threadId,
+              runId: command.runId,
+              payload: { ...entry },
+            } as unknown as OrchestrationV2DomainEvent);
+          }
           yield* moveRun(command.runId!, "interrupted");
         }
         if (command.type === "queued-run.cancel") {
@@ -824,11 +835,13 @@ describe("a scheduled run", () => {
         yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "waiting", "waiting");
         assert.equal(reason(yield* Effect.flip(services.schedules.runNow(schedule.id))), "busy");
         yield* advance(5 * 60_000 + 20_000);
-        yield* waitFor(
+        const [gaveUp] = yield* waitFor(
           runsOf(services, schedule.id),
           (r) => r[0]?.status === "timed_out",
           "the run to give up",
         );
+        // Its card says why: nobody answered, though stopping it ended the request first.
+        assert.equal(gaveUp?.error, "It gave up after 5 minutes waiting for an answer.");
         // The next morning: one big step to just before 10:02, then the scheduler's own steps.
         yield* TestClock.setTime(local({ month: 12, day: 1, hour: 10, minute: 1 }));
         yield* advance(65_000);
