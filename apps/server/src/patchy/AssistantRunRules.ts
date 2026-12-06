@@ -8,6 +8,7 @@ import {
   type AssistantRunStatus,
   type AssistantRunStep,
   type AssistantScheduleWhen,
+  CardReplyAsk,
   type ComposerContextRecord,
   isOrchestrationV2WorkActive,
   type OrchestrationV2RunStatus,
@@ -20,6 +21,7 @@ import {
   toKindScopedComposerContextId,
 } from "@patchy-desktop/shared/composerContextReferences";
 import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
 
 import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { SKILL_FILE, SKILLS_DIR } from "./AssistantContext.ts";
@@ -255,6 +257,24 @@ export function renderCardReplyContext(
     "</run-report>",
     `The whole run is in thread ${card.runThreadId}${card.baseRunId === null ? "" : `, run ${card.baseRunId}`}.`,
   ].join("\n");
+}
+
+const isCardReplyAsk = Schema.is(CardReplyAsk);
+
+/**
+ * The card a message's composer says it replies to (a `patchy-run` record naming it), and the
+ * message's other records, which go on as they were. The ask itself never reaches the agent.
+ */
+export function cardReplyAsked(records: ReadonlyArray<ComposerContextRecord>): {
+  readonly cardId: string | null;
+  readonly others: ReadonlyArray<ComposerContextRecord>;
+} {
+  const ask = records.find((record) => record.kind === ASSISTANT_CARD_REPLY_KIND);
+  const payload = ask !== undefined && "payload" in ask ? ask.payload : undefined;
+  return {
+    cardId: isCardReplyAsk(payload) ? payload.cardId : null,
+    others: records.filter((record) => record.kind !== ASSISTANT_CARD_REPLY_KIND),
+  };
 }
 
 /**

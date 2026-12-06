@@ -27,6 +27,7 @@ const KNOWN_LEDGER = [
   "3_Schedules",
   "4_TidyConversations",
   "5_ConnectionReach",
+  "6_RunTitles",
 ];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
@@ -115,7 +116,7 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
 it.effect("moves Patchy's switch into the reach table: on is everything, off stays off", () =>
   withTempDatabase((filename) =>
     Effect.gen(function* () {
-      // A home the previous build left at schema 4, with only what migration 5 reads.
+      // A home the previous build left at schema 4, with only what migrations 5 and 6 read.
       const before = new NodeSqlite.DatabaseSync(filename);
       before.exec(`
         CREATE TABLE assistants_migrations (migration_id integer PRIMARY KEY NOT NULL, created_at datetime NOT NULL DEFAULT current_timestamp, name VARCHAR(255) NOT NULL);
@@ -127,6 +128,8 @@ it.effect("moves Patchy's switch into the reach table: on is everything, off sta
           kind TEXT NOT NULL, name TEXT NOT NULL, enabled INTEGER NOT NULL,
           PRIMARY KEY (assistant_id, kind, name)
         );
+        CREATE TABLE assistant_schedule_links (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL);
+        CREATE TABLE assistant_runs (id TEXT PRIMARY KEY NOT NULL, schedule_id TEXT NOT NULL);
         INSERT INTO assistants (id) VALUES ('wren'), ('scout'), ('pip');
         INSERT INTO assistant_scopes VALUES
           ('wren', 'mcp', 'patchy', 1), ('wren', 'mcp', 'github', 1),

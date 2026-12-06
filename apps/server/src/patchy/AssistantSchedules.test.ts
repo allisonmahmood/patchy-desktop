@@ -8,6 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import {
+  ASSISTANT_CARD_REPLY_KIND,
   CommandId,
   DEFAULT_SERVER_SETTINGS,
   type OrchestrationV2TurnItem,
@@ -22,7 +23,10 @@ import {
   type ThreadToolOverrides,
 } from "@patchy-desktop/contracts";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
-import { projectComposerContextForProvider } from "@patchy-desktop/shared/composerContextReferences";
+import {
+  projectComposerContextForProvider,
+  toKindScopedComposerContextId,
+} from "@patchy-desktop/shared/composerContextReferences";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -802,7 +806,7 @@ describe("a scheduled run", () => {
             yield* services.schedules.cardReplyContext(
               cards.find((card) => card.kind === "timed_out")!.id,
             ),
-            "gave up: It gave up after 5 minutes waiting for an answer.",
+            "gave up: It reached its limit of 5 minutes while waiting for an answer.",
           );
           // Acknowledged cards leave the default list.
           yield* services.schedules.acknowledgeCard(attention.id);
@@ -841,7 +845,10 @@ describe("a scheduled run", () => {
           "the run to give up",
         );
         // Its card says why: nobody answered, though stopping it ended the request first.
-        assert.equal(gaveUp?.error, "It gave up after 5 minutes waiting for an answer.");
+        assert.equal(
+          gaveUp?.error,
+          "It reached its limit of 5 minutes while waiting for an answer.",
+        );
         // The next morning: one big step to just before 10:02, then the scheduler's own steps.
         yield* TestClock.setTime(local({ month: 12, day: 1, hour: 10, minute: 1 }));
         yield* advance(65_000);
@@ -1447,7 +1454,7 @@ describe("a once schedule", () => {
       ),
   );
 
-  it.effect("opened within ten minutes of its time still runs", () =>
+  it.effect("opened a few minutes after its time is missed too, and doesn't run by itself", () =>
     Effect.scoped(
       Effect.gen(function* () {
         yield* TestClock.setTime(START);
@@ -1461,12 +1468,16 @@ describe("a once schedule", () => {
           instruction: "Send the weekly summary.",
         });
         yield* Scope.close(first, Exit.void);
+        // Opened five minutes after its time.
         yield* TestClock.setTime(START + 6 * 60_000);
         const second = yield* Scope.make();
         const services = yield* world.start(second);
         yield* advance(10_000);
-        assert.equal((yield* world.nextSend).threadId, schedule.runThreadId);
-        assert.deepEqual((yield* services.schedules.listRuns({ assistantId: wren.id })).missed, []);
+        assert.equal(yield* world.pendingSends, 0);
+        const [missed] = (yield* services.schedules.listRuns({ assistantId: wren.id })).missed;
+        assert.equal(missed?.scheduleId, schedule.id);
+        assert.equal(missed?.firstAt, iso(START + 60_000));
+        assert.equal(missed?.count, 1);
         yield* Scope.close(second, Exit.void);
       }),
     ),
@@ -1996,15 +2007,14 @@ describe("a run's report", () => {
   );
 });
 
-describe("a reply to a card", () => {
-  it.effect("carries what its run reported on the person's next message, once", () =>
+describe("a run's card", () => {
+  it.effect("keeps the title its schedule had when it ran, after the schedule is renamed", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
         const { wren, schedule, baseRunId } = yield* scheduleWithRun(services, world, "running");
         world.threads.get(schedule.runThreadId!)!.activeRunId = baseRunId;
         yield* reportForThread(schedule.runThreadId!, {
-          summary:
-            "Two deals need you:\n1. Kestrel Health hasn't moved.\n2. Parkside Dental has no owner.",
+          summary: "Two invoices are overdue.",
           needsAttention: true,
         });
         yield* world.moveRun(baseRunId, "completed");
@@ -2013,37 +2023,118 @@ describe("a reply to a card", () => {
           (cards) => cards.length === 1,
           "the card",
         );
-        const message = (text: string): AssistantMessage => ({
-          threadId: wren.threadId!,
-          messageId: `message:${text}`,
-          text,
-          dispatchMode: { type: "start_immediately" },
+        yield* services.schedules.update({
+          id: schedule.id,
+          title: "Check renewals",
+          instruction: "Check renewals.",
         });
-        assert.equal((yield* assistantIntake(message("Hello"))).text, "Hello");
-        yield* services.schedules.replyToCard(card!.id);
-        assert.equal(yield* services.schedules.replyingTo(wren.id), card!.id);
-        // A command goes as written and leaves the reply armed.
-        assert.equal((yield* assistantIntake(message("/compact"))).text, "/compact");
-        const sent = yield* assistantIntake(message("Do the second one."));
-        // The message shows a chip before the person's words; the agent gets the run's report.
-        assert.match(sent.text, /^\[Check the calendar\.\]\(.+\) Do the second one\.$/);
-        const agentText = projectComposerContextForProvider({
-          text: sent.text,
-          records: sent.context?.records ?? [],
-        });
-        assert.include(agentText, "Do the second one.");
-        assert.include(agentText, "replying to a card from your scheduled run");
-        assert.include(agentText, "2. Parkside Dental has no owner.");
-        // Taken once: the card is acknowledged, and the next message goes as written.
-        assert.isNull(yield* services.schedules.replyingTo(wren.id));
-        const [answered] = yield* services.schedules.listCards({
-          assistantId: wren.id,
-          includeAcknowledged: true,
-        });
-        assert.isNotNull(answered?.acknowledgedAt);
-        assert.equal((yield* assistantIntake(message("Thanks"))).text, "Thanks");
+        assert.equal(
+          (yield* services.schedules.list(wren.id)).schedules[0]?.title,
+          "Check renewals",
+        );
+        const [kept] = yield* services.schedules.listCards({ assistantId: wren.id });
+        assert.equal(kept?.scheduleTitle, "Check the calendar.");
+        assert.include(
+          yield* services.schedules.cardReplyContext(card!.id),
+          'your scheduled run "Check the calendar."',
+        );
       }),
     ),
+  );
+});
+
+describe("a reply to a card", () => {
+  it.effect(
+    "rides on the message carrying it, and marks the card once that message is accepted",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { wren, schedule, baseRunId } = yield* scheduleWithRun(services, world, "running");
+          world.threads.get(schedule.runThreadId!)!.activeRunId = baseRunId;
+          yield* reportForThread(schedule.runThreadId!, {
+            summary:
+              "Two deals need you:\n1. Kestrel Health hasn't moved.\n2. Parkside Dental has no owner.",
+            needsAttention: true,
+          });
+          yield* world.moveRun(baseRunId, "completed");
+          const [card] = yield* waitFor(
+            services.schedules.listCards({ assistantId: wren.id }),
+            (cards) => cards.length === 1,
+            "the card",
+          );
+          const repliedAt = Effect.map(
+            services.schedules.listCards({ assistantId: wren.id, includeAcknowledged: true }),
+            (cards) => cards[0]?.acknowledgedAt ?? null,
+          );
+          // As the composer sends it: the card's id, on this one message only.
+          const message = (text: string, replyTo: string | null): AssistantMessage => ({
+            threadId: wren.threadId!,
+            messageId: `message:${text}`,
+            text,
+            dispatchMode: { type: "start_immediately" },
+            context: {
+              version: 1,
+              records:
+                replyTo === null
+                  ? []
+                  : [
+                      {
+                        version: 1,
+                        kind: ASSISTANT_CARD_REPLY_KIND,
+                        contextId: toKindScopedComposerContextId(
+                          ASSISTANT_CARD_REPLY_KIND,
+                          replyTo,
+                        ),
+                        label: "Check the calendar.",
+                        payload: { cardId: replyTo },
+                      },
+                    ],
+            },
+          });
+          // As the server sends it: taken in, then accepted or refused by the base.
+          const send = (command: AssistantMessage, accepted = true) =>
+            patchyDispatch({ type: "message.dispatch", ...command })(
+              assistantIntake(command).pipe(
+                Effect.filterOrFail(
+                  () => accepted,
+                  () => "refused" as const,
+                ),
+              ),
+            );
+          const agentText = (taken: AssistantMessage) =>
+            projectComposerContextForProvider({
+              text: taken.text,
+              records: taken.context?.records ?? [],
+            });
+
+          assert.equal((yield* send(message("Hello", null))).text, "Hello");
+          // Refused by the base: the card stays unreplied, for the retry.
+          assert.equal(
+            yield* Effect.flip(send(message("Do the second one.", card!.id), false)),
+            "refused",
+          );
+          assert.isNull(yield* repliedAt);
+          // A slash command opens the prompt, so it goes as written, without the ask.
+          const command = yield* send(message("/compact", card!.id));
+          assert.equal(command.text, "/compact");
+          assert.deepEqual(command.context?.records, []);
+          assert.isNull(yield* repliedAt);
+          // A reply that starts with a path is an ordinary reply: the chip, then the person's words,
+          // and the run's report for the agent.
+          const sent = yield* send(message("/tmp/deals.csv has the second one.", card!.id));
+          assert.match(
+            sent.text,
+            /^\[Check the calendar\.\]\(.+\) \/tmp\/deals\.csv has the second one\.$/,
+          );
+          assert.include(agentText(sent), "replying to a card from your scheduled run");
+          assert.include(agentText(sent), "2. Parkside Dental has no owner.");
+          assert.isNotNull(yield* repliedAt);
+          // Replied once: a later message naming it carries nothing more.
+          const again = yield* send(message("And the first?", card!.id));
+          assert.equal(again.text, "And the first?");
+          assert.notInclude(agentText(again), "Parkside");
+        }),
+      ),
   );
 });
 

@@ -7,7 +7,6 @@ import {
   type AssistantRef,
   type AssistantRunRef,
   type AssistantScheduleRef,
-  type CancelAssistantCardReplyInput,
   type CreateAssistantInput,
   type CreateAssistantScheduleInput,
   type ListAssistantCardsInput,
@@ -25,12 +24,13 @@ import {
   type PatchyStatus,
 } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-import { oneAtATime, runThreadFor } from "./AssistantRegistry.ts";
+import { oneAtATime, runThreadFor, settleCardReply } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
@@ -137,7 +137,6 @@ const useSchedules =
 
 type ScheduleRefInput = typeof AssistantScheduleRef.Type;
 type RunRefInput = typeof AssistantRunRef.Type;
-type CancelReplyInput = typeof CancelAssistantCardReplyInput.Type;
 
 export const patchyRpcHandlers = {
   [M.patchySubscribeStatus]: (_input: {}) =>
@@ -220,17 +219,13 @@ export const patchyRpcHandlers = {
   [M.listAssistantRuns]: useSchedules((s, input: ListAssistantRunsInput) => s.listRuns(input)),
   [M.cancelAssistantRun]: useSchedules((s, input: RunRefInput) => s.cancelRun(input.id)),
   [M.listAssistantCards]: useSchedules((s, input: ListAssistantCardsInput) =>
-    Effect.all({ cards: s.listCards(input), replyingTo: s.replyingTo(input.assistantId) }),
+    Effect.map(s.listCards(input), (cards) => ({ cards })),
   ),
   [M.acknowledgeAssistantCard]: useSchedules((s, input: RunRefInput) =>
     s.acknowledgeCard(input.id),
   ),
   [M.getAssistantCardReplyContext]: useSchedules((s, input: RunRefInput) =>
     Effect.map(s.cardReplyContext(input.id), (text) => ({ text })),
-  ),
-  [M.replyToAssistantCard]: useSchedules((s, input: RunRefInput) => s.replyToCard(input.id)),
-  [M.cancelAssistantCardReply]: useSchedules((s, input: CancelReplyInput) =>
-    Effect.as(s.cancelCardReply(input.assistantId), {}),
   ),
   [M.getAssistantRunSteps]: useSchedules((s, input: RunRefInput) =>
     Effect.map(s.runSteps(input.id), (steps) => ({ steps })),
@@ -262,10 +257,9 @@ export class RunThreadMessageRefused extends Schema.TaggedError<RunThreadMessage
 }
 
 /**
- * Each command a client sends: a message to a schedule's run thread is refused; a message to a
- * conversation whose session predates a Patchy sign-in, sign-out or ending detaches it first
- * (PatchyFollow.ts); messages to an assistant's conversation go one at a time (`oneAtATime`,
- * AssistantRegistry.ts); everything else dispatches as it would. Hook: ws.ts, around the dispatch of each command a client sends.
+ * Each command a client sends: a message to a run thread is refused; one to a conversation older than
+ * a sign-in change detaches it first (PatchyFollow.ts); an assistant's conversation takes messages one
+ * at a time, marking a card a message replies to once it is accepted. Hook: ws.ts, around each dispatch.
  */
 export const patchyDispatch =
   (command: { readonly type: string; readonly threadId?: string }) =>
@@ -290,5 +284,11 @@ export const patchyDispatch =
       Effect.serviceOption(PatchyAccount.PatchyAccount),
       Option.match({ onNone: () => Effect.void, onSome: (account) => account.freshenBuilding }),
     );
-    return Effect.andThen(Effect.andThen(freshen, follow), oneAtATime(command)(dispatch));
+    // A reply to a card it carries is marked only once the base has accepted it.
+    const messageId = "messageId" in command ? String(command.messageId) : null;
+    const settled =
+      messageId === null
+        ? dispatch
+        : dispatch.pipe(Effect.onExit((exit) => settleCardReply(messageId, Exit.isSuccess(exit))));
+    return Effect.andThen(Effect.andThen(freshen, follow), oneAtATime(command)(settled));
   };

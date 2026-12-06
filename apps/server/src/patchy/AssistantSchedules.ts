@@ -67,7 +67,7 @@ import {
   assistantForThread,
   clearRunThreads,
   runThreadFor,
-  setReplyHook,
+  setReplyHooks,
   setReportHook,
   setRunModeHook,
   setRunThreads,
@@ -97,11 +97,6 @@ const OUR_TASK_PREFIX = taskIdOf("");
 const DEFAULT_RUNS_LISTED = 10;
 /** Runs kept per schedule; a card not yet acknowledged is kept whatever its age. */
 const KEPT_RUNS = 200;
-/**
- * How late a once schedule may start when Patchy opens; later, it counts as missed. The base gives
- * fixed-time tasks the same ten minutes, and once tasks none.
- */
-const MISSED_GRACE_MS = 10 * 60_000;
 const TERMINAL_BASE_RUN = new Set([
   "completed",
   "interrupted",
@@ -152,7 +147,7 @@ interface RunRow {
   readonly missed_last_at: string | null;
   readonly card: number;
   readonly acknowledged_at: string | null;
-  /** Joined from its schedule. */
+  /** Its schedule's title when it ran (`schedule_title`), else the schedule's as it is now. */
   readonly title: string;
 }
 
@@ -286,15 +281,6 @@ export class AssistantSchedules extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<AssistantCard>, PatchyAssistantError>;
     readonly acknowledgeCard: (id: string) => Effect.Effect<AssistantCard, PatchyAssistantError>;
     readonly cardReplyContext: (id: string) => Effect.Effect<string, PatchyAssistantError>;
-    /**
-     * Arms a card for the person's next message to its assistant's conversation (Reply): that message
-     * carries the run's summary as context, and the card is acknowledged. One per assistant; a newer
-     * Reply replaces it. Kept in memory: a restart drops it.
-     */
-    readonly replyToCard: (id: string) => Effect.Effect<AssistantCard, PatchyAssistantError>;
-    readonly cancelCardReply: (assistantId: string) => Effect.Effect<void>;
-    /** The card the assistant's next message replies to, or null. */
-    readonly replyingTo: (assistantId: string) => Effect.Effect<string | null>;
     /** What a run did, read only, in order (`runSteps`); none for a run that never started. */
     readonly runSteps: (
       id: string,
@@ -392,8 +378,8 @@ export const make = Effect.gen(function* () {
       ),
     { bufferSize: 1, strategy: "sliding" },
   );
-  // The card each assistant's next message replies to (Reply), by assistant.
-  const replies = new Map<string, string>();
+  // The card each message being taken in replies to, by message, until the base accepts or refuses it.
+  const replying = new Map<string, string>();
 
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
   const uuid = random.uuidV4().pipe(Effect.orDie);
@@ -434,7 +420,7 @@ export const make = Effect.gen(function* () {
 
   const runRows = (where: Statement.Fragment) =>
     sql<RunRow>`
-      SELECT r.*, l.title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
+      SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
       WHERE ${where} ORDER BY r.started_at DESC, r.rowid DESC
     `.pipe(Effect.mapError(dbFailed));
   const findRun = (id: string) => runRows(sql`r.id = ${id}`).pipe(Effect.map((found) => found[0]));
@@ -506,7 +492,7 @@ export const make = Effect.gen(function* () {
   /** A schedule's newest run, going or ended, never a missed record. */
   const lastRun = (scheduleId: string) =>
     sql<RunRow>`
-      SELECT r.*, l.title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
+      SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
       WHERE r.schedule_id = ${scheduleId} AND r.status <> 'missed'
       ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1
     `.pipe(
@@ -541,7 +527,7 @@ export const make = Effect.gen(function* () {
     const only = scheduleId === undefined ? sql`1 = 1` : sql`schedule_id = ${scheduleId}`;
     const newest = (missed: boolean) =>
       sql<RunRow>`
-        SELECT r.*, l.title FROM assistant_runs r
+        SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r
         JOIN assistant_schedule_links l ON l.id = r.schedule_id
         WHERE r.rowid IN (
           SELECT rowid FROM (
@@ -871,7 +857,8 @@ export const make = Effect.gen(function* () {
       ? null
       : row.waiting_since === null
         ? `It gave up after ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes.`
-        : `It gave up after ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes waiting for an answer.`;
+        : // The limit runs from the start, so the wait may have been only its last minutes.
+          `It reached its limit of ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes while waiting for an answer.`;
 
   /** Keeps a schedule's newest runs, and every card not yet acknowledged. */
   const prune = (scheduleId: string) =>
@@ -939,9 +926,10 @@ export const make = Effect.gen(function* () {
           link.id,
           sql`
             INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, base_run_id,
-              trigger, status, started_at, time_limit_minutes)
+              trigger, status, started_at, time_limit_minutes, schedule_title)
             VALUES (${id}, ${link.id}, ${link.assistant_id}, ${run.threadId}, ${run.id},
-              ${trigger}, 'running', ${DateTime.formatIso(run.requestedAt)}, ${link.timeout_minutes})
+              ${trigger}, 'running', ${DateTime.formatIso(run.requestedAt)}, ${link.timeout_minutes},
+              ${link.title})
             ON CONFLICT (run_thread_id, base_run_id) DO NOTHING
           `,
         );
@@ -1125,7 +1113,7 @@ export const make = Effect.gen(function* () {
     );
     if (open) return;
     // A run being stopped keeps its waiting mark: stopping it ends its request first, and why it
-    // gave up ("waiting for an answer") is read from the mark when it ends.
+    // gave up ("while waiting for an answer") is read from the mark when it ends.
     yield* announced(
       sql`
       UPDATE assistant_runs SET status = 'running', waiting_since = NULL
@@ -1234,9 +1222,10 @@ export const make = Effect.gen(function* () {
       link.id,
       sql`
         INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
-          started_at, finished_at, missed_count, missed_last_at)
+          started_at, finished_at, missed_count, missed_last_at, schedule_title)
         VALUES (${id}, ${link.id}, ${link.assistant_id}, ${link.run_thread_id ?? ""},
-          'missed', 'missed', ${missed.firstAt}, ${missed.lastAt}, ${missed.count}, ${missed.lastAt})
+          'missed', 'missed', ${missed.firstAt}, ${missed.lastAt}, ${missed.count}, ${missed.lastAt},
+          ${link.title})
       `,
     );
   });
@@ -1254,10 +1243,10 @@ export const make = Effect.gen(function* () {
       link.id,
       sql`
         INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
-          started_at, finished_at, error, card)
+          started_at, finished_at, error, card, schedule_title)
         VALUES (${id}, ${link.id}, ${link.assistant_id}, ${link.run_thread_id ?? ""},
           ${trigger}, 'failed', ${startedAt}, ${now},
-          ${`It couldn't start: ${reason ?? "no reason was given."}`}, 1)
+          ${`It couldn't start: ${reason ?? "no reason was given."}`}, 1, ${link.title})
       `,
     );
   });
@@ -1705,7 +1694,7 @@ export const make = Effect.gen(function* () {
       input.limit ??
       (input.since === undefined && input.active !== true ? DEFAULT_RUNS_LISTED : -1);
     const runs = yield* sql<RunRow>`
-      SELECT r.*, l.title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
+      SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
       WHERE ${where} AND l.deleted_at IS NULL
       ORDER BY r.started_at DESC, r.rowid DESC LIMIT ${limit}
     `.pipe(Effect.mapError(dbFailed));
@@ -1770,32 +1759,23 @@ export const make = Effect.gen(function* () {
     );
   });
 
-  const replyToCard = Effect.fn("AssistantSchedules.replyToCard")(function* (id: string) {
-    const card = toCard(yield* requireCard(id));
-    replies.set(card.assistantId, card.id);
-    yield* changed;
-    return card;
-  });
-
-  const cancelCardReply = (assistantId: string) =>
-    Effect.suspend(() => (replies.delete(assistantId) ? changed : Effect.void));
-
   /**
-   * The intake's side of Reply: a person's message to the conversation takes the armed card, which
-   * is then acknowledged, and carries what its run reported. A command (`/…`) leaves it armed, and so
-   * does a card that is gone (pruned, or its schedule deleted) once it is dropped.
+   * The intake's side of Reply: a message whose composer says it replies to a card of its assistant,
+   * not yet replied, carries what that run reported. The card is marked replied only once the base
+   * accepts the message (`settleReply`); a refused message leaves it as it was, for the retry.
    */
-  const takeReply = Effect.fn("AssistantSchedules.takeReply")(
-    function* (assistantId: string, message: { readonly text: string }) {
-      const cardId = replies.get(assistantId);
-      if (cardId === undefined || message.text.trimStart().startsWith("/")) return null;
-      replies.delete(assistantId);
+  const attachReply = Effect.fn("AssistantSchedules.attachReply")(
+    function* (assistantId: string, messageId: string, cardId: string) {
       const row = yield* findRun(cardId);
-      if (row === undefined || row.card !== 1) {
-        yield* changed;
+      if (
+        row === undefined ||
+        row.card !== 1 ||
+        row.assistant_id !== assistantId ||
+        row.acknowledged_at !== null
+      ) {
         return null;
       }
-      yield* acknowledgeCard(cardId);
+      replying.set(messageId, cardId);
       return cardReplyAttachment(toCard(row), DateTime.zoneToString(DateTime.zoneMakeLocal()));
     },
     (effect) =>
@@ -1805,6 +1785,20 @@ export const make = Effect.gen(function* () {
         ),
       ),
   );
+
+  const settleReply = (messageId: string, accepted: boolean) =>
+    Effect.suspend(() => {
+      const cardId = replying.get(messageId);
+      replying.delete(messageId);
+      return cardId === undefined || !accepted
+        ? Effect.void
+        : acknowledgeCard(cardId).pipe(
+            Effect.asVoid,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A replied card was not marked replied", cause),
+            ),
+          );
+    });
 
   const stepsOf = Effect.fn("AssistantSchedules.runSteps")(function* (id: string) {
     const row = yield* requireRun(id);
@@ -2003,8 +1997,8 @@ export const make = Effect.gen(function* () {
   /**
    * Before the scheduler can fire anything (plain writes to the base's tasks, no dispatch): tasks of
    * ours with no schedule, or whose delete a crash interrupted, are deleted; an archived assistant's
-   * tasks are paused; and a once task whose time passed more than MISSED_GRACE_MS ago while Patchy
-   * was closed is recorded as missed and paused, so it is offered as Run now instead of running late.
+   * tasks are paused; and a once task whose time came while Patchy wasn't running is recorded as
+   * missed and paused, so it is offered as Run now, like any other missed run, instead of running late.
    */
   const disarm = Effect.gen(function* () {
     yield* deleteOrphanTasks;
@@ -2020,9 +2014,7 @@ export const make = Effect.gen(function* () {
       const assistant = yield* findAssistant(link.assistant_id);
       const when = decodeWhen(link.when_json);
       const late =
-        when.type === "once" &&
-        task.nextRunAt !== null &&
-        Date.parse(task.nextRunAt) + MISSED_GRACE_MS < nowMs;
+        when.type === "once" && task.nextRunAt !== null && Date.parse(task.nextRunAt) <= nowMs;
       if (assistant?.archived_at == null && !late) continue;
       // Paused first; the miss is recorded only once the pause holds. If it fails, nothing is
       // recorded and the base does what it would have.
@@ -2098,7 +2090,7 @@ export const make = Effect.gen(function* () {
       : Effect.void;
   });
   setReportHook(report);
-  setReplyHook(takeReply);
+  setReplyHooks({ attach: attachReply, settle: settleReply });
   // Where the base resolves a run's policy, before the agent gets the prompt: an archived or
   // unreadable assistant's run fails its start (the observer's cancel is the second line for an
   // archive). Otherwise it starts no broader than its conversation, comparing modes only on one agent
@@ -2150,7 +2142,7 @@ export const make = Effect.gen(function* () {
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       setReportHook(undefined);
-      setReplyHook(undefined);
+      setReplyHooks(undefined);
       setRunModeHook(undefined);
       clearRunThreads();
       setScheduleBoundThreads([]);
@@ -2188,11 +2180,6 @@ export const make = Effect.gen(function* () {
     listCards,
     acknowledgeCard,
     cardReplyContext,
-    replyToCard,
-    cancelCardReply,
-    replyingTo: Effect.fn("AssistantSchedules.replyingTo")((assistantId: string) =>
-      Effect.succeed(replies.get(assistantId) ?? null),
-    ),
     runSteps: stepsOf,
     changes,
     runThreads,

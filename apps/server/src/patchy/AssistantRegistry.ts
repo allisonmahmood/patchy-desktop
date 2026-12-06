@@ -12,6 +12,9 @@ import type {
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 
+import { isSlashCommandMessage } from "../orchestration-v2/ContextHandoffDelivery.ts";
+import { cardReplyAsked } from "./AssistantRunRules.ts";
+
 import type { RuntimePolicyResolveError } from "../orchestration-v2/RuntimePolicy.ts";
 
 export interface AssistantScope {
@@ -402,20 +405,35 @@ export interface CardReplyAttachment {
   readonly record: ComposerContextRecord;
 }
 
-let replyHook:
-  | ((assistantId: string, message: AssistantMessage) => Effect.Effect<CardReplyAttachment | null>)
-  | undefined;
+interface CardReplyHooks {
+  /** What a message replying to card `cardId` carries, or null when it can't (gone, replied). */
+  readonly attach: (
+    assistantId: string,
+    messageId: string,
+    cardId: string,
+  ) => Effect.Effect<CardReplyAttachment | null>;
+  /** The message carrying a reply was accepted (the card is then replied), or refused. */
+  readonly settle: (messageId: string, accepted: boolean) => Effect.Effect<void>;
+}
 
-/** Registered by the schedules service: the card a message replies to, taken if one is armed. */
-export function setReplyHook(hook: typeof replyHook): void {
-  replyHook = hook;
+let replyHooks: CardReplyHooks | undefined;
+
+/** Registered by the schedules service: replies to cards, taken from the messages carrying them. */
+export function setReplyHooks(hooks: CardReplyHooks | undefined): void {
+  replyHooks = hooks;
 }
 
 /**
- * A person's message to an assistant's conversation (not a run thread): started fresh when the
- * assistants service says so, and carrying the run a card the person pressed Reply on reported
- * (`setReplyHook`); any other message as it is. Hook: ThreadMessageIntake.dispatchCommand, for each
- * message a client sends.
+ * Settles the card a message replied to, once the base accepted or refused it. Hook: patchyDispatch,
+ * around each message a client sends to an assistant's conversation.
+ */
+export const settleCardReply = (messageId: string, accepted: boolean): Effect.Effect<void> =>
+  replyHooks === undefined ? Effect.void : replyHooks.settle(messageId, accepted);
+
+/**
+ * A person's message to an assistant's conversation: started fresh when the assistants service says
+ * so, and carrying what a run reported when its composer replies to that card (never a slash
+ * command); the composer's ask is never passed on. Hook: ThreadMessageIntake.dispatchCommand.
  */
 export const assistantIntake = <C extends AssistantMessage>(command: C): Effect.Effect<C> => {
   const assistant = byThread.get(command.threadId);
@@ -424,18 +442,23 @@ export const assistantIntake = <C extends AssistantMessage>(command: C): Effect.
   }
   return Effect.gen(function* () {
     const fresh = intakeHook === undefined ? false : yield* intakeHook(command);
-    const reply = replyHook === undefined ? null : yield* replyHook(assistant.id, command);
+    const asked = cardReplyAsked(command.context?.records ?? []);
+    const reply =
+      asked.cardId === null ||
+      replyHooks === undefined ||
+      isSlashCommandMessage({ role: "user", text: command.text })
+        ? null
+        : yield* replyHooks.attach(assistant.id, command.messageId, asked.cardId);
     return {
       ...command,
       ...(fresh && command.freshContext !== true ? { freshContext: true } : {}),
-      ...(reply === null
+      ...(asked.cardId === null || command.context === undefined
         ? {}
         : {
-            text: `${reply.reference} ${command.text}`,
+            text: reply === null ? command.text : `${reply.reference} ${command.text}`,
             context: {
               ...command.context,
-              version: 1 as const,
-              records: [...(command.context?.records ?? []), reply.record],
+              records: reply === null ? asked.others : [...asked.others, reply.record],
             },
           }),
     };

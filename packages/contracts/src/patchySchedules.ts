@@ -22,8 +22,6 @@ export const PATCHY_SCHEDULE_WS_METHODS = {
   listAssistantCards: "patchy.listAssistantCards",
   acknowledgeAssistantCard: "patchy.acknowledgeAssistantCard",
   getAssistantCardReplyContext: "patchy.getAssistantCardReplyContext",
-  replyToAssistantCard: "patchy.replyToAssistantCard",
-  cancelAssistantCardReply: "patchy.cancelAssistantCardReply",
   getAssistantRunSteps: "patchy.getAssistantRunSteps",
   listRunThreads: "patchy.listRunThreads",
   patchySubscribeActivity: "patchy.subscribeActivity",
@@ -314,11 +312,7 @@ export const ListAssistantCardsInput = Schema.Struct({
 });
 export type ListAssistantCardsInput = typeof ListAssistantCardsInput.Type;
 
-export const AssistantCardList = Schema.Struct({
-  cards: Schema.Array(AssistantCard),
-  /** The card the person's next message to the conversation replies to (Reply); null for none. */
-  replyingTo: Schema.NullOr(AssistantRunId),
-});
+export const AssistantCardList = Schema.Struct({ cards: Schema.Array(AssistantCard) });
 export type AssistantCardList = typeof AssistantCardList.Type;
 
 /** What a reply to a card starts with, so every client words it the same. */
@@ -326,16 +320,14 @@ export const AssistantCardReplyContext = Schema.Struct({ text: Schema.String });
 export type AssistantCardReplyContext = typeof AssistantCardReplyContext.Type;
 
 /**
- * The context kind a reply carries on the person's message: the run's summary for the agent, the
- * card's title for the chip the message shows.
+ * A reply to a card rides on the one message that replies: the composer adds a context record of
+ * this kind whose payload is `CardReplyAsk`. The server swaps it for the run's report (what the agent
+ * gets) with a reference at the message's start (a chip with the card's title), and marks the card
+ * replied once the message is accepted.
  */
 export const ASSISTANT_CARD_REPLY_KIND = "patchy-run";
-
-/**
- * Reply arms the card for the person's next message to its assistant's conversation, which then
- * carries the run's summary as context and acknowledges the card. Cancel disarms it.
- */
-export const CancelAssistantCardReplyInput = Schema.Struct({ assistantId: AssistantId });
+export const CardReplyAsk = Schema.Struct({ cardId: AssistantRunId });
+export type CardReplyAsk = typeof CardReplyAsk.Type;
 
 /**
  * What a run did, read only, in order: what it said, each thing it did (a tool, a command, a file),
@@ -425,16 +417,6 @@ export const PATCHY_SCHEDULE_RPCS = [
   Rpc.make(M.getAssistantCardReplyContext, {
     payload: AssistantRunRef,
     success: AssistantCardReplyContext,
-    error: errors,
-  }),
-  Rpc.make(M.replyToAssistantCard, {
-    payload: AssistantRunRef,
-    success: AssistantCard,
-    error: errors,
-  }),
-  Rpc.make(M.cancelAssistantCardReply, {
-    payload: CancelAssistantCardReplyInput,
-    success: Schema.Struct({}),
     error: errors,
   }),
   Rpc.make(M.getAssistantRunSteps, {

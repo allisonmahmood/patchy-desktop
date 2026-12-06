@@ -208,6 +208,22 @@ const migrations = [
       yield* sql`PRAGMA user_version = 5`;
     }),
   ],
+  [
+    6,
+    "RunTitles",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // A run keeps its schedule's title as it was when it ran, so a later rename doesn't relabel
+      // its card or what a reply to it says. Runs already kept take the title their schedule has.
+      yield* sql`ALTER TABLE assistant_runs ADD COLUMN schedule_title TEXT`;
+      yield* sql`
+        UPDATE assistant_runs SET schedule_title = (
+          SELECT title FROM assistant_schedule_links l WHERE l.id = assistant_runs.schedule_id
+        )
+      `;
+      yield* sql`PRAGMA user_version = 6`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));
