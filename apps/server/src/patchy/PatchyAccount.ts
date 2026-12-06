@@ -828,7 +828,9 @@ export const make = Effect.gen(function* () {
   let advertisedSignIn: string | undefined;
   let askedAt = Number.NEGATIVE_INFINITY;
   const learnSignIn = Effect.gen(function* () {
-    if (instance === undefined || file !== undefined || advertisedSignIn !== undefined) return;
+    // Without a client id there is no sign-in to point at, so Patchy isn't asked at all.
+    if (instance === undefined || clientId === undefined) return;
+    if (file !== undefined || advertisedSignIn !== undefined) return;
     const now = yield* Clock.currentTimeMillis;
     if (now - askedAt < Duration.toMillis(SIGN_IN_ASK_EVERY)) return;
     askedAt = now;
