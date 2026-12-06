@@ -527,7 +527,9 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
   (at most every ten minutes), never on a timer.
 - **Sessions** get the launcher folder first on `PATH`, the CLI's variables and, in the standing
   instructions, the path of the release's own skill (`global-skill/SKILL.md`), which `patchy setup`
-  would have linked into every agent's home. New patch works from the sidebar.
+  would have linked into every agent's home. That skill's examples save pages to `~/Patchy`, so the
+  instructions say a page goes in the app's projects folder too, wherever the skill says
+  `~/Patchy`. New patch works from the sidebar.
 - **Who it acts as.** `/api/me` with the machine login, shown in Settings › Patchy › Building beside
   the connection's person; when the names plainly differ, one line says so with Sign out.
 - **States**, one line each with a way out, in the Patchy row of the first open and welcome page and

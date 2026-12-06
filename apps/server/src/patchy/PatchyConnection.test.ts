@@ -72,6 +72,24 @@ describe("a sign-in, which brings no `patchy` command", () => {
   });
 });
 
+describe("a sign-in with building set up", () => {
+  it("names the app's own CLI and its skill, and keeps what the agent makes in the projects folder", () => {
+    const skill =
+      "/home/person/.patchy-desktop-app/patchy/cli/releases/0.51.0-abc/global-skill/SKILL.md";
+    Patchy.setPatchySession(
+      patchySession({
+        ...signedInConnection,
+        cli: { binDir: "/home/person/.patchy-desktop-app/patchy/cli/bin", stateDir: "/s", skill },
+      }),
+    );
+    const text = buildRuntimeInstructions({ harness: "Test", patchy: "mcp" });
+    expect(text).toContain("the `patchy` command is installed and signed in");
+    expect(text).toContain(`read ${skill} before you start`);
+    // The skill's own examples say ~/Patchy; a page goes where the app keeps patches.
+    expect(text).toContain("wherever the skill says ~/Patchy, use");
+  });
+});
+
 describe("the CLI's folder on PATH", () => {
   it("moves only that folder, spelled however Windows spells PATH", () => {
     Patchy.setPatchySession({
