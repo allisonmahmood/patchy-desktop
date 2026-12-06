@@ -52,6 +52,13 @@ export function firstAnswerable(requests: PendingThreadRequests | null): Answera
   return input === undefined ? null : { kind: "question", input };
 }
 
+/**
+ * Whether an approval shows what it approves: an agent can publish a request before its detail, and
+ * until that arrives a card would offer Approve under a bare "Command approval".
+ */
+export const approvalShown = (approval: Pick<ThreadPendingApproval, "detail" | "options">) =>
+  approval.detail !== undefined || approval.options !== undefined;
+
 /** The request's own id. */
 export const answerableId = (answerable: Answerable) =>
   answerable.kind === "approval" ? answerable.approval.requestId : answerable.input.requestId;

@@ -18,6 +18,8 @@ export interface ScheduleDraft {
   readonly time: string;
   /** YYYY-MM-DD, the day a once schedule runs. */
   readonly date: string;
+  /** A once schedule being edited: the day and time it showed, saved back as stored if unchanged. */
+  readonly shownOnce?: { readonly date: string; readonly time: string };
 }
 
 export const WEEKDAYS = [1, 2, 3, 4, 5] as const;
@@ -144,13 +146,21 @@ export function draftOf(
   const shown = isInstant(when.runAt)
     ? wallClock(new Date(when.runAt), timeZone)
     : { date: when.runAt.slice(0, 10), time: when.runAt.slice(11, 16) };
-  return { ...what, repeat: "once", days: WEEKDAYS, time: shown.time, date: shown.date };
+  return {
+    ...what,
+    repeat: "once",
+    days: WEEKDAYS,
+    time: shown.time,
+    date: shown.date,
+    shownOnce: shown,
+  };
 }
 
 export type DraftResult =
   | {
       readonly ok: true;
-      readonly when: AssistantScheduleWhen;
+      /** Null: a once schedule whose day and time weren't changed keeps its stored instant. */
+      readonly when: AssistantScheduleWhen | null;
       readonly skill: string | null;
       readonly instruction: string | null;
     }
@@ -186,6 +196,10 @@ export function savedDraft(draft: ScheduleDraft, now: Date, timeZone: string): D
         ...(days.length === 7 ? {} : { weekdays: days }),
       },
     };
+  }
+  // Read back from the fields, the stored instant could move (its seconds, a repeated hour).
+  if (draft.shownOnce?.date === draft.date && draft.shownOnce.time === draft.time) {
+    return { ok: true, ...what, when: null };
   }
   if (!DATE.test(draft.date)) return { ok: false, problem: "Pick a day." };
   const at = localInstant(draft.date, draft.time, timeZone);

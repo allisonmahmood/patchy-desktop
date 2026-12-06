@@ -1,35 +1,38 @@
 // Patchy prototype: scheduled runs in their assistant's conversation (`patchyRunCards.logic.ts`): a
-// card with Reply (the next message carries the run's summary) and View run (its steps, read only),
-// or a waiting run's card, answered or cancelled in place. Hooks: MessagesTimeline.tsx, ChatView.tsx
-// (the Replying banner), UserMessageContextChips.tsx (a reply's chip).
+// card with Reply (the composer's next message carries the card) and View run (its steps), or a
+// waiting run's card, answered or cancelled in place. Hooks: MessagesTimeline.tsx, ChatView.tsx (the
+// Replying banner), useComposerSend.ts (the card on the message), UserMessageContextChips.tsx.
 import { parseScopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import {
   ASSISTANT_CARD_REPLY_KIND,
   type AssistantCard,
   type AssistantRun,
+  type ComposerContextRecord,
   type EnvironmentId,
+  type OrchestrationMessageContext,
 } from "@patchy-desktop/contracts";
+import {
+  sanitizeComposerContextLabel,
+  toKindScopedComposerContextId,
+} from "@patchy-desktop/shared/composerContextReferences";
 import { ReplyIcon } from "lucide-react";
 import { useState } from "react";
+import { create } from "zustand";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { MessagesTimelineRow } from "~/components/chat/MessagesTimeline.logic";
 import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerStack";
 import { ContextChipShell } from "~/components/contextChipParts";
 import { Button } from "~/components/ui/button";
-import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
-import { useAtomCommand } from "~/state/use-atom-command";
 
 import {
   assistantCardsQuery,
   assistantRunStepsQuery,
   assistantRunsQuery,
   assistantsQuery,
-  cancelAssistantCardReply,
-  replyToAssistantCard,
 } from "./patchyAssistants";
 import { useWaitingThreads } from "./patchyNeedsYou";
 import { placeRunItems, type RunItem, runItemId, runItems } from "./patchyRunCards.logic";
@@ -42,6 +45,8 @@ export interface PatchyRunTimelineRow {
   readonly id: string;
   readonly createdAt: string;
   readonly item: RunItem;
+  /** The conversation it sits in, whose composer its Reply arms. */
+  readonly threadKey: string;
 }
 
 const NO_CARDS: ReadonlyArray<AssistantCard> = [];
@@ -82,13 +87,59 @@ function useConversationRuns(threadKey: string | null) {
             input: { assistantId: input.assistant.id, active: true },
           }),
     ).data?.runs ?? NO_RUNS;
+  return { assistant, environmentId, cards: cards?.cards ?? NO_CARDS, active };
+}
+
+/** The card each conversation's composer replies to, by thread key; only this window knows it. */
+const useArmedReplies = create<{ readonly armed: Readonly<Record<string, string>> }>(() => ({
+  armed: {},
+}));
+const armReply = (threadKey: string, cardId: string) =>
+  useArmedReplies.setState((state) => ({ armed: { ...state.armed, [threadKey]: cardId } }));
+const cancelReply = (threadKey: string) =>
+  useArmedReplies.setState((state) => ({
+    armed: Object.fromEntries(Object.entries(state.armed).filter(([key]) => key !== threadKey)),
+  }));
+
+/**
+ * The card the conversation's composer replies to: armed there, still its assistant's and not yet
+ * replied. The banner and the send both read this, so the card goes only with a message the person
+ * saw "Replying to" over; outside an assistant's conversation, or in developer mode, there is none.
+ */
+function useComposerReply(threadKey: string | null): AssistantCard | null {
+  const { cards } = useConversationRuns(threadKey);
+  const armedId = useArmedReplies((state) =>
+    threadKey === null ? undefined : state.armed[threadKey],
+  );
+  const card = cards.find((entry) => entry.id === armedId);
+  return card === undefined || card.acknowledgedAt !== null ? null : card;
+}
+
+/**
+ * The record a message carries when it replies to a card: the card's id only; the server swaps it
+ * for the run's report once it has checked the card. Hook: useComposerSend.ts.
+ */
+export function usePatchyReplyRecord(threadKey: string): ComposerContextRecord | null {
+  const card = useComposerReply(threadKey);
+  if (card === null) return null;
+  const kind = ASSISTANT_CARD_REPLY_KIND;
   return {
-    assistant,
-    environmentId,
-    cards: cards?.cards ?? NO_CARDS,
-    replyingTo: cards?.replyingTo ?? null,
-    active,
+    version: 1,
+    kind,
+    contextId: toKindScopedComposerContextId(kind, card.id),
+    label: sanitizeComposerContextLabel(card.scheduleTitle, kind),
+    payload: { cardId: card.id },
   };
+}
+
+/** A message's context with the reply's record added, when it carries one. */
+export function withPatchyReply(
+  record: ComposerContextRecord | null,
+  context: OrchestrationMessageContext | undefined,
+): OrchestrationMessageContext | undefined {
+  return record === null
+    ? context
+    : { ...context, version: 1, records: [...(context?.records ?? []), record] };
 }
 
 /**
@@ -111,6 +162,7 @@ export function usePatchyTimelineRows(
       id: runItemId(item),
       createdAt: item.at,
       item,
+      threadKey,
     }),
   );
 }
@@ -118,13 +170,12 @@ export function usePatchyTimelineRows(
 /** A run's row in the timeline. Hook: MessagesTimeline.tsx's row renderer. */
 export function PatchyRunRow(props: { readonly row: PatchyRunTimelineRow }) {
   const environmentId = usePrimaryEnvironmentId();
-  const { item } = props.row;
-  const assistantId = item.kind === "card" ? item.card.assistantId : item.run.assistantId;
+  const { item, threadKey } = props.row;
   if (environmentId === null) return null;
   return (
     <div className="w-full">
       {item.kind === "card" ? (
-        <RunCard card={item.card} environmentId={environmentId} assistantId={assistantId} />
+        <RunCard card={item.card} environmentId={environmentId} threadKey={threadKey} />
       ) : (
         <WaitingRun run={item.run} />
       )}
@@ -135,18 +186,11 @@ export function PatchyRunRow(props: { readonly row: PatchyRunTimelineRow }) {
 function RunCard(props: {
   readonly card: AssistantCard;
   readonly environmentId: EnvironmentId;
-  readonly assistantId: string;
+  readonly threadKey: string;
 }) {
   const { card, environmentId } = props;
   const [open, setOpen] = useState(false);
-  const reply = useAtomCommand(replyToAssistantCard, { reportFailure: false });
-  const replyingTo =
-    useEnvironmentQuery(
-      assistantCardsQuery({
-        environmentId,
-        input: { assistantId: props.assistantId, includeAcknowledged: true },
-      }),
-    ).data?.replyingTo ?? null;
+  const replyingTo = useComposerReply(props.threadKey)?.id ?? null;
   const body =
     card.kind === "attention"
       ? card.summary
@@ -171,12 +215,8 @@ function RunCard(props: {
           <Button
             size="xs"
             variant="outline"
-            onClick={async () => {
-              const result = await reply({ environmentId, input: { id: card.id } });
-              if (result._tag === "Failure") {
-                toastManager.add({ type: "error", title: "Couldn't reply to it" });
-                return;
-              }
+            onClick={() => {
+              armReply(props.threadKey, card.id);
               focusComposer();
             }}
           >
@@ -234,6 +274,7 @@ function RunSteps(props: { readonly runId: string; readonly environmentId: Envir
 function WaitingRun(props: { readonly run: AssistantRun }) {
   const { run } = props;
   const entry = useWaitingThreads().find((waiting) => waiting.shell.id === run.runThreadId);
+  const [cancelling, setCancelling] = useState(false);
   if (entry !== undefined) {
     return <WaitingCard entry={entry} assistant={null} run={run} title={run.scheduleTitle} />;
   }
@@ -242,7 +283,11 @@ function WaitingRun(props: { readonly run: AssistantRun }) {
       <CardHead assistant={null} title={run.scheduleTitle} at={run.waitingSince ?? run.startedAt} />
       <p className="text-foreground">Waiting for you.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <RunWaitControls run={run} />
+        <RunWaitControls
+          run={run}
+          stopping={cancelling || run.status === "stopping"}
+          onCancelling={setCancelling}
+        />
       </div>
     </Card>
   );
@@ -258,19 +303,15 @@ function focusComposer() {
 }
 
 /**
- * "Replying to <card>" above the composer while a card is armed, with Cancel. Hook: ChatView.tsx's
- * composer banners.
+ * "Replying to <card>" above the composer while the composer replies to a card, with Cancel reply.
+ * Hook: ChatView.tsx's composer banners, on each of its paths.
  */
 export function usePatchyComposerBanners(
   threadKey: string | null,
 ): ReadonlyArray<ComposerBannerStackItem> {
-  const { assistant, environmentId, cards, replyingTo } = useConversationRuns(threadKey);
-  const cancel = useAtomCommand(cancelAssistantCardReply, { reportFailure: false });
-  const card = cards.find((entry) => entry.id === replyingTo);
-  if (assistant === null || environmentId === null || card === undefined) return [];
-  return [
-    replyBanner(card, () => void cancel({ environmentId, input: { assistantId: assistant.id } })),
-  ];
+  const card = useComposerReply(threadKey);
+  if (card === null || threadKey === null) return [];
+  return [replyBanner(card, () => cancelReply(threadKey))];
 }
 
 const replyBanner = (card: AssistantCard, onDismiss: () => void): ComposerBannerStackItem => ({

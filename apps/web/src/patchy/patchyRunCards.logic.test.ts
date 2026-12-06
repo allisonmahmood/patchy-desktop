@@ -53,6 +53,14 @@ describe("what a run puts in the conversation", () => {
     expect(items.map(runItemId)).toEqual(["patchy-run:waiting", "patchy-run:found"]);
   });
 
+  it("is the finished card when a run is read as waiting and as ended at once", () => {
+    const items = runItems(
+      [card("asked", "2026-12-07T08:40:00Z")],
+      [run("asked", { status: "waiting", waitingSince: "2026-12-07T08:31:00Z" })],
+    );
+    expect(items.map((item) => item.kind)).toEqual(["card"]);
+  });
+
   it("sits before the first message the person sent after it, or at the end", () => {
     type Row = { readonly id: string; readonly sent: string | null };
     const rows: ReadonlyArray<Row> = [

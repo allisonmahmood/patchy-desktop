@@ -68,10 +68,40 @@ describe("a once schedule", () => {
     };
     const shown = draftOf(schedule, now, "America/Los_Angeles");
     expect(shown).toMatchObject({ repeat: "once", date: "2026-12-06", time: "16:30" });
-    // Saved again unchanged, it is the same instant.
-    expect(savedDraft(shown, now, "America/Los_Angeles")).toMatchObject({
+    // Moved to the next evening there, it is that instant.
+    expect(savedDraft({ ...shown, date: "2026-12-07" }, now, "America/Los_Angeles")).toMatchObject({
       ok: true,
-      when: { runAt: "2026-12-07T00:30:00.000Z" },
+      when: { runAt: "2026-12-08T00:30:00.000Z" },
+    });
+  });
+
+  it("keeps its stored instant when an edit leaves its day and time alone", () => {
+    const now = new Date("2027-01-01T00:00:00Z");
+    const edited = (runAt: string) => {
+      const shown = draftOf(
+        { when: { type: "once", runAt }, skill: null, instruction: "Old." },
+        now,
+        LONDON,
+      );
+      return savedDraft({ ...shown, instruction: "New." }, now, LONDON);
+    };
+    // Seconds the fields can't show, and the second 1:30 of the night London's clocks go back:
+    // both would move if read back from the fields, so neither is sent.
+    expect(edited("2027-01-07T08:30:15.000Z")).toMatchObject({ ok: true, when: null });
+    expect(edited("2027-10-31T01:30:00.000Z")).toMatchObject({ ok: true, when: null });
+    // A changed time is read from the fields as usual.
+    const shown = draftOf(
+      {
+        when: { type: "once", runAt: "2027-01-07T08:30:15.000Z" },
+        skill: null,
+        instruction: "Old.",
+      },
+      now,
+      LONDON,
+    );
+    expect(savedDraft({ ...shown, time: "09:00" }, now, LONDON)).toMatchObject({
+      ok: true,
+      when: { type: "once", runAt: "2027-01-07T09:00:00.000Z" },
     });
   });
 

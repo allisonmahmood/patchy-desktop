@@ -7,15 +7,19 @@ export type RunItem =
   | { readonly kind: "card"; readonly at: string; readonly card: AssistantCard }
   | { readonly kind: "waiting"; readonly at: string; readonly run: AssistantRun };
 
-/** The conversation's run items, oldest first: every card, and every run waiting on the person. */
+/**
+ * The conversation's run items, oldest first: every card, and every run waiting on the person. The
+ * two lists are read apart, so a run can briefly be in both: its card wins.
+ */
 export function runItems(
   cards: ReadonlyArray<AssistantCard>,
   activeRuns: ReadonlyArray<AssistantRun>,
 ): ReadonlyArray<RunItem> {
+  const carded = new Set(cards.map((card) => card.id));
   return [
     ...cards.map((card) => ({ kind: "card" as const, at: card.finishedAt, card })),
     ...activeRuns
-      .filter((run) => run.status === "waiting")
+      .filter((run) => run.status === "waiting" && !carded.has(run.id))
       .map((run) => ({ kind: "waiting" as const, at: run.waitingSince ?? run.startedAt, run })),
   ].toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }

@@ -164,14 +164,6 @@ export const cancelAssistantRun = createEnvironmentRpcCommand(connectionAtomRunt
   label: "environment-data:patchy:cancel-assistant-run",
   tag: WS_METHODS.cancelAssistantRun,
 });
-export const replyToAssistantCard = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-data:patchy:reply-to-assistant-card",
-  tag: WS_METHODS.replyToAssistantCard,
-});
-export const cancelAssistantCardReply = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "environment-data:patchy:cancel-assistant-card-reply",
-  tag: WS_METHODS.cancelAssistantCardReply,
-});
 
 /** The assistants list and its refresh; `assistants` is null until it first loads. */
 export function useAssistants() {

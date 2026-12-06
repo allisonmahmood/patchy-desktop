@@ -57,6 +57,7 @@ import { useRunThreadList } from "./patchyRunThreads";
 import { Count } from "./PatchySidebarAssistants";
 import { usePatchyPatches } from "./patchyState";
 import {
+  approvalShown,
   missedLine,
   morningRuns,
   nextMidnight,
@@ -256,6 +257,12 @@ export function WaitingCard(props: {
 }) {
   const { shell, waiting } = props.entry;
   const title = props.title ?? props.assistant?.name ?? shell.title;
+  // Once Cancel run is pressed, nothing on the card answers the request any more.
+  const [cancelling, setCancelling] = useState(false);
+  const stop = {
+    stopping: cancelling || props.run?.status === "stopping",
+    onCancelling: setCancelling,
+  };
   return waiting.kind === "approval" ? (
     <WaitingApproval
       entry={props.entry}
@@ -263,6 +270,7 @@ export function WaitingCard(props: {
       title={title}
       approval={waiting.approval}
       run={props.run}
+      {...stop}
     />
   ) : (
     <WaitingQuestion
@@ -271,19 +279,24 @@ export function WaitingCard(props: {
       title={title}
       input={waiting.input}
       run={props.run}
+      {...stop}
     />
   );
 }
 
+/** Whether a waiting card's run is being stopped, and how its Cancel run says it has begun. */
+interface RunStop {
+  readonly stopping: boolean;
+  readonly onCancelling: (cancelling: boolean) => void;
+}
+
 /** A waiting run's time limit, and Cancel, which stops it as the person's own choice. */
-export function RunWaitControls(props: { readonly run: AssistantRun }) {
-  const { run } = props;
+export function RunWaitControls(props: { readonly run: AssistantRun } & RunStop) {
+  const { run, stopping } = props;
   const environmentId = usePrimaryEnvironmentId();
   const clock = usePatchyClock();
   const cancel = useAtomCommand(cancelAssistantRun, { reportFailure: false });
-  const [cancelling, setCancelling] = useState(false);
   const limit = givesUpAt(run);
-  const stopping = cancelling || run.status === "stopping";
   return (
     <>
       {limit === null ? null : (
@@ -297,10 +310,10 @@ export function RunWaitControls(props: { readonly run: AssistantRun }) {
         disabled={stopping || environmentId === null}
         onClick={async () => {
           if (environmentId === null) return;
-          setCancelling(true);
+          props.onCancelling(true);
           const result = await cancel({ environmentId, input: { id: run.id } });
           if (result._tag === "Failure") {
-            setCancelling(false);
+            props.onCancelling(false);
             toastManager.add({ type: "error", title: "Couldn't cancel the run" });
           }
         }}
@@ -311,13 +324,15 @@ export function RunWaitControls(props: { readonly run: AssistantRun }) {
   );
 }
 
-function WaitingApproval(props: {
-  readonly entry: WaitingThread;
-  readonly assistant: Assistant | null;
-  readonly title: string;
-  readonly approval: ThreadPendingApproval;
-  readonly run: AssistantRun | null;
-}) {
+function WaitingApproval(
+  props: {
+    readonly entry: WaitingThread;
+    readonly assistant: Assistant | null;
+    readonly title: string;
+    readonly approval: ThreadPendingApproval;
+    readonly run: AssistantRun | null;
+  } & RunStop,
+) {
   const { approval } = props;
   const { shell } = props.entry;
   const canRespond = useEnvironmentScope(shell.environmentId, AuthOrchestrationOperateScope);
@@ -355,7 +370,8 @@ function WaitingApproval(props: {
             requestId={approval.requestId}
             isResponding={responding}
             canRespond
-            disabled={!canRespond}
+            // Not before the card shows what it approves, nor once the run is being stopped.
+            disabled={!canRespond || !approvalShown(approval) || props.stopping}
             options={approval.options}
             onRespondToApproval={async (requestId, decision) => {
               if (responding) return;
@@ -375,7 +391,13 @@ function WaitingApproval(props: {
         <Button size="xs" variant="ghost" onClick={() => openThread(shell.environmentId, shell.id)}>
           Open
         </Button>
-        {props.run === null ? null : <RunWaitControls run={props.run} />}
+        {props.run === null ? null : (
+          <RunWaitControls
+            run={props.run}
+            stopping={props.stopping}
+            onCancelling={props.onCancelling}
+          />
+        )}
       </div>
     </Card>
   );
@@ -399,13 +421,15 @@ function useHasDraftAnswer(entry: WaitingThread, input: ThreadPendingUserInput):
   return drafted || attached;
 }
 
-function WaitingQuestion(props: {
-  readonly entry: WaitingThread;
-  readonly assistant: Assistant | null;
-  readonly title: string;
-  readonly input: ThreadPendingUserInput;
-  readonly run: AssistantRun | null;
-}) {
+function WaitingQuestion(
+  props: {
+    readonly entry: WaitingThread;
+    readonly assistant: Assistant | null;
+    readonly title: string;
+    readonly input: ThreadPendingUserInput;
+    readonly run: AssistantRun | null;
+  } & RunStop,
+) {
   const { input } = props;
   const { shell } = props.entry;
   const canRespond = useEnvironmentScope(shell.environmentId, AuthOrchestrationOperateScope);
@@ -450,7 +474,7 @@ function WaitingQuestion(props: {
               size="xs"
               variant="outline"
               className="h-auto min-h-7 flex-col items-start gap-0 py-1 text-start"
-              disabled={responding || !canRespond}
+              disabled={responding || !canRespond || props.stopping}
               onClick={() => void answer(option.value ?? option.label)}
             >
               <span>{option.label}</span>
@@ -467,7 +491,13 @@ function WaitingQuestion(props: {
         >
           Open
         </Button>
-        {props.run === null ? null : <RunWaitControls run={props.run} />}
+        {props.run === null ? null : (
+          <RunWaitControls
+            run={props.run}
+            stopping={props.stopping}
+            onCancelling={props.onCancelling}
+          />
+        )}
       </div>
     </Card>
   );

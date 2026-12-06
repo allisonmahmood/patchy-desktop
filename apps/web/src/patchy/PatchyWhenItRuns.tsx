@@ -336,18 +336,23 @@ function ScheduleForm(props: {
     const what =
       saved.skill === null ? { instruction: saved.instruction! } : { skill: saved.skill };
     const title = scheduleTitle(saved, skills);
+    const { when } = saved;
     setBusy(true);
+    // An edit leaves out a time it didn't change (`when` null); a new schedule always has one.
     const result =
-      schedule === null
-        ? await create({
+      schedule !== null
+        ? await update({
             environmentId,
-            input: { assistantId: assistant.id, when: saved.when, title, ...what },
+            input: { id: schedule.id, title, ...what, ...(when === null ? {} : { when }) },
           })
-        : await update({
-            environmentId,
-            input: { id: schedule.id, when: saved.when, title, ...what },
-          });
+        : when !== null
+          ? await create({
+              environmentId,
+              input: { assistantId: assistant.id, when, title, ...what },
+            })
+          : null;
     setBusy(false);
+    if (result === null) return;
     if (result._tag === "Failure") return setProblem(failureText(result));
     props.onDone();
   };
@@ -465,7 +470,9 @@ function ScheduleForm(props: {
       {problem === null ? null : <p className="text-xs text-destructive">{problem}</p>}
       {confirmingDelete && schedule !== null ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 flex-1">Delete {schedule.title}?</span>
+          <span className="min-w-0 flex-1">
+            Delete {schedule.title}? Its runs and their cards in the conversation go with it.
+          </span>
           <Button
             type="button"
             size="sm"

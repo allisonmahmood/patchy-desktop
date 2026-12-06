@@ -13,6 +13,7 @@ import {
   failedSchedules,
   firstAnswerable,
   mayWait,
+  approvalShown,
   missedLine,
   missedText,
   morningRuns,
@@ -238,6 +239,14 @@ describe("missed runs", () => {
     expect(missedLine(missed, { locale: "en-GB", timeZone: "America/Los_Angeles" })).toBe(
       "Missed Sun 29 while Patchy wasn't running",
     );
+  });
+});
+
+describe("an approval answered in place", () => {
+  it("can't be answered until it shows what it approves", () => {
+    expect(approvalShown({})).toBe(false);
+    expect(approvalShown({ detail: "rm -rf build" })).toBe(true);
+    expect(approvalShown({ options: [] })).toBe(true);
   });
 });
 
