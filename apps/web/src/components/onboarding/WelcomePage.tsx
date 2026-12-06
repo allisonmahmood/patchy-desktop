@@ -306,7 +306,10 @@ export function WelcomePage({
   };
 
   // Patchy: on the primary computer, once its agent is ready, first open is naming the assistant.
-  if (!patchyDeveloperMode && isPrimary && agentReady) return <PatchyFirstOpen onDone={finish} />;
+  // Arriving to set up one agent (a chat banner's Set up) keeps the base's page, which sets it up.
+  if (!patchyDeveloperMode && isPrimary && agentReady && setupInstanceId === undefined) {
+    return <PatchyFirstOpen onDone={finish} />;
+  }
   return (
     <SidebarInset
       {...workspaceAreaProps("home", 1, gt`Welcome`)}

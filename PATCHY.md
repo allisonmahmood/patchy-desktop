@@ -1544,6 +1544,9 @@ Identity (stage 1)
 - `apps/desktop/src/electron/ElectronProtocol.ts` URL schemes
 - `apps/desktop/scripts/electron-launcher.mjs` display name, bundle id, schemes
 - `apps/desktop/src/snapShot/{HyprlandSnapShot,KdeSnapShot,GnomeCaptureSetup}.ts` helper data folders
+- `packages/shared/src/patchyDesktopMcpToolPresentation.ts` one line: a tool named for the
+  per-thread server's old, longer name still resolves, so chats saved before the third base sync
+  keep their rendered pages and messages.
 - `packages/shared/src/providerAuthReturnUrl.ts`, `packages/shared/src/codexAuthHandoff.ts` schemes
 - `scripts/dev-runner.ts` default home, seeding off by default
 - `packages/contracts/src/settings.ts` channel artwork default `none`
@@ -1791,6 +1794,14 @@ Making another assistant and `@` (stage 1C)
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
+
+- **What the third base sync brought into plain Settings.** Outside developer mode a person now sees
+  Pull requests and Issues switches under General (the links they switch stay hidden), an MCP
+  gateway row under Labs, and Read aloud under Voice, whose local models that need reference clips
+  can't download (the scrub points those downloads nowhere). All default off. A chat whose folder
+  disappeared shows the base's "Workspace folder missing" warning with project controls. A chat
+  banner's Set up for an agent that the welcome page guides opens the base's welcome page, not
+  Patchy's first open.
 
 - **Sign-in.** The production client id has no address yet (`PRODUCTION_CLIENT_ID`), so a real
   launch says sign-in isn't available until the owner hosts the document. Which sign-in methods
