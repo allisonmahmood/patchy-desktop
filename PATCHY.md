@@ -38,6 +38,9 @@ For real use, `pnpm patchy:app` runs the app on its own home (`~/.patchy-desktop
 repos in `~/Patchy` and Patchy at `https://cloud.patchyhq.com`. Its sign-in needs the production
 client id, which has no address yet: until it does, the app says sign-in isn't available.
 
+For a file someone downloads and opens, `pnpm patchy:dist` builds a Linux AppImage (The downloadable
+build, below).
+
 Five things to try:
 
 1. On the first open, name your assistant and Open Today. Your agent and Patchy already say signed
@@ -534,7 +537,10 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
   (`__patchy-update-cli`, dispatched in `binMain.ts`), and a failure keeps the CLI it had. The two
   take `<home>/patchy/cli/stage.lock` in turn around stage, switch and prune (a lock whose process
   is gone is taken over); the second waits, then finds the release staged.
-- **Sessions** get the launcher folder first on `PATH`, the CLI's variables and, in the standing
+- **Sessions** get the launcher folder first on `PATH`, a fallback folder last (`fallback/`: the
+  app's runtime as `node`, through `patchy-node`, and a downloadable build's own `pnpm`, so a
+  computer with neither can build while a person's own come first), the CLI's variables and, in the
+  standing
   instructions, the path of the release's own skill (`global-skill/SKILL.md`), which `patchy setup`
   would have linked into every agent's home. That skill's examples save pages to `~/Patchy`, so the
   instructions say a page goes in the app's projects folder too, wherever the skill says
@@ -562,6 +568,96 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
   after signing back in updates its patch. The staged release and launchers stay too.
 - RPCs: `patchy.setUpBuilding`, `patchy.cancelBuildingSetup`, `patchy.recheckBuilding` (New patch);
   the status carries `building`.
+
+## The downloadable build
+
+`pnpm patchy:dist` (`scripts/patchy-dist.ts`) builds `release/Patchy-<version>-x86_64.AppImage`:
+about 275 MB, in about three and a half minutes from cold on this machine (a minute warm). Linux x64
+only for now. It:
+
+- builds the production bundles: the desktop's main process, and the server with the web client in
+  it;
+- stages them with only the packages they load from disk (the base's own lists of runtime externals
+  in `scripts/lib`), at the versions the lockfile installed, with the repo's build approvals
+  (`node-pty` builds), its patches for those packages and its release-age exceptions; the release
+  age itself is never lowered;
+- brings pnpm: pnpm's own native binary for Linux x64 (`@pnpm/exe.linux-x64` 12.20.0, which the
+  `pnpm` package would otherwise download on first use), from its npm release, checked against a
+  pinned SHA-512, into `resources/pnpm`. Nothing is fetched when the app runs;
+- packs an unsigned AppImage with the base's electron-builder: Electron from the repo's own install,
+  `node-pty` rebuilt for it, the static AppImage runtime (FUSE 3 is enough). No signing, no
+  publishing, no update feed.
+
+Left out on purpose: the base's optional native helpers (process telemetry's resource monitor,
+browser cookie import, window capture) and Cursor's platform helpers, so those features don't work
+in it. Building needs what the repo already needs, a C/C++ toolchain and Python for `node-pty`, and
+the network (npm, Electron's headers, the AppImage runtime).
+
+The packaged app is the real-use launch, sharing nothing with the dev launches:
+
+- **Home `~/.patchy-desktop`**, the base's default for an installed app (the dev runner strips it
+  from dev launches for that reason): server state in `userdata/`, building in `patchy/cli/`, the
+  base's `bin/patchy-desktop`. `PATCHY_DESKTOP_HOME` moves it. `pnpm patchy:desktop` keeps its home
+  in `~/.local/share/patchy-desktop-dev/home` and `pnpm patchy:app` in `~/.patchy-desktop-app`; a
+  plain base `pnpm dev:desktop` (not one of ours) uses `~/.patchy-desktop/dev`.
+- **Chromium profile `~/.config/patchy-desktop`**; the dev launches keep theirs in their homes.
+  `PATCHY_DESKTOP_USER_DATA` moves it.
+- Patches' repos in `~/Patchy`, Patchy at `https://cloud.patchyhq.com`, no connection file, no dev
+  runner and no seeding. Its server takes the first free port from 4773.
+- **Without a client id** (production has none yet) it says "Sign-in to Patchy isn't available here
+  yet", Sign in is disabled, and it asks Patchy nothing. `PATCHY_DESKTOP_INSTANCE` and
+  `PATCHY_DESKTOP_CLIENT_ID` point it at a test instance. The base still asks npm for agents' latest
+  versions, Meta's API from a provider check, and Chromium for its component updates.
+- **Building on a computer with no developer tools**: sessions find `node` and `pnpm` in building's
+  fallback folder, last on PATH (Building › Sessions), so a person's own come first. The app's own
+  `patchy` stays first, as in Building.
+
+On a real install it also writes, in the person's home: `~/.local/bin/patchy-desktop`, a link to the
+home's `bin/patchy-desktop` (the base's first-launch command; a line in a shell file only if the
+person asks in Settings); a hidden URL handler,
+`~/.local/share/applications/com.patchyhq.PatchyDesktop.desktop`, with its icon; and
+`x-scheme-handler/patchy-desktop` in `~/.config/mimeapps.list`. It adds no menu entry.
+
+The first open on Linux, where an unsigned build gets no warning:
+
+1. Download the file and make it executable (its Properties › Allow executing as program, or
+   `chmod +x`).
+2. Double-click it. Without FUSE it needs `--appimage-extract-and-run`. Ubuntu 24.04 and later
+   restrict the user namespaces Electron's sandbox uses, so there it may need `--no-sandbox` (not
+   tried: this machine runs Arch).
+3. While no agent is set up, the first open is the base's welcome page: Claude offers Install, Codex
+   Set up. Install opens a terminal in the app with the agent's native installer typed in
+   (`curl -fsSL https://claude.ai/install.sh | bash`, no Node needed) and waits for Enter; its
+   sign-in (`claude auth login`) follows. With an agent ready it is Patchy's own first open.
+4. To open it again, double-click the file again (the app adds no menu entry; AppImageLauncher or
+   Gear Lever can).
+
+A newer build means downloading the new file and opening it instead: the home stays, so nothing is
+lost. There is no updater.
+
+### macOS and Windows (not built yet)
+
+macOS:
+
+- Target: a dmg (and a zip), built on a Mac (electron-builder makes no dmg here), per architecture
+  or universal, with `node-pty` rebuilt there, and pnpm from `@pnpm/exe.darwin-arm64` or `-x64`,
+  pinned the same way. The Mac mini could build it once Allison says it may be used.
+- Unsigned first open: Gatekeeper refuses an app from an unidentified developer. Since macOS 15
+  there is no right-click Open: the person tries once, then System Settings › Privacy & Security ›
+  Open Anyway. Apple Silicon needs at least an ad hoc signature, which electron-builder applies.
+- The app's path is stable in /Applications, so nothing like the AppImage's moving runtime applies.
+
+Windows:
+
+- Target: an NSIS installer (or a portable exe), built on Windows (`node-pty` needs MSVC). The base
+  ran its server there from a separate `server.asar` beside the app, which this script doesn't do.
+- Unsigned first open: SmartScreen's "Windows protected your PC", then More info › Run anyway; some
+  antivirus flags new unsigned installers.
+- The CLI's dev loop: `patchy.cmd` has no `process.execPath` preload, and the CLI starts its dev
+  loop from `process.execPath` with an environment that drops `ELECTRON_RUN_AS_NODE`, so it would
+  start the app, not Node. It needs a launcher that keeps that child in Node mode (a preload that
+  sets the variable for what it starts from `process.execPath`, or a small native shim), `node.cmd`
+  and `pnpm.cmd` fallbacks (none yet), and `@pnpm/exe.win32-x64`.
 
 ## Today and the assistant screens
 
@@ -1348,7 +1444,7 @@ Signing in to Patchy (stage 1S)
 - `apps/server/src/binMain.ts` dispatches `__patchy-update-cli`, behind the app's `patchy-update`, to
   `PatchyBuilding.runPatchyUpdateCli`
 - `apps/server/src/cli/config.ts` hands it to `PatchyCredentials.setPatchyCredentialKey`
-- `package.json` `patchy:app`
+- `package.json` `patchy:app`, `patchy:dist`
 - the client's status and patch-list queries moved out of `packages/client-runtime/src/state/server.ts`
   into `apps/web/src/patchy/patchyState.ts`, so that file is the base's again
 - `packages/client-runtime/src/rpc/client.ts` lists `patchy.subscribeStatus` among the subscriptions
@@ -1458,17 +1554,16 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - **Tools from `find_patches`.** Its answer has no tier or title: a patch with tools for agents
   is listed under Tools and any other under Pages (Brightline's Kudos and Design Review, tier 2
   without an agent area, land under Pages), and names are the slug title-cased.
-- **No Node, no package manager.** A computer with no Node and no package manager can't build a patch
-  project yet: the app's CLI runs on what the app carries, but a project's build calls both directly.
-  The downloadable build brings them (ticket 1734).
+- **No Node, no package manager, from source.** The downloadable Linux build brings both. Run from
+  source (`pnpm patchy:app`), a computer with no pnpm still can't build a patch project: only `node`
+  falls back to the app's runtime there.
 - **A repo inside a Patchy checkout.** Inside a patch repo, `pnpm patchy` runs the repo's own pinned
   CLI, which takes the app's instance from the environment; a repo sitting inside a Patchy
   development checkout with its own local instance config follows that config instead. Only
   developers of Patchy itself meet this.
-- **Windows and AppImage launchers.** On Windows the launcher is a `.cmd` without the
-  `process.execPath` preload, so the dev loop there would start the app itself, not Node. A Linux
-  AppImage's runtime path changes every launch; the launchers are rewritten at each start, so one
-  written while offline points at the last run's path.
+- **Windows launchers.** On Windows the launcher is a `.cmd` without the `process.execPath`
+  preload, so the dev loop there would start the app itself, not Node (The downloadable build ›
+  macOS and Windows). An AppImage's moving runtime is followed at each launch, offline too.
 - The launcher's release check needs Patchy; a session that sets up while Patchy is unreachable
   keeps the release already staged.
 - Two windows, or a sign-in as someone else mid-build, get nothing special: one install is one
