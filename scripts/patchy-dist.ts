@@ -283,6 +283,14 @@ const macAppProblems = (app: string, arch: "arm64" | "x86_64"): ReadonlyArray<st
   const sealed = quiet("codesign", ["--verify", "--deep", "--strict", app]);
   if (sealed.status !== 0) problems.push(`the bundle's signature: ${sealed.stderr.trim()}`);
   const binaries = findMachO(app);
+  // What a terminal and a patch build run: a sealed app that left one out would still verify.
+  for (const helper of ["pnpm", "spawn-helper", "pty.node"]) {
+    const file = binaries.find((binary) => NodePath.basename(binary) === helper);
+    if (file === undefined) problems.push(`${helper} is missing`);
+    else if (helper !== "pty.node" && (NodeFS.statSync(file).mode & 0o111) === 0) {
+      problems.push(`${helper} isn't executable`);
+    }
+  }
   for (const file of binaries) {
     const where = NodePath.relative(app, file);
     if (quiet("codesign", ["--verify", "--strict", file]).status !== 0) {
@@ -496,15 +504,17 @@ async function main() {
   const name = mac
     ? `Patchy-${server.version}-${arch}.dmg`
     : `Patchy-${server.version}-x86_64.AppImage`;
+  const packaged = NodePath.join(stage, "dist", name);
   const built = NodePath.join(release, name);
-  NodeFS.copyFileSync(NodePath.join(stage, "dist", name), built);
-  // The finished file carries the base's notice verbatim, and a Mac's opens, or it isn't a build.
+  // The finished file carries the base's notice verbatim, and a Mac's opens, or it isn't a build. It
+  // is checked where the packager left it and reaches release/ only once it passes, so a refused
+  // build is never there to pick up and never replaces the last good one.
   const check = NodeFS.mkdtempSync(NodePath.join(release, "check-"));
   let problems: ReadonlyArray<string>;
   if (mac) {
     run("hdiutil", [
       "attach",
-      built,
+      packaged,
       "-readonly",
       "-nobrowse",
       "-noautoopen",
@@ -522,11 +532,16 @@ async function main() {
         ...macAppProblems(app, arch === "arm64" ? "arm64" : "x86_64"),
       ];
     } finally {
-      run("hdiutil", ["detach", check, "-quiet"]);
+      // A busy image is forced off, so a failed check never leaves it mounted.
+      try {
+        run("hdiutil", ["detach", check, "-quiet"]);
+      } catch {
+        run("hdiutil", ["detach", check, "-force"]);
+      }
     }
   } else {
-    NodeFS.chmodSync(built, 0o755);
-    run(built, ["--appimage-extract", `resources/${NOTICE}`], check);
+    NodeFS.chmodSync(packaged, 0o755);
+    run(packaged, ["--appimage-extract", `resources/${NOTICE}`], check);
     const shipped = NodePath.join(check, "squashfs-root/resources", NOTICE);
     problems =
       NodeFS.existsSync(shipped) &&
@@ -536,9 +551,10 @@ async function main() {
   }
   NodeFS.rmSync(check, { recursive: true, force: true });
   if (problems.length > 0) {
-    NodeFS.rmSync(built);
-    throw new Error(`${name} was removed:\n- ${problems.join("\n- ")}`);
+    throw new Error(`${name} was refused:\n- ${problems.join("\n- ")}`);
   }
+  NodeFS.copyFileSync(packaged, built);
+  if (!mac) NodeFS.chmodSync(built, 0o755);
   const megabytes = (NodeFS.statSync(built).size / 1024 / 1024).toFixed(0);
   const minutes = ((performance.now() - started) / 60_000).toFixed(1);
   console.log(`[patchy-dist] ${NodePath.relative(repo, built)}: ${megabytes} MB in ${minutes} min`);

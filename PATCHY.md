@@ -698,10 +698,11 @@ screen; each step says what was seen.
    text couldn't be read here; the wording is Apple's for this case. It wasn't the "damaged" alert,
    which has no way past it: the app's signature verified._
 4. Open **System Settings › Privacy & Security** and scroll to Security: "“Patchy” was blocked to
-   protect your Mac." Press **Open Anyway** and enter the Mac's password (or use Touch ID). _Not
-   reached: it needs a click and the owner's password._
-5. macOS asks once more; press **Open Anyway**. Patchy opens, and opens normally from then on.
-   _Not reached._
+   protect your Mac." Press **Open** beside it, then **Open Anyway**. The button is there for about
+   an hour after step 3; past that, open Patchy again to get it back. _Not reached: it needs a
+   click. The order is Apple's for macOS 27 ("Open a Mac app from an unknown developer")._
+5. Enter the Mac's login password and press **OK**. Patchy opens, and opens normally from then on.
+   _Not reached: it needs the owner's password._
 6. Answer the dialog of step 3 first: while it is on screen, every later open of Patchy waits
    behind it, from Applications or a fresh copy at the same place. _Seen: two later opens sat
    before the app's first instruction until killed._ A copy that was never quarantined, at a path
@@ -719,10 +720,10 @@ screen; each step says what was seen.
    tools, macOS offers to install them (free, a few minutes); Patchy's CLI uses git only to label a
    publish. _Not seen: the mini has the tools._
 9. A newer build: download it, drag it onto Applications and Replace. A new download is checked
-   again, so expect steps 3 to 5 again (not tried). The keychain trusts the app by its main
-   executable's signature, which an ad hoc build keeps while the version number and Electron stay
-   the same. _Seen: a newer build of the same version opened signed in, with no keychain prompt._
-   When either changes, macOS asks once for the Mac's login password before the new build can read
+   again, so expect steps 3 to 5 again (not tried). The keychain trusts the app by its
+   signature, which an ad hoc build may keep when little changed. _Seen once: a newer build of the
+   same version opened signed in, with no keychain prompt._ Expect any new build to ask: macOS asks
+   once for the Mac's login password before the new build can read
    "Patchy Safe Storage": press **Always Allow** (Deny means signing in to Patchy again). _Not
    seen._
 
