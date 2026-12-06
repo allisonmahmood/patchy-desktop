@@ -305,12 +305,13 @@ describe("adding this computer", () => {
       );
       const building = yield* makeBuilding({
         http: fake.http,
-        instance: () => INSTANCE,
+        // The connection had already ended: the login ends at the origin it was saved under.
+        instance: () => undefined,
         dirs,
         runtime,
         changed: () => {},
       });
-      assert.isTrue(yield* building.end(INSTANCE));
+      assert.strictEqual(yield* building.end, "ended");
       assert.deepStrictEqual(fake.calls, ["POST /api/logout (bearer)"]);
       assert.isUndefined(yield* readMachineLogin(dirs.state, INSTANCE));
       // The next publish of the same page updates its patch rather than making another.
@@ -318,7 +319,7 @@ describe("adding this computer", () => {
       // Unconfirmed, it says so; the login goes either way.
       yield* saveMachineLogin(dirs.state, INSTANCE, login);
       answer = 500;
-      assert.isFalse(yield* building.end(INSTANCE));
+      assert.strictEqual(yield* building.end, "unconfirmed");
       assert.isUndefined(yield* readMachineLogin(dirs.state, INSTANCE));
       assert.isTrue(yield* exists(patches));
     }),

@@ -815,13 +815,11 @@ export const make = Effect.gen(function* () {
     // window's logout is noted for the Patchy origin it belongs to.
     const origin = connectionOf(held)?.instanceUrl ?? instance;
     const cleaned = yield* credentials.signOut(origin);
-    // This computer's login ends too, and the CLI's state goes; unconfirmed, the line says so.
-    if (
-      building !== undefined &&
-      !(yield* building.end(held.kind === "pair" ? origin : undefined))
-    ) {
-      yield* setProblem({ kind: "signedOutLocally", message: null });
-    }
+    // This computer's login ends too, even when the connection already had; the line says if it
+    // stayed on this computer, or Patchy didn't confirm it.
+    const computer = building === undefined ? "ended" : yield* building.end;
+    if (computer === "kept") yield* setProblem({ kind: "signOutIncomplete", message: null });
+    if (computer === "unconfirmed") yield* setProblem({ kind: "signedOutLocally", message: null });
     return cleaned;
   }).pipe(touched);
 

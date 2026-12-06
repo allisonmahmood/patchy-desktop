@@ -128,13 +128,19 @@ export interface MachineLogin {
   readonly machine: typeof Machine.Type | undefined;
 }
 
-/** This computer's login for `apiUrl` in the CLI's state dir, if there is one. */
-export const readMachineLogin = (stateDir: string, apiUrl: string) =>
+const readHosts = (stateDir: string) =>
   Effect.promise(() =>
     NodeFSP.readFile(NodePath.join(stateDir, "credentials.json"), "utf8").catch(() => ""),
-  ).pipe(
-    Effect.map((text): MachineLogin | undefined => {
-      const hosts = Option.getOrUndefined(decodeHosts(text))?.hosts;
+  ).pipe(Effect.map((text) => Option.getOrUndefined(decodeHosts(text))?.hosts));
+
+/** Where this computer has a login in the CLI's state dir: the origins it was saved under. */
+const savedOrigins = (stateDir: string) =>
+  Effect.map(readHosts(stateDir), (hosts) => Object.keys(hosts ?? {}));
+
+/** This computer's login for `apiUrl` in the CLI's state dir, if there is one. */
+export const readMachineLogin = (stateDir: string, apiUrl: string) =>
+  readHosts(stateDir).pipe(
+    Effect.map((hosts): MachineLogin | undefined => {
       const login = hosts === undefined ? undefined : decodeHostLogin(hosts[apiUrl]);
       return login === undefined || Option.isNone(login)
         ? undefined
@@ -868,26 +874,31 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
   });
 
   /**
-   * Sign-out from `instance`: this computer's login ended on Patchy and removed here, whatever Patchy
-   * said. The rest of the CLI's state stays: which page is which patch, and publishes to recover.
-   * True when Patchy confirmed it, or there was nothing to end.
+   * Sign-out: this computer's login ended on Patchy at the origin it was saved under, whatever the
+   * connection's state, then removed here. The rest of the CLI's state stays: which page is which
+   * patch, and publishes to recover. `unconfirmed` when Patchy didn't say it ended; `kept` when
+   * the disk wouldn't let go of it.
    */
-  const end = Effect.fn("PatchyBuilding.end")(function* (instance: string | undefined) {
+  const end = Effect.gen(function* () {
     if (running !== undefined) yield* Fiber.interrupt(running);
     running = undefined;
-    const existing =
-      instance === undefined ? undefined : yield* readMachineLogin(dirs.state, instance);
-    const confirmed =
-      existing === undefined || instance === undefined
-        ? true
-        : yield* endComputerLogin(http, instance, existing.token);
-    yield* Effect.promise(() =>
+    let confirmed = true;
+    for (const origin of yield* savedOrigins(dirs.state)) {
+      const saved = yield* readMachineLogin(dirs.state, origin);
+      if (saved !== undefined && !(yield* endComputerLogin(http, origin, saved.token))) {
+        confirmed = false;
+      }
+    }
+    const removed = yield* Effect.promise(() =>
       Promise.all(
         LOGIN_FILES.map((name) => NodeFSP.rm(NodePath.join(dirs.state, name), { force: true })),
+      ).then(
+        () => true,
+        () => false,
       ),
     );
     yield* set({ login: { kind: "none" } });
-    return confirmed;
+    return !removed ? "kept" : confirmed ? "ended" : "unconfirmed";
   });
 
   return {
