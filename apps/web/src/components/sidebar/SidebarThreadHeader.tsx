@@ -2,7 +2,7 @@ import { requestNewPatch } from "~/patchy/PatchyNewPatchDialog";
 import { useDeveloperMode, usePatchyStatus } from "~/patchy/patchyState";
 import { useStartPatchyChat } from "~/patchy/startPatchyChat";
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, SquarePlusIcon, XIcon } from "lucide-react";
+import { HistoryIcon, SearchIcon, SquarePenIcon, SquarePlusIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -15,6 +15,8 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
+import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
@@ -52,6 +54,7 @@ export function SidebarThreadHeader({
   onClearSearch,
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
+  const history = useSearchQueryHistoryStore();
   // Patchy: outside developer mode, New chat starts a no-project conversation at once.
   const patchyDeveloperMode = useDeveloperMode();
   const startPatchyChat = useStartPatchyChat();
@@ -60,8 +63,8 @@ export function SidebarThreadHeader({
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
   const newThreadLabel = newThreadShortcutLabel
-    ? gt("New thread ({shortcut})", { shortcut: newThreadShortcutLabel })
-    : gt("New thread");
+    ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
+    : gt`New thread`;
 
   return (
     <div className="flex items-center gap-1">
@@ -74,8 +77,8 @@ export function SidebarThreadHeader({
           value={searchQuery}
           onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
           onKeyDown={onSearchKeyDown}
-          placeholder={gt("Search", { $context: "search field placeholder" })}
-          aria-label={gt("Search threads")}
+          placeholder={gt({ context: "search field placeholder" })`Search`}
+          aria-label={gt`Search threads`}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={resultsVisible}
@@ -87,13 +90,40 @@ export function SidebarThreadHeader({
           }
           className="min-w-0 flex-1"
         />
+        {history.queries.length > 0 ? (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button size="icon-micro" variant="ghost-muted" aria-label={gt`Recent searches`} />
+              }
+            >
+              <HistoryIcon className="size-3" />
+            </MenuTrigger>
+            <MenuPopup align="end" finalFocus={searchInputRef}>
+              {history.queries.map((query) => (
+                <MenuItem key={query} onClick={() => onSearchQueryChange(query)}>
+                  <MenuItemLabel>{query}</MenuItemLabel>
+                </MenuItem>
+              ))}
+              <MenuSeparator />
+              <MenuItem
+                onClick={() => {
+                  onSearchQueryChange("");
+                  history.clear();
+                }}
+              >
+                <MenuItemLabel>{gt`Clear search history`}</MenuItemLabel>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        ) : null}
         {isSearching ? (
           <Button
             type="button"
             size="icon-micro"
             variant="ghost-muted"
             className="shrink-0"
-            aria-label={gt("Clear thread search")}
+            aria-label={gt`Clear thread search`}
             onClick={() => {
               onClearSearch();
               searchInputRef.current?.focus();
@@ -112,17 +142,15 @@ export function SidebarThreadHeader({
           </SidebarHeaderIconButton>
         ) : null}
         <SidebarHeaderIconButton
-          label={patchyDeveloperMode ? gt("New thread") : "New chat"}
+          label={patchyDeveloperMode ? gt`New thread` : "New chat"}
           tooltip={
             showNewThreadInProjectHint && patchyDeveloperMode ? (
               <span className="flex flex-col gap-0.5">
                 <span>{newThreadLabel}</span>
                 <span className="text-muted-foreground">
                   {newThreadInProjectShortcutLabel
-                    ? gt("New thread in current project: Shift+click ({shortcut})", {
-                        shortcut: newThreadInProjectShortcutLabel,
-                      })
-                    : gt("New thread in current project: Shift+click")}
+                    ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
+                    : gt`New thread in current project: Shift+click`}
                 </span>
               </span>
             ) : patchyDeveloperMode ? (

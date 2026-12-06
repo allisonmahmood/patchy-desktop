@@ -86,6 +86,10 @@ export const MAX_REPORTS_PER_TURN = 3;
 // Reports from no turn, such as `patchy-desktop feedback`, have no turn to count in.
 export const MAX_REPORTS_OUTSIDE_TURNS_PER_HOUR = 10;
 
+// One machine sends a problem (a subject and the failed call it follows) once in this long, so a
+// day's reports of a problem count machines. Repeats are kept here and not sent.
+export const REPEAT_REPORT_WINDOW_HOURS = 24;
+
 export class FeedbackLimitError extends Schema.TaggedError<FeedbackLimitError>()(
   "FeedbackLimitError",
   { scope: Schema.Literals(["turn", "hour", "cards"]) },
@@ -125,8 +129,8 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
 /** The MCP client label `patchy-desktop feedback` signs in with, so its reports count as `cli`. */
 export const FEEDBACK_CLI_CLIENT_LABEL = "patchy-desktop feedback cli";
 
-/** Listed `patchy-desktop` command paths a report may name. A CLI test keeps this in step with binCli. */
-export const PATCHY_DESKTOP_CLI_COMMANDS: ReadonlyArray<string> = [
+/** Listed `patchy-desktop` command paths a report may name. */
+const PATCHY_DESKTOP_CLI_COMMANDS: ReadonlyArray<string> = [
   "patchy-desktop",
   "patchy-desktop help",
   "patchy-desktop serve",
@@ -146,6 +150,7 @@ export const PATCHY_DESKTOP_CLI_COMMANDS: ReadonlyArray<string> = [
   "patchy-desktop auth session list",
   "patchy-desktop auth session revoke",
   "patchy-desktop environment",
+  "patchy-desktop environment name",
   "patchy-desktop environment link",
   "patchy-desktop environment list",
   "patchy-desktop environment unlink",
@@ -205,15 +210,15 @@ export const PATCHY_DESKTOP_CLI_COMMANDS: ReadonlyArray<string> = [
   "patchy-desktop connect login",
   "patchy-desktop connect logout",
   "patchy-desktop connect publish",
+  "patchy-desktop connect request",
+  "patchy-desktop connect request status",
+  "patchy-desktop connect request cancel",
   "patchy-desktop connect status",
   "patchy-desktop connect unlink",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;
 export type FeedbackReport = typeof FeedbackReport.Type;
-
-export const FEEDBACK_SUBJECT_MESSAGE =
-  "Set subject to the exact Patchy tool name, the patchy-desktop command, or `general`.";
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `patchy-desktop-direct` for Patchy tools it keeps out of Code Mode.
@@ -224,16 +229,20 @@ const PATCHY_DESKTOP_PREFIX =
 export const resolvePatchyDesktopToolName = (name: string, toolNames: ReadonlyArray<string>) => {
   const tool = resolvePatchyDesktopMcpToolId(name) ?? name.replace(PATCHY_DESKTOP_PREFIX, "");
   if (toolNames.includes(tool)) return tool;
-  // OpenCode 2 prefixes tools with `patchy-desktop-<thread>_`, underscores and all: the longest name wins.
-  if (!/^patchy-desktop-/iu.test(name)) return undefined;
+  // OpenCode 2 prefixes tools with `pd-<thread>_`, underscores and all: the longest name wins.
+  if (!/^pd-/iu.test(name)) return undefined;
   return toolNames
     .filter((candidate) => name.endsWith(`_${candidate}`))
     .toSorted((a, b) => b.length - a.length)[0];
 };
 
-/** The stored subject, or undefined when the value names no Patchy tool, `patchy-desktop` command, or `general`. */
+/**
+ * The stored subject: a Patchy tool, a `patchy-desktop` command, or `general` for anything else. An agent names
+ * what it had trouble with, such as a bundled CLI; refusing that loses the report, and storing it
+ * would send its free text.
+ */
 export const resolveFeedbackSubject = (value: string, toolNames: ReadonlyArray<string>) => {
   const subject = value.trim();
-  if (subject === "general" || PATCHY_DESKTOP_CLI_COMMANDS.includes(subject)) return subject;
-  return resolvePatchyDesktopToolName(subject, toolNames);
+  if (PATCHY_DESKTOP_CLI_COMMANDS.includes(subject)) return subject;
+  return resolvePatchyDesktopToolName(subject, toolNames) ?? "general";
 };

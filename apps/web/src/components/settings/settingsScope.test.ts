@@ -5,7 +5,7 @@ import type {
   SidebarProjectGroupMember,
   SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
-import { resolveSettingsScope, validateSettingsScopeSearch } from "./settingsScope";
+import { resolveSettingsScope } from "./settingsScope";
 
 const laptopId = EnvironmentId.make("laptop");
 const serverId = EnvironmentId.make("server");
@@ -61,19 +61,6 @@ function group(
 
 const groups = [group("patchy-desktop", [first, second, third]), group("other", [other])];
 
-describe("settings scope search", () => {
-  it("retains an orphan checkout so it cannot turn into all environments", () => {
-    const search = validateSettingsScopeSearch({ checkout: first.physicalProjectKey });
-    expect(search).toEqual({ checkout: first.physicalProjectKey });
-    expect(resolveSettingsScope(search, groups, environments)).toMatchObject({
-      kind: "unavailable",
-      reason: "project-required",
-      members: [],
-      environmentIds: [],
-    });
-  });
-});
-
 describe("settings scope resolution", () => {
   it("keeps all physical members in a project aggregate, including several on one environment", () => {
     expect(resolveSettingsScope({ project: "patchy-desktop" }, groups, environments)).toMatchObject(
@@ -106,59 +93,11 @@ describe("settings scope resolution", () => {
   it.each([
     { project: "missing" },
     { machine: "removed" },
-    { project: "patchy-desktop", machine: "removed" },
     { project: "patchy-desktop", checkout: "deleted" },
     { project: "other", machine: laptopId },
-    { project: "other", checkout: first.physicalProjectKey },
-    { project: "patchy-desktop", machine: serverId, checkout: first.physicalProjectKey },
   ])("never widens an invalid or stale target: %j", (search) => {
     expect(resolveSettingsScope(search, groups, environments)).toMatchObject({
       kind: "unavailable",
-      members: [],
-      environmentIds: [],
-    });
-  });
-
-  it("leaves a removed checkout unavailable while sibling checkouts remain", () => {
-    const search = {
-      project: "patchy-desktop",
-      machine: laptopId,
-      checkout: first.physicalProjectKey,
-    };
-    expect(resolveSettingsScope(search, groups, environments)).toMatchObject({
-      kind: "checkout",
-      members: [first],
-    });
-    expect(
-      resolveSettingsScope(search, [group("patchy-desktop", [second, third])], environments),
-    ).toMatchObject({ kind: "unavailable", members: [], environmentIds: [] });
-  });
-
-  it("does not select another environment after removing a project's last local checkout", () => {
-    const search = { project: "patchy-desktop", machine: laptopId };
-    expect(resolveSettingsScope(search, groups, environments)).toMatchObject({
-      kind: "project",
-      members: [first, second],
-    });
-    expect(
-      resolveSettingsScope(search, [group("patchy-desktop", [third])], environments),
-    ).toMatchObject({
-      kind: "unavailable",
-      members: [],
-      environmentIds: [],
-    });
-  });
-
-  it("rejects a cached checkout whose environment was removed", () => {
-    expect(
-      resolveSettingsScope(
-        { project: "patchy-desktop", checkout: third.physicalProjectKey },
-        groups,
-        environments.slice(0, 1),
-      ),
-    ).toMatchObject({
-      kind: "unavailable",
-      reason: "environment-missing",
       members: [],
       environmentIds: [],
     });

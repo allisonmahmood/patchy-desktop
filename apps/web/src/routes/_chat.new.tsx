@@ -1,4 +1,4 @@
-import { parseNewThreadLink } from "@patchy-desktop/shared/promptLinksCopy";
+import { parseNewThreadLink } from "@patchy-desktop/client-runtime/prompt-links";
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
 import { NewThreadLinkView } from "../components/promptLinks/NewThreadLinkView";

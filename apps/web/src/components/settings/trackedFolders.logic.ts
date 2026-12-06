@@ -1,10 +1,12 @@
 import type { ProjectTrackedFolder } from "@patchy-desktop/contracts";
-import { hasTrailingPathSeparator } from "@patchy-desktop/client-runtime/state/projects";
+import {
+  hasTrailingPathSeparator,
+  resolveProjectPathForDispatch,
+} from "@patchy-desktop/client-runtime/state/projects";
 import { splitsSurrogatePair } from "@patchy-desktop/shared/assistantCitations";
 import {
   fileBasename,
   isAbsolutePath,
-  normalizeProjectPathForDispatch,
   workspaceRelativeFilePath,
 } from "@patchy-desktop/shared/path";
 
@@ -22,6 +24,7 @@ export function resolveTrackedFolderInput(input: {
   readonly query: string;
   readonly listedDirectoryPath: string | null;
   readonly exactEntryPath: string | null;
+  readonly platform: string;
 }): ProjectTrackedFolder | null {
   const query = input.query.trim();
   if (query.length === 0) return null;
@@ -33,7 +36,7 @@ export function resolveTrackedFolderInput(input: {
         ? query
         : null);
   if (rawPath === null) return null;
-  const path = normalizeProjectPathForDispatch(rawPath);
+  const path = resolveProjectPathForDispatch(rawPath, null, input.platform);
   // `ProjectTrackedFolder.name` takes at most 128 characters.
   const basename = fileBasename(path).trimStart();
   const name = basename.slice(0, splitsSurrogatePair(basename, 128) ? 127 : 128).trimEnd();

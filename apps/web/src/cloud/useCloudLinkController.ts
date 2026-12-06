@@ -84,9 +84,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
       thrownErrorMessage(cause, m) ?? m(msg("Could not update Remote access access."));
     const traceId = findErrorTraceId(cause);
     console.error("[remote-access] Could not update Remote access", { message, traceId, cause });
-    setOperationError(
-      traceId ? m(msg("{message} Trace ID: {traceId}", { message, traceId })) : message,
-    );
+    setOperationError(traceId ? m(msg`${{ message }} Trace ID: ${{ traceId }}`) : message);
     toastManager.add(
       stackedThreadToast({
         type: "error",

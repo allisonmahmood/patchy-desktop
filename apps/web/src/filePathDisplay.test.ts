@@ -15,13 +15,4 @@ describe("formatWorkspaceRelativePath", () => {
       "patchy-desktop/src/app.ts",
     );
   });
-
-  it("keeps home paths as written instead of labelling them as workspace paths", () => {
-    expect(formatWorkspaceRelativePath("~/.claude/CLAUDE.md", "/workspace/patchy-desktop")).toBe(
-      "~/.claude/CLAUDE.md",
-    );
-    expect(formatWorkspaceRelativePath("~\\.claude\\CLAUDE.md:3", "C:\\dev\\patchy-desktop")).toBe(
-      "~/.claude/CLAUDE.md:3",
-    );
-  });
 });

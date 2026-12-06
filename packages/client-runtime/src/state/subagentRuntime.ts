@@ -11,8 +11,8 @@ import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
 } from "@patchy-desktop/contracts";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, plural, part } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export type RuntimeSubagentStatus =
   | "pending"
@@ -102,11 +102,15 @@ export function isLiveSubagentTurnItem(item: OrchestrationV2TurnItem): boolean {
   return item.type === "subagent" && isOrchestrationV2WorkActive(item.status);
 }
 
-export function waitingOnSubagentsLabel(count: number, resolve: MFunctionType = mFallback): string {
+export function waitingOnSubagentsLabel(count: number, resolve: M = mFallback): string {
   return resolve(
-    msg("{count, plural, =1 {Waiting on a subagent} other {Waiting on {count} subagents}}", {
-      count,
-    }),
+    msg`${plural(
+      { count },
+      {
+        "=1": "Waiting on a subagent",
+        other: part`Waiting on ${{ count }} subagents`,
+      },
+    )}`,
   );
 }
 
@@ -275,7 +279,7 @@ export function projectedSubagentsToRuntime(
 
 export function deriveWorkflowGroups(
   agents: ReadonlyArray<RuntimeSubagent>,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<SubagentWorkflowGroup> {
   const workflows = agents
     .filter((agent) => agent.kind === "workflow")
@@ -297,7 +301,7 @@ export function deriveWorkflowGroups(
         member.phaseIndex,
         member.phaseTitle ??
           phaseTitles.get(member.phaseIndex) ??
-          resolve(msg("Phase {number}", { number: member.phaseIndex + 1 })),
+          resolve(msg`Phase ${{ number: member.phaseIndex + 1 }}`),
       );
     }
     for (const phase of workflow.phases) phaseTitles.set(phase.index, phase.title);
@@ -385,7 +389,7 @@ export function resolveWorkflowOpening(
     }>;
     readonly parentSubagents: ReadonlyArray<ProjectedSubagent> | null;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): WorkflowOpening | null {
   if (!isProviderNativeSubagentThread(input.thread)) return null;
   const first = input.messages.find((message) => message.role === "user");
@@ -426,16 +430,16 @@ export function workflowOpeningParentThreadId(input: {
 }
 
 const WORKFLOW_AGENT_COUNTS = {
-  working: msg("{count} working"),
-  done: msg("{count} done"),
-  failed: msg("{count} failed"),
-  stopped: msg("{count} stopped"),
+  working: ({ count }: { count: number }) => msg`${{ count }} working`,
+  done: ({ count }: { count: number }) => msg`${{ count }} done`,
+  failed: ({ count }: { count: number }) => msg`${{ count }} failed`,
+  stopped: ({ count }: { count: number }) => msg`${{ count }} stopped`,
 };
 
 /** The opening block's heading: the workflow, what it does, and how its agents stand. */
 export function workflowOpeningHeadline(
   opening: WorkflowOpening,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): {
   readonly title: string;
   readonly description: string | null;
@@ -465,13 +469,17 @@ export function workflowOpeningHeadline(
       ? null
       : [
           resolve(
-            msg("{count, plural, one {{count} agent} other {{count} agents}}", {
-              count: members.length,
-            }),
+            msg`${plural(
+              { count: members.length },
+              {
+                one: part`${{ count: members.length }} agent`,
+                other: part`${{ count: members.length }} agents`,
+              },
+            )}`,
           ),
           ...(["working", "done", "failed", "stopped"] as const)
             .filter((key) => counts.has(key))
-            .map((key) => resolve(WORKFLOW_AGENT_COUNTS[key], { count: counts.get(key)! })),
+            .map((key) => resolve(WORKFLOW_AGENT_COUNTS[key]({ count: counts.get(key)! }))),
         ].join(" · ");
   return {
     title,

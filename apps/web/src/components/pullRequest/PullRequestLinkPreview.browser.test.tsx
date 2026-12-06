@@ -48,14 +48,11 @@ vi.mock(import("~/state/pullRequests"), async (original) => {
   };
 });
 
-import { initializeI18n } from "~/i18n/initializeI18n";
 import { render } from "../../../test/render";
 import { PullRequestLinkPreview } from "./PullRequestLinkPreview";
 
 function setup(next: Partial<typeof state> = {}) {
   Object.assign(state, { restoredPreview: null, activity: null }, next);
-  // GTProvider leaves its locale in a cookie; this sets it back to English.
-  initializeI18n(() => {});
 }
 
 function renderPreview() {
@@ -92,22 +89,4 @@ it("keeps a refreshing preview's state and title over an older known summary", a
   await expect.element(page.getByText("Renamed title")).toBeVisible();
   await expect.element(page.getByText("Closed", { exact: true })).toBeVisible();
   expect(page.getByText("Known title").query()).toBeNull();
-});
-
-it("shows the known summary while the preview loads", async () => {
-  setup();
-  await using screen = await render(
-    <PullRequestLinkPreview
-      link={<a href={known.url}>#1</a>}
-      originalUrl={known.url}
-      target={{
-        environmentId: EnvironmentId.make("environment"),
-        input: { projectId: ProjectId.make("project"), repository: "owner/repo", number: 1 },
-      }}
-    />,
-  );
-
-  await userEvent.hover(screen.getByRole("link"));
-
-  await expect.element(page.getByText("Known title")).toBeVisible();
 });

@@ -4,6 +4,7 @@ import {
   pullRequestLinkProject,
   resolveLinkPullRequestInput,
 } from "@patchy-desktop/client-runtime/pull-request-link-input";
+import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import { useAtomValue } from "@effect/atom-react";
 import {
   settlePromise,
@@ -16,6 +17,7 @@ import { m } from "~/i18n/messages";
 import { useProjects, useThreadShell } from "~/state/entities";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { registerThreadOverlay } from "../chat/threadOverlayRetention";
 import { Atom } from "effect/reactivity";
 import { Button } from "../ui/button";
 import {
@@ -35,8 +37,17 @@ const linkPullRequestDialogThreadAtom = Atom.make<ScopedThreadRef | null>(null).
   Atom.withLabel("pull-requests:link-dialog-thread"),
 );
 
+registerThreadOverlay((threadKey) => {
+  const current = appAtomRegistry.get(linkPullRequestDialogThreadAtom);
+  if (current !== null && scopedThreadKey(current) !== threadKey) {
+    appAtomRegistry.set(linkPullRequestDialogThreadAtom, null);
+  }
+});
+
 export function openLinkPullRequestDialog(threadRef: ScopedThreadRef): void {
-  appAtomRegistry.set(linkPullRequestDialogThreadAtom, threadRef);
+  const current = appAtomRegistry.get(linkPullRequestDialogThreadAtom);
+  if (current !== null && scopedThreadKey(current) === scopedThreadKey(threadRef)) return;
+  appAtomRegistry.set(linkPullRequestDialogThreadAtom, { ...threadRef });
 }
 
 interface LinkPullRequestDialogProps {
@@ -57,7 +68,9 @@ export function LinkPullRequestDialogHost() {
       threadRef={threadRef}
       projectId={thread?.projectId ?? null}
       onOpenChange={(open) => {
-        if (!open) appAtomRegistry.set(linkPullRequestDialogThreadAtom, null);
+        if (!open && appAtomRegistry.get(linkPullRequestDialogThreadAtom) === threadRef) {
+          appAtomRegistry.set(linkPullRequestDialogThreadAtom, null);
+        }
       }}
     />
   );
@@ -127,9 +140,9 @@ function LinkPullRequestDialog({
   const validation = !dirty
     ? null
     : reference.trim().length === 0
-      ? gt("Paste a pull request URL or enter 123 / #123.")
+      ? gt`Paste a pull request URL or enter 123 / #123.`
       : resolved === null
-        ? gt("Use a pull request URL, 123, or #123.")
+        ? gt`Use a pull request URL, 123, or #123.`
         : "error" in resolved
           ? resolved.error
           : null;
@@ -151,12 +164,13 @@ function LinkPullRequestDialog({
         <DialogPanel>
           <Input
             ref={inputRef}
-            placeholder={gt("Pull request URL or #42")}
+            placeholder={gt`Pull request URL or #42`}
             value={reference}
             readOnly={pending}
             onChange={(event) => {
               setDirty(true);
               setReference(event.target.value);
+              setSubmitError(null);
             }}
             onKeyDown={(event) => {
               if (
@@ -196,7 +210,7 @@ function LinkPullRequestDialog({
             onClick={() => void submit()}
             disabled={pending || resolved === null || "error" in resolved}
           >
-            {pending ? gt("Linking...") : gt("Link", { $context: "verb, button" })}
+            {pending ? gt`Linking...` : gt({ context: "verb, button" })`Link`}
           </Button>
         </DialogFooter>
       </DialogPopup>

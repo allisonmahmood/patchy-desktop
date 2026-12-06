@@ -57,6 +57,9 @@ export type PatchyDesktopMcpToolSummaryAction =
   | "environment-update"
   | "theme-read"
   | "theme-set"
+  | "mcp-server-list"
+  | "mcp-server-update"
+  | "mcp-server-remove"
   | "attachment-prepare"
   | "attachment-discard"
   | "attachment-send"
@@ -77,6 +80,7 @@ export type PatchyDesktopMcpToolSummaryAction =
   | "list-thread-issues"
   | "read-pr"
   | "list-repo-prs"
+  | "search-repo-prs"
   | "create-pr"
   | "update-pr"
   | "respond-pr"
@@ -114,6 +118,18 @@ const PATCHY_DESKTOP_MCP_SERVER_ALIASES = new Set([
   "patchy-desktop-direct",
   "patchy_desktop_direct",
 ]);
+
+// `server: null` removes the server, so that call reads as a removal.
+const MCP_SERVER_REMOVE = tool(
+  ["Remove", "Removing", "Removed", "an MCP server"],
+  "mcp-server-remove",
+);
+
+const PULL_REQUEST_SEARCH = tool(
+  ["Search", "Searching", "Searched", "pull requests"],
+  "search-repo-prs",
+  "pull-request",
+);
 
 const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefinition>> = {
   link_pull_request: tool(
@@ -407,6 +423,10 @@ const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefi
     ["Read", "Reading", "Read", "environment preferences"],
     "environment-read",
   ),
+  pd_thread_handoff: tool(
+    ["Ask", "Asking", "Asked", "to move this thread to another environment"],
+    "thread-update",
+  ),
   pd_environment_links: tool(
     ["List", "Listing", "Listed", "linked environments"],
     "environment-links",
@@ -425,7 +445,16 @@ const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefi
   ),
   pd_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   pd_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  pd_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
+  pd_mcp_server_update: tool(
+    ["Set up", "Setting up", "Set up", "an MCP server"],
+    "mcp-server-update",
+  ),
   pd_thread_launch: tool(["Launch", "Launching", "Launched", "a project thread"], "thread-create"),
+  pd_thread_import: tool(
+    ["Import", "Importing", "Imported", "a thread from another environment"],
+    "thread-create",
+  ),
   pd_project_list: tool(["List", "Listing", "Listed", "projects"], "project-list"),
   pd_project_read: tool(["Read", "Reading", "Read", "a project"], "project-read"),
   pd_project_create: tool(["Register", "Registering", "Registered", "a project"], "project-create"),
@@ -495,7 +524,7 @@ function parsePatchyDesktopMcpToolName(value: string): string | null {
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(PATCHY_DESKTOP_MCP_TOOLS, candidate)) return candidate;
   // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
-  if (!/^patchy-desktop-/i.test(label)) return null;
+  if (!/^pd-/i.test(label)) return null;
   let longest: string | null = null;
   for (const tool of Object.keys(PATCHY_DESKTOP_MCP_TOOLS)) {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
@@ -531,7 +560,13 @@ export function resolvePatchyDesktopMcpToolDefinition(
 ): PatchyDesktopMcpToolDefinition | null {
   const name = toolName == null ? null : resolvePatchyDesktopMcpToolName(toolName);
   if (name === null || !Object.hasOwn(PATCHY_DESKTOP_MCP_TOOLS, name)) return null;
-  const action = asSummaryInput(input)?.action;
+  const fields = asSummaryInput(input);
+  if (name === "pull_request_list") {
+    const query = fields?.query ?? asSummaryInput(fields?.args)?.query;
+    if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
+  }
+  if (name === "pd_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
+  const action = fields?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(PATCHY_DESKTOP_MCP_TOOLS, actionTool)
     ? PATCHY_DESKTOP_MCP_TOOLS[actionTool]!
