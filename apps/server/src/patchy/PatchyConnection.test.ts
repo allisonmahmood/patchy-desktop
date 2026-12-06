@@ -86,6 +86,7 @@ describe("a sign-in with building set up", () => {
     expect(text).toContain("the `patchy` command is installed and signed in");
     expect(text).toContain(`read ${skill} before you start`);
     expect(text).toContain("Never run Patchy's install line or `patchy login` in this app");
+    expect(text).toContain("`pnpm patchy refresh` if it is a repo's pinned CLI");
     // The skill's own examples say ~/Patchy; a page goes where the app keeps patches.
     expect(text).toContain("wherever the skill says ~/Patchy, use");
   });
