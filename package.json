@@ -13,6 +13,7 @@
     "patchy:desktop": "bash scripts/patchy-dev.sh desktop",
     "patchy:web": "bash scripts/patchy-dev.sh web",
     "patchy:app": "bash scripts/patchy-dev.sh app",
+    "patchy:dist": "node scripts/patchy-dist.ts",
     "patchy:guard": "node scripts/patchy-guard.ts",
     "patchy:base-tests": "node scripts/patchy-base-tests.ts",
     "migrate-dev-db": "node apps/server/scripts/migrate-dev-db.ts",
