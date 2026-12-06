@@ -2,7 +2,7 @@
 // it offers, the same in the welcome row, the sidebar and Settings. Pure: from the server's status
 // (whose outcomes come from Patchy's callback and its structured refusals) and the window's own
 // sign-in. While a sign-in waits on the person, Patchy's own page in the view says what it needs.
-import type { PatchyStatus } from "@patchy-desktop/contracts";
+import type { PatchyBuilding, PatchyStatus } from "@patchy-desktop/contracts";
 
 /** The one thing a line offers. */
 export type PatchyAction =
@@ -268,6 +268,27 @@ export function buildingLine(status: PatchyStatus): PatchyLine | null {
     case "offline":
       return { text: "Can't reach Patchy to set up building.", action: "retryBuilding", ok: false };
   }
+}
+
+/** Patchy's answer to New patch's check (null when the check itself failed), and the pushed state then. */
+export interface NewPatchCheck {
+  readonly building: PatchyBuilding | null;
+  readonly beside: PatchyBuilding["state"] | undefined;
+}
+
+/**
+ * What New patch shows: `checking` until Patchy answers, the form only once building is ready, and
+ * building's own line otherwise (`failed` when the check couldn't be made). A pushed state that
+ * differs from the one beside the answer is newer, and replaces it.
+ */
+export function newPatchView(
+  check: NewPatchCheck | undefined,
+  pushed: PatchyBuilding | null,
+): "checking" | "failed" | "form" | PatchyBuilding {
+  if (check === undefined) return "checking";
+  const building = pushed !== null && pushed.state !== check.beside ? pushed : check.building;
+  if (building === null) return "failed";
+  return building.state === "ready" ? "form" : building;
 }
 
 /** The label of an action's button. */

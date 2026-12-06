@@ -1,6 +1,6 @@
 // Patchy prototype: New patch (requestNewPatch, from the sidebar and the palette). Makes the patch's
 // project, an empty folder through the base's projects.createNew, and opens a conversation in it.
-// While the app provides no `patchy` command to build with, it says so in one line instead.
+// Until building is ready (asked of Patchy as it opens), it says so in one line instead.
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -27,8 +27,14 @@ import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { recheckBuilding, setUpBuilding } from "./patchySignIn";
-import { actionLabel, buildingLine } from "./patchySignIn.logic";
-import { usePatchyStatus } from "./patchyState";
+import {
+  actionLabel,
+  buildingLine,
+  type NewPatchCheck,
+  newPatchView,
+  type PatchyAction,
+} from "./patchySignIn.logic";
+import { readPatchyStatus, usePatchyStatus } from "./patchyState";
 
 const useNewPatchRequest = create<{ readonly open: boolean }>(() => ({ open: false }));
 
@@ -46,24 +52,43 @@ export function PatchyNewPatchDialogHost() {
   return open ? <PatchyNewPatchDialog /> : null;
 }
 
-function PatchyNewPatchDialog() {
-  const building = usePatchyStatus()?.building.state === "ready";
-  // A login Patchy ended since launch still says ready: asked once, and opened once the pushed
-  // status agrees with the answer, so it opens on Reconnect instead of the form.
-  const [answer, setAnswer] = useState<string | null | undefined>(undefined);
-  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- whether the login still works is Patchy's answer
-  useEffect(() => {
-    void recheckBuilding().then(setAnswer);
-  }, []);
-  if (building && (answer === undefined || (answer !== null && answer !== "ready"))) return null;
-  return building ? <NewPatchForm /> : <BuildingNotSetUp />;
+/** Asks Patchy whether building still works, and hands over its answer with the pushed state then. */
+function askPatchy(done: (check: NewPatchCheck) => void) {
+  void recheckBuilding().then((building) =>
+    done({ building, beside: readPatchyStatus()?.building.state }),
+  );
 }
 
-/** Building isn't ready: its own line, and its way out (Finish setting up, Reconnect, Try again). */
-function BuildingNotSetUp() {
+/**
+ * A login Patchy ended since launch still says ready, so opening asks Patchy once (`newPatchView`),
+ * with a line while it does. The form shows only once building is ready.
+ */
+function PatchyNewPatchDialog() {
   const status = usePatchyStatus();
-  const line = status === null ? null : buildingLine(status);
-  const action = line?.action === "signOut" ? null : (line?.action ?? null);
+  const [check, setCheck] = useState<NewPatchCheck | undefined>(undefined);
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- whether the login still works is Patchy's answer
+  useEffect(() => askPatchy(setCheck), []);
+  const view = newPatchView(check, status?.building ?? null);
+  if (view === "form") return <NewPatchForm />;
+  if (view === "checking") return <NotYet text="Checking this computer can build…" />;
+  if (view === "failed") {
+    const again = () => {
+      setCheck(undefined);
+      askPatchy(setCheck);
+    };
+    return <NotYet text="Couldn't check this computer can build." again={again} />;
+  }
+  const line = status === null ? null : buildingLine({ ...status, building: view });
+  return <NotYet text={line?.text} action={line?.action === "signOut" ? null : line?.action} />;
+}
+
+/** Building isn't ready, or is being checked: one line, and its way out when it has one. */
+function NotYet(props: {
+  readonly text: string | undefined;
+  readonly action?: PatchyAction | null | undefined;
+  readonly again?: () => void;
+}) {
+  const action = props.action ?? null;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <DialogPopup className="sm:max-w-sm" showCloseButton={false}>
@@ -72,10 +97,15 @@ function BuildingNotSetUp() {
         </DialogHeader>
         <DialogPanel>
           <p className="text-sm text-muted-foreground">
-            {line?.text ?? "Building patches from the app isn't set up yet."}
+            {props.text ?? "Building patches from the app isn't set up yet."}
           </p>
         </DialogPanel>
         <DialogFooter>
+          {props.again === undefined ? null : (
+            <Button type="button" variant="outline" onClick={props.again}>
+              Try again
+            </Button>
+          )}
           {action === null ? null : (
             <Button
               type="button"
