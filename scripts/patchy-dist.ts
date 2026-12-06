@@ -155,11 +155,10 @@ const stageElectron = async (version: string, target: Target): Promise<string> =
   const name = `electron-v${version}-${target}.zip`;
   const expected: string | undefined = pinned[name];
   if (expected === undefined) throw new Error(`Electron's package pins no checksum for ${name}`);
-  // Where Electron's own install step caches its zips.
-  const cacheRoot =
-    process.platform === "darwin"
-      ? NodePath.join(NodeOS.homedir(), "Library", "Caches", "electron")
-      : NodePath.join(NodeOS.homedir(), ".cache", "electron");
+  // Where Electron's own install step caches its zips (a build runs on the system it is for).
+  const cacheRoot = target.startsWith("darwin")
+    ? NodePath.join(NodeOS.homedir(), "Library", "Caches", "electron")
+    : NodePath.join(NodeOS.homedir(), ".cache", "electron");
   const cached = NodeFS.existsSync(cacheRoot)
     ? NodeFS.readdirSync(cacheRoot)
         .map((folder) => NodePath.join(cacheRoot, folder, name))
@@ -298,7 +297,8 @@ const macAppProblems = (app: string, arch: "arm64" | "x86_64"): ReadonlyArray<st
 
 async function main() {
   const started = performance.now();
-  const target = resolveTarget(process.platform, process.argv.slice(2));
+  // oxlint-disable-next-line patchy-desktop/no-global-process-runtime -- A one-shot build script with no Effect runtime.
+  const target = resolveTarget(NodeOS.platform(), process.argv.slice(2));
   const mac = target.startsWith("darwin");
   const arch = target === "darwin-arm64" ? "arm64" : "x64";
   const stage = NodePath.join(release, `${target}-stage`);
