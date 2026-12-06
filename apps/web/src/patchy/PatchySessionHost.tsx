@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { usePrimaryEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 
 import { type PatchyWebview, PatchyWebviewFrame } from "./PatchyFullPage";
 import {
@@ -102,6 +102,8 @@ function settleCheck(key: string, page: Page | null) {
 export function PatchySessionHost() {
   const status = usePatchyStatus();
   const environmentId = usePrimaryEnvironmentId();
+  // Only while the server is there to hear an acknowledgement is one sent, or sent again.
+  const serverThere = usePrimaryEnvironment()?.connection.phase === "connected";
   const logout = usePatchyWindowLogout();
   const [focusCheck, setCheck] = useState(0);
   const asked = usePatchyWindowRecheck((state) => state.count);
@@ -123,27 +125,29 @@ export function PatchySessionHost() {
   useEffect(() => {
     // The browser client has no window of its own to sign out: nothing to wait for.
     if (!isElectron) {
-      if (pendingLogout !== null) void windowLoggedOut(pendingLogout.id, true);
+      if (pendingLogout !== null && serverThere) void windowLoggedOut(pendingLogout.id, true);
       return;
     }
     const step = windowLogoutStep(pendingLogout, logout);
     if (step.kind === "start") logOutWindow(step.url, step.id);
     else if (step.kind === "clear") clearWindowLogout();
-    else if (step.kind === "acknowledge") {
-      // A lost acknowledgement is tried again until the server lets go of the id.
+    else if (step.kind === "acknowledge" && serverThere) {
+      // A lost acknowledgement, confirmed or finished here, is sent again until the server lets go
+      // of the id; with the server gone this stops, and its return starts it again.
       let stopped = false;
+      let timer: number | undefined;
       const acknowledge = async () => {
-        if (!stopped && !(await windowLoggedOut(step.id, true))) {
-          window.setTimeout(() => void acknowledge(), ACKNOWLEDGE_RETRY_MS);
-        }
+        if (stopped || (await windowLoggedOut(step.id, step.confirmed)) || stopped) return;
+        timer = window.setTimeout(() => void acknowledge(), ACKNOWLEDGE_RETRY_MS);
       };
       void acknowledge();
       return () => {
         stopped = true;
+        window.clearTimeout(timer);
       };
     }
     return undefined;
-  }, [pendingLogout, logout]);
+  }, [pendingLogout, logout, serverThere]);
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- with no instance there is no window sign-in to check
   useEffect(() => {

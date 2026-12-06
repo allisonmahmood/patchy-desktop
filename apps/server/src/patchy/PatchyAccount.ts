@@ -1,7 +1,7 @@
 // Patchy prototype: the app's Patchy account (PATCHY.md › Signing in to Patchy): the pair's owner,
 // sign-in, and the one way the server calls Patchy (`forward`). Every change is mirrored to
-// setPatchyConnection, so everything follows live. Provided with Assistants.layer, beside
-// PatchyApps.
+// setPatchyConnection and pushed to clients (`statusChanges`), so everything follows live.
+// Provided with Assistants.layer, beside PatchyApps.
 import {
   type PatchyPatch,
   type PatchyPatchList,
@@ -19,6 +19,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -184,8 +185,10 @@ export function adminsOf(message: string): string | null {
 export class PatchyAccount extends Context.Service<
   PatchyAccount,
   {
-    /** Where the connection stands, for the UI (patchy.status). */
+    /** Where the connection stands, for the UI. */
     readonly status: Effect.Effect<PatchyStatus>;
+    /** The status now, then again whenever it changes (patchy.subscribeStatus); quiet otherwise. */
+    readonly statusChanges: Stream.Stream<PatchyStatus>;
     /**
      * Starts a sign-in: Patchy's consent page for the client's embedded view, where it answers, and
      * the attempt's id. Refused while a sign-out's cleanup or its window logout hasn't finished.
@@ -577,6 +580,11 @@ export const make = Effect.gen(function* () {
   const attempts = yield* makeAttempts;
   // A synchronous copy of what is held, for scrubbing answers, which can't wait on a Ref.
   let heldNow: Held = { kind: "none", generation: 0 };
+  // Whoever watches the status hears every change; each recomputes it and passes on a new one.
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((listener) => listener());
+  const touched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.ensuring(effect, Effect.sync(notify));
 
   const credentials: Credentials = yield* makeCredentials({
     endpoint: yield* httpTokenEndpoint,
@@ -592,16 +600,17 @@ export const make = Effect.gen(function* () {
     changed: (held) => {
       heldNow = held;
       setPatchyConnection(connectionOf(held), held.generation);
+      notify();
     },
   });
   if (file !== undefined) yield* credentials.connect({ kind: "file", accessToken: file.mcp.token });
   heldNow = yield* credentials.held;
   setPatchyConnection(connectionOf(heldNow), heldNow.generation);
 
-  const setProblem = (next: PatchyProblem | null) => Ref.set(problem, next);
+  const setProblem = (next: PatchyProblem | null) => touched(Ref.set(problem, next));
   /** Clears what a working call disproves: Patchy unreachable, or agent access off. */
-  const clearTransient = Ref.update(problem, (current) =>
-    current?.kind === "offline" ? null : current,
+  const clearTransient = touched(
+    Ref.update(problem, (current) => (current?.kind === "offline" ? null : current)),
   );
 
   const doorUrl = Effect.map(credentials.held, (held) => connectionOf(held)?.mcp.url);
@@ -643,8 +652,8 @@ export const make = Effect.gen(function* () {
         result !== null &&
         (result as { isError?: unknown }).isError !== true
       ) {
-        return Ref.update(problem, (current) =>
-          current?.kind === "agentAccessOff" ? null : current,
+        return touched(
+          Ref.update(problem, (current) => (current?.kind === "agentAccessOff" ? null : current)),
         );
       }
       return Effect.void;
@@ -652,7 +661,7 @@ export const make = Effect.gen(function* () {
 
   const { listPatches } = makeCatalogue({ credentials, app, noteToolResult });
 
-  const cancelSignIn = attempts.cancelIf;
+  const cancelSignIn = (attempt: number) => touched(attempts.cancelIf(attempt));
 
   const signIn = Effect.gen(function* () {
     if (file !== undefined || instance === undefined || clientId === undefined) {
@@ -667,7 +676,7 @@ export const make = Effect.gen(function* () {
       return yield* new SignInFailed({ reason: "windowLogoutPending" });
     }
     // Reserved before discovery, so a cancel, a sign-out or a newer start always has it to end.
-    const id = yield* attempts.reserve;
+    const id = yield* touched(attempts.reserve);
     yield* setProblem(null);
     /** Sets a problem only while this attempt is the current one. */
     const report = (next: PatchyProblem | null) => attempts.whileCurrent(id, setProblem(next));
@@ -681,7 +690,7 @@ export const make = Effect.gen(function* () {
         Effect.onError(() => Scope.close(scope, Exit.void)),
       );
       return { endpoints, secrets, scope, listener };
-    }).pipe(Effect.onError(() => attempts.finish(id)));
+    }).pipe(Effect.onError(() => touched(attempts.finish(id))));
     const { endpoints, secrets, scope, listener } = begun;
     const grant = grantOf(instance, clientId, endpoints);
     const settle = Effect.gen(function* () {
@@ -729,7 +738,10 @@ export const make = Effect.gen(function* () {
       reply({ kind: "home", url: `${instance}/` });
       // Who it acts as comes from the connection itself.
       yield* listPatches(true).pipe(Effect.ignore, Effect.forkIn(layerScope));
-    }).pipe(Effect.ensuring(Scope.close(scope, Exit.void)), Effect.ensuring(attempts.finish(id)));
+    }).pipe(
+      Effect.ensuring(Scope.close(scope, Exit.void)),
+      Effect.ensuring(touched(attempts.finish(id))),
+    );
     const fiber = yield* Effect.forkIn(settle, layerScope);
     if (!(yield* attempts.attach(id, fiber))) {
       return yield* new SignInFailed({ reason: "cancelled" });
@@ -764,7 +776,7 @@ export const make = Effect.gen(function* () {
     // the disk refused shows in the status however the pair was dropped (cleanupPending). The
     // window's logout is noted for the Patchy origin it belongs to.
     return yield* credentials.signOut(connectionOf(held)?.instanceUrl ?? instance);
-  });
+  }).pipe(touched);
 
   // Where Patchy sends a browser to sign in, from its own door's `x-patchy-sign-in-url`, asked of the
   // instance without credentials: once, and again while unknown at most every half minute.
@@ -787,6 +799,7 @@ export const make = Effect.gen(function* () {
     const url = header === undefined ? null : URL.parse(header);
     if (url !== null && (url.protocol === "https:" || url.origin === instance)) {
       advertisedSignIn = url.href;
+      notify();
     }
   });
 
@@ -826,8 +839,26 @@ export const make = Effect.gen(function* () {
     } satisfies PatchyStatus;
   });
 
+  const statusChanges = Stream.callback<void>(
+    (queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const listener = () => void Queue.offerUnsafe(queue, undefined);
+          listeners.add(listener);
+          listener();
+          return listener;
+        }),
+        (listener) => Effect.sync(() => listeners.delete(listener)),
+      ),
+    { bufferSize: 1, strategy: "sliding" },
+  ).pipe(
+    Stream.mapEffect(() => status),
+    Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+  );
+
   return PatchyAccount.of({
     status,
+    statusChanges,
     signIn,
     cancelSignIn,
     signOut,
@@ -844,7 +875,7 @@ export const make = Effect.gen(function* () {
       if (pending?.id === id && !confirmed) {
         yield* setProblem({ kind: "signedOutLocally", message: null });
       }
-    }),
+    }, touched),
     app,
   });
 });

@@ -18,7 +18,7 @@ const readFiles = AuthFilesystemReadScope;
 const writeFiles = AuthFilesystemWriteScope;
 
 export const PATCHY_RPC_SCOPES = {
-  [M.patchyStatus]: read,
+  [M.patchySubscribeStatus]: read,
   [M.patchyListPatches]: read,
   [M.patchySignIn]: operate,
   [M.patchyCancelSignIn]: operate,

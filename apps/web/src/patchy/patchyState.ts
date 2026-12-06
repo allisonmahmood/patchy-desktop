@@ -1,10 +1,11 @@
 // Patchy prototype: the connection status, the company's patches and developer mode, for the shell,
-// from the primary environment's server. The status is asked every two seconds while shown, so a
-// sign-in, a sign-out or an ended connection reaches every screen live; the patches follow its
-// generation.
+// from the primary environment's server. The server pushes the status whenever it changes, so a
+// sign-in, a sign-out or an ended connection reaches every screen live and nothing ticks while the
+// app sits idle; the patches follow its generation.
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import {
   isPatchyAddress,
@@ -25,24 +26,28 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useEnvironmentQuery } from "~/state/query";
 
-export const patchyStatusQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
-  label: "environment-data:patchy:status",
-  tag: WS_METHODS.patchyStatus,
-  staleTimeMs: 1_000,
-  refreshIntervalMs: 2_000,
-});
+/** The status the server pushes: now, then whenever it changes. */
+export const patchyStatusSubscription = createEnvironmentRpcSubscriptionAtomFamily(
+  connectionAtomRuntime,
+  { label: "environment-data:patchy:status", tag: WS_METHODS.patchySubscribeStatus },
+);
 
-/** Also refreshed by the sidebar when a turn settles and when the window regains focus. */
+/**
+ * Asked again on every connection generation and every reconnection, never on a timer; the sidebar
+ * also refreshes it when a turn settles (it may have published), when the window regains focus,
+ * and on its own refresh.
+ */
 export const patchyPatchesQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:patches",
   tag: WS_METHODS.patchyListPatches,
   staleTimeMs: 10_000,
-  refreshIntervalMs: 30_000,
   refreshTrigger: ({ environmentId }) =>
     Atom.make(
       (get) =>
-        AsyncResult.getOrElse(get(patchyStatusQuery({ environmentId, input: {} })), () => null)
-          ?.generation ?? -1,
+        AsyncResult.getOrElse(
+          get(patchyStatusSubscription({ environmentId, input: {} })),
+          () => null,
+        )?.generation ?? -1,
     ),
 });
 
@@ -81,15 +86,8 @@ export function isDeveloperMode(): boolean {
 export function usePatchyStatus(): PatchyStatus | null {
   const environmentId = usePrimaryEnvironmentId();
   return useEnvironmentQuery(
-    environmentId === null ? null : patchyStatusQuery({ environmentId, input: {} }),
+    environmentId === null ? null : patchyStatusSubscription({ environmentId, input: {} }),
   ).data;
-}
-
-/** Asks the server for the status now, after something here changed it. */
-export function refreshPatchyStatus() {
-  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
-  if (environmentId !== null)
-    appAtomRegistry.refresh(patchyStatusQuery({ environmentId, input: {} }));
 }
 
 /** Asks the server for the tool list again. */
@@ -122,7 +120,7 @@ export function readPatchyStatus(): PatchyStatus | null {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId === null) return null;
   return AsyncResult.getOrElse(
-    appAtomRegistry.get(patchyStatusQuery({ environmentId, input: {} })),
+    appAtomRegistry.get(patchyStatusSubscription({ environmentId, input: {} })),
     () => null,
   );
 }

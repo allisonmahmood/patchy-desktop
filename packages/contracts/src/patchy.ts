@@ -28,7 +28,7 @@ export const PATCHY_APPS_TOOLS = {
 } as const;
 
 export const PATCHY_WS_METHODS = {
-  patchyStatus: "patchy.status",
+  patchySubscribeStatus: "patchy.subscribeStatus",
   patchyListPatches: "patchy.listPatches",
   patchySignIn: "patchy.signIn",
   patchyCancelSignIn: "patchy.cancelSignIn",
@@ -156,10 +156,12 @@ export const PatchyPatchList = Schema.Struct({
 });
 export type PatchyPatchList = typeof PatchyPatchList.Type;
 
-export const WsPatchyStatusRpc = Rpc.make(PATCHY_WS_METHODS.patchyStatus, {
+/** The status now, then again whenever it changes. */
+export const WsPatchySubscribeStatusRpc = Rpc.make(PATCHY_WS_METHODS.patchySubscribeStatus, {
   payload: Schema.Struct({}),
   success: PatchyStatus,
   error: EnvironmentAuthorizationError,
+  stream: true,
 });
 
 export const WsPatchyListPatchesRpc = Rpc.make(PATCHY_WS_METHODS.patchyListPatches, {
@@ -202,7 +204,7 @@ export const WsPatchyWindowLoggedOutRpc = Rpc.make(PATCHY_WS_METHODS.patchyWindo
 
 /** Every Patchy call, for the base's RPC group. */
 export const PATCHY_RPCS = [
-  WsPatchyStatusRpc,
+  WsPatchySubscribeStatusRpc,
   WsPatchyListPatchesRpc,
   WsPatchySignInRpc,
   WsPatchyCancelSignInRpc,

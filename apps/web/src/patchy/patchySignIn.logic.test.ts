@@ -183,6 +183,13 @@ describe("a sign-out's window logout, as each window follows the server's", () =
     expect(windowLogoutStep(pending, { id: "logout-7", outcome: "done" })).toEqual({
       kind: "acknowledge",
       id: "logout-7",
+      confirmed: true,
+    });
+    // Finished here (Sign out here) is told, and retried, the same way, unconfirmed.
+    expect(windowLogoutStep(pending, { id: "logout-7", outcome: "local" })).toEqual({
+      kind: "acknowledge",
+      id: "logout-7",
+      confirmed: false,
     });
     // A lost acknowledgement: the server still has it, so the next look asks again.
     expect(windowLogoutStep(pending, { id: "logout-7", outcome: "done" }).kind).toBe("acknowledge");

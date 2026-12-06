@@ -1,5 +1,5 @@
-// Patchy prototype: answers the UI's Patchy calls: patchy.status, patchy.listPatches, signing in and
-// out (all PatchyAccount.ts), the assistants' calls (Assistants.ts) and their schedules'
+// Patchy prototype: answers the UI's Patchy calls: the pushed status, patchy.listPatches, signing in
+// and out (all PatchyAccount.ts), the assistants' calls (Assistants.ts) and their schedules'
 // (AssistantSchedules.ts). ws.ts spreads patchyRpcHandlers into the base's handlers. The tool list
 // comes from Patchy MCP's find_patches, so using tools never waits on the `patchy` command.
 import {
@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import { oneAtATime, runThreadFor } from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
@@ -137,8 +138,13 @@ type ScheduleRefInput = typeof AssistantScheduleRef.Type;
 type RunRefInput = typeof AssistantRunRef.Type;
 
 export const patchyRpcHandlers = {
-  [M.patchyStatus]: (_input: {}) =>
-    withAccount((account) => account.status, Effect.succeed(signedOut)),
+  [M.patchySubscribeStatus]: (_input: {}) =>
+    Stream.unwrap(
+      withAccount(
+        (account) => Effect.succeed(account.statusChanges),
+        Effect.succeed(Stream.make(signedOut)),
+      ),
+    ),
   [M.patchyListPatches]: (input: PatchyListPatchesInput) =>
     withAccount(
       (account) => account.listPatches(input.refresh === true),

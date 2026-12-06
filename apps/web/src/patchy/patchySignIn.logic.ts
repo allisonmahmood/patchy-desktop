@@ -63,7 +63,7 @@ export function windowCheckOf(page: HomePage | null): WindowCheck {
 export interface PatchyWindow {
   readonly signIn: "checking" | "otherAccount" | WindowCheck;
   readonly name: string | null;
-  readonly logout: "pending" | "done" | "failed" | null;
+  readonly logout: "pending" | "done" | "failed" | "local" | null;
 }
 
 /** Whether the window is known to hold a Patchy session, whatever its state: Sign out ends it. */
@@ -217,17 +217,16 @@ export interface PendingWindowLogout {
   readonly id: string;
 }
 
-/** The logout this renderer is running, or ran, for one id. */
+/** The logout this renderer is running, or ran, for one id: `local` is finished here only. */
 export interface LocalWindowLogout {
   readonly id: string | null;
-  readonly outcome: "pending" | "done" | "failed" | null;
+  readonly outcome: "pending" | "done" | "failed" | "local" | null;
 }
 
 /**
- * What a client does about the server's pending window logout: run it, against the origin it
- * belongs to (whatever instance is configured now); tell the server once done, again on every
- * look until the server lets go of that id; or drop its own state once the server has (another
- * window finished it). A failure waits for a person: Try again, or finish it here.
+ * What a client does about the server's pending window logout: run it at the origin it belongs
+ * to; tell the server how it finished (confirmed, or here only) until the server lets go of that
+ * id; or drop its own state once the server has. A failure waits: Try again, or finish it here.
  */
 export function windowLogoutStep(
   pending: PendingWindowLogout | null,
@@ -235,10 +234,12 @@ export function windowLogoutStep(
 ):
   | { readonly kind: "none" }
   | { readonly kind: "start"; readonly url: string; readonly id: string }
-  | { readonly kind: "acknowledge"; readonly id: string }
+  | { readonly kind: "acknowledge"; readonly id: string; readonly confirmed: boolean }
   | { readonly kind: "clear" } {
   if (pending === null) return local.id === null ? { kind: "none" } : { kind: "clear" };
   if (local.id !== pending.id) return { kind: "start", url: `${pending.origin}/`, id: pending.id };
-  if (local.outcome === "done") return { kind: "acknowledge", id: pending.id };
+  if (local.outcome === "done" || local.outcome === "local") {
+    return { kind: "acknowledge", id: pending.id, confirmed: local.outcome === "done" };
+  }
   return { kind: "none" };
 }

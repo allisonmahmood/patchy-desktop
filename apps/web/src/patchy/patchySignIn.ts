@@ -26,7 +26,6 @@ import {
   readPatchyStatus,
   recheckPatchyWindow,
   refreshPatchyPatches,
-  refreshPatchyStatus,
   usePatchySession,
   usePatchyStatus,
   windowSignIn,
@@ -68,7 +67,7 @@ export const usePatchyWindowLogout = create<{
   readonly url: string | null;
   readonly id: string | null;
   readonly round: number;
-  readonly outcome: "pending" | "done" | "failed" | null;
+  readonly outcome: "pending" | "done" | "failed" | "local" | null;
 }>(() => ({ url: null, id: null, round: 0, outcome: null }));
 
 /** Runs the window's Patchy logout `id` at `url` (again). */
@@ -103,7 +102,6 @@ export async function startPatchySignIn(where: "inline" | "page"): Promise<strin
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId === null) return null;
   const result = await run(patchySignIn, { environmentId, input: {} });
-  refreshPatchyStatus();
   if (result._tag === "Failure") {
     const failure = squashAtomCommandFailure(result);
     toastManager.add({
@@ -137,7 +135,6 @@ export async function closePatchySignIn() {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (view?.attempt != null && environmentId !== null) {
     await run(patchyCancelSignIn, { environmentId, input: { attempt: view.attempt } });
-    refreshPatchyStatus();
   }
 }
 
@@ -152,7 +149,6 @@ export async function signOutOfPatchy() {
   usePatchySignInView.setState({ view: null, sawWaiting: false });
   const result = await run(patchySignOut, { environmentId, input: {} });
   // The server now holds the window's logout pending; PatchySessionHost runs it from the status.
-  refreshPatchyStatus();
   if (result._tag === "Failure") {
     toastManager.add({ type: "error", title: "Sign-out didn't reach this app's server." });
   }
@@ -166,14 +162,13 @@ export async function windowLoggedOut(id: string, confirmed: boolean): Promise<b
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId === null) return false;
   const result = await run(patchyWindowLoggedOut, { environmentId, input: { id, confirmed } });
-  refreshPatchyStatus();
   return result._tag === "Success";
 }
 
 /**
  * Finishes a window logout Patchy couldn't confirm, here only: clears Patchy's cookies for the
- * origin it belongs to in the app's profile (nothing else of the profile), then lets the server
- * drop it, saying Patchy couldn't confirm it.
+ * origin it belongs to in the app's profile (nothing else of the profile); PatchySessionHost then
+ * tells the server, as it does a confirmed one, until the server lets go of that id.
  */
 export async function finishWindowLogoutHere() {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
@@ -189,7 +184,7 @@ export async function finishWindowLogoutHere() {
     toastManager.add({ type: "error", title: "Patchy's cookies couldn't be cleared here." });
     return;
   }
-  await windowLoggedOut(pending.id, false);
+  usePatchyWindowLogout.setState({ url: `${pending.origin}/`, id: pending.id, outcome: "local" });
   recheckPatchyWindow();
 }
 
@@ -198,7 +193,6 @@ export async function retryPatchy() {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId === null) return;
   await run(patchyListPatchesNow, { environmentId, input: { refresh: true } });
-  refreshPatchyStatus();
   refreshPatchyPatches();
 }
 

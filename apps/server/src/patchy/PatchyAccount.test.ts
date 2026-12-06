@@ -1,16 +1,24 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import * as ServerConfig from "../config.ts";
 import {
   adminsOf,
   forwardThrough,
+  layer as accountLayer,
   makeAttempts,
   makeCatalogue,
   makePatchyDoor,
+  PatchyAccount,
 } from "./PatchyAccount.ts";
 import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
 
@@ -217,5 +225,43 @@ describe("the catalogue", () => {
         );
       }),
     ),
+  );
+});
+
+describe("the status, pushed", () => {
+  const services = Layer.mergeAll(
+    Layer.succeed(
+      HttpClient.HttpClient,
+      HttpClient.make((request) =>
+        Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }))),
+      ),
+    ),
+    NodeCrypto.layer,
+    NodeServices.layer,
+    ServerConfig.layerTest(process.cwd(), { prefix: "patchy-status-push-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+  );
+
+  it.effect("comes once at first and again on each change, and nothing ticks in between", () =>
+    Effect.gen(function* () {
+      const account = yield* PatchyAccount;
+      const seen: Array<number> = [];
+      const watching = yield* account.statusChanges.pipe(
+        Stream.runForEach((status) => Effect.sync(() => void seen.push(status.generation))),
+        Effect.forkChild,
+      );
+      const until = (count: number) =>
+        Effect.yieldNow.pipe(Effect.repeat({ until: () => seen.length >= count }));
+      yield* until(1);
+      // Idle: an answer that changes nothing, and time passing, push nothing.
+      yield* account.noteToolResult({ isError: false }, seen[0]!);
+      yield* TestClock.adjust("10 minutes");
+      assert.strictEqual(seen.length, 1);
+      yield* account.signOut;
+      yield* until(2);
+      assert.deepStrictEqual(seen, [seen[0], seen[0]! + 1]);
+      yield* Fiber.interrupt(watching);
+    }).pipe(Effect.provide(accountLayer.pipe(Layer.provide(services)))),
   );
 });

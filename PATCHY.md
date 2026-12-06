@@ -237,9 +237,11 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   chat rather than draw its data, to reply in a few plain sentences, and to point to Tools in the
   sidebar once a patch is published. Claude passes the folder already; Codex now passes it too;
   harnesses that don't get the generic wording;
-- `patchy.status` and `patchy.listPatches` feed the UI. The status is live: the client asks for it
-  every two seconds while shown (the layer's own query atoms, `patchyState.ts`), and asks for the
-  list again whenever the connection's generation moves. The list comes from Patchy MCP's
+- `patchy.subscribeStatus` and `patchy.listPatches` feed the UI. The status is live: the server
+  pushes it whenever it changes and at no other time (`PatchyAccount.statusChanges`, through the
+  base's subscriptions), so nothing ticks while the app sits idle. The client asks for the list
+  again when the connection's generation moves, on a reconnection, when a turn settles (it may have
+  published), when the window regains focus and on the sidebar's refresh, never on a timer. The list comes from Patchy MCP's
   `find_patches`, every page, keyed by address, so using tools never waits on a CLI. The whole walk
   goes as one generation and says which (`makeCatalogue`): one a sign-in or sign-out overtook is
   dropped, and every screen shows a list only while its generation is the status's
@@ -481,15 +483,18 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   CSPs; script runs only on the configured instance's origin). Wherever that answer lands, Home is
   loaded afresh, and only Patchy's door answering there says done. Patchy's own failure (a 5xx that
   clears nothing), any other answer, or none within fifteen seconds says the window couldn't sign
-  out, with Try again, and always beside it a second way out, Sign out here: it clears Patchy's
-  cookies for that origin in the app's profile (nothing else of it) and finishes the sign-out
-  locally, saying in one line that Patchy couldn't confirm it. The window's logout is pending with
+  out, with Try again, and always beside it a second way out, Sign out here: it deletes the cookies
+  Patchy's site is sent in the app's profile by name, domain and path, its host-only ones at any
+  path and its parents' domain-scoped ones as Patchy's own logout expires them, and nothing else of
+  the profile (`patchy/siteCookies.ts`), then finishes the sign-out locally, saying in one line that
+  Patchy couldn't confirm it. The window's logout is pending with
   the server, in the one record, with the Patchy origin it belongs to and an id, until a client
   reports that id done (`patchy.windowLoggedOut`, idempotent: an older id changes nothing). An app
   quit mid-way resumes it at the next launch against that origin only, whatever instance is set up
   then. Until it is done no sign-in starts, from this client or another on the same server. A lost
-  acknowledgement is sent again, and a window still showing an old failure drops it once the server
-  has let go of the id. The browser client, with no window of its own, reports it done at once. It clears Patchy's
+  acknowledgement, confirmed or finished here, is sent again while the server is connected; with
+  the server gone the retries stop, and its return starts them again. A window still showing an old
+  failure drops it once the server has let go of the id. The browser client, with no window of its own, reports it done at once. It clears Patchy's
   cookies and nothing else in the shared profile. Patchy keeps listing the connection on Your agents
   until the person disconnects it there or it idles out; the app says so.
 
@@ -1267,8 +1272,9 @@ Signing in to Patchy (stage 1S)
   or while another live runtime holds it
 - `apps/server/src/mcp/toolkits/preview/handlers.ts` the preview tools' `invoke` refuses a credential
   stamped with an earlier sign-in (`PatchyBrowser.patchyBrowserGate`)
-- `clearCookies` takes an `origin`, to clear only that site's cookies in a profile (a window sign-out
-  finished here): `packages/contracts/src/ipc.ts`, `apps/desktop/src/preload.ts`,
+- `clearCookies` takes an `origin`, to delete only the cookies that site is sent, by name, domain and
+  path (`patchy/siteCookies.ts`; a window sign-out finished here): `packages/contracts/src/ipc.ts`,
+  `apps/desktop/src/preload.ts`,
   `apps/desktop/src/ipc/methods/preview.ts`, `apps/desktop/src/preview/Manager.ts` and
   `apps/desktop/src/preview/BrowserSession.ts`
 - `packages/contracts/src/desktopBootstrap.ts` the bootstrap carries `patchyCredentialKey`
@@ -1278,6 +1284,7 @@ Signing in to Patchy (stage 1S)
 - `package.json` `patchy:app`
 - the client's status and patch-list queries moved out of `packages/client-runtime/src/state/server.ts`
   into `apps/web/src/patchy/patchyState.ts`, so that file is the base's again
+- `packages/client-runtime/src/rpc/client.ts` lists `patchy.subscribeStatus` among the subscriptions
 
 Base tests adjusted to a hook (each marked `Patchy:`)
 
@@ -1366,10 +1373,15 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   pending logout doesn't survive a quit. Which tools only read is learnt from the listings the
   local endpoint passes on; before a session has listed them, a lost answer is worded as a change.
   An agent with the app's browser can act in Patchy's pages as the signed-in person, whatever the
-  assistant's Patchy setting says (read-only or off covers Patchy's tools, not the browser). Whether
-  it should, and whether read-only or off should also take the browser away on Patchy's pages, is
-  the owner's decision; until then only a session from an earlier sign-in is refused it. A conversation carried across a sign-in as someone else keeps its earlier turns, which
-  name the earlier person, so the agent may remark on the change. The window's door is told by its 401 at `/`: a navigation's headers aren't readable in
+  assistant's Patchy setting says (read-only or off covers Patchy's tools, not the browser); whether
+  it should is the owner's decision.
+- **One install is for one person** (the owner's decision). Switching to a different Patchy account
+  while chats are running is guarded only by what is already there: a session set up with Patchy
+  carries the sign-in it was set up under, so its Patchy calls and the app's browser refuse it after
+  a switch until the person's next message. Anything else a switch could leave reaching the new
+  account (other sessions, work an agent starts, the window signed in as someone else) waits until
+  shared computers matter. A conversation carried across a sign-in as someone else keeps its earlier
+  turns, which name the earlier person, so the agent may remark on the change. The window's door is told by its 401 at `/`: a navigation's headers aren't readable in
   the view, so the confirmation can't see `x-patchy-sign-in-url` itself. The consent page
   inside the first-open card's Patchy row is a short scroll box. Patchy's Home shows its own
   "Final step" (set up a CLI agent) inside the app, which is patchy-cloud's onboarding, not the
