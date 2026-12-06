@@ -25,11 +25,11 @@ export function proposalOutcome(proposal: AssistantProposal): string {
     case "created":
       return "Scheduled";
     case "declined":
-      return "No schedule: it runs when you ask";
+      return "Not scheduled";
     case "replaced":
-      return "No schedule: you replied instead";
+      return "Not scheduled: you replied instead";
     case "stopped":
     case "failed":
-      return `No schedule${why}`;
+      return `Not scheduled${why}`;
   }
 }

@@ -769,12 +769,13 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   timeline hook as run cards, `patchy-run`): each card sits inside the turn that proposed it, before
   the next message of either side. A new assistant's card, as the mock's: its sticker and name, then
   Its job, It never, It stays quiet when, It can reach, Proposed schedule (or "It runs: When you ask"
-  when it proposes none) and Agent, each as the server worded it, and Create <name> and Not now. Its schedules' card follows Create: "Give <name> a
-  schedule", each schedule's days and time with its first run and what a run does, Allow and Not
-  now. While its own answer is on its way the buttons are off and read "Creating…" (no spinner). Then
-  one line: "<name> joined your assistants" with Open (its conversation, while it exists), "Not
-  created", "Not created: you replied instead", "Not created: <why>"; "Scheduled", "No schedule: it
-  runs when you ask", and so on. A waiting card has the mock's shadow.
+  when it proposes none) and Agent, each as the server worded it, and Create <name> and Not now. Its
+  schedules' card follows Create (or comes alone from `propose_schedule`): "Give <name> a schedule",
+  each schedule's days and time with its first run and what a run does, Allow and Not now. While its
+  own answer is on its way the buttons are off and read "Creating…" (no spinner). Then one line:
+  "<name> joined your assistants" with Open (its conversation, while it exists), "Not created", "Not
+  created: you replied instead", "Not created: <why>"; "Scheduled", "Not scheduled", "Not scheduled:
+  <why>". A waiting card has the mock's shadow.
 - **`@` in the composer** (`PatchyMentions.tsx`, `patchyMentions.logic.ts`, outside developer mode)
   lists the person's assistants (not archived, never the one whose conversation this is) and their
   company's patches (by title or the name Patchy gives them) first, best match first, before the
