@@ -2054,6 +2054,8 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
     counts as theirs, so with someone else already in the window and a slow listing, adding this
     computer could open under that account;
   - Cancel is gone for the seconds the unseen view takes (at most twenty);
+  - a panel that had loaded Patchy's sign-in page while the window was signed out keeps showing it
+    after the window signs in again, until it is reloaded or reopened;
   - Settings always offers Sign out for a connected account, the whole sign-out, so the one more
     sign-in and the window-alone Sign out are offered in the welcome row and the sidebar only;
   - `PATCHY_DESKTOP_BROWSER` is honoured by any launch that inherits it, and a test run that forgets
