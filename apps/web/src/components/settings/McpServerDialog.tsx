@@ -3,6 +3,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { usePatchyWord } from "~/patchy/PatchyConnections";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -106,6 +107,7 @@ function McpServerForm({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const word = usePatchyWord(); // Patchy: plain words outside developer mode
   const formId = useId();
   const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const signOut = useAtomCommand(serverEnvironment.mcpGatewaySignOut, { reportFailure: false });
@@ -165,7 +167,7 @@ function McpServerForm({
       <DialogHeader>
         <DialogTitle>
           {mode.kind === "add"
-            ? gt`Add an MCP server`
+            ? word(gt`Add an MCP server`, "Add a connection")
             : mode.kind === "edit"
               ? gt`Edit ${{ server: mode.name }}`
               : gt`Add ${{ server: mode.name }} to Patchy`}
@@ -410,7 +412,7 @@ function McpServerForm({
           <T>Cancel</T>
         </Button>
         <Button type="submit" form={formId} disabled={saving} aria-busy={saving}>
-          {mode.kind === "edit" ? <T>Save</T> : <T>Add server</T>}
+          {mode.kind === "edit" ? <T>Save</T> : word(<T>Add server</T>, "Add connection")}
         </Button>
       </DialogFooter>
     </>

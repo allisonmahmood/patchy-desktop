@@ -108,7 +108,7 @@ import { hasWorkingDelegates, STILL_WORKING } from "./AssistantRunRules.ts";
 import * as AssistantProposals from "./AssistantProposals.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
-import { listAgentTools, routeNow } from "./PatchyAgentTools.ts";
+import { listAgentTools, routeNow, serversNow } from "./PatchyAgentTools.ts";
 import {
   assistantOfThread,
   familyOf,
@@ -124,7 +124,8 @@ import * as PatchyFollow from "./PatchyFollow.ts";
 import type { Followed } from "./PatchyFollow.ts";
 import * as PatchyAppsTools from "./PatchyAppsTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
-import { setAutoModeOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
+import { setThreadServersLookup } from "./PatchyConnections.ts";
+import { setAutoModeOnce, setGatewayOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
 
 export { ASSISTANTS_DIR };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -905,8 +906,9 @@ export const make = Effect.gen(function* () {
         if (refusal !== undefined) {
           return yield* new PatchyAssistantError({ reason: "invalid", message: refusal });
         }
-        // The servers known now stay as settings have them; one that appears later is the
-        // record's to decide (overridesForReach). A connection's switch is its level instead.
+        // The servers known now stay as settings have them; one that appears later follows
+        // settings until the person switches it here (overridesForReach). A connection's switch
+        // is its level instead.
         const scopes = (
           input.scopes?.(known) ??
           known.mcpServers.map((server): AssistantScope => ({
@@ -1324,12 +1326,13 @@ export const make = Effect.gen(function* () {
             level,
           };
         }
+        // Without a row of its own a server follows settings, for every assistant.
         const own = scope("mcp", server.name);
         return {
           name: server.name,
           summary: server.summary,
           definedBy: server.definedBy,
-          enabled: own !== undefined ? own.enabled : row.is_default === 1 && server.settingsEnabled,
+          enabled: own?.enabled ?? server.settingsEnabled,
         };
       }),
       skills: tools.skills.map((skill) => {
@@ -1830,12 +1833,26 @@ export const make = Effect.gen(function* () {
   const outOfStep = yield* Queue.unbounded<string>();
   setOutOfStepHook((assistantId) => Queue.offerUnsafe(outOfStep, assistantId));
   yield* Effect.addFinalizer(() => Effect.sync(() => setOutOfStepHook(undefined)));
+  // What a thread's sessions get now, an assistant's record included, for its sign-in cards.
+  setThreadServersLookup((threadId) =>
+    Effect.gen(function* () {
+      const thread = yield* projections.getThread(ThreadId.make(threadId));
+      return serversNow(yield* settingsService.getSettings, {
+        ...thread,
+        providerInstanceId: thread.modelSelection.instanceId,
+      });
+    }).pipe(Effect.orElseSucceed(() => undefined)),
+  );
+  yield* Effect.addFinalizer(() => Effect.sync(() => setThreadServersLookup(undefined)));
   // Before the server takes commands, so the first conversation of a home already starts in Auto.
   yield* setRecentWindowOnce().pipe(
     Effect.catchCause((cause) => Effect.logWarning("Recent's window was not set", cause)),
   );
   yield* setAutoModeOnce().pipe(
     Effect.catchCause((cause) => Effect.logWarning("Auto was not made the default", cause)),
+  );
+  yield* setGatewayOnce().pipe(
+    Effect.catchCause((cause) => Effect.logWarning("The MCP gateway was not turned on", cause)),
   );
   // After the orchestration activates: the repair and the appliers dispatch to it. A run that
   // settles, or a settings change, applies records that waited.

@@ -41,7 +41,7 @@ client id, which has no address yet: until it does, the app says sign-in isn't a
 For a file someone downloads and opens, `pnpm patchy:dist` builds a Linux AppImage, or on a Mac a dmg
 (The downloadable build, below).
 
-Five things to try:
+Six things to try:
 
 1. On the first open, name your assistant and Open Today. Your agent and Patchy already say signed
    in. The app opens on Today.
@@ -52,7 +52,9 @@ Five things to try:
 4. Click New patch (beside New chat), name it and describe the tool you want. When the preview
    looks right, say "publish it": it appears under Tools. Publishing only reaches your local
    instance.
-5. Turn on Settings › General › Patchy › Developer mode to see everything the base app has.
+5. Open Settings › Connections and add an outside tool (an MCP server) for every agent: sign in
+   through the app, and each assistant's profile switches it on or off.
+6. Turn on Settings › General › Patchy › Developer mode to see everything the base app has.
 
 To see the first open again, start with a new home: `PATCHY_DESKTOP_HOME=<empty folder> pnpm patchy:desktop`.
 
@@ -307,7 +309,9 @@ be reached", "turned this app's sign-in down"), never the error's own text.
   and Issues, the project scope picker, project/machine/branch/PR details on sidebar rows (rows are
   one line), the project crumb, and the Diffs, Projects, Source control and Worktrees settings;
 - composer placeholder "Ask, or describe a tool to build"; model, permission and thinking pickers
-  unchanged.
+  unchanged;
+- Settings' Tools page is Connections, in plain words, and the base's Connections heading is hidden
+  (Connections, below).
 
 On: everything the base app shows.
 
@@ -1075,7 +1079,8 @@ Its screens are below (Today and the assistant screens); the calls follow.
   `all`; without a row the default assistant follows its conversation's switch and any other is off.
   Every other server and every skill is `assistant_scopes`: on or off per name the base's tools
   layer knows. Servers known when the assistant is made keep their settings;
-  a server added later is off for every assistant but the default, which follows settings. The
+  a server without a row isn't owned and follows settings, so a connection added later reaches
+  every assistant, as it does plain chat, until its profile switches it off (Connections, below). The
   record is enforced where every session's tools are resolved (`PatchyAgentTools.resolveAgentTools`):
   it is laid over the conversation's own overrides, so a session never gets more than it allows,
   whatever the thread's overrides say; the base matches names ignoring case, so a switch spelling an
@@ -1396,6 +1401,65 @@ The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssi
 - `patchy.listRunThreads {}`: every run thread, with its assistant and schedule;
 - `patchy.subscribeActivity {}` (a stream): a number, now and again on every change to a schedule,
   a run or a card.
+
+## Connections
+
+Outside tools (MCP servers) are connected once, in the app, for every agent: the base app's own MCP
+gateway and its screen, reached outside developer mode as Settings › Connections. There is no
+connection hub of Patchy's own; a Patchy-level one is later work.
+
+- **The gateway is on.** Patchy turns the base's `mcpGatewayEnabled` on once per home, like Auto
+  (`PatchyHomeDefaults.ts`, marked `mcp_gateway_on`), so a home made before this gets it too, once,
+  and a person's later "off" in Labs holds. With it on, the base signs each HTTP server in itself
+  and keeps the token: agents get the app's own address for it (`/mcp/up/<name>`) and their
+  session's credential, never the server's token.
+- **Where a person finds it** (`apps/web/src/patchy/PatchyConnections.tsx`). Outside developer mode
+  the base's Tools page is named Connections in the settings nav (under Agents), its breadcrumb and
+  settings search, since Patchy's own Tools are the company's patches; the base's group headed
+  Connections (Environments, Sharing & access, Secrets) keeps its pages with its heading hidden, as
+  the nav's first and last groups are. On the page, plain words replace "MCP server" where a person
+  meets it: the section is Connections, its button and the dialog's Add connection ("Add a
+  connection"), "Checking…", "Nothing else connected yet", and "None found" for an empty import
+  list. Developer mode keeps the base's words and places.
+- **Patchy is the first row**, not a gateway server: "Connected through the app as <person> at
+  <company>", or "Not signed in", with no Edit or Remove (signing in and out is Settings › General).
+- **`patchy` is the app's own connection's name** (`apps/server/src/patchy/PatchyConnections.ts`).
+  A server called that in an agent's own config is never offered under Found in your agents (the
+  import list), the add dialog says the name is taken, and the server refuses any save that gives a
+  `patchy` an address, globally or in a project (removing one stays possible). No conversation shows
+  a sign-in card or notice for a server called `patchy`, nor for one of the app's servers it doesn't
+  get (an assistant switched it off): the rule is checked as the base stores an agent's sign-in
+  notice (`ProviderEventIngestor.ts`) and as the gateway announces one (`McpSignInNotices.ts`),
+  against what the thread's next session would get, its assistant's record included. A server only
+  the agent's own config names keeps the base's card, signed in by the agent.
+- **Per assistant**: each connection has its switch in the profile under What it can reach, beside
+  Patchy's level, through the same per-thread tool overrides (Assistants, above). A new connection
+  is on for every assistant and plain chat; a scheduled run gets what its assistant has.
+
+What was found by trying, on this machine, against a throwaway MCP server with an OAuth sign-in and
+another with none (2026-12-07):
+
+- **Which agents get a connection:** Claude (Haiku 5.5) and Codex (GPT 6.0 Astra) each called the
+  server's tool through the app, with nothing about it in `~/.claude.json` or `~/.codex/config.toml`;
+  Codex's per-thread config named only the app's own address for it. They are the only agents
+  installed here, so no other was tried. Upstream says the gateway's servers reach Cursor, OpenCode
+  and the ACP agents (over the stdio bridge where they lack HTTP), and not Muse, Pi, or an OpenCode
+  attached to the person's own server.
+- **A chat already open** (one Claude, one Codex, both idle between messages):
+  - a connection added: its next message has it;
+  - signed out on the screen: the next call fails; the conversation shows the base's notice "Sign in
+    to notebook in Patchy for the agent to use it." with Sign in, and the agent says what failed in
+    its own words (Claude reports its header was rejected and suggests its own `/mcp`; Codex quotes
+    the raw error);
+  - signed in again, from that notice (the notice then reads Signed in) or from the screen: the next
+    message works, in the same session;
+  - removed: the next message no longer has the tool.
+- **A sign-in that has expired** (the server forgot its tokens): Patchy's one refresh is refused, the
+  call fails, and the conversation shows the same notice with Sign in; the screen lists the
+  connection under Needs sign-in with Sign in. Nothing else warns the person beforehand.
+- **Switched off for one assistant:** its conversation no longer had the tool and the server saw
+  no call, while plain chats kept it. Its scheduled run's session had no tool for it either, though
+  its agent still reached a connection with no sign-in by shell (Rough or faked).
 
 ## Its own database, and the guard
 
@@ -1791,17 +1855,62 @@ Making another assistant and `@` (stage 1C)
 - `apps/web/src/components/chat/UserMessageContextChips.tsx` the existing fallback
   (`patchyContextChip`) also draws a mention's chip
 
+Connections (stage 2)
+
+- `apps/server/src/ws.ts` the import list (`tools.agentMcpServers`) leaves out a server called
+  `patchy` (`withoutOwnPatchy`)
+- `apps/server/src/serverSettings.ts` a save that gives `patchy` an address is refused, globally and
+  in a project (`refuseOwnPatchyServer`)
+- `apps/server/src/orchestration-v2/ProviderEventIngestor.ts` an agent's sign-in notice for a
+  personal `patchy`, or a server the conversation doesn't get, isn't stored (`signInItemShown`)
+- `apps/server/src/mcp/McpSignInNotices.ts` the gateway's own sign-in notice follows the same rule
+  (`signInOffered`)
+- `apps/web/src/components/settings/SettingsSidebarNav.tsx` (already hooked) Tools reads Connections
+  in the nav and in search results outside developer mode (`patchySettingsLabel`,
+  `patchySearchItems`), and the base's Connections heading is hidden (`patchySettingsNavGroups`)
+- `apps/web/src/components/settings/SettingsBreadcrumb.tsx` the breadcrumb says Connections
+- `apps/web/src/components/settings/ToolsSettingsPanel.tsx` the Patchy row, `patchy` taken as a
+  name, and plain words outside developer mode (`usePatchyWord`)
+- `apps/web/src/components/settings/McpServerDialog.tsx` the dialog's title and button words
+
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
 
 - **What the third base sync brought into plain Settings.** Outside developer mode a person now sees
   Pull requests and Issues switches under General (the links they switch stay hidden), an MCP
-  gateway row under Labs, and Read aloud under Voice, whose local models that need reference clips
-  can't download (the scrub points those downloads nowhere). All default off. A chat whose folder
+  gateway row under Labs (on by default since Connections), and Read aloud under Voice, whose local
+  models that need reference clips can't download (the scrub points those downloads nowhere). The
+  others default off. A chat whose folder
   disappeared shows the base's "Workspace folder missing" warning with project controls. A chat
   banner's Set up for an agent that the welcome page guides opens the base's welcome page, not
   Patchy's first open.
+
+- **Connections.**
+  - Signing in is the base's paste-back: Open sign-in page opens the system browser, and the person
+    copies the address of a page that doesn't load back into the dialog. That is the hardest step
+    for someone who doesn't code.
+  - When a sign-in fails or has expired, the agent words it itself: Claude suggests its own `/mcp`
+    command, Codex quotes a transport error. The app's own notice beside it says what to do.
+  - A switch takes away the tool, not the address. A scheduled run of an assistant with a
+    connection switched off had no tool for it, but read the environment's servers through the
+    base's own `pd_mcp_servers_read` and called one that needs no sign-in with `curl`. A connection
+    signed in through the app can't be reached that way: its token stays in the app.
+  - Changing the environment's servers from a chat needs full access (the base's rule); in Auto
+    the agent's `pd_mcp_server_update` is refused before Patchy's own check.
+  - An assistant at read-only or off, on Codex, also started the `patchy` server in the person's own
+    Codex config (seen once here: it connected, nothing was called). That is the rule above that
+    scopes govern only what we inject; it is why a personal `patchy` gets no sign-in card.
+  - A `patchy` stored in this app's settings before this change still shows on the screen with its
+    Sign in; Remove takes it away.
+  - A home that had deliberately left the gateway off before is taken as never set and turned on
+    once, like Auto.
+  - Still in the base's words: the page's "Applying settings for All projects on <computer>" line, the
+    import list's description and column headings, the command palette's settings entries ("MCP
+    servers", "Tools"), and Labs' Linked environments line, whose link says Connections and opens
+    Environments.
+  - The Patchy row sits above the server table's column headings, not in the table.
+  - Only Claude and Codex were tried.
 
 - **Sign-in.** The production client id has no address yet (`PRODUCTION_CLIENT_ID`), so a real
   launch says sign-in isn't available until the owner hosts the document. Which sign-in methods

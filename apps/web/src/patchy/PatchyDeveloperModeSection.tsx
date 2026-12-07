@@ -1,6 +1,6 @@
 // Patchy prototype: Settings › General › Patchy: the account (who the app is signed in as, Sign out
 // or Sign in), how long a finished chat stays in Recent, the developer mode switch, and the settings
-// pages it hides while off.
+// pages and heading it hides while off.
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import {
   useScopedSettings,
@@ -178,15 +178,25 @@ const DEVELOPER_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/worktrees",
 ]);
 
-/** Outside developer mode, drops the code, source control, worktree and diff pages from the nav. */
-export function patchySettingsNavGroups<Group extends { readonly paths: ReadonlyArray<string> }>(
-  groups: ReadonlyArray<Group>,
-  developerMode: boolean,
-): ReadonlyArray<Group> {
+/**
+ * Outside developer mode, drops the code, source control, worktree and diff pages from the nav, and
+ * hides the heading of the base's Connections group (environments and sharing): there, Connections
+ * is the MCP servers page (PatchyConnections.tsx).
+ */
+export function patchySettingsNavGroups<
+  Group extends {
+    readonly heading: string;
+    readonly headingHidden?: true;
+    readonly paths: ReadonlyArray<string>;
+  },
+>(groups: ReadonlyArray<Group>, developerMode: boolean): ReadonlyArray<Group> {
   if (developerMode) return groups;
   return groups
     .map((group) => ({
       ...group,
+      ...(group.paths.includes("/settings/connections")
+        ? { heading: "Environments and sharing", headingHidden: true as const }
+        : {}),
       paths: group.paths.filter((path) => !DEVELOPER_SETTINGS_PATHS.has(path)),
     }))
     .filter((group) => group.paths.length > 0);

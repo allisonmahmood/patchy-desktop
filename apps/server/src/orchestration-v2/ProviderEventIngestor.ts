@@ -42,6 +42,7 @@ import { makeProviderFailureTurnItem } from "@patchy-desktop/provider-core/serve
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
+import { signInItemShown } from "../patchy/PatchyConnections.ts";
 
 export class ProviderEventNormalizeError extends Schema.TaggedError<ProviderEventNormalizeError>()(
   "ProviderEventNormalizeError",
@@ -606,6 +607,8 @@ export const layer: Layer.Layer<
                 }),
               ];
             case "turn_item.updated":
+              // Patchy: no sign-in for a personal `patchy` or a server the conversation doesn't get.
+              if (!(yield* signInItemShown(input.event.turnItem))) return [];
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",

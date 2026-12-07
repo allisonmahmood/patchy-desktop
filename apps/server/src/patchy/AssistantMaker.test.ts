@@ -624,12 +624,13 @@ describe("make_assistant", () => {
           "Of the other servers Patchy adds, it uses notes.",
         ]);
         const [made] = yield* others(wren.id);
+        // One added later reaches it, as it does every assistant, until the person switches it.
         settings.current = {
           ...settings.current,
           mcpServers: { ...settings.current.mcpServers, crm: server() },
         };
         assert.deepEqual((yield* reachOf(made!.id)).mcpServers, {
-          crm: false,
+          crm: true,
           github: false,
           notes: true,
         });

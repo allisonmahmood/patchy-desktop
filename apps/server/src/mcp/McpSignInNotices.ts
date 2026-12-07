@@ -8,6 +8,7 @@ import * as Predicate from "effect/Predicate";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { signInOffered } from "../patchy/PatchyConnections.ts";
 
 export class McpSignInNotices extends Context.Service<
   McpSignInNotices,
@@ -31,6 +32,7 @@ const make = Effect.gen(function* () {
   const ids = yield* IdAllocator.IdAllocatorV2;
   const announce = Effect.fn("McpSignInNotices.announce")(
     function* (threadId: ThreadId, server: string, requested?: boolean) {
+      if (!(yield* signInOffered(threadId, server))) return; // Patchy: as PatchyConnections.ts rules
       const records = yield* projections.getThreadRecords(threadId, ["runs"]);
       const run = records.runs.findLast(
         (candidate) =>

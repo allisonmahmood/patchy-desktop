@@ -19,6 +19,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 // Patchy: tools.list shows Patchy MCP; a thread with Patchy off opens terminals without the CLI.
 import { listAgentTools, patchyTerminalLaunch } from "./patchy/PatchyAgentTools.ts";
+import { withoutOwnPatchy } from "./patchy/PatchyConnections.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
@@ -3585,7 +3586,9 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
-        [WS_METHODS.toolsAgentMcpServers]: () => agentMcpServers.list,
+        // Patchy: a server called `patchy` belongs to the app's own connection, never imported.
+        [WS_METHODS.toolsAgentMcpServers]: () =>
+          agentMcpServers.list.pipe(Effect.map(withoutOwnPatchy)),
         [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
           const thread =
             input.threadId === undefined

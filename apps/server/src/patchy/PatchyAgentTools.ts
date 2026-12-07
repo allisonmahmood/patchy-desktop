@@ -22,6 +22,7 @@ import * as Shared from "../mcp/resolveAgentTools.ts";
 import * as SettingsService from "../serverSettings.ts";
 import { assistantForTools, overridesWithReach, type ThreadInFamily } from "./AssistantRegistry.ts";
 import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
+import type { ThreadServers } from "./PatchyConnections.ts";
 import {
   agentReach,
   checkInStep,
@@ -128,6 +129,23 @@ export function routeNow(
   connection: PatchyConnection | undefined = readPatchyConnection(),
 ): PatchyRoute {
   return routed(settings, thread, connection, false).route;
+}
+
+/**
+ * The servers a thread's next session would get, read as its sessions are and recording nothing,
+ * and every server the app knows for it (settings and its project's): what decides its sign-ins.
+ */
+export function serversNow(
+  settings: ServerSettings,
+  thread: RoutedThread,
+  connection: PatchyConnection | undefined = readPatchyConnection(),
+): ThreadServers {
+  return {
+    resolved: routed(settings, thread, connection, false).tools.servers.map(
+      (server) => server.name,
+    ),
+    configured: knownServers(settings, thread.projectId),
+  };
 }
 
 function routed(

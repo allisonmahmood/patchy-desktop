@@ -16,11 +16,11 @@ import * as Layer from "effect/Layer";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
-import { setAutoModeOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
+import { setAutoModeOnce, setGatewayOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
 
 /**
  * Runs `use` on a home with a real database and settings at the base's defaults; `start` opens the
- * home again and sets both defaults as a server start does.
+ * home again and sets every default as a server start does.
  */
 const withHome = <A, E>(
   use: (home: {
@@ -43,7 +43,7 @@ const withHome = <A, E>(
             return settings.current;
           }),
       } as unknown as ServerSettings.ServerSettingsService["Service"];
-      const start = Effect.all([setRecentWindowOnce(), setAutoModeOnce()]).pipe(
+      const start = Effect.all([setRecentWindowOnce(), setAutoModeOnce(), setGatewayOnce()]).pipe(
         Effect.asVoid,
         Effect.provide(
           Layer.merge(
@@ -112,6 +112,21 @@ describe("Auto by default", () => {
         settings.current = { ...settings.current, defaultRuntimeMode: "approval-required" };
         yield* start;
         assert.equal(settings.current.defaultRuntimeMode, "approval-required");
+      }),
+    ),
+  );
+});
+
+describe("The MCP gateway", () => {
+  it.effect("is on once per home, and a person's later off holds", () =>
+    withHome(({ settings, start }) =>
+      Effect.gen(function* () {
+        assert.isFalse(settings.current.mcpGatewayEnabled);
+        yield* start;
+        assert.isTrue(settings.current.mcpGatewayEnabled);
+        settings.current = { ...settings.current, mcpGatewayEnabled: false };
+        yield* start;
+        assert.isFalse(settings.current.mcpGatewayEnabled);
       }),
     ),
   );

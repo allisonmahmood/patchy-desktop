@@ -1,7 +1,7 @@
-// Patchy prototype: base settings Patchy changes once per home, only where the home still has the
-// base's default, marked in assistants.sqlite so a person's later choice is never overridden:
-// Recent's window is a day (the base's is a week), and new chats and assistants start in Auto (the
-// base's is full access; an agent without Auto gets the base's own `providerRuntimeMode`).
+// Patchy prototype: base settings changed once per home where it still has the base's default, marked
+// in assistants.sqlite so a later choice holds: Recent's window is a day (base: a week), new chats
+// start in Auto (base: full access; an agent without Auto gets `providerRuntimeMode`), and the MCP
+// gateway is on, so Settings › Connections signs outside tools in for every agent.
 import {
   DEFAULT_SERVER_SETTINGS,
   type ServerSettings as Settings,
@@ -17,7 +17,7 @@ export const RECENT_WINDOW_DAYS = 1;
 
 /** Sets `key` to `value` unless this home was marked before. Safe to run again. */
 const setOnce = Effect.fn("PatchyHomeDefaults.setOnce")(function* <
-  K extends "sidebarAutoSettleAfterDays" | "defaultRuntimeMode",
+  K extends "sidebarAutoSettleAfterDays" | "defaultRuntimeMode" | "mcpGatewayEnabled",
 >(mark: string, key: K, value: Settings[K]) {
   const { sql } = yield* AssistantsDatabase.AssistantsDatabase;
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -35,3 +35,6 @@ export const setRecentWindowOnce = () =>
   setOnce("recent_window", "sidebarAutoSettleAfterDays", RECENT_WINDOW_DAYS);
 
 export const setAutoModeOnce = () => setOnce("runtime_mode_auto", "defaultRuntimeMode", "auto");
+
+/** A home made before this default gets it too, once: it has no mark yet. */
+export const setGatewayOnce = () => setOnce("mcp_gateway_on", "mcpGatewayEnabled", true);

@@ -8,6 +8,7 @@ import {
   MentionedAssistant,
   type OrchestrationMessageContext,
   PATCHY_ASSISTANT_MENTION_KIND,
+  PATCHY_MCP_SERVER_NAME,
   type RuntimeMode,
   type ThreadToolOverrides,
 } from "@patchy-desktop/contracts";
@@ -208,9 +209,9 @@ export function contextForThread(threadId: string | null | undefined): string {
 }
 
 /**
- * A thread's overrides with an assistant's record laid over them: its server and skill rows, each
- * known connection with a level (on only at `all`, so a change to or from it detaches idle sessions),
- * every unknown server off unless it is the default. Other spellings of an owned name are dropped.
+ * A thread's overrides with an assistant's record over them: its rows, each connection's level (on only
+ * at `all`; without one, off but for the default), other spellings of an owned name dropped. A server
+ * without a row follows settings, so one added later reaches every assistant, as it does plain chat.
  */
 export function overridesForReach(input: {
   readonly current: ThreadToolOverrides | undefined;
@@ -228,7 +229,8 @@ export function overridesForReach(input: {
       .map(([name, level]): [string, boolean] => [name, level === "all"]),
   ]);
   for (const name of input.knownServers) {
-    if (!servers.has(name) && !input.isDefault) servers.set(name, false);
+    const connection = name.toLowerCase() === PATCHY_MCP_SERVER_NAME;
+    if (connection && !servers.has(name) && !input.isDefault) servers.set(name, false);
   }
   const skills = new Map<string, boolean>(
     input.scopes

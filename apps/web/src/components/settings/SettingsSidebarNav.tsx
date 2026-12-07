@@ -34,6 +34,7 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
+import { patchySearchItems, patchySettingsLabel } from "~/patchy/PatchyConnections";
 import { patchySettingsNavGroups } from "~/patchy/PatchyDeveloperModeSection";
 import { useDeveloperMode } from "~/patchy/patchyState";
 import { resolveEventKeys } from "@patchy-desktop/shared/keybindings";
@@ -153,12 +154,14 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
-  const searchableItems = useAvailableSettingsSearchItems();
-  // Patchy: code settings pages show only in developer mode.
+  // Patchy: code settings pages show only in developer mode; outside it, Tools is Connections.
+  const developerMode = useDeveloperMode();
+  const searchableItems = patchySearchItems(useAvailableSettingsSearchItems(), developerMode);
   const navGroups = patchySettingsNavGroups(
     settingsNavGroups(useHasSecretProvidersEnvironment(), useHasMcpGatewayEnvironment()),
-    useDeveloperMode(),
+    developerMode,
   );
+  const label = (to: SettingsPath) => patchySettingsLabel(to, developerMode);
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
@@ -395,7 +398,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         }
                         description={
                           <span className="truncate text-2xs text-sidebar-muted-foreground/75">
-                            {m(SETTINGS_SECTION_LABELS[item.to])}
+                            {m(label(item.to) ?? SETTINGS_SECTION_LABELS[item.to])}
                           </span>
                         }
                       />
@@ -455,7 +458,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                       !compactSearchOpen && "max-md:sr-only",
                                     )}
                                   >
-                                    {m(SETTINGS_NAV_LABELS[to])}
+                                    {m(label(to) ?? SETTINGS_NAV_LABELS[to])}
                                   </span>
                                 </SidebarMenuButton>
                               </SidebarMenuItem>

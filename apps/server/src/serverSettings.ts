@@ -63,6 +63,7 @@ import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
+import { refuseOwnPatchyServer, serversDefinedBy } from "./patchy/PatchyConnections.ts";
 import {
   readSecretFieldValues,
   sourceControlHostSecretName,
@@ -1732,6 +1733,7 @@ const make = Effect.gen(function* () {
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
+          Effect.andThen(refuseOwnPatchyServer(settingsPath, serversDefinedBy(patch))), // Patchy
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
       ),
@@ -1746,7 +1748,9 @@ const make = Effect.gen(function* () {
       ),
     updateProjectMcpServer: (projectId, name, server) =>
       updateAndPersistSettings({}, (current) =>
-        Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
+        refuseOwnPatchyServer(settingsPath, server?.transport ? [name] : []).pipe(
+          Effect.as(setProjectMcpServer(current, projectId, name, server)), // Patchy: not `patchy`
+        ),
       ),
     withSettingsSnapshot,
     get streamChanges() {

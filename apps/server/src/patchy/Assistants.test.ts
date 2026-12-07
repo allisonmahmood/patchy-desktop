@@ -759,7 +759,7 @@ describe("reach", () => {
   const sessionServers = (world: World, thread: FakeThread) =>
     resolveAgentTools(world.settingsRef.current, thread, undefined).servers.map((s) => s.name);
 
-  it.effect("a server added later is off for an assistant but the default", () =>
+  it.effect("a server added later reaches every assistant until one switches it off", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {
         const wren = yield* assistants.create({ name: "Wren" });
@@ -769,6 +769,10 @@ describe("reach", () => {
             assistants.getReach(id),
             (reach) => reach.mcpServers.find((entry) => entry.name === name)?.enabled,
           );
+        const sessions = () => [
+          sessionServers(world, world.threads.get(wren.threadId!)!),
+          sessionServers(world, world.threads.get(scout.threadId!)!),
+        ];
         // Servers known at creation stay as settings have them.
         assert.isTrue(yield* reachOf(scout.id, "github"));
         assert.isFalse(yield* reachOf(scout.id, "notes"));
@@ -777,15 +781,18 @@ describe("reach", () => {
           ...world.settingsRef.current,
           mcpServers: { ...world.settingsRef.current.mcpServers, calendar: server() },
         });
-        yield* world.took(`thread.tool-overrides.set ${scout.threadId}`);
         assert.isTrue(yield* reachOf(wren.id, "calendar"));
+        assert.isTrue(yield* reachOf(scout.id, "calendar"));
+        assert.deepEqual(sessions(), [
+          ["calendar", "github"],
+          ["calendar", "github"],
+        ]);
+
+        // Off for one assistant, through its conversation's overrides; the other keeps it.
+        yield* assistants.setReach({ id: scout.id, mcpServers: { calendar: false } });
         assert.isFalse(yield* reachOf(scout.id, "calendar"));
         assert.isFalse(world.threads.get(scout.threadId!)?.toolOverrides?.mcpServers?.calendar);
-        assert.deepEqual(sessionServers(world, world.threads.get(scout.threadId!)!), ["github"]);
-        assert.deepEqual(sessionServers(world, world.threads.get(wren.threadId!)!), [
-          "calendar",
-          "github",
-        ]);
+        assert.deepEqual(sessions(), [["calendar", "github"], ["github"]]);
         assert.isTrue((yield* assistants.getReach(scout.id)).applied);
       }),
     ),

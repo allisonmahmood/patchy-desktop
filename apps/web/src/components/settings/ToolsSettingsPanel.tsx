@@ -21,6 +21,7 @@ import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/qu
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { PatchyConnectionRow, takenServerNames, usePatchyWord } from "~/patchy/PatchyConnections";
 import { useMcpSignInDialog } from "../chat/McpSignInDialog";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ManagedControl } from "../ManagedPolicy";
@@ -97,7 +98,8 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
   );
   const configs = settings?.mcpServers ?? {};
-  const names = new Set(Object.keys(configs));
+  const names = takenServerNames(configs); // Patchy: `patchy` is the app's own connection's
+  const word = usePatchyWord();
   // A server just added at an address signs in as soon as its row shows it offers one.
   const [signInNext, setSignInNext] = useState<string | null>(null);
   const servers = useMcpServerDialog({
@@ -129,18 +131,19 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     <SettingsPageContainer>
       <SettingsSection
         id="mcp-servers"
-        title={gt`MCP servers`}
+        title={word(gt`MCP servers`, "Connections")}
         headerAction={
           canManage ? (
             <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
               <Button size="sm" variant="outline" disabled={!canEdit} onClick={servers.add}>
                 <PlusIcon aria-hidden />
-                <T>Add server</T>
+                {word(<T>Add server</T>, "Add connection")}
               </Button>
             </EditControl>
           ) : null
         }
       >
+        <PatchyConnectionRow />
         <McpServerRows
           environmentId={environmentId}
           configs={configs}
@@ -194,6 +197,7 @@ function McpServerRows({
     serverEnvironment.mcpGatewayServers({ environmentId, input: {} }),
     useMessages(),
   );
+  const word = usePatchyWord();
   const notice =
     editDisabledReason === undefined ? null : (
       <p className="px-4 py-2 text-xs text-muted-foreground first:rounded-t-xl">
@@ -209,7 +213,7 @@ function McpServerRows({
             title={
               <span className="inline-flex items-center gap-2">
                 <Spinner size="sm" tone="muted" />
-                <T>Checking your MCP servers…</T>
+                {word(<T>Checking your MCP servers…</T>, "Checking…")}
               </span>
             }
             role="status"
@@ -235,7 +239,7 @@ function McpServerRows({
       <>
         {notice}
         <SettingsRow
-          title={<T>No MCP servers</T>}
+          title={word(<T>No MCP servers</T>, "Nothing else connected yet")}
           description={
             canManage ? (
               <T>Add one here, or from the servers your agents use below.</T>
@@ -791,6 +795,7 @@ function AgentMcpServerRows({
   readonly onImport: (server: AgentMcpServer, name: string) => void;
 }) {
   const gt = useGT();
+  const word = usePatchyWord();
   const query = useEnvironmentQuery(
     serverEnvironment.agentMcpServers({ environmentId, input: {} }),
     useMessages(),
@@ -857,7 +862,7 @@ function AgentMcpServerRows({
   if (servers.length === 0) {
     return section(
       <SettingsRow
-        title={<T>No MCP servers found</T>}
+        title={word(<T>No MCP servers found</T>, "None found")}
         description={
           <T>None of Claude, Codex, Grok Build, Kiro, Antigravity or fx names one in its config.</T>
         }
