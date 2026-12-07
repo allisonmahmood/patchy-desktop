@@ -210,8 +210,9 @@ export function contextForThread(threadId: string | null | undefined): string {
 
 /**
  * A thread's overrides with an assistant's record over them: its rows, each connection's level (on only
- * at `all`; without one, off but for the default), other spellings of an owned name dropped. A server
- * without a row follows settings, so one added later reaches every assistant, as it does plain chat.
+ * at `all`; without one, off but for the default), other spellings of an owned name dropped. A known
+ * server without a row follows settings, so one added later reaches every assistant, as it does plain
+ * chat: the thread's own switch for it is dropped (earlier builds mirrored an automatic off there).
  */
 export function overridesForReach(input: {
   readonly current: ThreadToolOverrides | undefined;
@@ -240,16 +241,22 @@ export function overridesForReach(input: {
   const merged = (
     current: Readonly<Record<string, boolean>> | undefined,
     owned: ReadonlyMap<string, boolean>,
+    followSettings: ReadonlyArray<string> = [],
   ) => {
-    const ownedNames = new Set([...owned.keys()].map((name) => name.toLowerCase()));
+    const dropped = new Set([...owned.keys(), ...followSettings].map((name) => name.toLowerCase()));
     return {
       ...Object.fromEntries(
-        Object.entries(current ?? {}).filter(([name]) => !ownedNames.has(name.toLowerCase())),
+        Object.entries(current ?? {}).filter(([name]) => !dropped.has(name.toLowerCase())),
       ),
       ...Object.fromEntries(owned),
     };
   };
-  const mcpServers = merged(input.current?.mcpServers, servers);
+  // Patchy's own switch is mirrored on the thread by its level, so it stays the thread's.
+  const mcpServers = merged(
+    input.current?.mcpServers,
+    servers,
+    input.knownServers.filter((name) => name.toLowerCase() !== PATCHY_MCP_SERVER_NAME),
+  );
   const skillSwitches = merged(input.current?.skills, skills);
   return {
     ...(Object.keys(mcpServers).length === 0 ? {} : { mcpServers }),

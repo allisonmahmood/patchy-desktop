@@ -727,6 +727,18 @@ describe("the registry", () => {
     assert.deepEqual(lower, { skills: { review: false } });
   });
 
+  it("lets a known server without a row follow settings, whatever the thread's switch says", () => {
+    // An earlier build mirrored an automatic off for a server added after the assistant was made.
+    const later = overridesForReach({
+      current: { mcpServers: { notebook: false, gone: false, patchy: true } },
+      scopes: [{ kind: "mcp", name: "github", enabled: false }],
+      connections: {},
+      knownServers: ["github", "notebook", "patchy"],
+      isDefault: true,
+    });
+    assert.deepEqual(later, { mcpServers: { gone: false, patchy: true, github: false } });
+  });
+
   it.effect("knows a new conversation before its launch returns", () =>
     withAssistants((assistants, world) =>
       Effect.gen(function* () {

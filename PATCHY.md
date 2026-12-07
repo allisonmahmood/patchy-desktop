@@ -183,8 +183,8 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   refused tool call in plain words, never Patchy's 401 or its OAuth challenge). Ours outranks a same-named server from the person's own agent config where the agent lets
   a session's servers win (Claude's SDK option, Codex's per-thread config), and a `patchy` entry
   stored in this app's own settings, globally or in a project (that one contributes only its on/off
-  switch). Settings never fail to load over such an entry, and saving one is allowed: while
-  connected it is ignored. Claude pre-approves its tools (`mcp__patchy__*`). An ACP agent without
+  switch). Settings never fail to load over such an entry, and while connected it is ignored;
+  saving a new one is refused (Connections, below). Claude pre-approves its tools (`mcp__patchy__*`). An ACP agent without
   HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), which opens the local
   endpoint with the session's credential in its environment, not its arguments;
 - the resolver decides, once per session, whether its agent may receive Patchy at all:
@@ -1080,7 +1080,9 @@ Its screens are below (Today and the assistant screens); the calls follow.
   Every other server and every skill is `assistant_scopes`: on or off per name the base's tools
   layer knows. Servers known when the assistant is made keep their settings;
   a server without a row isn't owned and follows settings, so a connection added later reaches
-  every assistant, as it does plain chat, until its profile switches it off (Connections, below). The
+  every assistant, as it does plain chat, until its profile switches it off (Connections, below);
+  the conversation's own switch for such a server is dropped, since earlier builds mirrored an
+  automatic off there. The
   record is enforced where every session's tools are resolved (`PatchyAgentTools.resolveAgentTools`):
   it is laid over the conversation's own overrides, so a session never gets more than it allows,
   whatever the thread's overrides say; the base matches names ignoring case, so a switch spelling an
@@ -1902,7 +1904,12 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
     Codex config (seen once here: it connected, nothing was called). That is the rule above that
     scopes govern only what we inject; it is why a personal `patchy` gets no sign-in card.
   - A `patchy` stored in this app's settings before this change still shows on the screen with its
-    Sign in; Remove takes it away.
+    Sign in; Remove takes it away. Until it is removed, a chat started while the app is signed out
+    of Patchy still gets that stored server under the name.
+  - A sign-in notice already in a chat keeps its Sign in button after the connection is switched
+    off for that assistant or removed: the rule is checked when a notice is written, not shown.
+  - Settings search still finds Labs' "MCP gateway" row, and Codex's own "MCP client … failed to
+    start" warning shows in a chat as the agent words it.
   - A home that had deliberately left the gateway off before is taken as never set and turned on
     once, like Auto.
   - Still in the base's words: the page's "Applying settings for All projects on <computer>" line, the
