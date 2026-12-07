@@ -468,7 +468,9 @@ always did.
   one more sign-in." with Sign in: the embedded window sign-in below, the fallback. If the window is
   signed in as someone else, there or afterwards in that sign-in (its view folds once checked), the
   line names them with Sign out, which signs the window alone out through Patchy's own logout (the
-  connection stays), then offers the same. Later, when the window's session ends while the connection lives, its Sign in
+  connection stays), then offers the same. Once the check has seen the window signed in from it, the
+  hand-off is over (`confirmed`), so a session ending later is not read as its failure; a sign-out or
+  a new sign-in forgets a hand-off outright, an unopened address included. Later, when the window's session ends while the connection lives, its Sign in
   goes through the browser again where Patchy offers it (the server learns the route from the metadata
   once while connected; `browserSignIn` in the status): a whole new sign-in, since only a code
   exchange hands the window a sign-in. Nothing renews silently.
@@ -2043,7 +2045,19 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
     started it: a reload in between forgets both, and the line then offers the browser Sign in rather
     than the one more sign-in in the app;
   - the route for signing the window in again is learnt once per server run; an instance that stops
-    offering it is noticed at the next sign-in's discovery, which then opens the embedded view.
+    offering it is noticed at the next sign-in's discovery, which then opens the embedded view, and
+    one that starts offering it while the app runs is used for the window only after a restart;
+  - the address passes through this client's own state on its way to the unseen view, and any
+    client of this server allowed to manage credentials may take it by its attempt's number, not
+    only the one that started the attempt;
+  - until the connection's person is known (its first tool listing), a window signed in as anyone
+    counts as theirs, so with someone else already in the window and a slow listing, adding this
+    computer could open under that account;
+  - Cancel is gone for the seconds the unseen view takes (at most twenty);
+  - Settings always offers Sign out for a connected account, the whole sign-out, so the one more
+    sign-in and the window-alone Sign out are offered in the welcome row and the sidebar only;
+  - `PATCHY_DESKTOP_BROWSER` is honoured by any launch that inherits it, and a test run that forgets
+    it reaches the desktop's opener.
 - **One install is for one person** (the owner's decision). Switching to a different Patchy account
   while chats are running is guarded only by what is already there: a session set up with Patchy
   carries the sign-in it was set up under, so its Patchy calls and the app's browser refuse it after

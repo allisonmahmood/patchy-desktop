@@ -174,6 +174,10 @@ export const usePatchyHandoff = create<
   HandoffProgress & { readonly url: string | null; readonly attempt: number | null }
 >(() => ({ generation: null, phase: null, url: null, attempt: null }));
 
+/** Forgets the hand-off, its address included: its connection is no longer the one held. */
+const forgetHandoff = () =>
+  usePatchyHandoff.setState({ generation: null, phase: null, url: null, attempt: null });
+
 /**
  * The address was opened, or never came, or couldn't be: forgotten here, and the window checked
  * afresh. The check now is the only answer: a check already running is superseded (its answer would
@@ -215,6 +219,8 @@ export function useBrowserSignInFinish() {
       void run(patchyTakeWindowSignIn, { environmentId, input: { attempt } }).then((result) => {
         const now = usePatchyHandoff.getState();
         if (now.attempt !== attempt || now.phase !== "taking") return;
+        // Signed out, or signed in anew, while the server answered: this address is nobody's now.
+        if ((readPatchyStatus()?.generation ?? null) !== generation) return forgetHandoff();
         const url = result._tag === "Success" ? result.value.url : null;
         if (url === null) settleHandoff();
         else usePatchyHandoff.setState({ url, phase: "redeeming" });
@@ -226,6 +232,17 @@ export function useBrowserSignInFinish() {
     if (handoff === "done" && building === "settingUp") return;
     usePatchySignInView.setState({ view: null, sawWaiting: false, computerWhere: null });
   }, [view, attemptOver, connected, generation, handoff, building]);
+  const phase = usePatchyHandoff((state) => state.phase);
+  const handoffGeneration = usePatchyHandoff((state) => state.generation);
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the connection and the window's check are outside React
+  useEffect(() => {
+    // A sign-out or a new sign-in overtook it: nothing of it stays, an unopened address included.
+    if (phase !== null && handoffGeneration !== generation) forgetHandoff();
+    // It signed the window in: over, so a session ending later isn't read as its failure.
+    else if (phase === "settled" && handoff === "done") {
+      usePatchyHandoff.setState({ phase: "confirmed" });
+    }
+  }, [phase, handoffGeneration, generation, handoff]);
 }
 
 /** Opens Patchy's sign-in for the window alone, when its session expired but the connection holds. */

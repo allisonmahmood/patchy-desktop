@@ -313,6 +313,11 @@ describe("a sign-in through the person's own browser", () => {
     expect(windowHandoff(settled, 2, "checking")).toBe("busy");
     expect(windowHandoff({ generation: 2, phase: "taking" }, 2, "signedIn")).toBe("busy");
     expect(windowHandoff({ generation: 2, phase: "redeeming" }, 2, "signedIn")).toBe("busy");
+    // Once it signed the window in it is over: a session ending later is no failure of its own.
+    const confirmed = { generation: 2, phase: "confirmed" } as const;
+    expect(windowHandoff(confirmed, 2, "signedIn")).toBe("done");
+    expect(windowHandoff(confirmed, 2, "checking")).toBe("done");
+    expect(windowHandoff(confirmed, 2, "signedOut")).toBe("none");
     // Another connection's, or none at all.
     expect(windowHandoff(settled, 3, "signedOut")).toBe("none");
     expect(windowHandoff({ generation: null, phase: null }, 2, "signedOut")).toBe("none");

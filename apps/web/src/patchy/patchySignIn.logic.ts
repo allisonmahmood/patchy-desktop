@@ -72,10 +72,13 @@ export function windowCheckOf(page: HomePage | null): WindowCheck {
  */
 export type Handoff = "none" | "busy" | "done" | "failed";
 
-/** The client's hand-off for one connection generation: taken, being opened, or opened. */
+/**
+ * The client's hand-off for one connection generation: taken, being opened, opened, or opened and
+ * since seen to have signed the window in (`confirmed`).
+ */
 export interface HandoffProgress {
   readonly generation: number | null;
-  readonly phase: "taking" | "redeeming" | "settled" | null;
+  readonly phase: "taking" | "redeeming" | "settled" | "confirmed" | null;
 }
 
 /**
@@ -88,6 +91,11 @@ export function windowHandoff(
   signIn: PatchyWindow["signIn"],
 ): Handoff {
   if (progress.phase === null || progress.generation !== generation) return "none";
+  // Once it signed the window in, the hand-off is over: a session that ends later is an ordinary
+  // signed-out window, which signs in through the browser again.
+  if (progress.phase === "confirmed") {
+    return signIn === "signedIn" || signIn === "checking" ? "done" : "none";
+  }
   if (progress.phase !== "settled" || signIn === "checking") return "busy";
   return signIn === "signedIn" ? "done" : "failed";
 }
