@@ -623,7 +623,7 @@ export const make = Effect.gen(function* () {
     store: yield* secretPairStore,
     // The test file wins; otherwise a pair stored for this instance and client.
     accepts:
-      file !== undefined || instance === undefined || clientId === undefined
+      file !== undefined || instance === undefined
         ? undefined
         : (pair) =>
             pair.instanceUrl === instance &&
@@ -700,7 +700,7 @@ export const make = Effect.gen(function* () {
   const cancelSignIn = (attempt: number) => touched(attempts.cancelIf(attempt));
 
   const signIn = Effect.gen(function* () {
-    if (file !== undefined || instance === undefined || clientId === undefined) {
+    if (file !== undefined || instance === undefined) {
       return yield* new SignInFailed({ reason: "unavailable" });
     }
     // A sign-out finishes first, its cleanup and its window's logout: a new sign-in never starts
@@ -828,8 +828,8 @@ export const make = Effect.gen(function* () {
   let advertisedSignIn: string | undefined;
   let askedAt = Number.NEGATIVE_INFINITY;
   const learnSignIn = Effect.gen(function* () {
-    // Without a client id there is no sign-in to point at, so Patchy isn't asked at all.
-    if (instance === undefined || clientId === undefined) return;
+    // Without an instance there is no sign-in to point at, so Patchy isn't asked at all.
+    if (instance === undefined) return;
     if (file !== undefined || advertisedSignIn !== undefined) return;
     const now = yield* Clock.currentTimeMillis;
     if (now - askedAt < Duration.toMillis(SIGN_IN_ASK_EVERY)) return;
@@ -854,7 +854,7 @@ export const make = Effect.gen(function* () {
     if (advertisedSignIn === undefined) yield* Effect.forkIn(learnSignIn, layerScope);
     const held = yield* credentials.held;
     const link = connectionOf(held, building?.cli());
-    const available = file !== undefined || (instance !== undefined && clientId !== undefined);
+    const available = file !== undefined || instance !== undefined;
     const state =
       held.kind === "pair" || held.kind === "file"
         ? "connected"

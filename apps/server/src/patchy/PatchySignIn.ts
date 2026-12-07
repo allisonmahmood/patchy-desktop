@@ -9,9 +9,9 @@
 //    A code lives 60 seconds and a replayed one ends its connection, so an exchange that fails is
 //    never retried: the person starts again.
 //
-// The app names itself with a Client ID Metadata Document at an https URL Patchy fetches. That URL
-// is one configured value: PATCHY_DESKTOP_CLIENT_ID, or PRODUCTION_CLIENT_ID below, which has no
-// address yet. Without one, sign-in isn't available and the app says so.
+// The app names itself with a Client ID Metadata Document at an https URL Patchy fetches when a
+// sign-in starts. That URL is one configured value: PATCHY_DESKTOP_CLIENT_ID, or
+// PRODUCTION_CLIENT_ID below.
 // @effect-diagnostics nodeBuiltinImport:off -- the loopback listener is Node's http server, as the base's own sign-ins use
 import * as NodeHttp from "node:http";
 
@@ -30,11 +30,11 @@ import { type Grant, withoutRedirects } from "./PatchyCredentials.ts";
 export const DEFAULT_INSTANCE = "https://cloud.patchyhq.com";
 
 /**
- * NOT SET FOR PRODUCTION. The address of the app's Client ID Metadata Document on a stable public
- * https URL with a non-root path; Patchy fetches it at every sign-in. Where it is hosted is the
- * owner's call. Until it is set, a real launch says sign-in isn't available.
+ * The address of the app's Client ID Metadata Document, a static file on Patchy's website. Patchy
+ * fetches it when a sign-in starts and refuses a redirect or a `client_id` inside that isn't this
+ * exact address, so the two change together or not at all.
  */
-export const PRODUCTION_CLIENT_ID: string | undefined = undefined;
+export const PRODUCTION_CLIENT_ID = "https://patchyhq.com/desktop/client.json";
 
 /** The loopback path the metadata document lists (`http://127.0.0.1/callback`); only the port varies. */
 export const CALLBACK_PATH = "/callback";
@@ -53,8 +53,8 @@ export function configuredInstance(): string | undefined {
   return url !== null && (url.protocol === "https:" || isDevInstance(url)) ? url.origin : undefined;
 }
 
-/** The app's client id: PATCHY_DESKTOP_CLIENT_ID, else the production one (not set yet). */
-export function configuredClientId(): string | undefined {
+/** The app's client id: PATCHY_DESKTOP_CLIENT_ID, else the production one. */
+export function configuredClientId(): string {
   const configured = process.env.PATCHY_DESKTOP_CLIENT_ID?.trim();
   return configured ? configured : PRODUCTION_CLIENT_ID;
 }

@@ -35,8 +35,8 @@ PATCHY_DESKTOP_CLIENT_ID=<the document's https URL> PATCHY_DESKTOP_HOME=<empty f
 ```
 
 For real use, `pnpm patchy:app` runs the app on its own home (`~/.patchy-desktop-app`), with patches'
-repos in `~/Patchy` and Patchy at `https://cloud.patchyhq.com`. Its sign-in needs the production
-client id, which has no address yet: until it does, the app says sign-in isn't available.
+repos in `~/Patchy` and Patchy at `https://cloud.patchyhq.com`. Its Sign in to Patchy is a sign-in
+to production, as the person at the keyboard: never press it in a test run.
 
 For a file someone downloads and opens, `pnpm patchy:dist` builds a Linux AppImage, or on a Mac a dmg
 (The downloadable build, below).
@@ -399,8 +399,8 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   `[::1]`; anything else, such as the dev launch's `none` or plain http elsewhere, means sign-in
   isn't available). The app
   names itself with a Client ID Metadata Document: `PATCHY_DESKTOP_CLIENT_ID`, or
-  `PRODUCTION_CLIENT_ID` in `PatchySignIn.ts`, which is **not set for production**: where the
-  document is hosted is the owner's call. Without one the app says sign-in isn't available.
+  `PRODUCTION_CLIENT_ID` in `PatchySignIn.ts`, `https://patchyhq.com/desktop/client.json`, a static
+  file on Patchy's website (the website's repo holds it and says why it can't move).
 - **The document** must be served at a stable public https URL with a non-root path, as JSON with
   `client_id` equal to that exact URL, `client_name` "Patchy Desktop", `redirect_uris`
   `["http://127.0.0.1/callback"]` (only the port varies), `token_endpoint_auth_method` `"none"`,
@@ -652,9 +652,10 @@ The packaged app is the real-use launch, sharing nothing with the dev launches:
   Storage" (account "Patchy Key"), made at the first open.
 - Patches' repos in `~/Patchy`, Patchy at `https://cloud.patchyhq.com`, no connection file, no dev
   runner and no seeding. Its server takes the first free port from 4773.
-- **Without a client id** (production has none yet) it says "Sign-in to Patchy isn't available here
-  yet", Sign in is disabled, and it asks Patchy nothing. `PATCHY_DESKTOP_INSTANCE` and
-  `PATCHY_DESKTOP_CLIENT_ID` point it at a test instance. The base still asks npm for agents' latest
+- **Sign in to Patchy signs in to production.** Signed out, the server asks production one thing,
+  without credentials: its home page, for the address its sign-in lives at. A test run that
+  shouldn't reach production at all sets `PATCHY_DESKTOP_INSTANCE=none`, or points it and
+  `PATCHY_DESKTOP_CLIENT_ID` at a test instance. The base still asks npm for agents' latest
   versions, Meta's API from a provider check, and Chromium for its component updates.
 - **Building on a computer with no developer tools**: sessions find `node` and `pnpm` in building's
   fallback folder, last on PATH (Building › Sessions), so a person's own come first. On a Mac the
@@ -1949,10 +1950,11 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   - The Patchy row sits above the server table's column headings, not in the table.
   - Only Claude and Codex were tried.
 
-- **Sign-in.** The production client id has no address yet (`PRODUCTION_CLIENT_ID`), so a real
-  launch says sign-in isn't available until the owner hosts the document. Which sign-in methods
-  production's page offers in an embedded view is unverified: Google refuses embedded views, and a
-  route through the system browser would connect the app but leave its own window signed out.
+- **Sign-in.** Nobody has signed in to production yet: the flow is proven against local and
+  throwaway instances only. Which sign-in methods production's page offers in an embedded view is
+  unverified: Google's policy refuses embedded views, though this one sends a plain Chrome user
+  agent, and a route through the system browser would connect the app but leave its own window
+  signed out.
   Patchy has no revocation for one agent connection, so sign-out leaves it on Your agents. A crash
   longer than a minute between Patchy rotating and the store finishing ends in Reconnect (closing
   that needs a patchy-cloud change). If the disk refuses a rotated pair, it stays in memory (the old
