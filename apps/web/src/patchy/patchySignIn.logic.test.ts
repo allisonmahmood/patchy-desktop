@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   buildingLine,
+  computerStepMayOpen,
   type HomePage,
   newPatchView,
   patchyLine,
@@ -332,6 +333,17 @@ describe("a sign-in through the person's own browser", () => {
       ok: false,
     });
     expect(line(connected, { handoff: "done" }).ok).toBe(true);
+  });
+
+  it("adds this computer in the app only once the window is signed in as the person", () => {
+    expect(computerStepMayOpen("done", false, true)).toBe(true);
+    expect(computerStepMayOpen("busy", true, false)).toBe(false);
+    // Signed in as someone else in the one more sign-in: approving would add the computer as them.
+    expect(computerStepMayOpen("failed", false, false)).toBe(false);
+    expect(computerStepMayOpen("failed", true, false)).toBe(true);
+    // A sign-in that never went through the browser keeps its own way.
+    expect(computerStepMayOpen("none", false, false)).toBe(true);
+    expect(computerStepMayOpen("none", false, true)).toBe(false);
   });
 
   it("signs a window whose session ended in again through the browser, where Patchy offers it", () => {

@@ -92,6 +92,20 @@ export function windowHandoff(
   return signIn === "signedIn" ? "done" : "failed";
 }
 
+/**
+ * Whether adding this computer may open its approval page in the app. After a browser sign-in, only
+ * once the window is checked signed in as the person, since approving it adds the computer as
+ * whoever the window is; Finish setting up (`asked`) still opens it once the browser's wait is over.
+ */
+export function computerStepMayOpen(
+  handoff: Handoff,
+  asked: boolean,
+  browserView: boolean,
+): boolean {
+  if (handoff === "busy" || (handoff === "failed" && !asked)) return false;
+  return !browserView || handoff === "done";
+}
+
 /** How the window's own sign-in stands, and how a sign-out's Patchy logout went. */
 export interface PatchyWindow {
   readonly signIn: "checking" | "otherAccount" | WindowCheck;

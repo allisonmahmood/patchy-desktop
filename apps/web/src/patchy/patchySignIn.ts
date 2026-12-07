@@ -36,7 +36,12 @@ import {
   usePatchyStatus,
   windowSignIn,
 } from "./patchyState";
-import { type HandoffProgress, type PatchyWindow, windowHandoff } from "./patchySignIn.logic";
+import {
+  computerStepMayOpen,
+  type HandoffProgress,
+  type PatchyWindow,
+  windowHandoff,
+} from "./patchySignIn.logic";
 
 /** Opens a page in the person's own browser: the desktop's opener, or a new tab. */
 export function openInSystemBrowser(url: string) {
@@ -281,8 +286,7 @@ export function useComputerStep(openPage: (url: string) => void) {
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server's device login is outside React
   useEffect(() => {
     const { view, computerWhere } = usePatchySignInView.getState();
-    // After a sign-in in the browser, the app's own approval page waits for the window's sign-in.
-    if (view?.browser === true && handoff !== "done") return;
+    if (!computerStepMayOpen(handoff, computerWhere !== null, view?.browser === true)) return;
     if (approval !== null) {
       const where = view?.where ?? computerWhere;
       if (where === null || view?.computer === approval.userCode) return;

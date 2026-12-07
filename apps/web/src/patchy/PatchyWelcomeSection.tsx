@@ -109,7 +109,8 @@ export function PatchyWelcomeSection() {
       attemptOver &&
       !buildingNext &&
       (!connected || windowState === "signedIn")) ||
-      (inline.attempt === null && windowState === "signedIn"));
+      // The window's own sign-in folds once checked, as someone else too: the line then says so.
+      (inline.attempt === null && (windowState === "signedIn" || windowState === "otherAccount")));
 
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- folds the view once the server and the window agree
   useEffect(() => {
