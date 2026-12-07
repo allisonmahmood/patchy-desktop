@@ -468,6 +468,9 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
   });
 });
 
+// Patchy: a session without a `patchy` of ours denies one in the person's own config.
+const OWN_PATCHY_DENIED = { deniedMcpServers: [{ serverName: "patchy" }], skillOverrides: {} };
+
 describe("ClaudeAdapterV2 MCP query overrides", () => {
   const PATCHY_DESKTOP_MCP_SERVERS = {
     "patchy-desktop": {
@@ -508,6 +511,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         ...ClaudeAdapterV2.CLAUDE_READ_ONLY_PATCHY_DESKTOP_MCP_ALLOWED_TOOLS,
       ],
       mcpServers: PATCHY_DESKTOP_MCP_SERVERS,
+      sdkSettings: OWN_PATCHY_DENIED,
     });
     assert.isFalse(
       overrides.allowedTools?.includes(ClaudeAdapterV2.CLAUDE_PATCHY_DESKTOP_MCP_TOOL_WILDCARD),
@@ -622,7 +626,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         gmail,
         ...PATCHY_DESKTOP_MCP_SERVERS,
       },
-      sdkSettings: { skillOverrides: { "grill-me": "off" } },
+      sdkSettings: { ...OWN_PATCHY_DENIED, skillOverrides: { "grill-me": "off" } },
     });
 
     const initialKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, overrides);
@@ -691,6 +695,7 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
           timeout: ClaudeAdapterV2.CLAUDE_PATCHY_DESKTOP_MCP_TOOL_TIMEOUT_MS,
         },
       },
+      sdkSettings: OWN_PATCHY_DENIED,
     });
 
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({

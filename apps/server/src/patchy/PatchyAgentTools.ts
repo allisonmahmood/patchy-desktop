@@ -106,9 +106,9 @@ export type RoutedThread = ThreadInFamily & {
 
 /**
  * A thread's session tools as its session is set up: Patchy MCP only where PatchyReach.ts routes it
- * natively, no more than an assistant's record allows; records the route and the generation its
- * Patchy calls are bound to. A route through the door moves the fingerprint, so a live process
- * restarts when it changes. `connection` defaults to the app's own.
+ * natively, no more than an assistant's record allows, and never another `patchy`; records the
+ * route and the generation its calls are bound to. A route through the door moves the fingerprint,
+ * so a live process restarts when it changes. `connection` defaults to the app's own.
  */
 export function resolveAgentTools(
   settings: ServerSettings,
@@ -169,7 +169,9 @@ function routed(
     ? decideRoute(thread, agent, shell, switchOn)
     : routeFrom(thread, agent, switchOn);
   if (setup) checkInStep(thread.id, thread.toolOverrides, route);
-  if (agent === "none" || route === "native") return { route, tools };
+  if (route === "native") return { route, tools };
+  // Short of native a session gets no `patchy` at all: not ours, and while not connected not one
+  // stored in settings either. The adapters then switch off any in the agent's own config.
   const without = switchOn
     ? Shared.resolveAgentTools(effective, thread.projectId, withPatchySwitch(overrides, false))
     : tools;
@@ -177,15 +179,17 @@ function routed(
   return {
     route,
     tools:
-      route === "off" ? without : { ...without, fingerprint: `${without.fingerprint}|${route}` },
+      route === "off" || route === "none"
+        ? without
+        : { ...without, fingerprint: `${without.fingerprint}|${route}` },
   };
 }
 
 /**
  * What `tools.list` shows: while ours reaches the thread's agent, natively or through the door, one
  * built-in `patchy` row, on unless the thread's reach is off; otherwise the base's listing, where a
- * stored `patchy` is the person's own. An assistant's thread shows its record laid over its
- * overrides (a live session keeps what it had).
+ * stored `patchy` is the person's own, shown off. An assistant's thread shows its record laid over
+ * its overrides (a live session keeps what it had).
  */
 export function listAgentTools(
   input: Parameters<typeof Shared.listAgentTools>[0] & {
@@ -207,7 +211,15 @@ export function listAgentTools(
     knownServers(settings, input.projectId),
   );
   const listed = Shared.listAgentTools({ ...input, settings, overrides });
-  if (ours === undefined) return listed;
+  // Without ours no session gets a stored `patchy` either (routed), so its row shows off.
+  if (ours === undefined) {
+    return {
+      ...listed,
+      mcpServers: listed.mcpServers.map((server) =>
+        server.name === PATCHY_MCP_SERVER_NAME ? { ...server, enabled: false } : server,
+      ),
+    };
+  }
   // An assistant's family shows what its sessions get from the record, not the mirrored switch,
   // which is off below everything: read-only and full reach through the door are on.
   const family = assistantForTools(input.thread) !== undefined;

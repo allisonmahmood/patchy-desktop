@@ -184,7 +184,14 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   a session's servers win (Claude's SDK option, Codex's per-thread config), and a `patchy` entry
   stored in this app's own settings, globally or in a project (that one contributes only its on/off
   switch). Settings never fail to load over such an entry, and while connected it is ignored;
-  saving a new one is refused (Connections, below). Claude pre-approves its tools (`mcp__patchy__*`). An ACP agent without
+  saving a new one is refused (Connections, below). Short of native (read-only, off, through the
+  door, or the app signed out) a session gets no `patchy` at all: a stored one isn't passed on, and
+  on Claude and Codex one in the agent's own config is switched off for the session, never edited
+  in its file: Claude's session settings deny it (`deniedMcpServers`, which Claude merges from every
+  source), and Codex's per-thread config sets theirs `enabled = false` when it is stdio, or else
+  puts a disabled entry that reaches nothing in its place (Codex merges thread config into theirs
+  key by key and refuses an entry without an address or command; `codexServerSettings` and
+  `claudeSettings` in provider-core's `patchy.ts`). Claude pre-approves its tools (`mcp__patchy__*`). An ACP agent without
   HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), which opens the local
   endpoint with the session's credential in its environment, not its arguments;
 - the resolver decides, once per session, whether its agent may receive Patchy at all:
@@ -197,8 +204,8 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
     instructions, so the door's tools are among those Pi lists directly and describe themselves;
   - `tools.list` follows the same answer: while ours reaches the thread's agent, natively or through
     the door, one built-in `patchy` row, on unless the thread's reach is off (a stored `patchy` is
-    folded into it); otherwise, or while not connected, exactly the base's listing, where a stored
-    `patchy` is the person's own server. For an assistant's family the row says what its sessions
+    folded into it); otherwise, or while not connected, the base's listing, where a stored
+    `patchy` is the person's own server, shown off since no session gets it. For an assistant's family the row says what its sessions
     get from the record (read-only is on, "read-only, through the apps door"), not the mirrored
     switch;
   - OpenCode 2 registers ours as `<digest of the thread id>-patchy`, beside any literal `patchy` of
@@ -1103,8 +1110,9 @@ Its screens are below (Today and the assistant screens); the calls follow.
   until a publish carries it; a higher one takes effect only once committed and published.
   `readOnlyCovers` says what read-only and off take away on its agent: `everything`, or
   `patchy-tools` on an agent whose shell keeps the signed-in CLI (below). The person's own agent
-  configuration is never touched, so a same-named server of theirs (`~/.claude.json`,
-  `~/.codex/config.toml`) is what their agent gets once ours is off.
+  configuration is never touched, but a same-named `patchy` of theirs (`~/.claude.json`,
+  `~/.codex/config.toml`) is switched off in the sessions of a Claude or Codex assistant below
+  everything, so read-only and off can't be got round through it (What it does, above).
 - **What it is given whatever its reach**: its identity and memory go to whatever agent runs its
   conversation, an OpenCode server the person runs themselves included, and with the Patchy switch
   on or off: they are the person's own notes, not the company's token. The skills in its own folder
@@ -1635,11 +1643,15 @@ Connection (stage 2)
   terminal launches go through `patchyTerminalLaunch`
 - `packages/contracts/src/agentTools.ts` a `tools.list` entry can be `builtin`
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` pre-approves `mcp__patchy__*` while
-  Patchy is on; the CLI's variables in the query's environment; the instructions' switch
+  Patchy is on; denies the person's own `patchy` in the session settings while it is not, and keeps
+  a server the launch arguments' `--settings` deny denied beside it; the CLI's variables in the
+  query's environment; the instructions' switch
 - `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` records each app-server's environment;
-  the CLI's variables as per-thread shell settings over it; the instructions' switch, with the
-  working folder, on a local beside the base's runtime info; re-exports `codexThreadRuntimeParams`
-  for the switch's test
+  the CLI's variables as per-thread shell settings over it; the person's own `patchy` off in the
+  per-thread config while ours isn't on; the instructions' switch, with the working folder, on a
+  local beside the base's runtime info; re-exports `codexThreadRuntimeParams` for the switch's test
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts` and `CodexAdapterV2.test.ts`
+  expect that denial and that disabled entry in sessions that have no `patchy` of ours
 - `packages/provider-acp/src/server/adapter.ts` Patchy MCP over the stdio bridge in the lists an agent
   without HTTP takes (it wraps the one source list both are built from); the CLI's variables in the thread's process environment, and its folder on the
   PATH an ACP agent's terminals inherit; the instructions' switch
@@ -1900,12 +1912,23 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
     signed in through the app can't be reached that way: its token stays in the app.
   - Changing the environment's servers from a chat needs full access (the base's rule); in Auto
     the agent's `pd_mcp_server_update` is refused before Patchy's own check.
-  - An assistant at read-only or off, on Codex, also started the `patchy` server in the person's own
-    Codex config (seen once here: it connected, nothing was called). That is the rule above that
-    scopes govern only what we inject; it is why a personal `patchy` gets no sign-in card.
+  - A `patchy` in the person's own Claude or Codex config no longer reaches a session below
+    everything, or one while the app is signed out (What it does). Tried against a recording server
+    in throwaway agent homes (2026-12-07), what is left:
+    - at everything on Claude, theirs still connects once as the session starts (initialize and
+      tools/list, nothing called): the app hands Claude its servers only after it boots, then ours
+      replaces it. Denying theirs by name would deny ours too: Claude applies the denylist to
+      servers registered later;
+    - at everything on Codex, a stdio `patchy` of theirs stops every turn ("url is not supported for
+      stdio"): Codex merges our address into their entry and refuses the mix. An http one works;
+    - a new chat's title job lists Codex's servers (`codex mcp list --json`) to switch them all off
+      for itself, and Codex fetches an http `patchy`'s sign-in discovery documents as it lists (eight
+      GETs, no MCP session), at any level;
+    - other agents (Cursor, OpenCode, the ACP family, Pi, Muse) still load a `patchy` from their
+      own config below everything. None is installed here, so none was tried.
   - A `patchy` stored in this app's settings before this change still shows on the screen with its
-    Sign in; Remove takes it away. Until it is removed, a chat started while the app is signed out
-    of Patchy still gets that stored server under the name.
+    Sign in; Remove takes it away. No session gets it, signed in or out, and `tools.list` shows it
+    off.
   - A sign-in notice already in a chat keeps its Sign in button after the connection is switched
     off for that assistant or removed: the rule is checked when a notice is written, not shown.
   - Settings search still finds Labs' "MCP gateway" row, and Codex's own "MCP client … failed to
@@ -2006,8 +2029,8 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   - Codex starts a person's own stdio MCP servers outside the per-thread shell settings, so they
     inherit the connected environment;
   - switching off doesn't take back what the agent already read (Claude's resumed history keeps
-    earlier Patchy results), and it brings a person's own same-named `patchy` server back, since we
-    only govern what we inject;
+    earlier Patchy results), and on agents other than Claude and Codex it brings a person's own
+    same-named `patchy` server back (Connections, above);
   - off leaves the CLI in Cursor, OpenCode 2, Pi and Muse sessions;
   - the stdio bridge gives open requests two seconds after its agent closes stdin, then aborts
     them: a slow call can be cut off after the agent has gone (it may still complete on the server).
@@ -2090,8 +2113,8 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - Through the door, Patchy is a door inside a door (`apps_call` on `find_patches`, `open_patch`,
   `read_patch`), so a read takes the same calls as native plus the door's own when the agent
   searches first.
-- A conversation that reaches Patchy only through the door, or not at all, still loads a person's
-  own same-named `patchy` server from their agent's config (scopes govern only what we inject).
+- On agents other than Claude and Codex, a conversation that reaches Patchy only through the door,
+  or not at all, still loads a person's own same-named `patchy` server from their agent's config.
 - `make_assistant` and `propose_schedule` wait for their card inside the agent's tool call, at most
   an hour. Claude and Codex give the app's own server 65 minutes per call; only Claude (Haiku 5.5)
   was tried with the cards. On an agent that gives up a call sooner (not tried), a card answered

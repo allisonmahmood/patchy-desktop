@@ -2806,6 +2806,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               enabled_tools: ["pd_thread_wait", "delegate_task"],
               omit_tools_from: ["code_mode", "deferred"],
             },
+            // Patchy: no `patchy` of ours, so one in the person's own config is off.
+            "mcp_servers.patchy": { url: "patchy-desktop-local:patchy", enabled: false },
           },
         },
       ]);

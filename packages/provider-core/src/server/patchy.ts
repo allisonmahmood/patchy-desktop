@@ -1,6 +1,6 @@
-// Patchy prototype: what a session gets from Patchy: its `patchy` server (the app's own endpoint with
-// the session's credential, withLocalPatchy), the CLI where the app provides one, the instructions
-// for its route (`wording`), and an assistant's identity and memory. The server registers its session
+// Patchy prototype: what a session gets from Patchy: its `patchy` server (withLocalPatchy) or else the
+// person's own switched off, the CLI where the app provides one, the instructions for its route
+// (`wording`), and an assistant's identity and memory. The server registers its session
 // (setPatchySession) and the assistants' context (setAssistantSource); unregistered, each is a no-op.
 import {
   type McpServerVariable,
@@ -337,6 +337,33 @@ export function codexShellSettings(
       value,
     ]),
   );
+}
+
+/**
+ * Codex thread config that keeps a `patchy` in the person's own config from loading while the session
+ * has none of ours. Codex merges it into theirs key by key: a stdio one (in `stdioServers`) can't take
+ * an address, so it is only switched off; anything else gets a disabled entry that reaches nothing,
+ * which also stands alone (Codex refuses an entry without a transport).
+ */
+export function codexServerSettings(
+  servers: ReadonlyArray<{ readonly name: string }>,
+  stdioServers: ReadonlyArray<string> = [],
+): Record<string, false | { readonly url: string; readonly enabled: false }> {
+  if (on(servers)) return {};
+  return stdioServers.includes(PATCHY_MCP_SERVER_NAME)
+    ? { [`mcp_servers.${PATCHY_MCP_SERVER_NAME}.enabled`]: false }
+    : { [`mcp_servers.${PATCHY_MCP_SERVER_NAME}`]: { url: LOCAL_PATCHY_URL, enabled: false } };
+}
+
+/**
+ * Claude settings that keep a `patchy` server in the person's own Claude config from loading while
+ * the session has none of ours: Claude merges `deniedMcpServers` from every settings source and
+ * applies it to every scope. While ours is on, the session's own server outranks theirs already.
+ */
+export function claudeSettings(servers: ReadonlyArray<{ readonly name: string }>): {
+  readonly deniedMcpServers?: Array<{ readonly serverName: string }>;
+} {
+  return on(servers) ? {} : { deniedMcpServers: [{ serverName: PATCHY_MCP_SERVER_NAME }] };
 }
 
 /**

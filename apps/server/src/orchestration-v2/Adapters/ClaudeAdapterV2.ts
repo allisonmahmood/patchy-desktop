@@ -3061,13 +3061,15 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_PATCHY_DESKTOP_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...(tools.disabledSkills.length === 0
+    // Patchy: without ours, a `patchy` in the person's own Claude config is denied.
+    ...(tools.disabledSkills.length === 0 && Patchy.on(tools.servers)
       ? {}
       : {
           // The flag-settings layer outranks the user's and project's
           // settings files, so an "off" here hides the skill from both the
           // model and the slash menu whatever those files say.
           sdkSettings: {
+            ...Patchy.claudeSettings(tools.servers),
             skillOverrides: Object.fromEntries(
               tools.disabledSkills.map((name) => [name, "off" as const]),
             ),
@@ -4177,6 +4179,8 @@ function withThreadSkillSettings(
     ...launch,
     ...thread,
     skillOverrides: { ...launch.skillOverrides, ...thread.skillOverrides },
+    // Patchy: a server either one denies stays denied.
+    deniedMcpServers: [...(launch.deniedMcpServers ?? []), ...(thread.deniedMcpServers ?? [])],
   };
 }
 

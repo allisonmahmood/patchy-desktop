@@ -14,9 +14,17 @@ import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import * as SettingsService from "../serverSettings.ts";
+import {
+  clearAssistants,
+  clearRunThreads,
+  setAssistants,
+  setRunThreads,
+  type ThreadInFamily,
+} from "./AssistantRegistry.ts";
 import { testConnection as connection } from "./Patchy.testkit.ts";
 import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
 import { type PatchyConnection, patchySession } from "./PatchyConnection.ts";
+import { clearResolvedThreads } from "./PatchyReach.ts";
 
 const docs = {
   enabled: true,
@@ -119,6 +127,71 @@ describe("Patchy MCP in every session", () => {
   });
 });
 
+describe("the name `patchy` in a session", () => {
+  // A `patchy` stored in settings, as a home made before Connections may hold.
+  const stored = {
+    ...withExternalOpenCode,
+    mcpServers: {
+      ...settings.mcpServers,
+      patchy: {
+        enabled: true,
+        transport: { type: "http", url: "https://elsewhere.example/mcp", headers: [] },
+      },
+    },
+  } satisfies ServerSettings;
+  const patchyAddresses = (tools: ReturnType<typeof resolveAgentTools>) =>
+    tools.servers.flatMap((server) =>
+      server.name === "patchy" && server.transport.type === "http" ? [server.transport.url] : [],
+    );
+  const family: ReadonlyArray<ThreadInFamily> = [
+    { id: "scout-conversation" },
+    { id: "scout-worker", lineage: { parentThreadId: "scout-conversation" } },
+    { id: "scout-run" },
+  ];
+  afterEach(() => {
+    clearAssistants();
+    clearRunThreads();
+    clearResolvedThreads();
+  });
+
+  it("is only ever ours, and only at everything on an agent that takes it natively", () => {
+    let version = 0;
+    for (const level of ["off", "read", "all"] as const) {
+      version += 1;
+      setAssistants(version, [
+        {
+          id: "scout",
+          isDefault: false,
+          threadId: "scout-conversation",
+          scopes: [],
+          connections: { patchy: level },
+          context: "",
+        },
+      ]);
+      setRunThreads(version, [
+        { threadId: "scout-run", assistantId: "scout", scheduleId: "daily", instructions: "" },
+      ]);
+      // An assistant's conversation, a thread it launched and its scheduled run.
+      for (const member of family) {
+        const tools = resolveAgentTools(stored, { ...member, projectId: null }, connection);
+        expect(patchyAddresses(tools)).toEqual(level === "all" ? [Patchy.LOCAL_PATCHY_URL] : []);
+      }
+    }
+    // Plain chat: ours unless off, and never the stored one, signed in or out.
+    expect(patchyAddresses(resolveAgentTools(stored, thread(), connection))).toEqual([
+      Patchy.LOCAL_PATCHY_URL,
+    ]);
+    expect(names(resolveAgentTools(stored, thread(off), connection))).toEqual(["docs"]);
+    expect(names(resolveAgentTools(stored, thread(), undefined))).toEqual(["docs"]);
+    // An agent the app reaches only through the door, and an agent server the person runs.
+    for (const instance of ["pi", "opencode-remote"]) {
+      expect(names(resolveAgentTools(stored, thread(undefined, instance), connection))).toEqual([
+        "docs",
+      ]);
+    }
+  });
+});
+
 describe("tools.list says what is true", () => {
   const stored = {
     ...withExternalOpenCode,
@@ -160,14 +233,14 @@ describe("tools.list says what is true", () => {
     ]);
   });
 
-  it("shows a stored `patchy` as the person's own when ours doesn't reach the agent", () => {
+  it("shows a stored `patchy` as the person's own, off, when ours doesn't reach the agent", () => {
     const own = [
       {
         name: "patchy",
         summary: "https://elsewhere.example/mcp",
         definedBy: "settings",
         settingsEnabled: true,
-        enabled: true,
+        enabled: false,
       },
     ];
     expect(list("codex", undefined)).toEqual(own);

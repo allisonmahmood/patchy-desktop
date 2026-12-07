@@ -69,6 +69,10 @@ describe("on, off, on", () => {
       });
       expect(mcp.mcpServers?.patchy !== undefined).toBe(on);
       expect(mcp.allowedTools?.includes("mcp__patchy__*")).toBe(on);
+      // Off, a `patchy` in the person's own Claude config is denied.
+      expect(mcp.sdkSettings?.deniedMcpServers).toEqual(
+        on ? undefined : [{ serverName: "patchy" }],
+      );
       // Claude reaches Patchy at the app's own endpoint with its session's credential, never Patchy's.
       if (on) expect(JSON.stringify(mcp.mcpServers?.patchy)).toContain(LOCAL);
       expect(JSON.stringify(mcp.mcpServers ?? {})).not.toContain(testConnection.mcp.url);
@@ -102,8 +106,22 @@ describe("on, off, on", () => {
       for (const [on, overrides] of steps) {
         const mcpSession = session(overrides);
         const { config } = codexThreadRuntimeParams({ threadId: mcpSession.threadId, mcpSession });
-        expect(Object.hasOwn(config, "mcp_servers.patchy")).toBe(on);
         if (on) expect(JSON.stringify(config["mcp_servers.patchy"])).toContain(LOCAL);
+        // Off, a disabled entry that reaches nothing replaces one in the person's own config; a
+        // stdio one there can't take an address, so it is only switched off.
+        else {
+          expect(config["mcp_servers.patchy"]).toEqual({
+            url: Patchy.LOCAL_PATCHY_URL,
+            enabled: false,
+          });
+          const ownStdio = codexThreadRuntimeParams({
+            threadId: mcpSession.threadId,
+            mcpSession,
+            stdioMcpServers: ["patchy"],
+          }).config;
+          expect(ownStdio["mcp_servers.patchy"]).toBe(undefined);
+          expect(ownStdio["mcp_servers.patchy.enabled"]).toBe(false);
+        }
         expect(JSON.stringify(config)).not.toContain(testConnection.mcp.url);
         expect(config["shell_environment_policy.set.PATCHY_API_URL"]).toBe(on ? url : "");
         // Codex shells inherit the app-server's PATH, which already has the CLI first.

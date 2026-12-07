@@ -1860,8 +1860,9 @@ function codexThreadRuntimeParams(input: {
               config: tools.disabledSkills.map((name) => ({ name, enabled: false })),
             },
           }),
-      // Patchy: the CLI follows the thread's switch (Patchy MCP is among the user's servers above).
+      // Patchy: the CLI follows the thread's switch; without ours, the person's own `patchy` is off.
       ...Patchy.codexShellSettings(tools.servers, mcpSession?.providerInstanceId),
+      ...Patchy.codexServerSettings(tools.servers, input.stdioMcpServers),
     },
   };
 }
