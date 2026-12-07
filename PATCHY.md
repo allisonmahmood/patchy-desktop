@@ -34,6 +34,12 @@ PATCHY_DESKTOP_CONNECTION= PATCHY_DESKTOP_INSTANCE=http://<label>.localhost:<por
 PATCHY_DESKTOP_CLIENT_ID=<the document's https URL> PATCHY_DESKTOP_HOME=<empty folder> pnpm patchy:desktop
 ```
 
+An instance started with `PATCHY_DESKTOP_CLIENT_ID=https://patchyhq.com/desktop/client.json`
+(patchy-cloud's `docs/DEVELOPMENT.md`) takes the app's own client document and hands the app's
+window a sign-in, so Sign in goes through a browser and the app's own client id needs no setting.
+A test run points `PATCHY_DESKTOP_BROWSER` at its own script (Signing in to Patchy › Test runs), so
+the desktop's real browser is never opened.
+
 For real use, `pnpm patchy:app` runs the app on its own home (`~/.patchy-desktop-app`), with patches'
 repos in `~/Patchy` and Patchy at `https://cloud.patchyhq.com`. Its Sign in to Patchy is a sign-in
 to production, as the person at the keyboard: never press it in a test run.
@@ -334,8 +340,10 @@ you came from, with the page beside it) and "Full view" from beside the chat. Ot
 the normal browser toolbar.
 
 **One sign-in.** Every Patchy page, opened by the person or the agent, uses the default browser
-profile, which the sign-in signs in as a side effect (Patchy's consent page asks the person to sign
-in there). `PatchySessionHost` checks it rather than assuming it, whenever an instance is set up
+profile, which the sign-in signs in: through the address the code exchange hands over when the
+sign-in went through the person's own browser (Signing in to Patchy › The window's sign-in), else as
+a side effect of the embedded consent page, which asks the person to sign in there. Either way
+`PatchySessionHost` checks it rather than assuming it, whenever an instance is set up
 (connected or not): an unseen view loads Patchy's Home and reads the page it landed on, by how
 Patchy served it (that page's own navigation status: a fetch would be refused by the CSP of most of
 Patchy's doors) and what it is (`windowCheckOf`): the door (401) is signed out; Home with the
@@ -381,8 +389,10 @@ included; with developer mode on, only Patchy addresses do.
 **First open.** The welcome page says Patchy, keeps the base app's agent rows, drops the phone and
 project-import sections, and has a Patchy row: one line for where the connection stands, with its one
 way out (Signing in to Patchy, below), and "Signed in" once the app is connected and its window is
-checked signed in as the connection's person. Sign in opens Patchy's consent page in an embedded
-Patchy view right in the row, which folds once that is true. The machine-name line
+checked signed in as the connection's person. Sign in opens Patchy's consent page in the person's
+own browser where Patchy offers it (the row then says sign-in continues there, with Open again and
+Cancel), else in an embedded Patchy view right in the row, which folds once that is true. The
+machine-name line
 ("Setting up <host>") shows only in developer mode. Outside developer mode, on the primary computer
 once its own agent is ready, the welcome page is Patchy's own card instead (`PatchyFirstOpen.tsx`,
 below); before that, and for a linked computer, it is the base page above, where an agent is set up. Outside developer mode the patch folders listed from the
@@ -390,9 +400,12 @@ projects folder don't count as signs the home was used before; only conversation
 
 ## Signing in to Patchy
 
-The app is an OAuth client of Patchy, as any connected agent is, with no patchy-cloud change
-(`PatchySignIn.ts`, `PatchyCredentials.ts`, `PatchyAccount.ts`; the client's `patchySignIn.ts` and
-`patchySignIn.logic.ts`).
+The app is an OAuth client of Patchy, as any connected agent is (`PatchySignIn.ts`,
+`PatchyCredentials.ts`, `PatchyAccount.ts`; the client's `patchySignIn.ts`, `patchySignIn.logic.ts`
+and `PatchySessionHost.tsx`). Where the instance offers it, consent goes through the person's own
+browser and the code exchange hands the app's window a one-use sign-in (patchy-cloud's
+`docs/OPERATIONS.md` › Desktop app); elsewhere consent opens in the app's embedded view, as it
+always did.
 
 - **Where.** `https://cloud.patchyhq.com` unless `PATCHY_DESKTOP_INSTANCE` names another (an https
   origin, or plain http only on a loopback dev origin, `localhost`, `*.localhost`, `127.0.0.1` or
@@ -406,23 +419,29 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   `["http://127.0.0.1/callback"]` (only the port varies), `token_endpoint_auth_method` `"none"`,
   `grant_types` `["authorization_code", "refresh_token"]`, `response_types` `["code"]` and
   `application_type` `"native"`, at most 5 KB, answered 200 with no redirect. A dev instance fetches it
-  with production's rules (https, public addresses), so trying the flow locally needs a throwaway
-  instance whose launch provides the document through `@patchy/auth/testing`'s
-  `layerClientDocumentNetwork` (a local, uncommitted change); `pnpm dev mcp-token` skips consent.
+  with production's rules (https, public addresses), so a local run uses the real one at patchyhq.com
+  (its only fetch from the internet); `pnpm dev mcp-token` skips consent.
 - **The flow.** Sign in reserves an attempt (with an id) and discovers the instance's metadata,
   following no redirect and within ten seconds. Nothing is asked of an authorization server other
   than the instance itself, and every advertised address must keep credentials with it
   (`endpointsAllowed`): the issuer is the instance, consent is on its origin, the door is exactly its
   `/mcp`, and the token endpoint is on its origin or, for a dev instance only, exactly
   `http://127.0.0.1:<its port>/oauth/token`; a stored pair is held to the same rules when it loads.
+  The route comes from the same metadata (`signInRoute`): the person's own browser only when
+  `patchy_browser_sign_in_client_id` equals this app's client id exactly, else the embedded view.
   It then starts a one-shot listener on `127.0.0.1:<any port>/callback` and hands the client Patchy's
-  consent page, which opens as a top-level page in the embedded Patchy view on the shared profile:
-  Patchy's own sign-in if the window isn't signed in, then consent. The listener takes only an answer
+  consent page and its route. On the browser route the client opens it through the desktop's own
+  way of opening a link (`shell.openExternal`), and the line says "Sign-in continues in your browser."
+  with Open again (the same page) and Cancel (this attempt); no view shows. On the embedded route it
+  opens as a top-level page in the embedded Patchy view on the shared profile: Patchy's own sign-in
+  if the window isn't signed in, then consent. The listener takes only an answer
   with this attempt's random `state` (another is refused and the attempt keeps waiting) and Patchy's
   exact `iss`, and exchanges the code at once (no redirect, within twenty seconds, its answer's body
   included) with the PKCE S256
   verifier, the exact redirect and `resource`. An exchange that fails is never retried, since a
-  replayed code ends its connection: the person starts again. The view then lands on Patchy's Home.
+  replayed code ends its connection: the person starts again. The embedded view then lands on
+  Patchy's Home; the person's browser gets a page saying "Signed in. Go back to the Patchy app.", and
+  the app's window comes forward (the base's `revealWindow`, where the platform lets it).
   The person and company shown are what the connection reports (`find_patches`' `actingFor`). An
   attempt waits ten minutes, as long as the consent page lasts. A newer start or a sign-out ends the
   attempt before it (its listener closes); Close cancels only the attempt its view was opened for
@@ -430,6 +449,33 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   (`makeAttempts`), so overlapping starts, cancels and finishes never act for one another. A sign-in
   waits for a sign-out that is under way or didn't finish: Sign in is disabled, and the server
   refuses to start over a cleanup that is still pending.
+- **The window's sign-in.** On the browser route the exchange's answer may carry
+  `patchy_browser_sign_in`, an address that signs a browser in once, within a minute, and lands on
+  Home, or `patchy_browser_sign_in_error` (`unavailable`, `rate_limited`) instead (`handoffOf`; never
+  on a refresh). The address is used only when it comes alone and only as https, or plain http on
+  the instance's own loopback dev origin, with nothing before its host. It is a credential: the
+  server keeps it in memory only, for at most its minute, and hands it once to the client that started
+  the attempt (`patchy.takeWindowSignIn`, scoped as credentials are, `providers:manage`), then forgets
+  it; nothing logs it (the server logs only `handed`, `unavailable`, `rate_limited`, `refused` or
+  `none`). The client opens it at once in an unseen view on the shared profile (not one of the
+  panel's tabs, which are what an agent's browser tools address, and kept in no history), drops it
+  once a page of the instance loads or after twenty seconds, and checks the window afresh: only that
+  check, signed in as the connection's person, counts. Adding this computer opens its approval page
+  in the app by itself only then, already signed in (`computerStepMayOpen`: approving it adds the
+  computer as whoever the window is); otherwise Finish setting up opens it. A window that isn't
+  signed in (an error, no address, an address refused, used or run out, or a check that disagrees)
+  leaves the person connected, agents working, and the line says "Connected. Tools in this app need
+  one more sign-in." with Sign in: the embedded window sign-in below, the fallback. If the window is
+  signed in as someone else, there or afterwards in that sign-in (its view folds once checked), the
+  line names them with Sign out, which signs the window alone out through Patchy's own logout (the
+  connection stays), then offers the same. Later, when the window's session ends while the connection lives, its Sign in
+  goes through the browser again where Patchy offers it (the server learns the route from the metadata
+  once while connected; `browserSignIn` in the status): a whole new sign-in, since only a code
+  exchange hands the window a sign-in. Nothing renews silently.
+- **Test runs.** `PATCHY_DESKTOP_BROWSER`, an absolute path, makes the desktop open every outside link
+  with that command (the link its one argument) instead of the desktop's opener
+  (`apps/desktop/src/patchy/patchyBrowser.ts`, hooked into `ElectronShell.openExternal`), so a run
+  can hand consent to a headless browser it drives. A run against a local instance always sets it.
 - **One owner.** The server owns its home (the base's ownership lock), so it alone holds the pair
   (`PatchyCredentials.ts`). Refresh is one at a time and re-reads what is held first; every change is
   fenced by a generation, so a sign-out (or a sign-out and a new sign-in) while Patchy is answering
@@ -475,7 +521,9 @@ The app is an OAuth client of Patchy, as any connected agent is, with no patchy-
   taken from what Patchy itself answered (the callback, a structured refusal, its signed-out
   signal), never guessed from a page title: not signed in (Sign in); signing in, while Patchy's own
   page in the view says whatever else it needs (agent access off, no company yet, terms, deactivated,
-  run out); connected as the person at the company; agent access off once connected, naming the
+  run out); sign-in continuing in the person's browser (Open again, Cancel); connected with the
+  window needing one more sign-in after a browser sign-in (Sign in, embedded); connected as the
+  person at the company; agent access off once connected, naming the
   admins Patchy names (All patches still opens); turned down, ran out, or a callback or exchange that
   failed (Sign in); Patchy unreachable (Try again, which asks Patchy for the tool list); the
   connection ended (Reconnect, and a session's call is refused in plain words); the window signed out
@@ -653,7 +701,8 @@ The packaged app is the real-use launch, sharing nothing with the dev launches:
 - Patches' repos in `~/Patchy`, Patchy at `https://cloud.patchyhq.com`, no connection file, no dev
   runner and no seeding. Its server takes the first free port from 4773.
 - **Sign in to Patchy signs in to production.** Signed out, the server asks production one thing,
-  without credentials: its home page, for the address its sign-in lives at. A test run that
+  without credentials: its home page, for the address its sign-in lives at. Signed in, it also reads
+  production's public OAuth metadata once, for the window's sign-in route. A test run that
   shouldn't reach production at all sets `PATCHY_DESKTOP_INSTANCE=none`, or points it and
   `PATCHY_DESKTOP_CLIENT_ID` at a test instance. The base still asks npm for agents' latest
   versions, Meta's API from a provider check, and Chromium for its component updates.
@@ -1766,6 +1815,11 @@ Signing in to Patchy (stage 1S)
   into `apps/web/src/patchy/patchyState.ts`, so that file is the base's again
 - `packages/client-runtime/src/rpc/client.ts` lists `patchy.subscribeStatus` among the subscriptions
 
+Sign in through the browser
+
+- `apps/desktop/src/electron/ElectronShell.ts` `openExternal` opens a link with the run's own browser
+  command when `PATCHY_DESKTOP_BROWSER` names one (`patchy/patchyBrowser.ts`), else the desktop's
+
 Base tests adjusted to a hook (each marked `Patchy:`)
 
 - `apps/web/test/browserSetup.ts` the web client's browser tests run in developer mode, where the
@@ -1951,10 +2005,12 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   - Only Claude and Codex were tried.
 
 - **Sign-in.** Nobody has signed in to production yet: the flow is proven against local and
-  throwaway instances only. Which sign-in methods production's page offers in an embedded view is
-  unverified: Google's policy refuses embedded views, though this one sends a plain Chrome user
-  agent, and a route through the system browser would connect the app but leave its own window
-  signed out.
+  throwaway instances only. The browser route was run against a dev instance (2026-12-07), where the
+  window's address is Patchy's own `/dev/browser-sign-in`; production's passes through its sign-in
+  provider's page on another origin, which no run has seen, nor Google sign-in in a real browser. The
+  embedded route, still the fallback and the route where Patchy doesn't offer the browser one, keeps
+  its unknowns: Google's policy refuses embedded views, though this one sends a plain Chrome user
+  agent.
   Patchy has no revocation for one agent connection, so sign-out leaves it on Your agents. A crash
   longer than a minute between Patchy rotating and the store finishing ends in Reconnect (closing
   that needs a patchy-cloud change). If the disk refuses a rotated pair, it stays in memory (the old
@@ -1974,6 +2030,20 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   An agent with the app's browser can act in Patchy's pages as the signed-in person, whatever the
   assistant's Patchy setting says (read-only or off covers Patchy's tools, not the browser); whether
   it should is the owner's decision.
+  On the browser route:
+  - only Linux on a headless display was run, with the run's own browser command; the desktop's real
+    opener and bringing the window forward on macOS, Windows or a real Linux desktop are untried;
+  - signing the window in again later is a whole new sign-in: a new connection on Your agents (the
+    old one stays listed until disconnected there or idle), and the connection's generation moves, so
+    conversations set up again at their next message;
+  - Cancel stops the app's attempt only: the consent tab stays open in the browser, and its Allow
+    then lands on a refused `127.0.0.1` page;
+  - the page the browser lands on is plain text, as the failure pages always were;
+  - where the browser sign-in went, and whether its window sign-in failed, live in the window that
+    started it: a reload in between forgets both, and the line then offers the browser Sign in rather
+    than the one more sign-in in the app;
+  - the route for signing the window in again is learnt once per server run; an instance that stops
+    offering it is noticed at the next sign-in's discovery, which then opens the embedded view.
 - **One install is for one person** (the owner's decision). Switching to a different Patchy account
   while chats are running is guarded only by what is already there: a session set up with Patchy
   carries the sign-in it was set up under, so its Patchy calls and the app's browser refuse it after
