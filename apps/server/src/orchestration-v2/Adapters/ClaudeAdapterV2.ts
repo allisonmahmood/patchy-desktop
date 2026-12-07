@@ -4179,8 +4179,10 @@ function withThreadSkillSettings(
     ...launch,
     ...thread,
     skillOverrides: { ...launch.skillOverrides, ...thread.skillOverrides },
-    // Patchy: a server either one denies stays denied.
-    deniedMcpServers: [...(launch.deniedMcpServers ?? []), ...(thread.deniedMcpServers ?? [])],
+    // Patchy: a server either one denies stays denied (a hand-written value may not be a list).
+    deniedMcpServers: [launch.deniedMcpServers, thread.deniedMcpServers].flatMap((denied) =>
+      Array.isArray(denied) ? denied : [],
+    ),
   };
 }
 

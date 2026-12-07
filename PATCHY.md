@@ -1920,7 +1920,14 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
       replaces it. Denying theirs by name would deny ours too: Claude applies the denylist to
       servers registered later;
     - at everything on Codex, a stdio `patchy` of theirs stops every turn ("url is not supported for
-      stdio"): Codex merges our address into their entry and refuses the mix. An http one works;
+      stdio"): Codex merges our address into their entry and refuses the mix. An http one works
+      unless theirs says `enabled = false`, which the merge keeps, so ours stays off;
+    - below everything on Codex, a stdio `patchy` in a workspace's own Codex config (not the
+      person's) stops Undo, or an MCP app's request, after the thread went idle: those two reopen
+      the thread without reading its workspace's config, so the off entry carries an address. The
+      same happens to any stdio `patchy` if Codex's config can't be read as a turn starts;
+    - Codex reopening a native child whose model it can't read sends none of this, so that child
+      would load theirs (read in the code, not seen);
     - a new chat's title job lists Codex's servers (`codex mcp list --json`) to switch them all off
       for itself, and Codex fetches an http `patchy`'s sign-in discovery documents as it lists (eight
       GETs, no MCP session), at any level;
