@@ -813,6 +813,17 @@ export const make = Effect.gen(function* () {
             url: handoff.url,
             until: (yield* Clock.currentTimeMillis) + HANDOFF_KEPT_MS,
           };
+          // Forgotten once its minute is over, taken or not.
+          yield* Effect.forkIn(
+            Effect.sleep(Duration.millis(HANDOFF_KEPT_MS)).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  if (handed?.attempt === id) handed = undefined;
+                }),
+              ),
+            ),
+            layerScope,
+          );
         }
         yield* Effect.logInfo("Signed in to Patchy through the browser", {
           windowSignIn: handoffOutcome(handoff),
