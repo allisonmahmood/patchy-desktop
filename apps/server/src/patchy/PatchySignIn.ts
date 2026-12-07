@@ -2,12 +2,15 @@
 // flow with PKCE at Patchy's own authorization server). PatchyAccount.ts runs one attempt at a time:
 //
 // 1. a one-shot listener on 127.0.0.1, any port, at CALLBACK_PATH, started first;
-// 2. Patchy's consent page, opened by the client as a top-level page in its embedded Patchy view on
-//    the app's shared browser profile, so signing in there also signs the app's own window in;
+// 2. Patchy's consent page, on one of two routes (`signInRoute`): in the person's own browser when
+//    the instance hands this app's window a sign-in at the code exchange, else as a top-level page
+//    in the client's embedded Patchy view on the app's shared browser profile, so signing in there
+//    also signs the app's own window in;
 // 3. the answer at the listener: its path, its random `state` and Patchy's exact `iss` checked
 //    (`readCallback`), then the code exchanged at once with the PKCE verifier and the exact redirect.
 //    A code lives 60 seconds and a replayed one ends its connection, so an exchange that fails is
-//    never retried: the person starts again.
+//    never retried: the person starts again. On the browser route the exchange's answer may carry
+//    the window's sign-in (`handoffOf`), a one-use address the client opens unseen.
 //
 // The app names itself with a Client ID Metadata Document at an https URL Patchy fetches when a
 // sign-in starts. That URL is one configured value: PATCHY_DESKTOP_CLIENT_ID, or
@@ -92,6 +95,11 @@ export interface Endpoints {
   readonly resource: string;
 }
 
+/** Discovery's answer: the endpoints, and the client the instance hands a window sign-in, if any. */
+export interface Discovered extends Endpoints {
+  readonly browserSignInClient: string | null;
+}
+
 const ResourceMetadata = Schema.Struct({
   resource: Schema.String,
   authorization_servers: Schema.NonEmptyArray(Schema.String),
@@ -100,6 +108,7 @@ const ServerMetadata = Schema.Struct({
   issuer: Schema.String,
   authorization_endpoint: Schema.String,
   token_endpoint: Schema.String,
+  patchy_browser_sign_in_client_id: Schema.optionalKey(Schema.String),
 });
 const decodeResourceMetadata = Schema.decodeUnknownEffect(ResourceMetadata);
 const decodeServerMetadata = Schema.decodeUnknownEffect(ServerMetadata);
@@ -179,7 +188,8 @@ export const discover = Effect.fn("PatchySignIn.discover")(function* (instance: 
       authorizationEndpoint: metadata.authorization_endpoint,
       tokenEndpoint: metadata.token_endpoint,
       resource: resource.resource,
-    } satisfies Endpoints;
+      browserSignInClient: metadata.patchy_browser_sign_in_client_id ?? null,
+    } satisfies Discovered;
     if (!endpointsAllowed(instance, endpoints)) return yield* unreachable();
     return endpoints;
   }).pipe(
@@ -257,6 +267,57 @@ export function authorizeUrl(
   return url.href;
 }
 
+/**
+ * Where consent opens: the person's own browser only when the instance names exactly this app's
+ * client as the one it hands a window sign-in (`patchy_browser_sign_in_client_id`); else the app's
+ * embedded view, which signs the window in on the way.
+ */
+export const signInRoute = (
+  browserSignInClient: string | null,
+  clientId: string,
+): "browser" | "embedded" => (browserSignInClient === clientId ? "browser" : "embedded");
+
+/**
+ * The window's sign-in a code exchange answered with: a one-use address, why there is none
+ * (`unavailable` or `rate_limited`, as Patchy words it; `refused` for an address this app won't
+ * open), or nothing at all. The address is a credential: never logged, stored or shown.
+ */
+export type Handoff =
+  | { readonly kind: "address"; readonly url: string }
+  | { readonly kind: "error"; readonly reason: "unavailable" | "rate_limited" | "refused" }
+  | { readonly kind: "none" };
+
+/**
+ * Whether the app opens a hand-off address: https anywhere (production passes through its sign-in
+ * provider's own origin), or plain http only on the instance's own loopback dev origin; never with
+ * credentials in it.
+ */
+export function handoffAllowed(address: string, instance: string): boolean {
+  const url = URL.parse(address);
+  const origin = URL.parse(instance);
+  if (url === null || origin === null || url.username !== "" || url.password !== "") return false;
+  return url.protocol === "https:" || (isDevInstance(origin) && url.origin === origin.origin);
+}
+
+/**
+ * The window's sign-in in a code exchange's answer (never a refresh's). An address counts only
+ * alone and only where `handoffAllowed`; an error Patchy didn't name reads as `unavailable`.
+ */
+export function handoffOf(answer: unknown, instance: string): Handoff {
+  if (typeof answer !== "object" || answer === null) return { kind: "none" };
+  const { patchy_browser_sign_in: address, patchy_browser_sign_in_error: error } = answer as {
+    readonly patchy_browser_sign_in?: unknown;
+    readonly patchy_browser_sign_in_error?: unknown;
+  };
+  if (error !== undefined) {
+    return { kind: "error", reason: error === "rate_limited" ? "rate_limited" : "unavailable" };
+  }
+  if (address === undefined) return { kind: "none" };
+  return typeof address === "string" && handoffAllowed(address, instance)
+    ? { kind: "address", url: address }
+    : { kind: "error", reason: "refused" };
+}
+
 /** A grant from what discovery found, for refresh and the stored pair. */
 export function grantOf(instance: string, clientId: string, endpoints: Endpoints): Grant {
   return {
@@ -268,7 +329,10 @@ export function grantOf(instance: string, clientId: string, endpoints: Endpoints
   };
 }
 
-/** How the listener answers the embedded view once an attempt settles. */
+/**
+ * How the listener answers once an attempt settles: the embedded view lands on Home; the person's
+ * browser, and any failure, get a page that says what happened.
+ */
 export type Reply =
   | { readonly kind: "home"; readonly url: string }
   | { readonly kind: "page"; readonly text: string };
@@ -281,8 +345,9 @@ export interface Arrived {
 
 /**
  * A one-shot listener on 127.0.0.1 for one attempt: its port, and the first answer to it, held open
- * until `reply` (so the view lands on Patchy's Home once the exchange has worked). After that answer
- * every request gets 410. Closed with the scope.
+ * until `reply` (so the embedded view lands on Patchy's Home, or the person's browser says to go back
+ * to the app, once the exchange has worked). After that answer every request gets 410. Closed with
+ * the scope.
  */
 export const listen = Effect.fn("PatchySignIn.listen")(function* (expected: Expected) {
   const arrived = Promise.withResolvers<Arrived>();
@@ -349,8 +414,12 @@ export const listen = Effect.fn("PatchySignIn.listen")(function* (expected: Expe
   };
 });
 
-/** The person's words for how an attempt ended, for the page the view lands on when it failed. */
+/**
+ * The person's words for how an attempt ended, for the page the listener answers with: a failure
+ * in either route, and a browser-route sign-in that worked.
+ */
 export const replyText = {
   cancelled: "Sign-in was cancelled. Go back to Patchy to try again.",
   failed: "Sign-in didn't finish. Go back to Patchy and try again.",
+  signedIn: "Signed in. Go back to the Patchy app.",
 } as const;

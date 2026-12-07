@@ -59,6 +59,11 @@ export const patchyCancelSignIn = createEnvironmentRpcCommand(connectionAtomRunt
   label: "environment-data:patchy:cancel-sign-in",
   tag: WS_METHODS.patchyCancelSignIn,
 });
+/** The window's sign-in a browser sign-in's exchange handed over, taken once (a credential). */
+export const patchyTakeWindowSignIn = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:take-window-sign-in",
+  tag: WS_METHODS.patchyTakeWindowSignIn,
+});
 export const patchySignOut = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:patchy:sign-out",
   tag: WS_METHODS.patchySignOut,

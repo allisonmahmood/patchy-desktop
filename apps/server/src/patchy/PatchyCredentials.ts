@@ -406,11 +406,12 @@ export const withoutRedirects = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 const TOKEN_REQUEST_DEADLINE = Duration.seconds(20);
 
 /**
- * One request to Patchy's token endpoint, as form fields. A token set, `invalid_grant` (the code or
- * refresh token is spent, expired or ended), or unreachable for anything else, a 429 or a redirect
- * included.
+ * One request to Patchy's token endpoint, as form fields: a token set with the whole answer beside
+ * it, `invalid_grant` (the code or refresh token is spent, expired or ended), or unreachable for
+ * anything else, a 429 or a redirect included. The answer is there for a code exchange's extra
+ * fields (PatchySignIn's `handoffOf`), read there and dropped: only `tokens` is ever kept.
  */
-export const tokenRequest = Effect.fn("PatchyCredentials.tokenRequest")(function* (
+export const tokenAnswer = Effect.fn("PatchyCredentials.tokenAnswer")(function* (
   tokenEndpoint: string,
   fields: Readonly<Record<string, string>>,
 ) {
@@ -444,11 +445,12 @@ export const tokenRequest = Effect.fn("PatchyCredentials.tokenRequest")(function
   if (response.status === 200) {
     const answer = decodeTokenAnswer(body);
     if (Option.isNone(answer)) return yield* new PatchyUnreachable({});
-    return {
+    const tokens = {
       accessToken: answer.value.access_token,
       refreshToken: answer.value.refresh_token,
       expiresAt: sentAt + answer.value.expires_in * 1000,
     } satisfies TokenSet;
+    return { tokens, body };
   }
   const error = decodeErrorAnswer(body);
   if (response.status === 400 && Option.isSome(error) && error.value.error === "invalid_grant") {
@@ -456,6 +458,10 @@ export const tokenRequest = Effect.fn("PatchyCredentials.tokenRequest")(function
   }
   return yield* new PatchyUnreachable({});
 });
+
+/** tokenAnswer's tokens alone: a refresh, which never carries anything else. */
+export const tokenRequest = (tokenEndpoint: string, fields: Readonly<Record<string, string>>) =>
+  Effect.map(tokenAnswer(tokenEndpoint, fields), (answer) => answer.tokens);
 
 /** The real token endpoint: a refresh names the client and the door, as consent did. */
 export const httpTokenEndpoint = Effect.map(HttpClient.HttpClient, (http): TokenEndpoint => ({

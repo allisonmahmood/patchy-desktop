@@ -1,4 +1,5 @@
 import { MAC_PERMISSION_SETTINGS_URLS } from "../permissions/MacPermission.ts";
+import { openInPatchyBrowser } from "../patchy/patchyBrowser.ts";
 import {
   isLocalEditorFileUrl,
   REMOTE_CAPABLE_EDITOR_IDS,
@@ -89,7 +90,8 @@ export const make = ElectronShell.of({
       onNone: () => Effect.succeed(false),
       onSome: (externalUrl) =>
         Effect.promise(() =>
-          Electron.shell.openExternal(externalUrl).then(
+          // Patchy: a test run's own browser command, when set, instead of the system's opener.
+          (openInPatchyBrowser(externalUrl) ?? Electron.shell.openExternal(externalUrl)).then(
             () => true,
             () => false,
           ),

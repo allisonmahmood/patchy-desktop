@@ -38,13 +38,17 @@ function PatchyAccountRow() {
   if (status === null) return null;
   const line = patchyLine(status, patchyWindow);
   // Sign out whenever there is something to sign out of: the connection, or any session the window
-  // holds (signed in, a step left, deactivated, or one a check couldn't read).
+  // holds (signed in, a step left, deactivated, or one a check couldn't read). A sign-in waiting on
+  // the person's browser keeps its own way out.
   const action: PatchyAction | null =
-    line.action === "retrySignOut" || line.action === "retryWindowLogout"
+    line.action === "retrySignOut" ||
+    line.action === "retryWindowLogout" ||
+    line.action === "openBrowserAgain"
       ? line.action
       : status.connected || windowHasSession(patchyWindow)
         ? "signOut"
         : line.action;
+  const waiting = line.action === "openBrowserAgain";
   const description = line.text;
   return (
     <SettingsRow
@@ -58,7 +62,7 @@ function PatchyAccountRow() {
                 key={each}
                 size="xs"
                 variant="outline"
-                disabled={status.signingIn}
+                disabled={status.signingIn && !waiting}
                 onClick={() =>
                   void runPatchyAction(each, "page").then((url) => {
                     if (url !== null) openPage(url);

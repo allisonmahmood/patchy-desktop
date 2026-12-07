@@ -6,6 +6,7 @@ import {
   AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   PATCHY_WS_METHODS,
   type PatchyWsMethod,
 } from "@patchy-desktop/contracts";
@@ -16,12 +17,15 @@ const operate = AuthOrchestrationOperateScope;
 // An assistant's files are read and written under the scopes the base asks for a project's files.
 const readFiles = AuthFilesystemReadScope;
 const writeFiles = AuthFilesystemWriteScope;
+// A credential for the app's own window goes only to a client that may say where credentials go.
+const credentials = AuthProvidersManageScope;
 
 export const PATCHY_RPC_SCOPES = {
   [M.patchySubscribeStatus]: read,
   [M.patchyListPatches]: read,
   [M.patchySignIn]: operate,
   [M.patchyCancelSignIn]: operate,
+  [M.patchyTakeWindowSignIn]: credentials,
   [M.patchySignOut]: operate,
   [M.patchyWindowLoggedOut]: operate,
   [M.patchySetUpBuilding]: operate,
@@ -61,7 +65,7 @@ export const PATCHY_RPC_SCOPES = {
   [M.answerAssistantProposal]: operate,
 } as const satisfies Record<
   PatchyWsMethod,
-  typeof read | typeof operate | typeof readFiles | typeof writeFiles
+  typeof read | typeof operate | typeof readFiles | typeof writeFiles | typeof credentials
 >;
 
 export const PATCHY_RPC_AGGREGATES = Object.fromEntries(

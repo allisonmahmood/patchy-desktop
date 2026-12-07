@@ -1,7 +1,7 @@
 // Patchy prototype: what the app says about its Patchy connection, in one line, and the one way out
 // it offers, the same in the welcome row, the sidebar and Settings. Pure: from the server's status
-// (whose outcomes come from Patchy's callback and its structured refusals) and the window's own
-// sign-in. While a sign-in waits on the person, Patchy's own page in the view says what it needs.
+// (Patchy's callback and refusals) and the window's own sign-in. While a sign-in waits on the
+// person, Patchy's own page says what it needs, in the view or in their own browser.
 import type { PatchyBuilding, PatchyStatus } from "@patchy-desktop/contracts";
 
 /** The one thing a line offers. */
@@ -9,7 +9,10 @@ export type PatchyAction =
   | "signIn"
   | "reconnect"
   | "signInWindow"
+  | "openBrowserAgain"
+  | "cancelSignIn"
   | "signOut"
+  | "signOutWindow"
   | "retry"
   | "retrySignOut"
   | "retryWindowLogout"
@@ -62,11 +65,42 @@ export function windowCheckOf(page: HomePage | null): WindowCheck {
   return "unknown";
 }
 
+/**
+ * How the window's sign-in from a browser sign-in's code exchange stands, for the connection now:
+ * none came for it; being opened or checked (`busy`); the check found the window signed in as the
+ * connection's person (`done`); or it found anything else (`failed`).
+ */
+export type Handoff = "none" | "busy" | "done" | "failed";
+
+/** The client's hand-off for one connection generation: taken, being opened, or opened. */
+export interface HandoffProgress {
+  readonly generation: number | null;
+  readonly phase: "taking" | "redeeming" | "settled" | null;
+}
+
+/**
+ * The hand-off for connection `generation`, judged only by the window's own check once the address
+ * was opened (or none came): arriving somewhere isn't proof.
+ */
+export function windowHandoff(
+  progress: HandoffProgress,
+  generation: number | null,
+  signIn: PatchyWindow["signIn"],
+): Handoff {
+  if (progress.phase === null || progress.generation !== generation) return "none";
+  if (progress.phase !== "settled" || signIn === "checking") return "busy";
+  return signIn === "signedIn" ? "done" : "failed";
+}
+
 /** How the window's own sign-in stands, and how a sign-out's Patchy logout went. */
 export interface PatchyWindow {
   readonly signIn: "checking" | "otherAccount" | WindowCheck;
   readonly name: string | null;
   readonly logout: "pending" | "done" | "failed" | "local" | null;
+  /** A sign-in waiting on the person's own browser: no view in the app. */
+  readonly browserWait: boolean;
+  /** The window's sign-in from this connection's browser sign-in. */
+  readonly handoff: Handoff;
 }
 
 /** Whether the window is known to hold a Patchy session, whatever its state: Sign out ends it. */
@@ -94,7 +128,16 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
     status.person !== null && status.company !== null
       ? `${status.person} at ${status.company}`
       : (status.person ?? "Signed in to Patchy");
-  if (status.signingIn) return { text: "Signing in…", action: null, ok: false };
+  if (status.signingIn) {
+    return window.browserWait
+      ? {
+          text: "Sign-in continues in your browser.",
+          action: "openBrowserAgain",
+          secondary: "cancelSignIn",
+          ok: false,
+        }
+      : { text: "Signing in…", action: null, ok: false };
+  }
   if (status.problem?.kind === "signOutIncomplete") {
     return {
       text: "Sign-out didn't finish on this computer. Quitting now can bring the sign-in back.",
@@ -169,7 +212,20 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
         return { text: "Can't reach Patchy right now.", action: "retry", ok: false };
       }
       if (window.signIn === "signedOut") {
-        return { text: "This window is signed out of Patchy.", action: "signInWindow", ok: false };
+        // Connected, but the browser sign-in didn't sign the window in: one more, in the app.
+        if (window.handoff === "failed") {
+          return {
+            text: "Connected. Tools in this app need one more sign-in.",
+            action: "signInWindow",
+            ok: false,
+          };
+        }
+        // Its session ended since: Sign in again, through the browser where Patchy offers it.
+        return {
+          text: "This window is signed out of Patchy.",
+          action: status.browserSignIn ? "signIn" : "signInWindow",
+          ok: false,
+        };
       }
       if (window.signIn === "pending") {
         // Patchy's own page (terms, or joining a company) is behind All patches; Sign out in Settings.
@@ -190,9 +246,10 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
         };
       }
       if (window.signIn === "otherAccount") {
+        // After a browser sign-in, only the window signs out, then signs in once more in the app.
         return {
           text: `This window is signed in to Patchy as ${window.name ?? "someone else"}, not ${status.person ?? "you"}.`,
-          action: "signOut",
+          action: window.handoff === "failed" ? "signOutWindow" : "signOut",
           ok: false,
         };
       }
@@ -296,7 +353,10 @@ export const actionLabel: Record<PatchyAction, string> = {
   signIn: "Sign in",
   reconnect: "Reconnect",
   signInWindow: "Sign in",
+  openBrowserAgain: "Open again",
+  cancelSignIn: "Cancel",
   signOut: "Sign out",
+  signOutWindow: "Sign out",
   retry: "Try again",
   retrySignOut: "Try again",
   retryWindowLogout: "Try again",

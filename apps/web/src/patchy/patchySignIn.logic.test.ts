@@ -9,6 +9,7 @@ import {
   type PatchyWindow,
   signOutUnfinished,
   windowCheckOf,
+  windowHandoff,
   windowHasSession,
   windowLogoutStep,
 } from "./patchySignIn.logic";
@@ -17,6 +18,7 @@ const base: PatchyStatus = {
   connected: false,
   state: "signedOut",
   signingIn: false,
+  browserSignIn: false,
   problem: null,
   generation: 0,
   windowLogout: null,
@@ -38,7 +40,13 @@ const connected: PatchyStatus = {
   company: "Brightline",
 };
 const logout1 = { origin: "https://cloud.patchyhq.com", id: "logout-1" };
-const signedIn: PatchyWindow = { signIn: "signedIn", name: "Jordan Lee", logout: null };
+const signedIn: PatchyWindow = {
+  signIn: "signedIn",
+  name: "Jordan Lee",
+  logout: null,
+  browserWait: false,
+  handoff: "none",
+};
 const line = (status: PatchyStatus, window: Partial<PatchyWindow> = {}) =>
   patchyLine(status, { ...signedIn, ...window });
 
@@ -281,5 +289,58 @@ describe("New patch, checking building as it opens", () => {
 
   it("never opens the form when the check itself failed", () => {
     expect(newPatchView({ building: null, beside: "ready" }, of("ready"))).toBe("failed");
+  });
+});
+
+describe("a sign-in through the person's own browser", () => {
+  it("waits on the browser with a way to open it again and a way to stop", () => {
+    expect(line({ ...base, signingIn: true }, { browserWait: true })).toEqual({
+      text: "Sign-in continues in your browser.",
+      action: "openBrowserAgain",
+      secondary: "cancelSignIn",
+      ok: false,
+    });
+  });
+
+  it("counts the window signed in only once its own check says so, for this connection", () => {
+    const settled = { generation: 2, phase: "settled" } as const;
+    expect(windowHandoff(settled, 2, "signedIn")).toBe("done");
+    for (const signIn of ["signedOut", "otherAccount", "unknown"] as const) {
+      expect(windowHandoff(settled, 2, signIn)).toBe("failed");
+    }
+    // Opened but not checked yet, or still being taken or opened: nothing to say yet.
+    expect(windowHandoff(settled, 2, "checking")).toBe("busy");
+    expect(windowHandoff({ generation: 2, phase: "taking" }, 2, "signedIn")).toBe("busy");
+    expect(windowHandoff({ generation: 2, phase: "redeeming" }, 2, "signedIn")).toBe("busy");
+    // Another connection's, or none at all.
+    expect(windowHandoff(settled, 3, "signedOut")).toBe("none");
+    expect(windowHandoff({ generation: null, phase: null }, 2, "signedOut")).toBe("none");
+  });
+
+  it("offers one more sign-in in the app when the window wasn't signed in, still connected", () => {
+    expect(line(connected, { signIn: "signedOut", handoff: "failed" })).toEqual({
+      text: "Connected. Tools in this app need one more sign-in.",
+      action: "signInWindow",
+      ok: false,
+    });
+    // Signed in as someone else: the window alone signs out first, then the same.
+    expect(
+      line(connected, { signIn: "otherAccount", name: "Priya Shah", handoff: "failed" }),
+    ).toEqual({
+      text: "This window is signed in to Patchy as Priya Shah, not Jordan Lee.",
+      action: "signOutWindow",
+      ok: false,
+    });
+    expect(line(connected, { handoff: "done" }).ok).toBe(true);
+  });
+
+  it("signs a window whose session ended in again through the browser, where Patchy offers it", () => {
+    expect(line({ ...connected, browserSignIn: true }, { signIn: "signedOut" })).toMatchObject({
+      text: "This window is signed out of Patchy.",
+      action: "signIn",
+    });
+    expect(line(connected, { signIn: "signedOut" })).toMatchObject({ action: "signInWindow" });
+    // Outside a browser sign-in's own failure, someone else in the window is a whole sign-out.
+    expect(line(connected, { signIn: "otherAccount", name: "Priya Shah" }).action).toBe("signOut");
   });
 });

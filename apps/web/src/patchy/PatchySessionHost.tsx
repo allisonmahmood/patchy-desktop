@@ -1,7 +1,7 @@
-// Patchy prototype: the app's own window and Patchy (PATCHY.md › One sign-in). An unseen view reads
-// the window's sign-in from the page Home lands on (windowCheckOf) and unmounts once it settles;
-// another runs a sign-out's logout (resumed after a quit) through Patchy's own form, confirmed by a
-// fresh Home. Script only ever runs on the configured instance's own origin.
+// Patchy prototype: the app's own window and Patchy (PATCHY.md › One sign-in). Unseen views read the
+// window's sign-in from the page Home lands on (windowCheckOf); run a logout through Patchy's own
+// form, confirmed by a fresh Home; and open a browser sign-in's handed-over address, then check
+// again. Script only ever runs on the configured instance's own origin.
 import { useEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
@@ -13,6 +13,9 @@ import {
   clearWindowLogout,
   useComputerStep,
   logOutWindow,
+  settleHandoff,
+  useBrowserSignInFinish,
+  usePatchyHandoff,
   usePatchyWindowLogout,
   windowLoggedOut,
 } from "./patchySignIn";
@@ -32,6 +35,8 @@ const LOGOUT_WAIT_MS = 15_000;
 const ACKNOWLEDGE_RETRY_MS = 2_000;
 /** The window coming back after this long checks again. */
 const RECHECK_AFTER_MS = 5 * 60_000;
+/** How long the window's handed-over sign-in may take to come back to the instance. */
+const HANDOFF_WAIT_MS = 20_000;
 
 /**
  * The page just loaded, as windowCheckOf reads it: how Patchy served it (its navigation's own
@@ -105,6 +110,9 @@ export function PatchySessionHost() {
   const status = usePatchyStatus();
   // Adding this computer follows consent in the same view.
   useComputerStep(useOpenPatchyPage());
+  // A sign-in in the person's browser comes back here: the window is signed in from it.
+  useBrowserSignInFinish();
+  const handoff = usePatchyHandoff();
   const environmentId = usePrimaryEnvironmentId();
   // Only while the server is there to hear an acknowledgement is one sent, or sent again.
   const serverThere = usePrimaryEnvironment()?.connection.phase === "connected";
@@ -198,7 +206,46 @@ export function PatchySessionHost() {
           url={logout.url}
         />
       ) : null}
+      {isElectron &&
+      environmentId !== null &&
+      instance !== null &&
+      handoff.phase === "redeeming" &&
+      handoff.url !== null &&
+      handoff.generation === generation ? (
+        <WindowHandoff
+          key={`handoff:${handoff.attempt}`}
+          environmentId={environmentId}
+          instance={instance}
+          url={handoff.url}
+        />
+      ) : null}
     </>
+  );
+}
+
+/**
+ * Opens the window's sign-in a browser sign-in handed over, unseen, on the shared profile, and lets
+ * it go once a page of the instance loads (Home, or Patchy's refusal) or after a wait. Arriving isn't
+ * proof: settling checks the window afresh, and that check is the answer.
+ */
+function WindowHandoff(props: {
+  readonly environmentId: Parameters<typeof PatchyWebviewFrame>[0]["environmentId"];
+  readonly instance: string;
+  readonly url: string;
+}) {
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- gives up on an address that doesn't come back
+  useEffect(() => {
+    const timer = window.setTimeout(settleHandoff, HANDOFF_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <Unseen
+      environmentId={props.environmentId}
+      url={props.url}
+      onLoad={(webview) => {
+        if (originOf(webview.getURL()) === props.instance) settleHandoff();
+      }}
+    />
   );
 }
 
@@ -245,14 +292,12 @@ function WindowLogout(props: {
   const finish = (outcome: "done" | "failed") => {
     if (stage.current === "settled") return;
     stage.current = "settled";
-    usePatchyWindowLogout.setState({ outcome });
+    settleLogout(outcome);
   };
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- gives up on an instance that doesn't answer
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      if (usePatchyWindowLogout.getState().outcome === "pending") {
-        usePatchyWindowLogout.setState({ outcome: "failed" });
-      }
+      if (usePatchyWindowLogout.getState().outcome === "pending") settleLogout("failed");
     }, LOGOUT_WAIT_MS);
     return () => window.clearTimeout(timer);
   }, []);
@@ -286,6 +331,18 @@ function WindowLogout(props: {
       }}
     />
   );
+}
+
+/**
+ * How a logout ended. The window's alone (no id: the connection stays) leaves nothing to report;
+ * the check that follows says where the window stands.
+ */
+function settleLogout(outcome: "done" | "failed") {
+  if (usePatchyWindowLogout.getState().id === null) {
+    usePatchyWindowLogout.setState({ url: null, outcome: null });
+  } else {
+    usePatchyWindowLogout.setState({ outcome });
+  }
 }
 
 function Unseen(props: {

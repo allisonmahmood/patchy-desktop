@@ -11,12 +11,11 @@ import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
-import { readLocalApi } from "~/localApi";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { PatchyPageHeader } from "./PatchyPageHeader";
 import { useOpenPatchyPage } from "./openPatchyPage";
-import { closePatchySignIn, usePatchySignInProgress } from "./patchySignIn";
+import { closePatchySignIn, openInSystemBrowser, usePatchySignInProgress } from "./patchySignIn";
 import {
   recheckPatchyWindow,
   usePatchyCameFrom,
@@ -47,12 +46,6 @@ export function PatchyComputerNote() {
       Patchy's page says a terminal ran patchy login: that was this app, adding this computer.
     </p>
   );
-}
-
-export function openInSystemBrowser(url: string) {
-  const api = readLocalApi();
-  if (api) void api.shell.openExternal(url);
-  else window.open(url, "_blank", "noopener");
 }
 
 export function PatchyFullPage(props: { readonly url: string }) {

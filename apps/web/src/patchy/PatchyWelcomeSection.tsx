@@ -1,7 +1,7 @@
 // Patchy prototype: the welcome page's Patchy row, also the first-open card's Patchy step. One line
-// says where the connection stands (patchySignIn.logic.ts) with its one way out; Sign in opens
-// Patchy's consent page in an embedded Patchy view right here, on the shared browser profile, and
-// the view folds once the app is connected and its own window is checked signed in.
+// says where the connection stands (patchySignIn.logic.ts) with its way out. Sign in opens Patchy's
+// consent in the person's own browser where Patchy offers it, else in an embedded view right here,
+// which folds once the app is connected and its own window is checked signed in.
 import { CheckIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
@@ -13,7 +13,6 @@ import { PatchyGlyph } from "./PatchyMark";
 import { PatchyPageHeader } from "./PatchyPageHeader";
 import {
   computerTitle,
-  openInSystemBrowser,
   PatchyComputerNote,
   type PatchyWebview,
   PatchyWebviewFrame,
@@ -21,11 +20,14 @@ import {
 import {
   closePatchySignIn,
   finishWindowLogoutHere,
+  openBrowserSignInAgain,
+  openInSystemBrowser,
   retryPatchy,
   retryWindowLogout,
   setUpBuilding,
   signInWindow,
   signOutOfPatchy,
+  signOutWindowOnly,
   startPatchySignIn,
   usePatchySignInProgress,
   usePatchyWindow,
@@ -33,7 +35,10 @@ import {
 import { actionLabel, buildingLine, type PatchyAction, patchyLine } from "./patchySignIn.logic";
 import { recheckPatchyWindow, usePatchyStatus } from "./patchyState";
 
-/** Runs a line's way out; the welcome row shows Patchy's pages inline. */
+/**
+ * Runs a line's way out; the welcome row shows Patchy's pages inline. Returns the address of a page
+ * to open in the app, or null (nothing to open, or it opened in the person's browser).
+ */
 export async function runPatchyAction(action: PatchyAction, where: "inline" | "page") {
   switch (action) {
     case "signIn":
@@ -45,6 +50,15 @@ export async function runPatchyAction(action: PatchyAction, where: "inline" | "p
     }
     case "signInWindow":
       return signInWindow(where);
+    case "openBrowserAgain":
+      openBrowserSignInAgain();
+      return null;
+    case "cancelSignIn":
+      await closePatchySignIn();
+      return null;
+    case "signOutWindow":
+      signOutWindowOnly();
+      return null;
     case "signOut":
     case "retrySignOut":
       await signOutOfPatchy();
@@ -77,7 +91,11 @@ export function PatchyWelcomeSection() {
   const { view, attemptOver } = usePatchySignInProgress();
   const patchyWindow = usePatchyWindow(status?.person ?? null);
   const windowState = patchyWindow.signIn;
-  const inline = view?.where === "inline" && isElectron && environmentId !== null ? view : null;
+  // A sign-in in the person's browser has no view here: the line speaks for it.
+  const inline =
+    view?.where === "inline" && view.browser !== true && isElectron && environmentId !== null
+      ? view
+      : null;
   const line = status === null ? null : patchyLine(status, patchyWindow);
   // Building's own line, beneath, only while it isn't ready.
   const building = status === null || line?.ok !== true ? null : buildingLine(status);

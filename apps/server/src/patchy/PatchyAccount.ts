@@ -53,7 +53,7 @@ import {
   httpTokenEndpoint,
   makeCredentials,
   secretPairStore,
-  tokenRequest,
+  tokenAnswer,
   withoutRedirects,
 } from "./PatchyCredentials.ts";
 import { readablePatchName } from "./PatchyProjects.ts";
@@ -66,9 +66,12 @@ import {
   endpointsAllowed,
   freshSecrets,
   grantOf,
+  type Handoff,
+  handoffOf,
   listen,
   replyText,
   SignInFailed,
+  signInRoute,
 } from "./PatchySignIn.ts";
 
 /** Patchy's answer to a forwarded request, read whole. */
@@ -193,12 +196,18 @@ export class PatchyAccount extends Context.Service<
     /** The status now, then again whenever it changes (patchy.subscribeStatus); quiet otherwise. */
     readonly statusChanges: Stream.Stream<PatchyStatus>;
     /**
-     * Starts a sign-in: Patchy's consent page for the client's embedded view, where it answers, and
-     * the attempt's id. Refused while a sign-out's cleanup or its window logout hasn't finished.
+     * Starts a sign-in: Patchy's consent page, the route it opens on (the person's browser, or the
+     * client's embedded view), where it answers, and the attempt's id. Refused while a sign-out's
+     * cleanup or its window logout hasn't finished.
      */
     readonly signIn: Effect.Effect<PatchySignInStarted, SignInFailed>;
     /** Stops attempt `attempt`, if it is still the current one. */
     readonly cancelSignIn: (attempt: number) => Effect.Effect<void>;
+    /**
+     * The window's sign-in address attempt `attempt`'s exchange answered with, once: handed over
+     * and forgotten here, or null (none, taken, another attempt's, or past its minute).
+     */
+    readonly takeWindowSignIn: (attempt: number) => Effect.Effect<string | null>;
     /**
      * Drops the connection here, at once; Patchy keeps listing it on Your agents. True once the
      * saved pair can no longer load; false leaves Sign out to retry (signOutIncomplete).
@@ -243,6 +252,13 @@ export class PatchyAccount extends Context.Service<
 /** How often, at most, the door's sign-in address is asked for while it is unknown. */
 const SIGN_IN_ASK_EVERY = Duration.seconds(30);
 const SIGN_IN_ASK_DEADLINE = Duration.seconds(10);
+
+/** How long a window sign-in address waits to be taken: as long as Patchy lets it work. */
+const HANDOFF_KEPT_MS = 60_000;
+
+/** A hand-off's outcome in words a log may carry: never the address. */
+const handoffOutcome = (handoff: Handoff) =>
+  handoff.kind === "address" ? "handed" : handoff.kind === "error" ? handoff.reason : "none";
 
 /** How long a listed set of patches answers a client that didn't ask to refresh. */
 const LIST_CACHE = Duration.seconds(2);
@@ -699,6 +715,19 @@ export const make = Effect.gen(function* () {
 
   const cancelSignIn = (attempt: number) => touched(attempts.cancelIf(attempt));
 
+  // Whether the instance hands this app's window a sign-in (from the last discovery), and the one
+  // address a browser-route exchange answered with, kept in memory only until its client takes it.
+  let browserOffered: boolean | undefined;
+  let handed:
+    | { readonly attempt: number; readonly url: string; readonly until: number }
+    | undefined;
+  const takeWindowSignIn = (attempt: number) =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      const held = handed;
+      if (held !== undefined && (held.attempt === attempt || held.until <= now)) handed = undefined;
+      return held?.attempt === attempt && now < held.until ? held.url : null;
+    });
+
   const signIn = Effect.gen(function* () {
     if (file !== undefined || instance === undefined) {
       return yield* new SignInFailed({ reason: "unavailable" });
@@ -713,6 +742,7 @@ export const make = Effect.gen(function* () {
     }
     // Reserved before discovery, so a cancel, a sign-out or a newer start always has it to end.
     const id = yield* touched(attempts.reserve);
+    handed = undefined;
     yield* setProblem(null);
     /** Sets a problem only while this attempt is the current one. */
     const report = (next: PatchyProblem | null) => attempts.whileCurrent(id, setProblem(next));
@@ -729,6 +759,8 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.onError(() => touched(attempts.finish(id))));
     const { endpoints, secrets, scope, listener } = begun;
     const grant = grantOf(instance, clientId, endpoints);
+    const route = signInRoute(endpoints.browserSignInClient, clientId);
+    browserOffered = route === "browser";
     const settle = Effect.gen(function* () {
       const arrived = yield* listener.arrived.pipe(
         Effect.timeoutOption(Duration.millis(ANSWER_WAIT_MS)),
@@ -747,7 +779,7 @@ export const make = Effect.gen(function* () {
         return yield* report({ kind: "callbackFailed", message: null });
       }
       // At once, with the exact redirect: the code lives a minute and is never exchanged twice.
-      const tokens = yield* tokenRequest(endpoints.tokenEndpoint, {
+      const answer = yield* tokenAnswer(endpoints.tokenEndpoint, {
         grant_type: "authorization_code",
         code: callback.code,
         code_verifier: secrets.verifier,
@@ -755,23 +787,41 @@ export const make = Effect.gen(function* () {
         redirect_uri: listener.redirectUri,
         resource: endpoints.resource,
       }).pipe(Effect.provideService(HttpClient.HttpClient, http), Effect.option);
-      if (Option.isNone(tokens)) {
+      if (Option.isNone(answer)) {
         reply({ kind: "page", text: replyText.failed });
         return yield* report({ kind: "exchangeFailed", message: null });
       }
+      // The window's sign-in, read from the answer now; nothing else of the answer is kept.
+      const handoff: Handoff =
+        route === "browser" ? handoffOf(answer.value.body, instance) : { kind: "none" };
       // Committed only while this attempt is current: a cancel or sign-out since leaves it unused.
       const committed = yield* attempts.whileCurrent(
         id,
         credentials
-          .connect({ ...grant, ...tokens.value, person: null, company: null })
+          .connect({ ...grant, ...answer.value.tokens, person: null, company: null })
           .pipe(Effect.andThen(setProblem(null))),
       );
       if (Option.isNone(committed)) {
         reply({ kind: "page", text: replyText.failed });
         return;
       }
-      // The view lands on Patchy's Home, signed in, as the person's own window now is.
-      reply({ kind: "home", url: `${instance}/` });
+      if (route === "browser") {
+        // The person's browser says to go back; the client takes the address and opens it unseen.
+        if (handoff.kind === "address") {
+          handed = {
+            attempt: id,
+            url: handoff.url,
+            until: (yield* Clock.currentTimeMillis) + HANDOFF_KEPT_MS,
+          };
+        }
+        yield* Effect.logInfo("Signed in to Patchy through the browser", {
+          windowSignIn: handoffOutcome(handoff),
+        });
+        reply({ kind: "page", text: replyText.signedIn });
+      } else {
+        // The view lands on Patchy's Home, signed in, as the person's own window now is.
+        reply({ kind: "home", url: `${instance}/` });
+      }
       // Who it acts as comes from the connection itself.
       yield* listPatches(true).pipe(Effect.ignore, Effect.forkIn(layerScope));
       // On to building: the CLI and this computer, in the same view.
@@ -791,6 +841,7 @@ export const make = Effect.gen(function* () {
         challenge: secrets.challenge,
         state: secrets.state,
       }),
+      route,
       callbackUrl: listener.redirectUri,
       attempt: id,
     } satisfies PatchySignInStarted;
@@ -802,6 +853,7 @@ export const make = Effect.gen(function* () {
 
   const signOut = Effect.gen(function* () {
     yield* attempts.cancel;
+    handed = undefined;
     const held = yield* credentials.held;
     // A pair signed out here stays listed on Your agents; a test file's connection never was.
     const before = yield* Ref.get(problem);
@@ -824,16 +876,30 @@ export const make = Effect.gen(function* () {
   }).pipe(touched);
 
   // Where Patchy sends a browser to sign in, from its own door's `x-patchy-sign-in-url`, asked of the
-  // instance without credentials: once, and again while unknown at most every half minute.
+  // instance without credentials: once, and again while unknown at most every half minute. While
+  // connected, whether it hands this app's window a sign-in is learnt the same way (its metadata),
+  // so the window's own Sign in knows its route before anything starts.
   let advertisedSignIn: string | undefined;
   let askedAt = Number.NEGATIVE_INFINITY;
+  const unknownRoute = () => browserOffered === undefined && heldNow.kind === "pair";
   const learnSignIn = Effect.gen(function* () {
     // Without an instance there is no sign-in to point at, so Patchy isn't asked at all.
     if (instance === undefined) return;
-    if (file !== undefined || advertisedSignIn !== undefined) return;
+    if (file !== undefined || (advertisedSignIn !== undefined && !unknownRoute())) return;
     const now = yield* Clock.currentTimeMillis;
     if (now - askedAt < Duration.toMillis(SIGN_IN_ASK_EVERY)) return;
     askedAt = now;
+    if (unknownRoute()) {
+      const found = yield* discover(instance).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.option,
+      );
+      if (Option.isSome(found) && browserOffered === undefined) {
+        browserOffered = signInRoute(found.value.browserSignInClient, clientId) === "browser";
+        notify();
+      }
+    }
+    if (advertisedSignIn !== undefined) return;
     const header = yield* http.get(`${instance}/`).pipe(
       withoutRedirects,
       Effect.map((response) =>
@@ -851,7 +917,9 @@ export const make = Effect.gen(function* () {
   });
 
   const status = Effect.gen(function* () {
-    if (advertisedSignIn === undefined) yield* Effect.forkIn(learnSignIn, layerScope);
+    if (advertisedSignIn === undefined || unknownRoute()) {
+      yield* Effect.forkIn(learnSignIn, layerScope);
+    }
     const held = yield* credentials.held;
     const link = connectionOf(held, building?.cli());
     const available = file !== undefined || instance !== undefined;
@@ -868,6 +936,7 @@ export const make = Effect.gen(function* () {
       connected: state === "connected",
       state,
       signingIn: yield* attempts.active,
+      browserSignIn: state === "connected" && browserOffered === true,
       // A dropped pair the disk wouldn't forget could load again at the next start: say so first.
       problem: (yield* credentials.cleanupPending)
         ? { kind: "signOutIncomplete", message: null }
@@ -923,6 +992,7 @@ export const make = Effect.gen(function* () {
     statusChanges,
     signIn,
     cancelSignIn,
+    takeWindowSignIn,
     signOut,
     listPatches,
     forward,

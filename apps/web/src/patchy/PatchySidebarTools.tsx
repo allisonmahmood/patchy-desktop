@@ -175,7 +175,8 @@ export function PatchySidebarTools() {
             action={
               line.action === "retrySignOut" ||
               line.action === "retryWindowLogout" ||
-              line.action === "retryWindowCheck"
+              line.action === "retryWindowCheck" ||
+              line.action === "openBrowserAgain"
                 ? line.action
                 : null
             }

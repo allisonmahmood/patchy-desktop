@@ -1,7 +1,7 @@
-// Patchy prototype: signing in and out from the client. Patchy's consent page opens as a top-level page
-// in the embedded Patchy view (inline in the welcome row, or full-window); the server takes the
-// answer. Sign-out drops the connection, then ends the window's session through Patchy's own logout
-// (PatchySessionHost), which clears Patchy's cookies and nothing else.
+// Patchy prototype: signing in and out from the client. Consent opens in the person's own browser when
+// the instance hands the window a sign-in at the code exchange, else in the embedded Patchy view
+// (inline, or full-window); the server takes the answer. Sign-out drops the connection, then ends
+// the window's session through Patchy's own logout (PatchySessionHost), clearing only its cookies.
 import {
   type AtomCommandResult,
   runAtomCommand,
@@ -15,6 +15,7 @@ import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
 import { previewBridge } from "~/components/preview/previewBridge";
 import { toastManager } from "~/components/ui/toast";
 import { isElectron } from "~/env";
+import { readLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
@@ -26,6 +27,7 @@ import {
   patchySetUpBuilding,
   patchySignIn,
   patchySignOut,
+  patchyTakeWindowSignIn,
   patchyWindowLoggedOut,
   readPatchyStatus,
   recheckPatchyWindow,
@@ -34,7 +36,14 @@ import {
   usePatchyStatus,
   windowSignIn,
 } from "./patchyState";
-import type { PatchyWindow } from "./patchySignIn.logic";
+import { type HandoffProgress, type PatchyWindow, windowHandoff } from "./patchySignIn.logic";
+
+/** Opens a page in the person's own browser: the desktop's opener, or a new tab. */
+export function openInSystemBrowser(url: string) {
+  const api = readLocalApi();
+  if (api) void api.shell.openExternal(url);
+  else window.open(url, "_blank", "noopener");
+}
 
 /** Where the sign-in view is showing. */
 export const usePatchySignInView = create<{
@@ -45,6 +54,12 @@ export const usePatchySignInView = create<{
     readonly attempt: number | null;
     /** Adding this computer: the code Patchy's approval page shows. */
     readonly computer?: string | undefined;
+    /**
+     * Consent is in the person's own browser: no view shows, the line offers Open again and Cancel.
+     * Kept once the attempt is over (`attempt` null) while the window is signed in from it, so
+     * adding this computer follows `where` in the app.
+     */
+    readonly browser?: true;
   } | null;
   /** Whether the server has been seen waiting on this view's attempt, so its end can be told apart. */
   readonly sawWaiting: boolean;
@@ -105,7 +120,11 @@ const run = <W, A, E>(
 ): Promise<AtomCommandResult<A, E>> =>
   runAtomCommand(appAtomRegistry, command, input, { reportFailure: false });
 
-/** Starts a sign-in; the view opens on Patchy's consent page. Returns the page's address, or null. */
+/**
+ * Starts a sign-in. Through the person's own browser, Patchy's consent page opens there and this
+ * returns null; otherwise the view opens on it, and this returns its address. Null when it couldn't
+ * start, too.
+ */
 export async function startPatchySignIn(where: "inline" | "page"): Promise<string | null> {
   const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
   if (environmentId === null) return null;
@@ -118,11 +137,90 @@ export async function startPatchySignIn(where: "inline" | "page"): Promise<strin
     });
     return null;
   }
+  // The browser client has no window of its own to sign in: it keeps its own way (the system browser).
+  const browser = result.value.route === "browser" && isElectron;
   usePatchySignInView.setState({
-    view: { url: result.value.authorizeUrl, where, attempt: result.value.attempt },
+    view: {
+      url: result.value.authorizeUrl,
+      where,
+      attempt: result.value.attempt,
+      ...(browser ? { browser: true as const } : {}),
+    },
     sawWaiting: false,
   });
-  return result.value.authorizeUrl;
+  if (!browser) return result.value.authorizeUrl;
+  openInSystemBrowser(result.value.authorizeUrl);
+  return null;
+}
+
+/** Opens Patchy's consent page in the person's browser again, while that sign-in still waits. */
+export function openBrowserSignInAgain() {
+  const { view } = usePatchySignInView.getState();
+  if (view?.browser === true && view.attempt !== null) openInSystemBrowser(view.url);
+}
+
+/**
+ * The window's sign-in from a browser sign-in, as this client runs it: taken from the server once
+ * the attempt connected (`taking`), opened in an unseen view on the shared profile (`redeeming`,
+ * PatchySessionHost), then left to the window's own check (`settled`). The address lives here only
+ * while it is being opened: never logged, stored or shown.
+ */
+export const usePatchyHandoff = create<
+  HandoffProgress & { readonly url: string | null; readonly attempt: number | null }
+>(() => ({ generation: null, phase: null, url: null, attempt: null }));
+
+/**
+ * The address was opened, or never came, or couldn't be: forgotten here, and the window checked
+ * afresh. The check now is the only answer: a check already running is superseded (its answer would
+ * predate the address).
+ */
+export function settleHandoff() {
+  const { phase } = usePatchyHandoff.getState();
+  if (phase !== "taking" && phase !== "redeeming") return;
+  usePatchyHandoff.setState({ url: null, phase: "settled" });
+  usePatchySession.setState({ state: "checking", wanted: null });
+  recheckPatchyWindow();
+}
+
+/**
+ * Finishes a sign-in made in the person's browser (PatchySessionHost): the app comes forward; once
+ * connected, the window's sign-in is taken and opened unseen, and the view stays until the window's
+ * check answers, so adding this computer follows only once the window is signed in as the person.
+ */
+export function useBrowserSignInFinish() {
+  const status = usePatchyStatus();
+  const { view, attemptOver } = usePatchySignInProgress();
+  const connected = status?.connected === true;
+  const generation = status?.generation ?? null;
+  const handoff = usePatchyWindow(status?.person ?? null).handoff;
+  const building = status?.building.state ?? "off";
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server's attempt and the window's check are outside React
+  useEffect(() => {
+    if (view?.browser !== true) return;
+    if (attemptOver && view.attempt !== null) {
+      void window.desktopBridge?.revealWindow().catch(() => undefined);
+      const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+      if (!connected || environmentId === null) {
+        usePatchySignInView.setState({ view: null, sawWaiting: false });
+        return;
+      }
+      const attempt = view.attempt;
+      usePatchySignInView.setState({ view: { ...view, attempt: null }, sawWaiting: false });
+      usePatchyHandoff.setState({ generation, phase: "taking", url: null, attempt });
+      void run(patchyTakeWindowSignIn, { environmentId, input: { attempt } }).then((result) => {
+        const now = usePatchyHandoff.getState();
+        if (now.attempt !== attempt || now.phase !== "taking") return;
+        const url = result._tag === "Success" ? result.value.url : null;
+        if (url === null) settleHandoff();
+        else usePatchyHandoff.setState({ url, phase: "redeeming" });
+      });
+      return;
+    }
+    if (view.attempt !== null || handoff === "busy") return;
+    // Signed in as the person, with this computer being added: its step takes the view over.
+    if (handoff === "done" && building === "settingUp") return;
+    usePatchySignInView.setState({ view: null, sawWaiting: false, computerWhere: null });
+  }, [view, attemptOver, connected, generation, handoff, building]);
 }
 
 /** Opens Patchy's sign-in for the window alone, when its session expired but the connection holds. */
@@ -179,9 +277,12 @@ export function useComputerStep(openPage: (url: string) => void) {
   const approval = status?.building.approval ?? null;
   const state = status?.building.state ?? "off";
   const homeUrl = status?.homeUrl ?? null;
+  const handoff = usePatchyWindow(status?.person ?? null).handoff;
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- the server's device login is outside React
   useEffect(() => {
     const { view, computerWhere } = usePatchySignInView.getState();
+    // After a sign-in in the browser, the app's own approval page waits for the window's sign-in.
+    if (view?.browser === true && handoff !== "done") return;
     if (approval !== null) {
       const where = view?.where ?? computerWhere;
       if (where === null || view?.computer === approval.userCode) return;
@@ -209,7 +310,7 @@ export function useComputerStep(openPage: (url: string) => void) {
     });
     if (view?.computer !== undefined && view.where === "page" && homeUrl !== null)
       openPage(homeUrl);
-  }, [approval, state, homeUrl, openPage]);
+  }, [approval, state, homeUrl, openPage, handoff]);
 }
 
 /**
@@ -278,9 +379,39 @@ export async function retryPatchy() {
   refreshPatchyPatches();
 }
 
+/**
+ * Signs the window alone out of Patchy, through Patchy's own logout, and keeps the connection: a
+ * browser sign-in left it signed in as someone else. PatchySessionHost runs it; the window's check
+ * follows, and the line then offers the one more sign-in.
+ */
+export function signOutWindowOnly() {
+  const home = readPatchyStatus()?.homeUrl ?? null;
+  if (home === null) return;
+  usePatchyWindowLogout.setState((state) => ({
+    url: home,
+    id: null,
+    round: state.round + 1,
+    outcome: "pending",
+  }));
+}
+
 /** How the window's sign-in and a sign-out's Patchy logout stand, for patchyLine. */
 export function usePatchyWindow(person: string | null): PatchyWindow {
   const session = usePatchySession();
   const logout = usePatchyWindowLogout((state) => state.outcome);
-  return { signIn: windowSignIn(session, person), name: session.account?.name ?? null, logout };
+  const generation = usePatchyStatus()?.generation ?? null;
+  const progress = usePatchyHandoff();
+  const browserWait = usePatchySignInView(
+    (state) => state.view?.browser === true && state.view.attempt !== null,
+  );
+  const signIn = windowSignIn(session, person);
+  const handoff = windowHandoff(progress, generation, signIn);
+  return {
+    // While the window is being signed in from a browser sign-in, it reads as being checked.
+    signIn: handoff === "busy" ? "checking" : signIn,
+    name: session.account?.name ?? null,
+    logout,
+    browserWait,
+    handoff,
+  };
 }

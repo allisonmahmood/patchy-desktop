@@ -2,7 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { patchesOf, refusalOf } from "./PatchyAccount.ts";
 import { readMessage, REFUSALS, refusalResponse } from "./PatchyForward.ts";
-import { endpointsAllowed, readCallback } from "./PatchySignIn.ts";
+import {
+  endpointsAllowed,
+  handoffAllowed,
+  handoffOf,
+  readCallback,
+  signInRoute,
+} from "./PatchySignIn.ts";
 
 /** A JSON answer made here, read back. */
 const bodyOf = (response: ReturnType<typeof refusalResponse>): unknown =>
@@ -182,5 +188,78 @@ describe("where discovery lets credentials go", () => {
         tokenEndpoint: "http://127.0.0.1:9999/oauth/token",
       }),
     ).toBe(false);
+  });
+});
+
+describe("signing in through the person's own browser", () => {
+  const clientId = "https://patchyhq.com/desktop/client.json";
+  const dev = "http://brightline.localhost:31390";
+
+  it("goes through the browser only when the instance names this app's own client", () => {
+    expect(signInRoute(clientId, clientId)).toBe("browser");
+    expect(signInRoute(null, clientId)).toBe("embedded");
+    for (const other of [
+      "https://patchyhq.com/desktop/client.json/",
+      "https://claude.ai/oauth/claude-code-client-metadata",
+      "",
+    ]) {
+      expect(signInRoute(other, clientId)).toBe("embedded");
+    }
+  });
+
+  it("reads the window's sign-in from the exchange: an address, each error, or neither", () => {
+    const tokens = { access_token: "a", refresh_token: "r", expires_in: 3600 };
+    const address = "https://accounts.patchyhq.com/v1/tickets/accept?ticket=t";
+    expect(
+      handoffOf({ ...tokens, patchy_browser_sign_in: address }, "https://cloud.patchyhq.com"),
+    ).toEqual({ kind: "address", url: address });
+    expect(handoffOf({ ...tokens, patchy_browser_sign_in_error: "unavailable" }, dev)).toEqual({
+      kind: "error",
+      reason: "unavailable",
+    });
+    expect(handoffOf({ ...tokens, patchy_browser_sign_in_error: "rate_limited" }, dev)).toEqual({
+      kind: "error",
+      reason: "rate_limited",
+    });
+    // A reason Patchy didn't name yet reads as unavailable; an address beside an error isn't used.
+    expect(handoffOf({ ...tokens, patchy_browser_sign_in_error: "later" }, dev)).toEqual({
+      kind: "error",
+      reason: "unavailable",
+    });
+    expect(
+      handoffOf(
+        {
+          ...tokens,
+          patchy_browser_sign_in: `${dev}/dev/browser-sign-in?ticket=t`,
+          patchy_browser_sign_in_error: "unavailable",
+        },
+        dev,
+      ).kind,
+    ).toBe("error");
+    expect(handoffOf(tokens, dev)).toEqual({ kind: "none" });
+    expect(handoffOf(undefined, dev)).toEqual({ kind: "none" });
+    expect(handoffOf({ ...tokens, patchy_browser_sign_in: 7 }, dev)).toEqual({
+      kind: "error",
+      reason: "refused",
+    });
+  });
+
+  it("opens an address only as https, or plain http on the instance's own loopback origin", () => {
+    expect(handoffAllowed(`${dev}/dev/browser-sign-in?ticket=t`, dev)).toBe(true);
+    expect(
+      handoffAllowed("https://accounts.example.com/sign-in?t=1", "https://cloud.patchyhq.com"),
+    ).toBe(true);
+    for (const [address, instance] of [
+      ["http://brightline.localhost:9999/dev/browser-sign-in?ticket=t", dev],
+      ["http://127.0.0.1:31390/dev/browser-sign-in?ticket=t", dev],
+      ["http://cloud.patchyhq.com/sign-in", "https://cloud.patchyhq.com"],
+      ["http://evil.example/sign-in", "http://evil.example"],
+      ["https://user:pass@accounts.example.com/sign-in", "https://cloud.patchyhq.com"],
+      ["javascript:alert(1)", dev],
+      ["file:///etc/passwd", dev],
+      ["not a url", dev],
+    ]) {
+      expect(handoffAllowed(address!, instance!)).toBe(false);
+    }
   });
 });

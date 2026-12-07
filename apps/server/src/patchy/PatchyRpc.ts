@@ -44,6 +44,7 @@ const signedOut: PatchyStatus = {
   connected: false,
   state: "unavailable",
   signingIn: false,
+  browserSignIn: false,
   problem: null,
   generation: 0,
   windowLogout: null,
@@ -188,6 +189,11 @@ export const patchyRpcHandlers = {
     withAccount(
       (account) => Effect.as(account.cancelSignIn(input.attempt), {}),
       Effect.succeed({}),
+    ),
+  [M.patchyTakeWindowSignIn]: (input: { readonly attempt: number }) =>
+    withAccount(
+      (account) => Effect.map(account.takeWindowSignIn(input.attempt), (url) => ({ url })),
+      Effect.succeed({ url: null }),
     ),
   [M.patchySignOut]: (_input: {}) =>
     withAccount(

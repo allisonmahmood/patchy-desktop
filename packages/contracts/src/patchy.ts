@@ -34,6 +34,7 @@ export const PATCHY_WS_METHODS = {
   patchyListPatches: "patchy.listPatches",
   patchySignIn: "patchy.signIn",
   patchyCancelSignIn: "patchy.cancelSignIn",
+  patchyTakeWindowSignIn: "patchy.takeWindowSignIn",
   patchySignOut: "patchy.signOut",
   patchyWindowLoggedOut: "patchy.windowLoggedOut",
   patchySetUpBuilding: "patchy.setUpBuilding",
@@ -116,8 +117,13 @@ export const PatchyStatus = Schema.Struct({
   /** True exactly while `state` is `connected`. */
   connected: Schema.Boolean,
   state: PatchyConnectionState,
-  /** True while a sign-in waits for the person to finish it in the Patchy view. */
+  /** True while a sign-in waits for the person to finish it, in the Patchy view or their browser. */
   signingIn: Schema.Boolean,
+  /**
+   * Whether this instance hands this app's window a sign-in at the code exchange, so Sign in goes
+   * through the person's own browser (known from the last discovery; false while unknown).
+   */
+  browserSignIn: Schema.Boolean,
   problem: Schema.NullOr(PatchyProblem),
   /** Moves on every sign-in, sign-out and ending, so a client can drop what it cached. */
   generation: Schema.Number,
@@ -152,8 +158,13 @@ export class PatchySignInError extends Schema.TaggedError<PatchySignInError>()(
 ) {}
 
 export const PatchySignInStarted = Schema.Struct({
-  /** Patchy's consent page for this app, opened as a top-level page in the embedded Patchy view. */
+  /** Patchy's consent page for this app, opened where `route` says. */
   authorizeUrl: Schema.String,
+  /**
+   * `browser`: the person's own browser, and the window is signed in from the code exchange
+   * (patchy.takeWindowSignIn); `embedded`: a top-level page in the app's embedded Patchy view.
+   */
+  route: Schema.Literals(["embedded", "browser"]),
   /** Where Patchy sends the answer: the view closes once it navigates here. */
   callbackUrl: Schema.String,
   /** This attempt's id: closing its view cancels this attempt only, never a newer one. */
@@ -218,6 +229,18 @@ export const WsPatchyCancelSignInRpc = Rpc.make(PATCHY_WS_METHODS.patchyCancelSi
 });
 
 /**
+ * The window's sign-in from attempt `attempt`'s code exchange, handed over once and then forgotten
+ * here: a one-use address the client opens unseen on the shared profile, or null (none came, it
+ * was taken, the attempt isn't the one that connected, or its minute ran out). A credential: never
+ * logged, stored or shown.
+ */
+export const WsPatchyTakeWindowSignInRpc = Rpc.make(PATCHY_WS_METHODS.patchyTakeWindowSignIn, {
+  payload: Schema.Struct({ attempt: Schema.Number }),
+  success: Schema.Struct({ url: Schema.NullOr(Schema.String) }),
+  error: EnvironmentAuthorizationError,
+});
+
+/**
  * Drops the connection here; `cleaned` once its saved pair can no longer load. Then the client ends
  * the browser session, which clears Patchy's cookies.
  */
@@ -267,6 +290,7 @@ export const PATCHY_RPCS = [
   WsPatchyListPatchesRpc,
   WsPatchySignInRpc,
   WsPatchyCancelSignInRpc,
+  WsPatchyTakeWindowSignInRpc,
   WsPatchySignOutRpc,
   WsPatchyWindowLoggedOutRpc,
   WsPatchySetUpBuildingRpc,
