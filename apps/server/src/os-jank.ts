@@ -20,9 +20,11 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the shared login shell probe runs synchronously through execFileSync.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the shared login shell probe runs synchronously through execFileSync.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
+
+import { applyPatchyEnvironment } from "./patchy/PatchyConnection.ts";
 
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(
@@ -96,6 +98,8 @@ function applyLoginShellEnvironment(
   ) {
     env.PATCHY_DESKTOP_FEATURE_FLAGS = shellEnvironment.PATCHY_DESKTOP_FEATURE_FLAGS;
   }
+  // Patchy: a PATH read again from the login shell keeps the Patchy CLI first.
+  applyPatchyEnvironment(env);
 }
 
 function hydratePosixPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void {

@@ -8,13 +8,16 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
+import { extractedTextPath } from "../attachmentPaths.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
+import { assistantIntake, launchIntake, withMentions } from "../patchy/AssistantRegistry.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
 import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
+import { ProjectionStoreThreadNotFoundError } from "./ProjectionStore.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -34,6 +37,7 @@ function dispatchWasNotAccepted(
     case "OrchestratorThreadAboveModeLimitError":
     case "OrchestratorProviderSelectionBusyError":
     case "OrchestratorRuntimeModeAboveCeilingError":
+    case "OrchestratorSteerBlockedByQuestionError":
     case "ThreadManagementProviderInstanceDisabledError":
     case "ThreadManagementWorktreeRestoreError":
       return true;
@@ -56,7 +60,7 @@ const releaseUnusedClaims = Effect.fn("ThreadMessageIntake.releaseUnusedClaims")
         attachmentsDir: config.attachmentsDir,
         attachment,
       });
-      return path ? [path, `${path}.txt`] : [];
+      return path ? [path, extractedTextPath(path)] : [];
     }),
   );
   yield* AttachmentClaims.releaseClaimedAttachments(
@@ -74,19 +78,26 @@ const withGuestAttachments = Effect.fn("ThreadMessageIntake.withGuestAttachments
 ) {
   if (command.guestMessageId === undefined) return command;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  // Only the thread record is needed; the window keeps the read small.
-  const { projection } = yield* threads
-    .getThreadSnapshotWindow(command.threadId, { rowLimit: 1 })
-    .pipe(
-      Effect.mapError(
-        (cause) =>
-          new AttachmentClaims.AttachmentClaimError({
-            message: "Failed to read the guest message.",
-            cause,
-          }),
-      ),
-    );
-  const message = projection.thread.guestShare?.messages.find(
+  const { threadId } = command;
+  const { thread } = yield* threads.getThreadRecords(threadId, []).pipe(
+    // Record reads include deleted threads. Keep the snapshot's not-found error for them.
+    Effect.filterOrFail(
+      ({ thread }) => thread.deletedAt === null,
+      () =>
+        new Orchestrator.OrchestratorProjectionError({
+          threadId,
+          cause: new ProjectionStoreThreadNotFoundError({ threadId }),
+        }),
+    ),
+    Effect.mapError(
+      (cause) =>
+        new AttachmentClaims.AttachmentClaimError({
+          message: "Failed to read the guest message.",
+          cause,
+        }),
+    ),
+  );
+  const message = thread.guestShare?.messages.find(
     (candidate) => candidate.id === command.guestMessageId && candidate.status === "pending",
   );
   return { ...command, attachments: message?.attachments ?? [] };
@@ -134,9 +145,13 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
 ) {
   const command =
     incoming.type === "message.dispatch"
-      ? yield* withGuestAttachments(incoming)
-      : incoming.type === "queued-run.edit" && !sender.managesProviders
-        ? yield* withQueuedAttachmentsOnSignOutText(incoming)
+      ? yield* assistantIntake(yield* withGuestAttachments(incoming)) // Patchy: fresh after idle
+      : incoming.type === "queued-run.edit" // Patchy: an edit's @ assistants are worded too
+        ? yield* withMentions(
+            sender.managesProviders
+              ? incoming
+              : yield* withQueuedAttachmentsOnSignOutText(incoming),
+          )
         : incoming;
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
@@ -296,8 +311,9 @@ export const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(functi
 });
 
 export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(function* (
-  input: ThreadLaunch.ThreadLaunchInput,
+  launched: ThreadLaunch.ThreadLaunchInput,
 ) {
+  const input = yield* launchIntake(launched); // Patchy: what an @ mention of an assistant names
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   yield* AttachmentClaims.validateAttachmentLimits(input.initialMessage?.attachments ?? []);
   if (!input.initialMessage?.attachments.some(AttachmentClaims.attachmentIsPendingUpload)) {

@@ -21,10 +21,12 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import { patchyProjectsFolder, readPatchyConnection } from "../patchy/PatchyConnection.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ProjectService from "./ProjectService.ts";
 
@@ -113,6 +115,8 @@ export class ManagedProjectFolders extends Context.Service<
   ManagedProjectFolders,
   {
     readonly scratchRoot: Effect.Effect<Option.Option<string>>;
+    /** Like scratchRoot, but waits out failed Git checks until Git answers. */
+    readonly settledScratchRoot: Effect.Effect<Option.Option<string>>;
     readonly ensureScratchProject: Effect.Effect<{ readonly projectId: ProjectId }, ScratchError>;
     readonly isScratchProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     readonly folderForThread: (input: {
@@ -219,6 +223,12 @@ function describeCommitFailure(stderr: string): string {
   return lines.at(-1) ?? "Git could not make the first commit.";
 }
 
+const settledProbeRetry = Schedule.exponential("1 second").pipe(
+  Schedule.modifyDelay(({ duration }) =>
+    Effect.succeed(Duration.min(duration, Duration.minutes(1))),
+  ),
+);
+
 const isVcsProcessSpawnError = Schema.is(VcsProcessSpawnError);
 
 const isGitMissing = (error: GitManagerServiceError) =>
@@ -296,12 +306,19 @@ const make = Effect.gen(function* () {
       ),
       Effect.orElseSucceed(() => root),
     );
-  const scratchRoot = scratchProbe.pipe(
-    Effect.flatMap((probed) =>
-      Result.isSuccess(probed)
-        ? scratchProjectRoot(probed.success).pipe(Effect.asSome)
-        : Effect.succeedNone,
+  const rootFromProbe = (probed: Result.Result<string, ScratchUnavailableError>) =>
+    Result.isSuccess(probed)
+      ? scratchProjectRoot(probed.success).pipe(Effect.asSome)
+      : Effect.succeedNone;
+  const scratchRoot = scratchProbe.pipe(Effect.flatMap(rootFromProbe));
+  const settledScratchRoot = probe.pipe(
+    // oxlint-disable-next-line patchy-desktop/no-unbounded-retry -- the scratch folder can appear at any time; backs off to a minute until the scope closes
+    Effect.retry({ schedule: settledProbeRetry }),
+    Effect.orElseSucceed(() =>
+      Result.fail(new ScratchUnavailableError({ baseDir: config.baseDir })),
     ),
+    Effect.onInterrupt(() => invalidate),
+    Effect.flatMap(rootFromProbe),
   );
 
   const makeScratchFolder = (folder: string) =>
@@ -394,11 +411,17 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const namedProjectsRoot = path.resolve(config.baseDir, "projects");
+  // Patchy: while connected, a named project is a patch: an empty folder in the projects folder,
+  // left for `patchy init` to fill (it refuses a folder with anything in it); decided per project.
+  const patchyProjects = () => readPatchyConnection() !== undefined;
+  const projectsRootFor = (patch: boolean) =>
+    patch ? patchyProjectsFolder() : path.resolve(config.baseDir, "projects");
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,
+    patchyProject: boolean,
   ) {
+    const namedProjectsRoot = projectsRootFor(patchyProject);
     yield* fileSystem
       .makeDirectory(namedProjectsRoot, { recursive: true })
       .pipe(
@@ -406,7 +429,10 @@ const make = Effect.gen(function* () {
           (cause) => new NamedProjectFolderError({ folder: namedProjectsRoot, cause }),
         ),
       );
-    const folderName = newProjectFolderName(name);
+    // Patchy: patch names are at most 32 characters, and init names the patch after its folder.
+    const folderName = patchyProject
+      ? newProjectFolderName(name).slice(0, 32).replace(/-+$/, "")
+      : newProjectFolderName(name);
     const claimed = yield* claimFreeFolder(
       (attempt) =>
         Effect.succeed(
@@ -475,18 +501,19 @@ const make = Effect.gen(function* () {
   const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
-    const workspaceRoot = yield* claimNamedFolder(input.name);
+    const patchyProject = patchyProjects();
+    const workspaceRoot = yield* claimNamedFolder(input.name, patchyProject);
     const removeFolder = fileSystem
       .remove(workspaceRoot, { recursive: true })
       .pipe(Effect.ignoreCause);
     const prepared = yield* Effect.all([
-      scaffoldRepository(workspaceRoot, input.name).pipe(
+      (patchyProject ? Effect.undefined : scaffoldRepository(workspaceRoot, input.name)).pipe(
         Effect.mapError((cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause })),
       ),
       random
         .uuidV4()
         .pipe(Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause }))),
-    ]).pipe(Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : removeFolder)));
+    ]).pipe(Effect.onError(() => removeFolder));
     const [commitError, id] = prepared;
     const project = yield* projects
       .create({
@@ -521,10 +548,13 @@ const make = Effect.gen(function* () {
 
   return ManagedProjectFolders.of({
     scratchRoot,
+    settledScratchRoot,
     ensureScratchProject,
     isScratchProject,
     folderForThread,
-    namedProjectsRoot,
+    get namedProjectsRoot() {
+      return projectsRootFor(patchyProjects());
+    },
     createNamedProject,
   });
 });

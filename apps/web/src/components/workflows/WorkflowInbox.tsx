@@ -717,6 +717,8 @@ export function WorkflowInbox({
       if (
         event.key === "Enter" &&
         (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
         event.target === reasonInput.current &&
         selected !== null &&
         ask !== null &&
@@ -1374,7 +1376,6 @@ export function WorkflowInbox({
               isShown={(reference) => showsReference(shownTab, reference)}
               onOpenLink={openLink}
               keysHere={KEY_AREAS.has(focusArea)}
-              reasonFocused={focusArea === "field"}
               viewer={viewer}
               narrow={!wide}
               onBack={() => setReading(false)}
@@ -1515,7 +1516,7 @@ function InboxRowItem({
       className={cn(
         "group flex h-8 cursor-pointer items-center gap-2 border-l-2 pr-3 pl-2.5 text-sm",
         current
-          ? "border-l-primary bg-accent group-focus-visible/list:ring-1 group-focus-visible/list:ring-ring group-focus-visible/list:ring-inset"
+          ? "border-l-primary bg-accent group-focus-visible/list:ring-1 group-focus-visible/list:ring-ring group-focus-visible/list:ring-inset forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
           : "border-l-transparent hover:bg-accent/50",
         answered !== null && "text-muted-foreground",
       )}
@@ -1595,7 +1596,6 @@ function InboxPreview({
   isShown,
   onOpenLink,
   keysHere,
-  reasonFocused,
   viewer,
   narrow,
   onBack,
@@ -1623,8 +1623,6 @@ function InboxPreview({
   readonly onOpenLink: (reference: WorkflowRunSubject, opener: HTMLButtonElement) => void;
   /** Focus is where the queue's keys work, so the decision hint can offer them. */
   readonly keysHere: boolean;
-  /** Typing in the reason: Enter there is a new line, so the modified Enter sends. */
-  readonly reasonFocused: boolean;
   /** The linked item's own view, shown over the question; the decision below stays. */
   readonly viewer: ReactNode;
   readonly narrow: boolean;
@@ -1638,11 +1636,13 @@ function InboxPreview({
   readonly runDetail: ReactNode;
 }) {
   const gt = useGT();
+  const [reasonFocused, setReasonFocused] = useState(false);
   const { view } = ask;
   const { run } = row;
   const armedChoice = view.choices.find((choice) => choice.value === armed) ?? null;
   const needsReason = armedChoice?.requireReason === true && reason.trim() === "";
   const locked = answered !== null || closedElsewhere || pending !== null || !canAnswer;
+  if (locked && reasonFocused) setReasonFocused(false);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* The run's own header stands in for this one while the run shows; kept mounted so the
@@ -1797,6 +1797,8 @@ function InboxPreview({
               disabled={locked}
               aria-label={gt`Reason for ${{ title: view.title }}`}
               placeholder={gt`Reason (r). Goes with whichever answer you pick.`}
+              onFocus={() => setReasonFocused(true)}
+              onBlur={() => setReasonFocused(false)}
               onChange={(event) => onReason(event.currentTarget.value)}
             />
             <div className="mt-2 flex min-h-5 items-center gap-2 text-xs" aria-live="polite">
@@ -1826,7 +1828,7 @@ function InboxPreview({
                     )}
                   </span>
                   <Kbd>
-                    {needsReason || (armedChoice.requireReason === true && reasonFocused)
+                    {needsReason || reasonFocused
                       ? isMacPlatform(navigator.platform)
                         ? "⌘ Enter"
                         : "Ctrl Enter"

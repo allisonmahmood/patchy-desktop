@@ -1,0 +1,134 @@
+// Patchy prototype: the wire contract for the app's own card when the default assistant proposes a
+// new one (`make_assistant`, apps/server/src/patchy/AssistantProposals.ts). The card shows exactly
+// what Create makes; its schedules are a second card of their own, asked once the assistant exists.
+// A card is answered by its id, so an old card can never create what a newer one replaced.
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+
+import { EnvironmentAuthorizationError } from "./auth.ts";
+import { ThreadId } from "./baseSchemas.ts";
+import { AssistantId, PatchyAssistantError } from "./patchyAssistants.ts";
+import { AssistantScheduleWhen } from "./patchySchedules.ts";
+
+export const PATCHY_PROPOSAL_WS_METHODS = {
+  listAssistantProposals: "patchy.listAssistantProposals",
+  answerAssistantProposal: "patchy.answerAssistantProposal",
+} as const;
+
+export const AssistantProposalId = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+);
+
+/** A new assistant as Create makes it. Every value is one paragraph the server already cleaned. */
+export const AssistantProposalCardAssistant = Schema.Struct({
+  kind: Schema.Literal("assistant"),
+  name: Schema.String,
+  job: Schema.String,
+  never: Schema.String,
+  quietWhen: Schema.String,
+  /** What it can reach, one sentence each, worded by the server. */
+  reach: Schema.Array(Schema.String),
+  /** The agent, model and mode it runs in, worded by the server. */
+  agent: Schema.String,
+  /** When it runs by itself, approved on the schedules card that follows; empty: only when asked. */
+  runs: Schema.Array(AssistantScheduleWhen),
+});
+
+/** An assistant's schedules as Allow makes them, each with its first run as the scheduler has it. */
+export const AssistantProposalCardSchedules = Schema.Struct({
+  kind: Schema.Literal("schedules"),
+  /** The assistant they are for. */
+  name: Schema.String,
+  schedules: Schema.Array(
+    Schema.Struct({
+      when: AssistantScheduleWhen,
+      instruction: Schema.String,
+      firstRunAt: Schema.String,
+    }),
+  ),
+});
+
+export const AssistantProposalCard = Schema.Union([
+  AssistantProposalCardAssistant,
+  AssistantProposalCardSchedules,
+]);
+export type AssistantProposalCard = typeof AssistantProposalCard.Type;
+
+/**
+ * `waiting` for the person; `created` (Create or Allow made it); `declined` (Not now); `replaced`
+ * (the person wrote to the assistant instead, so it may propose again); `stopped` (the
+ * conversation stopped, or Patchy closed, before an answer); `failed` (`outcome` says why).
+ */
+export const AssistantProposalState = Schema.Literals([
+  "waiting",
+  "created",
+  "declined",
+  "replaced",
+  "stopped",
+  "failed",
+]);
+export type AssistantProposalState = typeof AssistantProposalState.Type;
+
+export const AssistantProposal = Schema.Struct({
+  id: AssistantProposalId,
+  /** The default assistant's conversation it was proposed in. */
+  threadId: ThreadId,
+  card: AssistantProposalCard,
+  state: AssistantProposalState,
+  /** Why it failed or stopped, in plain words; null otherwise. */
+  outcome: Schema.NullOr(Schema.String),
+  /** The assistant it made (an assistant card) or scheduled (a schedules card). */
+  assistantId: Schema.NullOr(AssistantId),
+  createdAt: Schema.String,
+  decidedAt: Schema.NullOr(Schema.String),
+});
+export type AssistantProposal = typeof AssistantProposal.Type;
+
+/** A conversation's cards, oldest first; or with `waiting`, every card still waiting. */
+export const ListAssistantProposalsInput = Schema.Struct({
+  threadId: Schema.optionalKey(ThreadId),
+  waiting: Schema.optionalKey(Schema.Boolean),
+});
+export type ListAssistantProposalsInput = typeof ListAssistantProposalsInput.Type;
+
+export const AssistantProposalList = Schema.Struct({
+  proposals: Schema.Array(AssistantProposal),
+});
+export type AssistantProposalList = typeof AssistantProposalList.Type;
+
+/**
+ * Create (`create: true`) or Not now. Refused (`invalid`) once the card no longer waits; answers the
+ * card as it stands once what Create does has finished.
+ */
+export const AnswerAssistantProposalInput = Schema.Struct({
+  id: AssistantProposalId,
+  create: Schema.Boolean,
+});
+export type AnswerAssistantProposalInput = typeof AnswerAssistantProposalInput.Type;
+
+const errors = Schema.Union([PatchyAssistantError, EnvironmentAuthorizationError]);
+const M = PATCHY_PROPOSAL_WS_METHODS;
+
+export const PATCHY_PROPOSAL_RPCS = [
+  Rpc.make(M.listAssistantProposals, {
+    payload: ListAssistantProposalsInput,
+    success: AssistantProposalList,
+    error: errors,
+  }),
+  Rpc.make(M.answerAssistantProposal, {
+    payload: AnswerAssistantProposalInput,
+    success: AssistantProposal,
+    error: errors,
+  }),
+] as const;
+
+/**
+ * `@` in the composer mentions an assistant or a patch with a context record of one of these kinds.
+ * An assistant's record carries `MentionedAssistant`, which the server swaps for what the
+ * conversation may know of it (its name and job, never its reach or memory); a patch's carries the
+ * text the agent reads.
+ */
+export const PATCHY_ASSISTANT_MENTION_KIND = "patchy-assistant";
+export const PATCHY_PATCH_MENTION_KIND = "patchy-patch";
+export const MentionedAssistant = Schema.Struct({ assistantId: AssistantId });
+export type MentionedAssistant = typeof MentionedAssistant.Type;

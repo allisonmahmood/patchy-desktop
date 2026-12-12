@@ -133,7 +133,8 @@ const withIdentity = <A, E, R>(
               input.legacyPathProbeError
                 ? Effect.fail(input.legacyPathProbeError)
                 : Effect.succeed(
-                    input.legacyPathExists === true && /Patchy \((Alpha|Dev)\)/.test(path),
+                    // Patchy: the legacy profiles' names (DesktopUserData.ts).
+                    input.legacyPathExists === true && /Patchy \((Legacy|Dev legacy)\)/.test(path),
                   ),
             readFileString: () =>
               Effect.succeed(input.packageJson ?? '{"patchyDesktopCommitHash":"abcdef1234567890"}'),

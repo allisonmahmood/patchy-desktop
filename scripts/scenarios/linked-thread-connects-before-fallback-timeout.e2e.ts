@@ -17,10 +17,6 @@ const linkEnvironments = Effect.fn("scenario.linkEnvironments")(function* (
   fallback: string,
 ) {
   const primary = yield* rpcClient(PATCHY_DESKTOP_HOME, primaryOrigin);
-  const second = yield* rpcClient(SECOND_HOME, secondOrigin);
-  for (const client of [primary, second]) {
-    yield* client["server.updateSettings"]({ patch: { linkedEnvironmentsEnabled: true } });
-  }
   const pairing = yield* makeState(SECOND_HOME).cli(["auth", "pairing", "create", "--json"]);
   const { credential } = yield* decodePairing(pairing.stdout);
   yield* primary["peerLinks.link"]({
@@ -62,7 +58,7 @@ test(
             url.origin !== fallback ||
             url.pathname !== "/.well-known/patchy-desktop/environment"
           ) {
-            // @effect-diagnostics-next-line globalFetch:off - This interception runs inside the browser.
+            // oxlint-disable-next-line effecttsgo/global-fetch -- This interception runs inside the browser.
             return fetchActual(input, init);
           }
           // The browser's network silently drops this route. The preferred address is still real.

@@ -33,6 +33,8 @@ export const DesktopBackendBootstrap = Schema.Struct({
   desktopBrowserFd: Schema.optionalKey(PositiveInt),
   desktopBrowserControlFd: Schema.optionalKey(PositiveInt),
   resourceMonitorPath: Schema.optionalKey(TrimmedNonEmptyString),
+  // Patchy: the key the server seals Patchy's sign-in with, kept in the OS's encrypted storage.
+  patchyCredentialKey: Schema.optionalKey(Schema.String),
 });
 
 export type DesktopBackendBootstrap = typeof DesktopBackendBootstrap.Type;

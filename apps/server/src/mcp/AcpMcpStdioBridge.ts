@@ -1,5 +1,5 @@
 // Relay JSON-RPC verbatim; schema decoding would reject foreign payloads.
-// @effect-diagnostics globalJsonInEffect:off
+// oxlint-disable effecttsgo/global-json-in-effect
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -359,6 +359,10 @@ export function runAcpMcpStdioBridge(options: AcpMcpStdioBridgeOptions): Effect.
       Stream.runForEach(dispatch),
       Effect.ignoreCause,
     );
+    // stdin closed: the client is leaving. Answers on their way get a moment, then whatever is still
+    // open (an SSE stream, a slow call) is aborted so the bridge exits instead of outliving it.
+    yield* Fiber.awaitAll(running).pipe(Effect.timeoutOption("2 seconds"));
+    yield* Fiber.interruptAll(running);
     yield* Fiber.awaitAll(running);
   });
 }

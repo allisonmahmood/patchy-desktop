@@ -85,7 +85,7 @@ export function SidebarDragBoundary(props: {
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className="pointer-events-none relative mx-0.5 -mb-px h-0"
+      className={cn("pointer-events-none relative mx-0.5 -mb-px", props.visible ? "h-6" : "h-0")}
     >
       {props.visible ? (
         <div className="sidebar-drag-boundary-label absolute inset-x-2 top-1 flex h-4 items-center gap-2">
@@ -119,7 +119,12 @@ export function SidebarSectionHeader(props: {
   dragging?: boolean;
   isDropTarget?: boolean;
   toggle: { expanded: boolean; onToggle: () => void };
+  /** Patchy: no header outside developer mode; the empty marker keeps drag sections intact. */
+  plain?: boolean;
 }) {
+  if (props.plain) {
+    return <SortableSidebarMarker marker={props.marker} className="relative mx-0.5 -mb-px h-0" />;
+  }
   const shelf =
     props.marker === "working-header"
       ? "working"

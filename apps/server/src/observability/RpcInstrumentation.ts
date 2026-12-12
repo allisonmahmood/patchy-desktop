@@ -10,6 +10,7 @@ import * as References from "effect/References";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 
+import { PATCHY_RPC_AGGREGATES } from "../patchy/PatchyRpcPolicy.ts";
 import { rpcRequestDuration, rpcRequestsTotal, withMetrics } from "./Metrics.ts";
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
@@ -94,6 +95,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadHandoffCancel]: "threadHandoff",
   [WS_METHODS.threadHandoffAdopt]: "threadHandoff",
   [WS_METHODS.serverUpdateSettings]: "server",
+  ...PATCHY_RPC_AGGREGATES, // Patchy prototype
   [WS_METHODS.serverSearchAcpRegistry]: "server",
   [WS_METHODS.serverPrepareAcpRegistryAgent]: "server",
   [WS_METHODS.serverUninstallAcpRegistryManagedBinary]: "server",

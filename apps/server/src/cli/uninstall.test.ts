@@ -1,10 +1,10 @@
-// @effect-diagnostics nodeBuiltinImport:off - The test observes a real cleanup-shell spawn failure.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Path from "effect/Path";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
@@ -26,75 +26,131 @@ vi.mock("node:child_process", { spy: true });
 
 afterEach(() => vi.restoreAllMocks());
 
-it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))(
-  "patchy-desktop uninstall command",
-  (it) => {
-    it.effect.each([
-      {
-        label: "names another home's service it leaves installed",
-        installedBaseDir: "/home/me/.patchy-desktop",
-        otherFromRead: 1,
-        removed: [],
-        output: "--base-dir '/home/me/.patchy-desktop'",
-      },
-    ])("$label", (input) =>
+const layerTest = Layer.mergeAll(NodeServices.layer, NetService.layer, FetchHttpClient.layer);
+
+it.layer(layerTest)("patchy-desktop uninstall command", (it) => {
+  it.effect.each([
+    {
+      label: "names another home's service it leaves installed",
+      installedBaseDir: "/home/me/.patchy-desktop",
+      otherFromRead: 1,
+      removed: [],
+      output: "--base-dir '/home/me/.patchy-desktop'",
+    },
+  ])("$label", (input) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({
+        prefix: "patchy-desktop-uninstall-cli-test-",
+      });
+      const uninstalls: Array<true> = [];
+      let reads = 0;
+      vi.spyOn(BootService, "layer").mockReturnValue(
+        Layer.succeed(
+          BootService.BootService,
+          BootService.BootService.of({
+            status: Effect.sync(() => ({
+              supported: true,
+              installed: true,
+              current: true,
+              ...(input.installedBaseDir === undefined
+                ? {}
+                : { installedBaseDir: input.installedBaseDir }),
+              ...(++reads >= input.otherFromRead
+                ? { otherBaseDir: "/home/me/.patchy-desktop" }
+                : {}),
+              unitPath: "/home/me/.config/systemd/user/patchy-desktop.service",
+              logPath: "/home/me/.patchy-desktop/userdata/logs/boot-service.log",
+            })),
+            withStopped: (operation) => operation,
+            restart: Effect.die("unexpected restart"),
+            install: () => Effect.die("unexpected install"),
+            uninstall: Effect.sync(() => {
+              uninstalls.push(true);
+              return true;
+            }),
+          }),
+        ),
+      );
+
+      const output = yield* Command.runWith(uninstallCommand, { version: packageJson.version })([
+        "--base-dir",
+        baseDir,
+        "--yes",
+      ]).pipe(
+        Effect.andThen(TestConsole.logLines),
+        Effect.map((lines) => lines.join("\n")),
+        Effect.provideService(HostProcess.Environment, {}),
+        Effect.provideService(HostProcess.IsExecutable, false),
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            Layer.fresh(TestConsole.layer),
+          ),
+        ),
+      );
+      assert.deepStrictEqual(uninstalls, input.removed);
+      assert.include(output, input.output);
+    }),
+  );
+
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "removes a pre-recording install's command when run through npx",
+    () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        const baseDir = yield* fs.makeTempDirectoryScoped({
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({
           prefix: "patchy-desktop-uninstall-cli-test-",
         });
-        const uninstalls: Array<true> = [];
-        let reads = 0;
+        const baseDir = path.join(home, ".patchy-desktop");
+        const entry = (version: string) =>
+          path.join(baseDir, "runtime/versions", version, "patchy-desktop");
+        const installed = entry("0.1.0");
+        for (const executable of [installed, entry(packageJson.version)]) {
+          yield* fs.makeDirectory(path.dirname(executable), { recursive: true });
+          yield* fs.writeFileString(executable, "", { mode: 0o755 });
+        }
+        const binDir = path.join(home, ".local/bin");
+        const launcher = path.join(binDir, "patchy-desktop");
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        yield* fs.symlink(installed, launcher);
         vi.spyOn(BootService, "layer").mockReturnValue(
           Layer.succeed(
             BootService.BootService,
             BootService.BootService.of({
-              status: Effect.sync(() => ({
+              status: Effect.succeed({
                 supported: true,
-                installed: true,
-                current: true,
-                ...(input.installedBaseDir === undefined
-                  ? {}
-                  : { installedBaseDir: input.installedBaseDir }),
-                ...(++reads >= input.otherFromRead
-                  ? { otherBaseDir: "/home/me/.patchy-desktop" }
-                  : {}),
-                unitPath: "/home/me/.config/systemd/user/patchy-desktop.service",
-                logPath: "/home/me/.patchy-desktop/userdata/logs/boot-service.log",
-              })),
+                installed: false,
+                current: false,
+                unitPath: path.join(home, "patchy-desktop.service"),
+                logPath: path.join(home, "boot-service.log"),
+              }),
               withStopped: (operation) => operation,
               restart: Effect.die("unexpected restart"),
               install: () => Effect.die("unexpected install"),
-              uninstall: Effect.sync(() => {
-                uninstalls.push(true);
-                return true;
-              }),
+              uninstall: Effect.die("unexpected service removal"),
             }),
           ),
         );
 
-        const output = yield* Command.runWith(uninstallCommand, { version: packageJson.version })([
+        yield* Command.runWith(uninstallCommand, { version: packageJson.version })([
           "--base-dir",
           baseDir,
           "--yes",
         ]).pipe(
-          Effect.andThen(TestConsole.logLines),
-          Effect.map((lines) => lines.join("\n")),
-          Effect.provideService(HostProcess.Environment, {}),
-          Effect.provideService(HostProcess.IsExecutable, false),
-          Effect.provide(
-            Layer.mergeAll(
-              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
-              Layer.fresh(TestConsole.layer),
-            ),
-          ),
+          Effect.provideService(HostProcess.Environment, { PATH: binDir }),
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(HostProcess.IsExecutable, true),
+          Effect.provideService(HostProcess.InvokedAs, entry(packageJson.version)),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
         );
-        assert.deepStrictEqual(uninstalls, input.removed);
-        assert.include(output, input.output);
+
+        assert.isFalse(yield* fs.exists(path.join(baseDir, "runtime")));
+        assert.isFalse(yield* fs.readLink(launcher).pipe(Effect.isSuccess));
       }),
-    );
-  },
-);
+  );
+});
 
 it.layer(NodeServices.layer)("patchy-desktop uninstall launcher", (it) => {
   it.effect("claims only a launcher that points into this home's runtime tree", () =>
@@ -208,17 +264,34 @@ it.layer(NodeServices.layer)("patchy-desktop uninstall launcher", (it) => {
       // On Windows only an unedited patchy-desktop.cmd is ours; a hand-edited wrapper belongs to the user.
       const cmd = path.join(root, "bin/patchy-desktop.cmd");
       const edited = path.join(root, "bin/edited.cmd");
+      // A shim written through a junctioned home names the junction, not the real path.
+      const cmdThroughAlias = path.join(root, "bin/patchy-desktop-alias.cmd");
+      const aliasExe = path.join(root, "alias/runtime/versions/1.0.0/patchy-desktop");
       yield* fs.writeFileString(cmd, `@echo off\r\n"${exe}" %*`);
       yield* fs.writeFileString(
         edited,
         `@echo off\r\nset "PATCHY_DESKTOP_HOME=D:\\other"\r\n"${exe}" %*`,
       );
-      yield* fs.writeFileString(path.join(root, "runtime/launchers"), `${cmd}\r\n${edited}\r\n`);
+      yield* fs.writeFileString(cmdThroughAlias, `@echo off\r\n"${aliasExe}" %*`);
+      yield* fs.writeFileString(
+        path.join(root, "runtime/launchers"),
+        `${cmd}\r\n${edited}\r\n${cmdThroughAlias}\r\n`,
+      );
       assert.deepStrictEqual(
         yield* findRecordedLaunchers(versionsDir).pipe(
           Effect.provideService(HostProcess.Platform, "win32"),
         ),
-        [cmd],
+        [cmd, cmdThroughAlias],
+      );
+      assert.equal(
+        yield* fs
+          .writeFileString(shim, `@echo off\r\n"${aliasExe}" %*`)
+          .pipe(
+            Effect.andThen(findOwnedLauncher({ launchedAs: aliasExe, versionsDir })),
+            Effect.provideService(HostProcess.Platform, "win32"),
+            Effect.provideService(HostProcess.Environment, { PATH: shimDir }),
+          ),
+        shim,
       );
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );

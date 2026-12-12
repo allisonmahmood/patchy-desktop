@@ -35,6 +35,7 @@ import {
   WsRpcGroup,
 } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
+import { PATCHY_RPC_SCOPES } from "../patchy/PatchyRpcPolicy.ts";
 import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
@@ -119,6 +120,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverUpdateSettings]: AuthSettingsWriteScope,
+  ...PATCHY_RPC_SCOPES, // Patchy prototype
   [WS_METHODS.serverSearchAcpRegistry]: AuthOrchestrationReadScope,
   [WS_METHODS.serverPrepareAcpRegistryAgent]: AuthProvidersManageScope,
   [WS_METHODS.serverUninstallAcpRegistryManagedBinary]: AuthProvidersManageScope,

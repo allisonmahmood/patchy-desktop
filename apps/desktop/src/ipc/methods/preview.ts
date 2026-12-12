@@ -305,9 +305,14 @@ const clearCookies = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PREVIEW_CLEAR_COOKIES_CHANNEL,
   payload: DesktopPreviewClearDataInputSchema,
   result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.preview.clearCookies")(function* ({ environmentId, profileId }) {
+  handler: Effect.fn("desktop.ipc.preview.clearCookies")(function* ({
+    environmentId,
+    profileId,
+    origin,
+  }) {
     const manager = yield* PreviewManager.PreviewManager;
-    yield* manager.clearCookies(yield* resolveClearPartitions(manager, environmentId, profileId));
+    const partitions = yield* resolveClearPartitions(manager, environmentId, profileId);
+    yield* manager.clearCookies(partitions, origin); // Patchy: `origin` narrows it to one site
   }),
 });
 

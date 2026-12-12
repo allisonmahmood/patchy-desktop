@@ -26,6 +26,7 @@ import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/s
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import { Button } from "../ui/button";
+import { useDeveloperMode } from "~/patchy/patchyState";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
 
@@ -81,7 +82,11 @@ export function FirstRunGate({
   const onboardingCompletedAt = useClientSettings((settings) => settings.onboardingCompletedAt);
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const { isReady: environmentCatalogReady } = useEnvironments();
-  const projects = useProjects();
+  // Patchy: outside developer mode the projects are the patch folders found in the projects
+  // folder, not a sign this home was used before; only conversations are.
+  const developerMode = useDeveloperMode();
+  const listedProjects = useProjects();
+  const projects = developerMode ? listedProjects : [];
   const threadCount = useAtomValue(threadCountAtom);
   const soleThread = useAtomValue(soleThreadAtom);
   const serverConfig = useAtomValue(primaryServerConfigAtom);

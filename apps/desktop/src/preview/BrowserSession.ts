@@ -20,6 +20,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
 import { resolveSpellCheckerLanguages } from "../window/SpellCheckerLanguages.ts";
+import { clearSiteCookies } from "../patchy/siteCookies.ts"; // Patchy
 
 const PREVIEW_PARTITION_PREFIX = "persist:patchy-desktop-preview-";
 /** Ephemeral partitions omit persist: but retain a product prefix so the webview gate recognizes them. */
@@ -313,6 +314,7 @@ export class BrowserSession extends Context.Service<
     /** Omit `partitions` to clear every known partition. */
     readonly clearCookies: (
       partitions?: ReadonlyArray<string>,
+      origin?: string, // Patchy: only this origin's cookies, nothing else of the profile
     ) => Effect.Effect<void, BrowserSessionStorageClearError>;
     /** For cookies cleared outside `clearCookies`, such as over a tab's CDP session. */
     readonly cookiesCleared: (
@@ -969,9 +971,18 @@ ${{ url: truncateForPrompt(url) }}`),
       partition.startsWith(PREVIEW_PARTITION_PREFIX) ||
       partition.startsWith(PREVIEW_EPHEMERAL_PARTITION_PREFIX),
     getSession,
-    clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?) {
+    clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?, origin?) {
       const sessions = yield* SynchronizedRef.get(sessionsRef);
       const selected = selectSessions(sessions, partitions);
+      if (origin !== undefined) {
+        // Patchy: one site's cookies only, by name, domain and path (a window sign-out finished here).
+        return yield* Effect.forEach(selected, ([partition, browserSession]) =>
+          Effect.tryPromise({
+            try: () => clearSiteCookies(browserSession.cookies, origin),
+            catch: (cause) => new BrowserSessionStorageClearError({ partition, cause }),
+          }),
+        ).pipe(Effect.asVoid);
+      }
       for (const [, browserSession] of selected) forgetMediaDecisions(browserSession);
       yield* Effect.forEach(
         selected,

@@ -1,0 +1,212 @@
+// Patchy prototype: Settings › General › Patchy: the account (who the app is signed in as, Sign out
+// or Sign in), how long a finished chat stays in Recent, the developer mode switch, and the settings
+// pages and heading it hides while off.
+import { msg, useGT } from "gt-react";
+import { m } from "~/i18n/messages";
+import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
+import {
+  useScopedSettings,
+  useUpdateScopedSettings,
+} from "~/components/settings/useScopedSettings";
+import { Button } from "~/components/ui/button";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
+import { Switch } from "~/components/ui/switch";
+import { updateClientSettings } from "~/hooks/useSettings";
+
+import { useOpenPatchyPage } from "./openPatchyPage";
+import { usePatchyWindow } from "./patchySignIn";
+import {
+  actionLabel,
+  buildingLine,
+  type PatchyAction,
+  patchyLine,
+  windowHasSession,
+} from "./patchySignIn.logic";
+import { useDeveloperMode, usePatchyStatus } from "./patchyState";
+import { choiceFromKey, choiceKey, recentWindowChoices } from "./patchyUpkeep.logic";
+import { runPatchyAction } from "./PatchyWelcomeSection";
+
+/** The account row: where the connection stands in one line, and Sign out or its way back in. */
+function PatchyAccountRow() {
+  const gt = useGT();
+  const status = usePatchyStatus();
+  const openPage = useOpenPatchyPage();
+  const patchyWindow = usePatchyWindow(status?.person ?? null);
+  if (status === null) return null;
+  const line = patchyLine(status, patchyWindow);
+  // Sign out whenever there is something to sign out of: the connection, or any session the window
+  // holds (signed in, a step left, deactivated, or one a check couldn't read). A sign-in waiting on
+  // the person's browser keeps its own way out.
+  const action: PatchyAction | null =
+    line.action === "retrySignOut" ||
+    line.action === "retryWindowLogout" ||
+    line.action === "openBrowserAgain"
+      ? line.action
+      : status.connected || windowHasSession(patchyWindow)
+        ? "signOut"
+        : line.action;
+  const waiting = line.action === "openBrowserAgain";
+  const description = line.text;
+  return (
+    <SettingsRow
+      title={gt`Account`}
+      description={description}
+      control={
+        action === null ? null : (
+          <div className="flex gap-2">
+            {[action, ...(line.secondary === undefined ? [] : [line.secondary])].map((each) => (
+              <Button
+                key={each}
+                size="xs"
+                variant="outline"
+                disabled={status.signingIn && !waiting}
+                onClick={() =>
+                  void runPatchyAction(each, "page").then((url) => {
+                    if (url !== null) openPage(url);
+                  })
+                }
+              >
+                {actionLabel[each]}
+              </Button>
+            ))}
+          </div>
+        )
+      }
+    />
+  );
+}
+
+/** Building: who this computer builds as, or what stands in the way, with its way out. */
+function PatchyBuildingRow() {
+  const gt = useGT();
+  const status = usePatchyStatus();
+  const openPage = useOpenPatchyPage();
+  const line = status === null ? null : buildingLine(status);
+  if (line === null) return null;
+  return (
+    <SettingsRow
+      title={gt`Building`}
+      description={line.text}
+      control={
+        line.action === null ? null : (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() =>
+              void runPatchyAction(line.action!, "page").then((url) => {
+                if (url !== null) openPage(url);
+              })
+            }
+          >
+            {actionLabel[line.action]}
+          </Button>
+        )
+      }
+    />
+  );
+}
+
+/**
+ * How long a finished chat stays in Recent: the base's own window (`sidebarAutoSettleAfterDays`,
+ * Settings › Threads), read and written through the same scoped settings as the base's row, so the
+ * two always agree. A window set there that isn't one of these choices shows as its own.
+ */
+function PatchyRecentRow() {
+  const days = useScopedSettings((settings) => settings.sidebarAutoSettleAfterDays);
+  const updateSettings = useUpdateScopedSettings();
+  const choices = recentWindowChoices(days);
+  const title = "Finished chats leave Recent";
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["sidebarAutoSettleAfterDays"]}
+      title={title}
+      control={
+        <Select
+          value={choiceKey(days)}
+          onValueChange={(key) => {
+            const choice = choiceFromKey(choices, key ?? undefined);
+            if (choice !== undefined) updateSettings({ sidebarAutoSettleAfterDays: choice.value });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={title}>
+            <SelectValue>{choiceFromKey(choices, choiceKey(days))?.label}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {choices.map((choice) => (
+              <SelectItem
+                hideIndicator
+                key={choiceKey(choice.value)}
+                value={choiceKey(choice.value)}
+              >
+                {choice.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
+export function PatchyDeveloperModeSection() {
+  const gt = useGT();
+  const developerMode = useDeveloperMode();
+  return (
+    <SettingsSection id="patchy" title="Patchy">
+      <PatchyAccountRow />
+      <PatchyBuildingRow />
+      <PatchyRecentRow />
+      <SettingsRow
+        title={gt`Developer mode`}
+        description={gt`Show projects, branches, worktrees, terminals, pull requests and the code settings.`}
+        control={
+          <Switch
+            checked={developerMode}
+            onCheckedChange={(checked) =>
+              void updateClientSettings({ patchyDeveloperMode: checked })
+            }
+            aria-label={gt`Developer mode`}
+          />
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+const DEVELOPER_SETTINGS_PATHS: ReadonlySet<string> = new Set([
+  "/settings/diffs",
+  "/settings/projects",
+  "/settings/source-control",
+  "/settings/worktrees",
+]);
+
+/**
+ * Outside developer mode, drops the code, source control, worktree and diff pages from the nav, and
+ * hides the heading of the base's Connections group (environments and sharing): there, Connections
+ * is the MCP servers page (PatchyConnections.tsx).
+ */
+export function patchySettingsNavGroups<
+  Group extends {
+    readonly heading: string;
+    readonly headingHidden?: true;
+    readonly paths: ReadonlyArray<string>;
+  },
+>(groups: ReadonlyArray<Group>, developerMode: boolean): ReadonlyArray<Group> {
+  if (developerMode) return groups;
+  return groups
+    .map((group) => ({
+      ...group,
+      ...(group.paths.includes("/settings/connections")
+        ? { heading: m(msg("Environments and sharing")), headingHidden: true as const }
+        : {}),
+      paths: group.paths.filter((path) => !DEVELOPER_SETTINGS_PATHS.has(path)),
+    }))
+    .filter((group) => group.paths.length > 0);
+}

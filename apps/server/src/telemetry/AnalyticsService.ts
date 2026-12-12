@@ -1,6 +1,6 @@
 // Patchy ingest retains events and deduplicates retries by UUID.
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
-import { isCiEnvironment, isDoNotTrackSet } from "@patchy-desktop/shared/otelEnvironment";
+import { isDoNotTrackSet } from "@patchy-desktop/shared/otelEnvironment";
 import type { ClientOs } from "@patchy-desktop/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -151,7 +151,7 @@ export const make = Effect.gen(function* () {
   const hostEnvironment = yield* HostProcess.Environment;
   const awaitingShellConsent =
     hostEnvironment.PATCHY_DESKTOP_DESKTOP_SHELL_DISCOVERY_PENDING === "1";
-  const enabledByDefault = false && !isCiEnvironment(hostEnvironment); // Patchy: analytics off unless PATCHY_DESKTOP_TELEMETRY_ENABLED=true
+  const enabledByDefault = false; // Patchy: analytics off unless PATCHY_DESKTOP_TELEMETRY_ENABLED=true
   const enabledAtStartup = Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);
   // A managed policy can switch analytics off over the environment, never on.
   const policyAllows =

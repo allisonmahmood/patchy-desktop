@@ -8,6 +8,7 @@ import {
   PI_PATCHY_DESKTOP_MCP_EXTENSION_FILENAME,
   PI_PATCHY_DESKTOP_MCP_EXTENSION_SOURCE,
   PATCHY_DESKTOP_MCP_BEARER_ENV,
+  PATCHY_DESKTOP_MCP_BROWSER_TOOLS_ENV,
   PATCHY_DESKTOP_MCP_URL_ENV,
   PATCHY_DESKTOP_PI_RUNTIME_MODE_ENV,
   PATCHY_DESKTOP_PI_MCP_EXTENSION_PATH_ENV,
@@ -301,6 +302,7 @@ export function buildPiRpcLaunch(input: {
   // MCP credentials belong to this Patchy session; discard inherited server/parent credentials.
   delete environment[PATCHY_DESKTOP_MCP_URL_ENV];
   delete environment[PATCHY_DESKTOP_MCP_BEARER_ENV];
+  delete environment[PATCHY_DESKTOP_MCP_BROWSER_TOOLS_ENV];
   delete environment[PATCHY_DESKTOP_PI_MCP_EXTENSION_PATH_ENV];
 
   return {
@@ -319,6 +321,8 @@ export function buildPiRpcLaunch(input: {
       ...(hasPatchyDesktopMcp && input.mcpSession !== undefined
         ? {
             [PATCHY_DESKTOP_MCP_URL_ENV]: input.mcpSession.endpoint,
+            [PATCHY_DESKTOP_MCP_BROWSER_TOOLS_ENV]:
+              input.mcpSession.capabilities?.has("preview") === true ? "1" : "0",
             [PATCHY_DESKTOP_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),

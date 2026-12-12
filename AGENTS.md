@@ -1,4 +1,22 @@
-# Patchy desktop
+# Patchy Desktop
+
+Patchy Desktop is a standalone app for people who want to work with their own agents. Start with
+the person's job, such as asking about sales and opening the deals behind the answer. Everyday
+work should require no terminal, repository or knowledge of how agents connect. Keep developer
+controls behind Developer mode. Preserve the person's choice of agent, model and subscription.
+
+## Where to work
+
+- Start product branches from `main`. The `desktop-base` branch contains only renamed upstream
+  snapshots. Keep the merge history when updating the base. Never push a snapshot to `main`.
+- On the product branch, read [PATCHY.md](PATCHY.md) before changing an integration. Keep product
+  code under `patchy/`, keep hooks in base files small and update the hook list there.
+- Patchy Cloud is a separate repository. Cloud owns identity, access, published patches, data and
+  the tools each patch exposes to agents. Desktop owns local conversations, assistants, schedules
+  and how people open those patches. Use Cloud's published interfaces. Keep local test accounts,
+  browser profiles and project folders separate from personal ones.
+- Use `pnpm patchy:desktop` for development on product branches. Keep `pnpm patchy:app` for the
+  person using their own account. Never start it for a test.
 
 A Node WebSocket server (`apps/server`) wraps provider CLIs and agents and serves a React client
 (`apps/web`); `apps/desktop` is the Electron shell that bundles both. Shared wire contracts live in
@@ -16,9 +34,12 @@ A Node WebSocket server (`apps/server`) wraps provider CLIs and agents and serve
 
 ## Checking a change
 
-- Typecheck the packages you touched: `pnpm exec vp run --filter <package> typecheck`.
+- On product branches run `pnpm patchy:guard` and the focused tests. For changes to the Cloud
+  connection, run the local Brightline check in [PATCHY.md](PATCHY.md).
+
+- Run `pnpm check <paths>` for formatting, lint, types and Effect diagnostics. Use `pnpm check` for the whole workspace.
 - Run the tests beside what you changed: `pnpm exec vp test run <files>`. Avoid repo-wide runs.
-- Lint and format: `pnpm exec vp lint`, `pnpm exec vp fmt`.
+- Format with `pnpm exec vp fmt <paths>`. Run lint through `pnpm exec effect-tsgo vp lint <paths>` to load the Effect plugin.
 
 ## Taste
 

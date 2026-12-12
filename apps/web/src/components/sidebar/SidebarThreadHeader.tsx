@@ -1,5 +1,8 @@
+import { requestNewPatch } from "~/patchy/PatchyNewPatchDialog";
+import { useDeveloperMode, usePatchyStatus } from "~/patchy/patchyState";
+import { useStartPatchyChat } from "~/patchy/startPatchyChat";
 import { useGT } from "gt-react";
-import { HistoryIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { HistoryIcon, SearchIcon, SquarePenIcon, SquarePlusIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -52,6 +55,10 @@ export function SidebarThreadHeader({
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const history = useSearchQueryHistoryStore();
+  // Patchy: outside developer mode, New chat starts a no-project conversation at once.
+  const patchyDeveloperMode = useDeveloperMode();
+  const startPatchyChat = useStartPatchyChat();
+  const patchyConnected = usePatchyStatus()?.connected === true;
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;
@@ -60,7 +67,7 @@ export function SidebarThreadHeader({
     : gt`New thread`;
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="isolate flex items-center gap-1">
       <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
         <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
         <SidebarInput
@@ -127,11 +134,17 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        {hasProjects ? projectScope : null}
+        {hasProjects && patchyDeveloperMode ? projectScope : null}
+        {/* Patchy: New patch sits beside New chat outside developer mode. */}
+        {patchyConnected && !patchyDeveloperMode ? (
+          <SidebarHeaderIconButton label={gt`New patch`} onClick={requestNewPatch}>
+            <SquarePlusIcon />
+          </SidebarHeaderIconButton>
+        ) : null}
         <SidebarHeaderIconButton
-          label={gt`New thread`}
+          label={patchyDeveloperMode ? gt`New thread` : gt`New chat`}
           tooltip={
-            showNewThreadInProjectHint ? (
+            showNewThreadInProjectHint && patchyDeveloperMode ? (
               <span className="flex flex-col gap-0.5">
                 <span>{newThreadLabel}</span>
                 <span className="text-muted-foreground">
@@ -140,12 +153,14 @@ export function SidebarThreadHeader({
                     : gt`New thread in current project: Shift+click`}
                 </span>
               </span>
-            ) : (
+            ) : patchyDeveloperMode ? (
               newThreadLabel
+            ) : (
+              gt`New chat`
             )
           }
-          disabled={newThreadDisabled}
-          onClick={onNewThread}
+          disabled={newThreadDisabled && patchyDeveloperMode}
+          onClick={patchyDeveloperMode ? onNewThread : () => void startPatchyChat()}
         >
           <SquarePenIcon />
         </SidebarHeaderIconButton>
@@ -177,7 +192,7 @@ export function SidebarHeaderIconButton({
           type="button"
           aria-label={label}
           {...rest}
-          className={cn("relative size-7 shrink-0", className)}
+          className={cn("relative size-7 shrink-0 not-pointer-fine:overflow-visible", className)}
         />
       }
       label={tooltip}
@@ -185,7 +200,7 @@ export function SidebarHeaderIconButton({
       {children}
       <span
         aria-hidden
-        className="pointer-events-none absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        className="absolute left-1/2 top-1/2 -z-10 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
       />
     </SharedTooltipTrigger>
   );

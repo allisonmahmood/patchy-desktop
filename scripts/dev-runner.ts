@@ -956,7 +956,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   // After sharing, so the warm step sees the same bundled-dev env as Vite.
   yield* prepareFirstStart({
     mode: input.mode,
-    seed: input.seed !== false,
+    seed: input.seed === true, // Patchy: never seed from the installed Patchy by default
     worktreeHome: baseDir === worktreeHome ? worktreeHome : undefined,
     env,
   });

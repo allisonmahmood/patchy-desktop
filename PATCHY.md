@@ -1,0 +1,2336 @@
+# Patchy Desktop
+
+A person signs in, names an assistant and starts working. They can ask about sales, check
+the underlying deals beside the conversation and schedule a follow-up. An agent can build
+a tool when the team needs one. Everyday use starts with the work, with projects and source
+control available in Developer mode.
+
+## Desktop and Cloud
+
+This is the standalone Desktop repository. Start product work from `main`. Keep the imported
+app on `desktop-base`. [Updating the base app](#updating-the-base-app) describes the merge.
+A desktop change never needs to live in a Cloud worktree.
+
+- **Desktop** runs the person's agents on their own computer and subscription. It owns
+  conversations, assistant files, schedules and the window that shows tools. Local schedules
+  need a running computer. Today shows missed runs.
+- **[Cloud](https://github.com/allisonmahmood/patchy-cloud)** owns the account, company, access
+  rules, published patches and hosted data. A patch is a company tool with a page. Its builder
+  chooses which operations agents may use. A patch can have a page without agent tools.
+- **Between them**, Desktop discovers the instance's sign-in capabilities. It lists patches with
+  `find_patches` and uses the returned addresses for the sidebar and the embedded pages. Agents
+  use `open_patch`, `read_patch` and `change_patch` through Patchy MCP. Building and publishing use
+  the instance's CLI with its own machine login. Keep page access, agent access and building
+  distinct when diagnosing a problem.
+
+## Try it
+
+Use the Node and pnpm versions in `package.json` and run `pnpm install --frozen-lockfile`.
+Rust is optional for process telemetry. `pnpm patchy:desktop` starts the Electron app and
+`pnpm patchy:web` starts its browser client. Either can start disconnected. An interactive
+agent conversation needs a configured provider.
+
+### Check against local Cloud
+
+Use a separate Cloud checkout for a disposable test company. In that checkout follow its
+[development guide](https://github.com/allisonmahmood/patchy-cloud/blob/main/docs/DEVELOPMENT.md)
+and start `pnpm dev up brightline`. Wait for `pnpm dev status` to succeed. The scenario loads
+sample data using Chromium. It needs no personal account.
+
+Run the following from the Desktop root. Replace the first path with the Cloud checkout.
+The connection helper calls Cloud's dev runner, so run that line with Cloud's Node and pnpm
+versions on PATH. Use Desktop's versions for the test and app.
+
+```sh
+cloud="$HOME/Dev/patchy-cloud"
+check_dir="$(mktemp -d)"
+scripts/patchy-dev-connection.sh "$cloud" jordan "$check_dir/connection.json"
+PATCHY_TEST_BRIGHTLINE="$check_dir/connection.json" pnpm exec vp test run apps/server/src/patchy/PatchyCloud.integration.test.ts
+```
+
+The helper signs in the isolated CLI as Jordan Lee and checks who it acts for. The opt-in
+test checks discovery, the sidebar's New Business entry, its agent tools and a read of
+Brightline's deals through Desktop's MCP client. It accepts a local instance only and skips
+when `PATCHY_TEST_BRIGHTLINE` is unset. It doesn't need an agent subscription or exercise
+the interactive browser login. To use the same test account in a separate window, run
+
+```sh
+PATCHY_DESKTOP_CONNECTION="$check_dir/connection.json" PATCHY_DESKTOP_HOME="$check_dir/home" \
+  PATCHY_DESKTOP_PROJECTS="$check_dir/projects" pnpm patchy:desktop
+```
+
+Keep the connection file and CLI state outside Git. When finished, close the test app,
+run `pnpm dev down` in the disposable Cloud checkout you started and discard the temporary
+directory. Leave shared dev instances alone.
+
+### Try sign-in and the app
+
+To try the real sign-in instead, against a local instance
+that serves the app's client metadata document (Signing in to Patchy, below, says what a dev
+instance needs), start with no file and point the app at the instance:
+
+```sh
+PATCHY_DESKTOP_CONNECTION= PATCHY_DESKTOP_INSTANCE=http://<label>.localhost:<port> \
+PATCHY_DESKTOP_CLIENT_ID=<the document's https URL> PATCHY_DESKTOP_HOME=<empty folder> pnpm patchy:desktop
+```
+
+Desktop uses the person's usual browser only when Cloud advertises this app's client id in
+its OAuth metadata. Other instances open sign-in in the app. The Cloud side of the browser
+handoff is tracked in [Cloud PR #1787](https://github.com/allisonmahmood/patchy-cloud/pull/1787).
+On a build that supports it, set `PATCHY_DESKTOP_CLIENT_ID=https://patchyhq.com/desktop/client.json`
+when starting local Cloud. The default Desktop client id already matches.
+A test run points `PATCHY_DESKTOP_BROWSER` at its own script (Signing in to Patchy › Test runs), so
+the desktop's real browser is never opened.
+
+For real use, `pnpm patchy:app` runs the app on its own home (`~/.patchy-desktop-app`), with patches'
+repos in `~/Patchy` and Patchy at `https://cloud.patchyhq.com`. Its Sign in to Patchy is a sign-in
+to production, as the person at the keyboard: never press it in a test run.
+
+For a file someone downloads and opens, `pnpm patchy:dist` builds a Linux AppImage, or on a Mac a dmg
+(The downloadable build, below).
+
+Six things to try:
+
+1. On the first open, name your assistant and Open Today. Your agent and Patchy already say signed
+   in. The app opens on Today.
+2. Open your assistant from the sidebar (or New chat) and ask "How are sales doing?". The agent
+   reads Brightline's patches as Jordan and opens one beside the chat.
+3. Open a tool from the sidebar, or press Ctrl/Cmd+K and type its name: it fills the window.
+   Its header switches it to beside the chat and back; Ctrl/Cmd+Enter opens it beside the chat.
+4. Click New patch (beside New chat), name it and describe the tool you want. When the preview
+   looks right, say "publish it": it appears under Tools. Publishing only reaches your local
+   instance.
+5. Open Settings › Connections and add an outside tool (an MCP server) for every agent: sign in
+   through the app, and each assistant's profile switches it on or off.
+6. Turn on Settings › General › Patchy › Developer mode to see everything the base app has.
+
+To see the first open again, start with a new home: `PATCHY_DESKTOP_HOME=<empty folder> pnpm patchy:desktop`.
+
+### What the scripts do
+
+`scripts/patchy-dev-connection.sh <patchy-cloud checkout> [person] [output file]` reads the running
+environment's address and folder from the checkout (`pnpm dev --dry-run --json`), mints an agent
+connection for the person (`pnpm dev mcp-token`), signs the environment's CLI in as them in its own
+state folder (`cli-state-<person>/` beside the file), and writes the connection file, by default
+`~/.local/share/patchy-desktop-dev/connection.json`. It refuses any address that is not on a
+`.localhost` host. If the checkout's `pnpm dev` commands fail, check that the Node its `mise.toml`
+pins comes first on `PATH`.
+
+`scripts/patchy-dev.sh desktop|web` (`pnpm patchy:desktop`, `pnpm patchy:web`) sets:
+
+- the app's home to `~/.local/share/patchy-desktop-dev/home` (`PATCHY_DESKTOP_HOME` overrides),
+- `PATCHY_DESKTOP_CONNECTION` to `~/.local/share/patchy-desktop-dev/connection.json` (set it empty for
+  none),
+- `PATCHY_DESKTOP_PROJECTS`, the projects folder, to `~/.local/share/patchy-desktop-dev/Patchy`, so
+  dev runs never touch the real `~/Patchy`,
+- `PATCHY_DESKTOP_INSTANCE` to `none` unless it is set, so a development run never signs in to
+  production: without a local instance named, sign-in says it isn't available,
+- `PATCHY_DESKTOP_USER_DATA`, Electron's profile (cookies, local storage), to `<home>/electron`, so a
+  fresh home is a real first open,
+- no database seeding and no project bootstrapped from the working folder.
+
+`scripts/patchy-dev.sh app` (`pnpm patchy:app`) is the real use: home `~/.patchy-desktop-app` (not
+`~/.patchy-desktop`, which the dev runner drops as the installed app's, putting the server in
+`~/.patchy-desktop/dev` beside a plain dev launch), the server's state and the Electron profile both
+under it, no connection file, the projects folder and the instance left at their defaults (`~/Patchy`,
+`https://cloud.patchyhq.com`), and the same Electron profile, seeding and bootstrap rules. It runs
+the app from this checkout, as the dev launch does; an installable build is its own ticket.
+
+Each variable can be set before the command to override it. Extra arguments go to
+`scripts/dev-runner.ts` (for example `--port`). Without a connection file the app starts "not
+connected" and behaves like the plain shell with a "Sign in to Patchy" row.
+`PATCHY_DESKTOP_ELECTRON_FLAGS` adds Chromium switches to the dev Electron (for example the
+no-background-throttling switches used to film it on a hidden workspace). A dev run restarts
+Electron when the desktop bundle rebuilds, and the bundle's watcher also fires on git writes in the
+repo, so don't commit while an agent turn you care about is running.
+
+### The connection file
+
+```json
+{
+  "instanceUrl": "http://<instance>",
+  "homeUrl": "http://<instance>/",
+  "person": { "email": "...", "name": "...", "company": "..." },
+  "mcp": { "url": "http://<instance>/mcp", "token": "<bearer token>" },
+  "cli": { "binDir": "<dir with the patchy CLI>", "stateDir": "<its signed-in state>" },
+  "devSignInUrl": "http://<instance>/dev/sign-in?as=...&return=/"
+}
+```
+
+`devSignInUrl` is optional; without it, the window's sign-in opens `homeUrl`. The file is the
+test-only path: with one named, the app uses its bearer (no refresh; a refusal ends it), offers no
+sign-in, and gives agents its signed-in CLI. Without one, the app signs in for real (below).
+
+### Screenshot helpers
+
+- `pnpm patchy:shot <url> <out.png> [--steps steps.mjs]`: headless Chromium against the
+  browser client (persistent profile under `~/.local/share/patchy-desktop-dev/browser-profile`;
+  `CHROMIUM_PATH` names the browser, default `/usr/bin/chromium`).
+- `pnpm patchy:cdp-shot <out.png> [--steps steps.mjs]`: attaches to a running Electron
+  started with `PATCHY_DESKTOP_DESKTOP_REMOTE_DEBUGGING_PORT=9339`.
+
+Run both commands from the repo root. On a window parked on a hidden Hyprland
+workspace, forced captures (`page.screenshot`, `Page.captureScreenshot`) hang once a `<webview>` is
+showing and a special workspace stalls everything; on a regular hidden workspace, with
+`PATCHY_DESKTOP_ELECTRON_FLAGS` switching off background throttling, `Page.startScreencast` still
+delivers every repaint, webview content included.
+
+## What it does
+
+**Its own identity.** Home `~/.patchy-desktop` by default (the run script uses its own), Electron
+userData `patchy-desktop-dev` / `patchy-desktop`, recovery folder
+`patchy-desktop-backend-recovery`, compile cache `~/.cache/patchy-desktop`, Linux app id
+`com.patchyhq.PatchyDesktop[.Development]`, URL schemes `patchy-desktop[-dev]`. It never reads
+another install's profiles or database (legacy-profile imports and dev seeding point nowhere).
+Named "Patchy" in the window, title, welcome page and Settings › About;
+Patchy's mark replaces the base app's logos and wordmark; a light paper/ink/yellow palette in the default
+light theme; Remote access, the phone and project-import sections are hidden; product analytics are off
+unless `PATCHY_DESKTOP_TELEMETRY_ENABLED=true`.
+
+**Every agent session is connected to Patchy** (`apps/server/src/patchy/`), through the app's live
+connection: the sign-in (Signing in to Patchy, below), or the test file. When connected:
+
+- how a session reaches Patchy is decided once, in `PatchyReach.ts`, from the thread's reach (`off`,
+  `read` or `all`: an assistant's record, or for any other thread its own switch, everything unless
+  off) and what its agent can take. A server handed to an agent can't be limited to reads, so Patchy
+  is the agent's own `patchy` server only at `all` on an agent that takes outside servers; below that,
+  and on Pi and Muse, which get only the app's own server, it goes through the **apps door** (below).
+  The session's tools, its instructions, its terminals and every door listing and call ask that one
+  decision;
+- a session Patchy reaches natively gets Patchy MCP as an MCP server named `patchy`, through the base
+  app's shared tools layer: `PatchyAgentTools.ts` adds it to the servers resolved from settings, the
+  project and the thread. No agent holds a Patchy token: the entry carries only a marker, which
+  `McpProviderSessions` turns into the app's own `/patchy/mcp` endpoint with the session's own
+  credential (provider-core's `withLocalPatchy`) where every adapter's config is stored, and the
+  app's server forwards each request to Patchy (`PatchyForward.ts`), so Patchy's own wire reaches the
+  agent unchanged. It forwards only as the sign-in the session's MCP credential was issued under:
+  setup stamps the connection generation its tools were resolved under on the credential, when that
+  setup gave the session Patchy (a session without Patchy stays unstamped), for the credential's
+  life. It issues a new credential when the stamp it would keep has moved (the old one revoked),
+  except while another live runtime still holds the old one, as in a shared provider's handoff:
+  that credential stays valid for the base's own `/mcp`, and its old stamp keeps it from Patchy and
+  the browser until its client is replaced. This endpoint and the apps door both read the generation
+  from the credential that authenticated the request, never from the thread, and the owner refuses
+  a credential bound to another sign-in before any token is read or refreshed. A refresh keeps the
+  generation. The app's browser (the base's preview tools, which run on the profile that holds the
+  window's Patchy session) refuses a credential stamped with an earlier sign-in the same way, with
+  "the account in this app changed" (`PatchyBrowser.ts`), until the session is set up again; an
+  unstamped credential is unaffected. The local endpoint is guarded as the base's `/mcp`
+  is: no browser `Origin` (refused before credentials), outside the browser API's CORS, only at the
+  `host:port` the app gave that session, and bodies read as bytes up to Patchy's own caps both ways
+  (an answer that couldn't be read whole is refused, never passed on empty; `Retry-After` is kept;
+  the three-minute deadline covers the answer's body). A lost answer is worded by what was asked:
+  a read, or anything but a tool call, can be asked again; a tool that may change something (any
+  not known to only read, from the listings the endpoint passed on) may already have happened, so
+  its result is unknown and the agent is told to check before repeating it. A `change_patch` with its
+  change key may be retried with the same key, but only as the same sign-in (Patchy keeps a key per
+  connection) and within a day of the first try. A server error (Patchy's, or a gateway's in front
+  of it) answering a tool call reads as a lost answer too, since it can't say whether a change ran.
+  It answers only a session whose live route is still native; a signed-out, ended or unreachable
+  connection, or a call from a session set up as an earlier sign-in, is answered in Patchy's own shapes (a
+  refused tool call in plain words, never Patchy's 401 or its OAuth challenge). Ours outranks a same-named server from the person's own agent config where the agent lets
+  a session's servers win (Claude's SDK option, Codex's per-thread config), and a `patchy` entry
+  stored in this app's own settings, globally or in a project (that one contributes only its on/off
+  switch). Settings never fail to load over such an entry, and while connected it is ignored;
+  saving a new one is refused (Connections, below). Short of native (read-only, off, through the
+  door, or the app signed out) a session gets no `patchy` at all: a stored one isn't passed on, and
+  on Claude and Codex one in the agent's own config is switched off for the session, never edited
+  in its file. Both use `disabledAgentServers` in provider-core's `patchy.ts`. Claude combines the
+  session's `deniedMcpServers` with the person's own list. Codex sets `enabled = false` for
+  either transport when it finds the entry in its config. Otherwise `codexFallback` provides a
+  complete disabled entry because Codex requires a command or URL. With Patchy on, Claude
+  pre-approves its tools (`mcp__patchy__*`). An ACP agent without
+  HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), which opens the local
+  endpoint with the session's credential in its environment, not its arguments;
+- the resolver decides, once per session, whether its agent may receive Patchy at all:
+  - an agent server the person runs themselves (an OpenCode instance with a `serverUrl`, either
+    generation) must not: it would be sent our server entry and its bearer, and it doesn't get the
+    app's own server either. It gets no Patchy MCP, no door, no CLI environment and no instructions
+    that mention any of them;
+  - Pi and Muse can't take it as their own server: the shared tools layer doesn't reach them. They
+    reach Patchy through the apps door. Muse's instructions describe the door; Pi gets no standing
+    instructions, so the door's tools are among those Pi lists directly and describe themselves;
+  - `tools.list` follows the same answer: while ours reaches the thread's agent, natively or through
+    the door, one built-in `patchy` row, on unless the thread's reach is off (a stored `patchy` is
+    folded into it); otherwise, or while not connected, the base's listing, where a stored
+    `patchy` is the person's own server, shown off since no session gets it. For an assistant's family the row says what its sessions
+    get from the record (read-only is on, "read-only, through the apps door"), not the mirrored
+    switch;
+  - OpenCode 2 registers ours as `<digest of the thread id>-patchy`, beside any literal `patchy` of
+    the person's, so its instructions describe only the CLI (the server's own instructions describe
+    it). This closes properly with the connections ticket (#1647), which serves tools through the
+    app's own MCP server that every agent already gets;
+- one switch per conversation: the thread's tool overrides (`thread.tool-overrides.set` with
+  `mcpServers: { patchy: false }`) turn Patchy off from the next turn; on (everything) is the default.
+  Off takes away the MCP server, the door, the standing instructions and the CLI. An assistant's
+  conversation follows its record instead (below). The CLI can change things, so it is on only at
+  `all`: a read-only session gets the CLI's off values where the agent can switch them. A terminal
+  decides as the thread's sessions do (settings, project, agent and record), so it keeps the CLI only
+  at `all`, and a thread that can't be read opens without it;
+- only while the app provides a signed-in CLI (its own, once building is ready; or the test file's):
+  every provider and terminal gets `PATCHY_API_URL`, `PATCHY_STATE_DIR`, the CLI's `binDir` first on
+  `PATH`, and an empty `PATCHY_API_TOKEN` (the CLI reads an empty variable as unset). Otherwise none
+  of this is set and the person's own environment is left alone. The base app
+  replaces `PATH` after startup (the desktop's shell snapshot, login-shell re-reads); each time, the
+  Patchy environment is applied again. Where the base app gives a session its own environment, the
+  session sets the CLI's variables for its switch (on, the values above; off, emptied) and the CLI's
+  folder is added to or removed from the `PATH` that session already has, every other entry kept in
+  place: Claude (per query), Codex (per-thread shell settings over its app-server's own
+  environment, since one app-server serves every thread; they also reach a person whose Codex config
+  passes only core variables to its shells), the ACP family (the runtime's spawn, so an ACP Registry
+  agent's own install folder stays, and terminals an ACP agent opens), local OpenCode 1 (its server
+  is started per session) and terminals;
+- can't be switched off per conversation: Cursor and local OpenCode 2 run one process for every
+  conversation, so off leaves their CLI. OpenCode 2's instructions follow the switch per turn (CLI
+  only while on, none while off); Cursor's describe only the CLI, the door below `all`, and nothing
+  while off;
+- every session gets standing instructions built from the person, the company and the session's
+  working folder, unless Patchy is off for it. Building is described only when the app provides the
+  `patchy` command, with the path of the CLI's own skill to read first; until then they say building
+  isn't set up in this app yet. Their wording is chosen in one place (provider-core's
+  `wording`, keyed on the same route as the tools): the `patchy` server's tools for a native session,
+  the door's tools for one through the door (read-only says plainly that it can read but not change
+  anything, and leaves building out), the CLI only where the harness describes only the CLI, and
+  nothing while off, whatever the harness would say, except on an agent that keeps the CLI, which is
+  told Patchy is off and not to use the command (likewise at read-only): in a patch's project the folder is that patch's repo
+  and `patchy init` runs in place (it needs an empty folder and names the patch after it); elsewhere
+  a new patch goes in `<projects folder>/<name>`. They also ask the agent to open a patch beside the
+  chat rather than draw its data, to reply in a few plain sentences, and to point to Tools in the
+  sidebar once a patch is published. Claude passes the folder already; Codex now passes it too;
+  harnesses that don't get the generic wording;
+- `patchy.subscribeStatus` and `patchy.listPatches` feed the UI. The status is live: the server
+  pushes it whenever it changes and at no other time (`PatchyAccount.statusChanges`, through the
+  base's subscriptions), so nothing ticks while the app sits idle. The client asks for the list
+  again when the connection's generation moves, on a reconnection, when a turn settles (it may have
+  published), when the window regains focus and on the sidebar's refresh, never on a timer. The list comes from Patchy MCP's
+  `find_patches`, every page, keyed by address, so using tools never waits on a CLI. The whole walk
+  goes as one generation and says which (`makeCatalogue`): one a sign-in or sign-out overtook is
+  dropped, and every screen shows a list only while its generation is the status's
+  (`usePatchyPatches`). A patch with tools
+  for agents counts as tier 2, any other as a page. The server joins calls within 2 s. Every Patchy call is declared in `packages/contracts/src/patchy*.ts` and
+  spread into the base's RPC group, method list, scopes and aggregates, so a new one needs no line
+  in a base file.
+
+Agent browser tools were already on by default in the base app, so `preview_open` works.
+
+**The apps door** (`PatchyAppsTools.ts`, `PatchyApps.ts`): three tools of the app's own MCP server,
+registered with `report`, which every agent the app's server reaches gets:
+
+- `apps_search {query?, app?}`: the apps the conversation may use, each with its access (`read only`
+  or `read and change`), and their tools within its reach, best matches first, each with a short
+  description, whether it changes anything and what it takes (`patch, args?`);
+- `apps_describe {tools: [{app, tool}]}` (up to 10): each tool's full description and input schema;
+  one it may not use is listed under `missing` with why;
+- `apps_call {app, tool, input}`: runs it as the person and hands back the app's own text unchanged.
+  A change below `all` is refused before anything is sent, in a sentence the agent passes on ("…can
+  read your company's tools in Patchy but not change anything…"); a result over 40 KB is refused
+  with a plain "ask for less".
+
+Every listing and call goes only as the sign-in the caller's MCP credential was issued under:
+Patchy's app behind the door keeps one MCP client per connection generation (`makePatchyDoor`),
+made for the generation now, and refuses a caller bound to another before anything is sent. Its
+answers come through the same `forward` as the local endpoint, so they get the same bound and
+deadline; a lost answer to a change is worded the same way.
+
+They are offered only to a thread whose last session setup goes through the door, so a conversation
+with Patchy off, one where Patchy is the agent's own server, an outside client and an agent server
+the person runs never see them. The calling thread comes from the session's credential, as for
+`report`; a worker, run thread or fork follows its assistant's record. A thread bound to an assistant
+stays bound for the server's life: once that assistant is gone it reaches nothing, never its own
+switch's reach. Every handler decides from the live thread (the projection's record and the
+settings now, through `DoorRoutes`), before it lists and again after, and refuses anything but an
+explicit allow, so a switch to read-only or off while it waited never lets a call through; a thread
+that can't be read counts as off. A tool that doesn't declare itself read-only counts as a change,
+and under read-only a call is judged against a listing fetched in the last 30 seconds (fetched again
+when older; refused if it can't be). The entry a call was authorised from is the entry sent, with no
+second lookup (the 30 seconds can lapse by the moment between check and send). Behind the door is
+one app, `patchy`: Patchy Cloud's MCP endpoint, called from the server over Effect's MCP client
+through `PatchyAccount`, which adds the current access token as a request header only and refreshes
+once on a refusal. The client is kept open and dropped only once it
+has closed, and only if it is still the one in use, so one call's failure never cuts off the others;
+nothing is retried by itself. A full-reach listing is cached for
+five minutes. Every string that comes back (tool names, descriptions and schemas, answers, error
+answers) has the token replaced by `[hidden]`, and a failure says only what kind it was ("couldn't
+be reached", "turned this app's sign-in down"), never the error's own text.
+
+**The shell.** A Developer mode switch (Settings › General › Patchy, off by default). Off:
+
+- home is Today (below); New chat starts a no-project conversation straight away; no project picker,
+  no branch toolbar;
+- the sidebar opens with a Today row and the assistants, then Recent: conversations listed plainly,
+  without assistants' conversations or run threads, no Working shelf, and settled ones left out but
+  the open one (Recent tidies itself, below);
+- hidden: thread details card and its toggles, terminal toggle and drawers, sidebar Pull requests
+  and Issues, the project scope picker, project/machine/branch/PR details on sidebar rows (rows are
+  one line), the project crumb, and the Diffs, Projects, Source control and Worktrees settings;
+- composer placeholder "Ask, or describe a tool to build"; model, permission and thinking pickers
+  unchanged;
+- Settings' Tools page is Connections, in plain words, and the base's Connections heading is hidden
+  (Connections, below).
+
+On: everything the base app shows.
+
+Sidebar **Tools**: tier 2 patches by readable name, "All patches" (the portal's Home), and a
+collapsed **Pages** for tier 1. Clicking one opens it full-window at `/patchy?url=…`, because a
+tool is opened to be used; the open one is marked in the sidebar and Close returns to where you
+were. In Electron this is a `<webview>` on the default browser profile's partition. The browser
+client shows a fallback ("Open a conversation to see it beside it", "Open in a new tab").
+
+A Patchy page has a reduced header (name, reload, open in your browser, close) in both views, with
+one button to switch: "Beside the chat" from the full-window view (it returns to the conversation
+you came from, with the page beside it) and "Full view" from beside the chat. Other addresses keep
+the normal browser toolbar.
+
+**One sign-in.** Every Patchy page, opened by the person or the agent, uses the default browser
+profile, which the sign-in signs in: through the address the code exchange hands over when the
+sign-in went through the person's own browser (Signing in to Patchy › The window's sign-in), else as
+a side effect of the embedded consent page, which asks the person to sign in there. Either way
+`PatchySessionHost` checks it rather than assuming it, whenever an instance is set up
+(connected or not): an unseen view loads Patchy's Home and reads the page it landed on, by how
+Patchy served it (that page's own navigation status: a fetch would be refused by the CSP of most of
+Patchy's doors) and what it is (`windowCheckOf`): the door (401) is signed out; Home with the
+account menu (200) is signed in, and who comes from the menu; Join (`/join`, after Home's
+redirect) or the terms prompt (its form posting to `/auth/terms`) is a step left; a 403 carrying
+Patchy's sign-out form is deactivated, a session still there. Anything else, or no page within
+eight seconds, is unknown, and the line offers to check again. The view unmounts once its check settles, and a check superseded
+by a newer one is dropped. It checks whenever the connection changes or a sign-in attempt ends, when a tool lands on Patchy's
+sign-in, and when the window comes back after five minutes; a page opened during the first check
+waits for it, and a later check never takes a page away. With the test file, its dev sign-in link
+signs the window in first.
+When the agent calls `preview_open` on a Patchy address, the page appears beside the conversation
+as an automatic panel change, so focus stays in the composer.
+
+**Patches live in the projects folder.** One setting, `PATCHY_DESKTOP_PROJECTS`, default
+`~/Patchy`. While connected, the base app's named projects (`projects.createNew`) are patches: an empty
+folder `<projects folder>/<slug>` (at most 32 characters, like patch names), with no git scaffold so
+`patchy init` can fill it. Existing folders there are listed as projects at server startup (the
+folder is created if missing). "New patch" (a button beside New chat in the sidebar, and the
+palette) asks for a name, makes the project and opens a conversation in it with the composer
+focused; its empty chat asks "What should <patch> do?" and the header names the patch. A plain new
+chat is still a no-project conversation. A conversation in a patch's project shows the patch's name
+quietly on its sidebar row; the base app's project picker and grouping stay hidden.
+
+**Command palette.** Patchy's group leads: New chat, New patch…, the tier 2 tools, All patches;
+then recent conversations, then the base app's actions. Pages (tier 1) join once you type; a patch
+matches by name, description or owner and shows its mark, name and owner. Enter opens it full-window;
+Ctrl/Cmd+Enter opens it beside the open conversation, and the footer says so when a patch row is
+highlighted. The rows come from the list the sidebar already loaded.
+
+**The tool list follows publishes.** The sidebar refreshes the list when an agent turn settles,
+when the window regains focus and every 30 s, without flicker. A patch that was not in an earlier
+list gets a small static dot until it is first opened in the app (stored in local storage). Opening
+a patch that is already open beside the conversation, by you or the agent, shows that tab.
+
+**Agent pages beside the chat.** Outside developer mode every page the agent opens with
+`preview_open` sits beside the conversation, a patch's dev preview (`127.0.0.1`, headed "Preview")
+included; with developer mode on, only Patchy addresses do.
+
+**Branches.** Worktree branches and folders are `patchy/<hex>` and `patchy-<hex>`
+(`WORKTREE_BRANCH_PREFIX`); pull request checkouts are `patchy-desktop/pr-…`.
+
+**First open.** The welcome page says Patchy, keeps the base app's agent rows, drops the phone and
+project-import sections, and has a Patchy row: one line for where the connection stands, with its one
+way out (Signing in to Patchy, below), and "Signed in" once the app is connected and its window is
+checked signed in as the connection's person. Sign in opens Patchy's consent page in the person's
+own browser where Patchy offers it (the row then says sign-in continues there, with Open again and
+Cancel), else in an embedded Patchy view right in the row, which folds once that is true. The
+machine-name line
+("Setting up <host>") shows only in developer mode. Outside developer mode, on the primary computer
+once its own agent is ready, the welcome page is Patchy's own card instead (`PatchyFirstOpen.tsx`,
+below); before that, and for a linked computer, it is the base page above, where an agent is set up. Outside developer mode the patch folders listed from the
+projects folder don't count as signs the home was used before; only conversations do.
+
+## Signing in to Patchy
+
+The app is an OAuth client of Patchy, as any connected agent is (`PatchySignIn.ts`,
+`PatchyCredentials.ts`, `PatchyAccount.ts`; the client's `patchySignIn.ts`, `patchySignIn.logic.ts`
+and `PatchySessionHost.tsx`). Where the instance offers it, consent goes through the person's own
+browser and the code exchange gives the app's window a one-use sign-in. Otherwise consent
+opens in the app's embedded view.
+
+- **Where.** `https://cloud.patchyhq.com` unless `PATCHY_DESKTOP_INSTANCE` names another (an https
+  origin, or plain http only on a loopback dev origin, `localhost`, `*.localhost`, `127.0.0.1` or
+  `[::1]`; anything else, such as the dev launch's `none` or plain http elsewhere, means sign-in
+  isn't available). The app
+  names itself with a Client ID Metadata Document: `PATCHY_DESKTOP_CLIENT_ID`, or
+  `PRODUCTION_CLIENT_ID` in `PatchySignIn.ts`, `https://patchyhq.com/desktop/client.json`, a static
+  file on Patchy's website (the website's repo holds it and says why it can't move).
+- **The document** must be served at a stable public https URL with a non-root path, as JSON with
+  `client_id` equal to that exact URL, `client_name` "Patchy Desktop", `redirect_uris`
+  `["http://127.0.0.1/callback"]` (only the port varies), `token_endpoint_auth_method` `"none"`,
+  `grant_types` `["authorization_code", "refresh_token"]`, `response_types` `["code"]` and
+  `application_type` `"native"`, at most 5 KB, answered 200 with no redirect. A dev instance fetches it
+  with production's rules (https, public addresses), so a local run uses the real one at patchyhq.com
+  (its only fetch from the internet); `pnpm dev mcp-token` skips consent.
+- **The flow.** Sign in reserves an attempt (with an id) and discovers the instance's metadata,
+  following no redirect and within ten seconds. Nothing is asked of an authorization server other
+  than the instance itself, and every advertised address must keep credentials with it
+  (`endpointsAllowed`): the issuer is the instance, consent is on its origin, the door is exactly its
+  `/mcp`, and the token endpoint is on its origin or, for a dev instance only, exactly
+  `http://127.0.0.1:<its port>/oauth/token`; a stored pair is held to the same rules when it loads.
+  The route comes from the same metadata (`signInRoute`): the person's own browser only when
+  `patchy_browser_sign_in_client_id` equals this app's client id exactly, else the embedded view.
+  It then starts a one-shot listener on `127.0.0.1:<any port>/callback` and hands the client Patchy's
+  consent page and its route. On the browser route the client opens it through the desktop's own
+  way of opening a link (`shell.openExternal`), and the line says "Sign-in continues in your browser."
+  with Open again (the same page) and Cancel (this attempt); no view shows. On the embedded route it
+  opens as a top-level page in the embedded Patchy view on the shared profile: Patchy's own sign-in
+  if the window isn't signed in, then consent. The listener takes only an answer
+  with this attempt's random `state` (another is refused and the attempt keeps waiting) and Patchy's
+  exact `iss`, and exchanges the code at once (no redirect, within twenty seconds, its answer's body
+  included) with the PKCE S256
+  verifier, the exact redirect and `resource`. An exchange that fails is never retried, since a
+  replayed code ends its connection: the person starts again. The embedded view then lands on
+  Patchy's Home; the person's browser gets a page saying "Signed in. Go back to the Patchy app.", and
+  the app's window comes forward (the base's `revealWindow`, where the platform lets it).
+  The person and company shown are what the connection reports (`find_patches`' `actingFor`). An
+  attempt waits ten minutes, as long as the consent page lasts. A newer start or a sign-out ends the
+  attempt before it (its listener closes); Close cancels only the attempt its view was opened for
+  (the client holds its id); only the current attempt may commit its pair or clear itself
+  (`makeAttempts`), so overlapping starts, cancels and finishes never act for one another. A sign-in
+  waits for a sign-out that is under way or didn't finish: Sign in is disabled, and the server
+  refuses to start over a cleanup that is still pending.
+- **The window's sign-in.** On the browser route the exchange's answer may carry
+  `patchy_browser_sign_in`, an address that signs a browser in once, within a minute, and lands on
+  Home, or `patchy_browser_sign_in_error` (`unavailable`, `rate_limited`) instead (`handoffOf`; never
+  on a refresh). The address is used only when it comes alone and only as https, or plain http on
+  the instance's own loopback dev origin, with nothing before its host. It is a credential: the
+  server keeps it in memory only, for at most its minute, and hands it once to the client that started
+  the attempt (`patchy.takeWindowSignIn`, scoped as credentials are, `providers:manage`), then forgets
+  it; nothing logs it (the server logs only `handed`, `unavailable`, `rate_limited`, `refused` or
+  `none`). The client opens it at once in an unseen view on the shared profile (not one of the
+  panel's tabs, which are what an agent's browser tools address, and kept in no history), drops it
+  once a page of the instance loads or after twenty seconds, and checks the window afresh: only that
+  check, signed in as the connection's person, counts. Adding this computer opens its approval page
+  in the app by itself only then, already signed in (`computerStepMayOpen`: approving it adds the
+  computer as whoever the window is); otherwise Finish setting up opens it. A window that isn't
+  signed in (an error, no address, an address refused, used or run out, or a check that disagrees)
+  leaves the person connected, agents working, and the line says "Connected. Tools in this app need
+  one more sign-in." with Sign in: the embedded window sign-in below, the fallback. If the window is
+  signed in as someone else, there or afterwards in that sign-in (its view folds once checked), the
+  line names them with Sign out, which signs the window alone out through Patchy's own logout (the
+  connection stays), then offers the same. Once the check has seen the window signed in from it, the
+  hand-off is over (`confirmed`), so a session ending later is not read as its failure; a sign-out or
+  a new sign-in forgets a hand-off outright, an unopened address included. Later, when the window's session ends while the connection lives, its Sign in
+  goes through the browser again where Patchy offers it (the server learns the route from the metadata
+  once while connected; `browserSignIn` in the status): a whole new sign-in, since only a code
+  exchange hands the window a sign-in. Nothing renews silently.
+- **Test runs.** `PATCHY_DESKTOP_BROWSER`, an absolute path, makes the desktop open every outside link
+  with that command (the link its one argument) instead of the desktop's opener
+  (`apps/desktop/src/patchy/patchyBrowser.ts`, hooked into `ElectronShell.openExternal`), so a run
+  can hand consent to a headless browser it drives. A run against a local instance always sets it.
+- **One owner.** The server owns its home (the base's ownership lock), so it alone holds the pair
+  (`PatchyCredentials.ts`). Refresh is one at a time and re-reads what is held first; every change is
+  fenced by a generation, so a sign-out (or a sign-out and a new sign-in) while Patchy is answering
+  a refresh drops the late reply. The new pair is stored before the old one leaves memory; a crash
+  between Patchy rotating and the store finishing is recovered at the next start within Patchy's
+  one-minute replay window, and past it ends in Reconnect. An access token is refreshed a minute
+  before it expires, and a 401 gets one refresh and one retry (Patchy refuses a token before it
+  runs anything); a second 401, or a refresh token Patchy refuses, ends the connection here too.
+  A token goes only to a caller bound to the sign-in held now (`access(bound)`, the credential's own
+  generation, above): one set up as one person never calls as the next, and is refused before a
+  token is read or a refresh is asked for; a call refused under one sign-in is never retried with
+  another's token. The agent is told the person's next message continues as whoever is signed in.
+- **Forgetting.** The store keeps one record, replaced whole: a pair, or "signed out" (noting, after a
+  sign-out, that the window's logout is still to finish). Sign-out and an ending replace it with
+  "signed out" (or, failing that, remove it), so there is no second file to disagree with and an
+  older sign-in can't come back. A cleanup that could do neither, after a sign-out or an ending,
+  leaves calls stopped (the pair is gone from memory at once), and the status says so whichever way
+  it came (`cleanupPending`): "Sign-out didn't finish on this computer. Quitting now can bring the
+  sign-in back.", with Try again, and no sign-in (or Reconnect) starts until it finishes. When the
+  disk refuses writes there is nowhere durable to note it, hence that line. Only once the pair can
+  no longer load does the app say signed out and go on to the window's logout.
+- **Storage.** The pair is in the server's own secret store (0600 in a 0700 folder, replaced
+  atomically), sealed with AES-256-GCM under a key the desktop keeps in the OS's encrypted storage
+  through Electron's `safeStorage` and hands the server over the bootstrap file descriptor
+  (`apps/desktop/src/patchy/patchyCredentialKey.ts`). Fallback: with no OS store (Electron reports
+  none, or Linux has only its plain-text backend) and in the browser client, there is no key and
+  the pair is the permission-protected file alone. A sealed pair this run can't open reads as
+  signed out and is left in place.
+- **Live.** Every change moves the connection's generation and is mirrored to the connection every
+  synchronous reader sees (`setPatchyConnection`): new sessions, the standing instructions, the door
+  and the local endpoint follow at once, and the client's status poll brings it to the screens. A
+  conversation whose session was set up under an earlier generation, with Patchy then or now (opened
+  before a sign-in, or holding Patchy before a sign-out), follows at its next message; one that had
+  no Patchy and gains none, Patchy switched off say, is left alone (`PatchyFollow.ts`, from
+  `patchyDispatch`): its sessions are detached in one command, the base's own detach for a tools
+  change asked for with the switches unchanged (`detach` on `thread.tool-overrides.set`, which leaves
+  the stored switches alone inside the serialized command, so a change made meanwhile stands), which
+  the base refuses while the thread has unfinished work; its next turn is set up with the tools,
+  instructions, connection and a new MCP credential of now. Until then its Patchy calls are refused. Live route checks
+  (`PatchyAgentTools.routeNow`) only read: nothing but a session's setup records what it was set up
+  with.
+- **States**, each one line where the row, the sidebar or Settings already speaks, with its way out,
+  taken from what Patchy itself answered (the callback, a structured refusal, its signed-out
+  signal), never guessed from a page title: not signed in (Sign in); signing in, while Patchy's own
+  page in the view says whatever else it needs (agent access off, no company yet, terms, deactivated,
+  run out); sign-in continuing in the person's browser (Open again, Cancel); connected with the
+  window needing one more sign-in after a browser sign-in (Sign in, embedded); connected as the
+  person at the company; agent access off once connected, naming the
+  admins Patchy names (All patches still opens); turned down, ran out, or a callback or exchange that
+  failed (Sign in); Patchy unreachable (Try again, which asks Patchy for the tool list); the
+  connection ended (Reconnect, and a session's call is refused in plain words); the window signed out
+  (Sign in, for the window alone, at the address Patchy's door advertises in `x-patchy-sign-in-url`,
+  which the server asks the instance for), signed in under another name (Sign out), with a step left
+  in Patchy (All patches opens it), deactivated (Sign out), or not checkable (Try again, connected
+  or not); signing out, a sign-out
+  that didn't finish here, or a window that couldn't sign out (each Try again); signed out here, with
+  where the connection stays listed; and sign-in not available. Turned down is all the callback
+  says: the person's Deny and Back from Patchy's agent-access-off page answer the same.
+- **The window apart from the pair.** The window's sign-in is checked whenever an instance is set
+  up, connected or not, so a person signed in to Patchy whose consent was refused (agent access off
+  at their company) still gets All patches and Sign out, as does one with a step left or a
+  deactivated account.
+- **Sign out** (Settings › General › Patchy › Account, or the sidebar's line) drops the pair on the
+  server at once, then, once its saved pair can no longer load, loads Patchy's Home in an unseen
+  view. Served as the door, the window is already signed out; otherwise it submits Patchy's own
+  same-origin logout form from that page (every page for someone with a session carries one, Home,
+  the terms prompt, Join and the deactivated page; a form, unlike a fetch, is allowed by all their
+  CSPs; script runs only on the configured instance's origin). Wherever that answer lands, Home is
+  loaded afresh, and only Patchy's door answering there says done. Patchy's own failure (a 5xx that
+  clears nothing), any other answer, or none within fifteen seconds says the window couldn't sign
+  out, with Try again, and always beside it a second way out, Sign out here: it deletes the cookies
+  Patchy's site is sent in the app's profile by name, domain and path, its host-only ones at any
+  path and its parents' domain-scoped ones as Patchy's own logout expires them, and nothing else of
+  the profile (`patchy/siteCookies.ts`), then finishes the sign-out locally, saying in one line that
+  Patchy couldn't confirm it. The window's logout is pending with
+  the server, in the one record, with the Patchy origin it belongs to and an id, until a client
+  reports that id done (`patchy.windowLoggedOut`, idempotent: an older id changes nothing). An app
+  quit mid-way resumes it at the next launch against that origin only, whatever instance is set up
+  then. Until it is done no sign-in starts, from this client or another on the same server. A lost
+  acknowledgement, confirmed or finished here, is sent again while the server is connected; with
+  the server gone the retries stop, and its return starts them again. A window still showing an old
+  failure drops it once the server has let go of the id. The browser client, with no window of its own, reports it done at once. It clears Patchy's
+  cookies and nothing else in the shared profile. Patchy keeps listing the connection on Your agents
+  until the person disconnects it there or it idles out; the app says so.
+
+## Building
+
+Sign in goes straight on to building (`PatchyBuilding.ts`, owned by `PatchyAccount.ts`): the app keeps
+its own copy of the `patchy` CLI and adds this computer to Patchy itself. Nothing touches a CLI the
+person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `install.mjs` and
+`patchy setup` never run.
+
+- **This computer.** Once consent finishes, the app starts Patchy's device login
+  (`POST /api/login/device`, named after the computer), opens Patchy's approval page in the same view,
+  and shows the code in the view's own header (`Add this computer · ABCD-EFGH`) with one line beneath:
+  Patchy's page says a terminal ran `patchy login`, and it was this app. It polls
+  `POST /api/login/device/token` at Patchy's interval, five seconds more on `slow_down`, until
+  approved, denied, expired, or an answer was lost (`unknown`: Patchy may list the computer with no
+  login here, and the line says it can be removed on Your agents). The machine login goes into the
+  CLI's own state dir (`<home>/patchy/cli/state`, `credentials.json` keyed by instance, owner-only,
+  as `patchy login` writes it). Closing the view while it waits for approval stops that wait,
+  full-window too, where it starts while the view still holds the consent attempt: using tools still
+  works and building says Finish setting up. A CLI install under way is never stopped by closing:
+  approved with the download still running, building goes on to ready, or to Try again.
+- **The CLI.** `GET /api/release`; the tarball is checked against its SHA-512, unpacked (plain files
+  and folders under `package/` only) into `<home>/patchy/cli/releases/<release>-<digest>`, probed
+  (`--version` must print the release), and only then is the launcher switched to it; the one before
+  stays for a command that started on it. Archive paths are refused under either slash, and each file
+  is checked inside its folder before it is written. It runs on the app's own runtime: the server's
+  executable with `ELECTRON_RUN_AS_NODE=1`, through `bin/patchy-node`, whose preload points
+  `process.execPath` at itself, so what the CLI starts again (its dev loop keeps only `PATH` and
+  `HOME`) runs as Node too.
+  `bin/patchy` pins the instance with `--api-url` (a worktree's dev config and `PATCHY_API_URL` don't
+  win), sets the state dir and unsets `PATCHY_API_TOKEN`. A release already staged works at launch,
+  offline included; a newer one is fetched when the app starts and when the person sends a message
+  (at most every ten minutes), never on a timer. `bin/patchy-update` does the same from a session,
+  when the CLI says its release doesn't match: it runs the server's own entry again
+  (`__patchy-update-cli`, dispatched in `binMain.ts`), and a failure keeps the CLI it had. The two
+  take `<home>/patchy/cli/stage.lock` in turn around stage, switch and prune (a lock whose process
+  is gone is taken over); the second waits, then finds the release staged.
+- **Sessions** get the launcher folder first on `PATH`, a fallback folder last (`fallback/`: the
+  app's runtime as `node`, through `patchy-node`, and a downloadable build's own `pnpm`, so a
+  computer with neither can build while a person's own come first), the CLI's variables and, in the
+  standing
+  instructions, the path of the release's own skill (`global-skill/SKILL.md`), which `patchy setup`
+  would have linked into every agent's home. That skill's examples save pages to `~/Patchy`, so the
+  instructions say a page goes in the app's projects folder too, wherever the skill says
+  `~/Patchy`. They also say never to run Patchy's install line or `patchy login` here: on a release
+  mismatch, `patchy-update` for the app's own `patchy`, `pnpm patchy refresh` for a repo's pinned
+  CLI; when a login is missing or refused (told to log in, or "Missing or invalid API token"), tell
+  the person to press New patch and Reconnect. New patch works from the sidebar, and decides its
+  folder when it makes it, so the first sign-in after launch gets an empty patch folder.
+- **Who it acts as.** `/api/me` with the machine login, shown in Settings › Patchy › Building beside
+  the connection's person; when the names plainly differ, one line says so with Sign out. It is asked
+  at launch, at sign-in and when New patch opens. New patch says it is checking until Patchy
+  answers, and shows the form only once building is ready: a login Patchy ended (say, disconnected
+  on Your agents) shows Reconnect, a pushed status that moved on since the answer replaces it, and a
+  check that failed offers Try again. Nothing asks on a timer.
+- **States**, one line each with a way out, in the Patchy row of the first open and welcome page and
+  in Settings: not set up (Finish setting up, with why the last try stopped), setting up (the code
+  while it waits), ready, this computer's login ran out (Reconnect, using tools still works), the CLI
+  couldn't be set up (Try again), offline (Try again).
+- **Sign out** also ends this computer's login (`POST /api/logout` with it) at the origin saved with
+  it, even when the connection had already ended, so it leaves Your agents, and removes it here
+  (`credentials.json`, `device-login.json`). Unconfirmed, the "couldn't confirm" line says so, as it
+  does for a login file that can't be read (only a missing one means no login); a login the disk
+  wouldn't remove says sign-out didn't finish. The rest of the CLI's state stays:
+  `patches.json` (which page is which patch) and publishes to recover, so a page published again
+  after signing back in updates its patch. The staged release and launchers stay too.
+- RPCs: `patchy.setUpBuilding`, `patchy.cancelBuildingSetup`, `patchy.recheckBuilding` (New patch);
+  the status carries `building`.
+
+## The downloadable build
+
+`pnpm patchy:dist` (`scripts/patchy-dist.ts`) builds an app someone downloads and opens, on the
+computer it is for:
+
+- **Linux**: `release/Patchy-<version>-x86_64.AppImage`, about 280 MB, in about three and a half
+  minutes from cold (a minute warm).
+- **Mac**: `release/Patchy-<version>-arm64.dmg` for Apple silicon, about 260 MB, in about five
+  minutes from cold on an M-series Mac mini (two warm). `--x64` builds `Patchy-<version>-x64.dmg`
+  for Intel Macs instead.
+
+It:
+
+- refuses a checkout with uncommitted changes (`--allow-dirty` builds one anyway) and any `.env`
+  file a build would read (the repo root's, or an app's), clears the old output, and builds with
+  only the environment the tools need: the app is what the commit says;
+- builds the production bundles: the desktop's main process, and the server with the web client in
+  it;
+- stages them with only the packages they load from disk (the base's own lists of runtime externals
+  in `scripts/lib`), installed frozen to the workspace lockfile for the target's system and chip,
+  cut to one importer of their entries, with the workspace's settings, catalogs, overrides,
+  patches, pnpmfile and pinned pnpm; the release age is never lowered;
+- brings pnpm: pnpm's own native binary for the target (`@pnpm/exe.linux-x64`, `.darwin-arm64` or
+  `.darwin-x64`, 12.20.0, which the `pnpm` package would otherwise download on first use), from its
+  npm release, checked against a pinned SHA-512 for each, into `resources/pnpm`. Nothing is fetched
+  when the app runs;
+- packs it unsigned with the base's electron-builder, on Electron's release zip for the target
+  checked against the checksum Electron's own npm package pins (`checksums.json`) and unpacked
+  fresh: a mismatch refuses the build. No rebuild of native packages: `node-pty` and the others ship
+  their own prebuilds, and only the target's are kept. No Developer ID, no notarising, no
+  publishing, no update feed;
+- on a Mac, signs the app ad hoc (`-`): Apple silicon runs no unsigned code, and a bundle whose seal
+  verifies is what lets macOS offer Open Anyway for a download instead of calling it damaged.
+  electron-builder signs every executable inside (the helpers, the frameworks, pnpm, the native
+  modules, Cursor's helper) with no hardened runtime, which is for notarising. The finished dmg is
+  mounted and refused unless its app verifies (`codesign --verify --deep --strict`) and every
+  Mach-O file in it is validly signed and has code for the target chip (the first build found an
+  Intel-only module in the Apple silicon app, which macOS 28 won't open);
+- carries the base's MIT notice verbatim in the app's `resources/third-party-licenses/` (on a Mac,
+  `Patchy.app/Contents/Resources/third-party-licenses/`), and fails when the finished file doesn't;
+- puts Cursor's pinned helper for the target beside the archive (`resources/node_modules/@cursor`),
+  where its SDK looks for real files, and leaves dependencies' own tests out.
+
+Left out on purpose: the base's optional native helpers (process telemetry's resource monitor,
+browser cookie import, window capture, and on a Mac its Apple Speech dictation), so those features
+don't work in it; passkeys in the browser panel also need a signed Mac app's entitlements. Building
+needs what the repo already needs, and the network (npm, Electron's release, the packager's AppImage
+runtime or dmg tools): on Linux `unzip`, a C/C++ toolchain and Python for `node-pty`'s install step;
+on a Mac Apple's command line developer tools (`codesign`, `ditto`, `hdiutil` and `lipo` come with
+macOS and them).
+
+**The oldest system it runs on**: on Linux glibc 2.30 or newer, so Ubuntu 20.04, Debian 11, Fedora
+31 or later (the file finder's library; the terminal's `node-pty` prebuild needs 2.28, Electron
+2.25); tried only on Arch. On a Mac, macOS 13 (the app's declared minimum); tried only on macOS 27.2
+on Apple silicon. The Intel dmg passes the same checks but hasn't been opened on an Intel Mac.
+
+The packaged app is the real-use launch, sharing nothing with the dev launches:
+
+- **Home `~/.patchy-desktop`**, the base's default for an installed app (the dev runner strips it
+  from dev launches for that reason): server state in `userdata/` (the sealed sign-in in
+  `userdata/secrets/`), building in `patchy/cli/`, the base's `bin/patchy-desktop`.
+  `PATCHY_DESKTOP_HOME` moves it. `pnpm patchy:desktop` keeps its home in
+  `~/.local/share/patchy-desktop-dev/home` and `pnpm patchy:app` in `~/.patchy-desktop-app`; a plain
+  base `pnpm dev:desktop` (not one of ours) uses `~/.patchy-desktop/dev`.
+- **Chromium profile**: `~/.config/patchy-desktop` on Linux, `~/Library/Application
+  Support/patchy-desktop` on a Mac, beside the base's `patchy-desktop-backend-recovery`; the key file
+  the sign-in is sealed with (`patchy-credential-key.bin`) is in it. The dev launches keep theirs in
+  their homes. `PATCHY_DESKTOP_USER_DATA` moves it.
+- **The OS's secret store** holds that key's own key: on a Mac the login keychain's "Patchy Safe
+  Storage" (account "Patchy Key"), made at the first open.
+- Patches' repos in `~/Patchy`, Patchy at `https://cloud.patchyhq.com`, no connection file, no dev
+  runner and no seeding. Its server takes the first free port from 4773.
+- **Sign in to Patchy signs in to production.** Signed out, the server asks production one thing,
+  without credentials: its home page, for the address its sign-in lives at. Signed in, it also reads
+  production's public OAuth metadata once, for the window's sign-in route. A test run that
+  shouldn't reach production at all sets `PATCHY_DESKTOP_INSTANCE=none`, or points it and
+  `PATCHY_DESKTOP_CLIENT_ID` at a test instance. The base still asks npm for agents' latest
+  versions, Meta's API from a provider check, and Chromium for its component updates.
+- **Building on a computer with no developer tools**: sessions find `node` and `pnpm` in building's
+  fallback folder, last on PATH (Building › Sessions), so a person's own come first. On a Mac the
+  base also adds whatever Homebrew folders the person's shell has, so a Homebrew `node` or `pnpm`
+  wins there too. The app's own `patchy` stays first, as in Building.
+
+On a real install it also writes, in the person's home: `~/.local/bin/patchy-desktop`, a link to the
+home's `bin/patchy-desktop` (the base's first-launch command; a line in a shell file only if the
+person asks in Settings). On Linux, a hidden URL handler,
+`~/.local/share/applications/com.patchyhq.PatchyDesktop.desktop`, with its icon, and
+`x-scheme-handler/patchy-desktop` in `~/.config/mimeapps.list`; it adds no menu entry. On a Mac, the
+app declares `patchy-desktop:` itself, and macOS keeps its preferences in
+`~/Library/Preferences/com.patchyhq.patchydesktop.plist`.
+
+A newer build means downloading the new file and opening it instead: the home stays, so nothing is
+lost. There is no updater.
+
+### First open on Linux
+
+An unsigned build gets no warning:
+
+1. Download the file and make it executable (its Properties › Allow executing as program, or
+   `chmod +x`).
+2. Double-click it. Without FUSE it needs `--appimage-extract-and-run`. Ubuntu 24.04 and later
+   restrict the user namespaces Electron's sandbox uses, so there it may need `--no-sandbox` (not
+   tried: this machine runs Arch).
+3. While no agent is set up, the first open is the base's welcome page: Claude offers Install, Codex
+   Set up. Install opens a terminal in the app with the agent's native installer typed in
+   (`curl -fsSL https://claude.ai/install.sh | bash`, no Node needed) and waits for Enter; its
+   sign-in (`claude auth login`) follows. With an agent ready it is Patchy's own first open.
+4. To open it again, double-click the file again (the app adds no menu entry; AppImageLauncher or
+   Gear Lever can).
+
+### First open on a Mac
+
+What a person does on macOS 27 with the unsigned dmg. Tried on the Mac mini (macOS 27.2.1, Apple
+silicon) with a copy carrying the quarantine attribute Safari gives a download. Over ssh there is no
+screen-recording permission, so macOS's own dialogs were seen in its logs and window list, not on
+screen; each step says what was seen.
+
+1. Download `Patchy-<version>-arm64.dmg` (an Intel Mac takes `-x64`) and open it from Downloads. It
+   opens as "Patchy <version>-arm64" with Patchy and a link to Applications. _Seen: it mounted, as a
+   quarantined disk image._
+2. Drag Patchy onto Applications, then eject the disk image. Open Patchy from Applications, not
+   from the disk image. _Seen with `ditto` standing in for Finder: the copy kept the download's
+   quarantine. Finder also records the move, which a `ditto` copy doesn't, so this copy still ran
+   from a temporary location._
+3. Open Patchy (Launchpad, Spotlight, or double-click). macOS refuses it with a dialog, on macOS 15
+   and later titled "“Patchy” Not Opened": Apple could not verify it is free of malware. Press
+   **Done**, not Move to Trash. _Seen: Gatekeeper rejected the app ("Code did not match any
+   currently allowed policy"), held its process before it ran, and a system alert opened. Its
+   text couldn't be read here; the wording is Apple's for this case. It wasn't the "damaged" alert,
+   which has no way past it: the app's signature verified._
+4. Open **System Settings › Privacy & Security** and scroll to Security: "“Patchy” was blocked to
+   protect your Mac." Press **Open** beside it, then **Open Anyway**. The button is there for about
+   an hour after step 3; past that, open Patchy again to get it back. _Not reached: it needs a
+   click. The order is Apple's for macOS 27 ("Open a Mac app from an unknown developer")._
+5. Enter the Mac's login password and press **OK**. Patchy opens, and opens normally from then on.
+   _Not reached: it needs the owner's password._
+6. Answer the dialog of step 3 first: while it is on screen, every later open of Patchy waits
+   behind it, from Applications or a fresh copy at the same place. _Seen: two later opens sat
+   before the app's first instruction until killed._ A copy that was never quarantined, at a path
+   macOS hadn't seen, opened at once, which is how the rest was tried.
+7. The first open: with Claude Code or Codex installed and signed in, Patchy's own first open (the
+   agents, Patchy's row, name your assistant); without one, the base's welcome page offers to
+   install it (step 3 of the Linux list). _Seen with agents ready: the row said "Sign-in to Patchy
+   isn't available here yet."; against a test instance, Sign in, Patchy's sign-in and consent, the
+   computer step with the same code in the app and on Patchy's page, then "Jordan Lee at Brightline
+   Studio · Signed in to Patchy". The key landed in the login keychain at the first open, the
+   sign-in survived a restart with no keychain prompt, a Claude turn read New Business through
+   Patchy, and a tool was built and published with the app's own `node` (v24.22.1) and `pnpm`
+   (12.20.0) on a PATH without either._
+8. The first time the app or an agent runs `git` on a Mac without Apple's command line developer
+   tools, macOS offers to install them (free, a few minutes); Patchy's CLI uses git only to label a
+   publish. _Not seen: the mini has the tools._
+9. A newer build: download it, drag it onto Applications and Replace. A new download is checked
+   again, so expect steps 3 to 5 again (not tried). The keychain trusts the app by its
+   signature, which an ad hoc build may keep when little changed. _Seen once: a newer build of the
+   same version opened signed in, with no keychain prompt._ Expect any new build to ask: macOS asks
+   once for the Mac's login password before the new build can read
+   "Patchy Safe Storage": press **Always Allow** (Deny means signing in to Patchy again). _Not
+   seen._
+
+### What signing would change on a Mac
+
+A Developer ID from the Apple Developer Program ($99 a year) and notarising each build would take
+steps 3 to 6 down to one "downloaded from the internet, are you sure?" with Open; the keychain would
+trust every build from the same team, so a new version wouldn't ask for the password; and an updater
+becomes possible. It needs the Developer ID certificate, an app-specific password or API key for
+notarising, and the hardened runtime with Electron's entitlements in this script. Not done: it's
+Allison's call.
+
+### Windows (not built yet)
+
+- Target: an NSIS installer (or a portable exe), built on Windows, with `node-pty`'s win32 prebuild.
+  The base ran its server there from a separate `server.asar` beside the app, which this script
+  doesn't do.
+- Unsigned first open: SmartScreen's "Windows protected your PC", then More info › Run anyway; some
+  antivirus flags new unsigned installers.
+- The CLI's dev loop: `patchy.cmd` has no `process.execPath` preload, and the CLI starts its dev
+  loop from `process.execPath` with an environment that drops `ELECTRON_RUN_AS_NODE`, so it would
+  start the app, not Node. It needs a launcher that keeps that child in Node mode (a preload that
+  sets the variable for what it starts from `process.execPath`, or a small native shim), `node.cmd`
+  and `pnpm.cmd` fallbacks (none yet), and `@pnpm/exe.win32-x64`.
+
+## Today and the assistant screens
+
+Outside developer mode only; developer mode keeps every base screen as it is.
+
+- **First open** (`PatchyFirstOpen.tsx`): one card, three steps: the agents that are ready ("Signed
+  in"), Patchy ("<person> at <company>", "Signed in to Patchy"; while the app's own sign-in hasn't
+  finished, the base welcome's Patchy row with its Sign in), and naming the assistant (a sticker that
+  takes the initial, four suggestions). Open Today calls `createAssistant` with `asDefault`, so the
+  server makes the default only when there is none (a second window naming one gets the first), on
+  an agent the card showed as ready: the person's default model when its agent is ready, else the
+  first ready agent's own default. It then finishes setup. A home that finished setup without one
+  (before these screens, or through the base page's Start without an agent) gets the same card as
+  its Today; with no agent ready it offers no naming, only Set up an agent (the base welcome's agent
+  setup, `/welcome#agents:<environment>`).
+- **Sidebar** (`PatchySidebarAssistants.tsx`, in `Sidebar.tsx`): Today with a count of what waits;
+  Assistants, each opening its one conversation, no status tags, archived ones folded under Archived
+  with Restore, and a "+" beside the label (`askForAnotherAssistant.ts`): no form, it opens the
+  first assistant's conversation and sends "I'd like another assistant." as the person's message
+  (queued behind a turn still going, with the model picked in that composer, if any), and the
+  bundled skill asks its few questions; Recent, the base's list without assistants' conversations or run threads
+  (`useRecentThreads`); Tools. Every row of ours has the height and type of the base's Recent rows.
+- **Today** (`PatchyToday.tsx`, home at `/`, through `NoProjectsHero.tsx`): the date, then
+  - _Needs you_ (`patchyNeedsYou.ts`; the rules in `patchyToday.logic.ts`, with tests): every thread
+    whose conversation would show the person something to answer, read from the requests the
+    conversation itself derives (`derivePendingThreadRequests`, through the base's
+    `pendingRequestsAtom`), so a tool call the agent runs itself or a sign-in refresh never counts,
+    and a question behind a sign-in still does. Only threads whose shells say a request is open (a
+    flag, or a waiting run) have their details read. One request per thread, as its conversation
+    shows them, keyed by exactly what the card shows of it and its id (`answerableKey`), so a request
+    replaced, or changed under the same id in a way the person would see, gets a fresh card and an
+    open menu closes, and a change they wouldn't see never remounts it; the card always holds the
+    newest request, so a click answers it as it is now (`keepWaiting`); named by its assistant (its
+    conversation or a run thread) or the chat's title. An approval is drawn by the conversation's
+    own row (`TimelinePendingApprovalRow`: its detail, a push's branch, hook files and commands, the
+    app asking, the reason, a safety check's note on Full access), given only the context it reads
+    and no answer handler, so Today never shows less than the conversation; it is answered with the
+    base's approval buttons below it (Approve the primary one). A single question picked from its options, while the agent waits on it, takes one click,
+    shown with its header and each choice's description, unless the conversation holds a started
+    answer (picks, text or attachments) to it or would show something about the choices that the
+    card doesn't (a preview under a choice, an answer already written in), then only Open. That a
+    written answer is also allowed (the main agents leave it unset, which allows one) hides nothing
+    about the choices, and Open is on the card, so it still takes one click. Both are checked for the person's right to answer. A proposal's card
+    that waits is there too, whole, with Create (or Allow) and Not now in place and Open, headed by
+    the assistant that proposed it. Every item has Open, on the computer
+    the thread lives on. A scheduled run's request also says when the run gives up ("Gives up at
+    9:30": its time limit counts from its start, waiting included) and has Cancel run, which stops
+    it as Cancel does (it reads Stopping until it has). An approval's buttons answer nothing until
+    the card shows what it approves (an agent can publish a request before its detail;
+    `approvalShown`), nor once Cancel run has begun. Then each schedule whose newest run (`lastRun`) failed or timed out, of an
+    assistant that isn't archived, with Run again. Empty: "Nothing waits on you." The sidebar's count
+    is the same list.
+  - _This morning_: every run that ended since local midnight (`listAssistantRuns {since}`). A report
+    worth reading (`attention`) or a run that ended without reporting (`unreported`) is a card with
+    View run (its run thread); quiet runs fold into "N runs had nothing to say", which opens to who,
+    which and when; each schedule's missed occurrences ("Spend check: Missed Mon 30 and Tue 1 while
+    Patchy wasn't running.", true whether Patchy was closed or the computer slept with it open, and
+    never that the computer was off) offer Run now, except an archived assistant's. Left out when
+    empty.
+  - _Tools_: tier 2 tools as tiles, each opening full-window as from the sidebar.
+
+  Run again and Run now carry what the card showed (the failed run, or the missed record), and the
+  server refuses either once that is no longer the schedule's state, in our history or the base's
+  (the missed record must match exactly: the same record, its first and last occurrence and count). The date and
+  This morning's cutoff turn over at the start of the next calendar day (one timer, re-armed after
+  every firing, so a clock set back still turns it; a night whose midnight a clock change skips turns
+  at its first instant) and when the window regains focus on a new day. Schedules, runs and cards are
+  asked again when the server says one changed (`patchy.subscribeActivity`, pushed), when the
+  window regains focus, and after the screen's own action; nothing asks on a timer. Times are written
+  as the app's timestamp setting says (12-hour, 24-hour or the locale's).
+
+- **An assistant's conversation** is the base's chat view. Its header (`PatchyAssistantHeader.tsx`,
+  in `ChatHeader.tsx`) is the assistant's sticker and name, which open its profile, the base's
+  guest sharing indicator with its Stop sharing while a share is on, and a menu (`…`) with Profile
+  and **Start fresh** (`PatchyFreshStart.tsx`). Start fresh is offered once the conversation has had
+  a turn and while nothing runs or waits on the person (no turn going or queued, no approval or
+  question open, no background work: the server's own rule, `canStartFresh` in
+  `patchyUpkeep.logic.ts`). It asks the server (`startAssistantFresh`); until a message uses the ask,
+  the composer shows "Your next message starts fresh" with "<name> keeps its instructions and
+  memory.", and its Cancel takes the ask back (`cancelAssistantFreshStart`; a conversation past its quiet limit still starts fresh). The banner reads
+  the assistant's `freshStartArmed`, so it shows in developer mode too while an ask holds.
+- **Where it started fresh** (`PatchyFreshStart.tsx`; words and place in `patchyUpkeep.logic.ts`, with
+  tests): one quiet line across the conversation (the base's own divider) just before each message
+  whose turn started fresh, in place of the base's "New session" line there. After a quiet gap it
+  says how long ("Started fresh after 2 days": minutes under an hour, hours under two days, then
+  days, from `idleSince` to the reset's `at`); asked for, "Started fresh". Its tooltip: "From here it
+  starts without the messages above. It keeps its instructions and memory." Nothing above it is
+  hidden. The line follows the base's own marker on the message, and the server's reset records
+  (`listAssistantResets`) give the reason once the run has started; until then it reads "Started
+  fresh". It sits after any run card from before the message, so the cards from the quiet spell are
+  above it with what the assistant no longer has in front of it.
+- **Run cards in the conversation** (`PatchyRunCards.tsx`; which and where in
+  `patchyRunCards.logic.ts`, with tests). A run worth the person's time (a report to read, a
+  failure, a timeout, no report: the server's cards) is a card; a run waiting on them is Today's
+  card for its request, answered or cancelled in place, with when it gives up. A quiet run, one still
+  working, one they cancelled and a missed occurrence are only logged (the profile's runs). Each sits
+  where it happened, before the first message the person sent after it, or at the end; the base's
+  timeline carries it as a row of its own (`patchy-run`). A card has the schedule's name and when it
+  ended (its title as it was when it ran), what the run reported (or why it failed), Reply and View
+  run. **Reply** arms the card in this window's composer, which shows "Replying to <schedule>" with
+  Cancel reply on every path it sends from; one function decides both the banner and what the send
+  carries, so outside an assistant's conversation or in developer mode there is neither. The next
+  message sent from the composer carries the card's id (a `patchy-run` context record,
+  `usePatchyReplyRecord` through `useComposerSend.ts`); the server swaps it for the run's report,
+  which the agent gets beside the person's words, with a reference at the message's start that the
+  conversation shows as a chip with the schedule's name. The card is marked replied, and its Reply
+  goes, only once the base accepts that message; a refused send leaves it armed and unreplied for
+  the retry. **View run** shows what the run did, read only, in
+  the card: what it said, each thing it did, what it asked and what went wrong
+  (`patchy.getAssistantRunSteps`), never its prompt or its thinking. Outside developer mode only.
+- **Proposal cards in an assistant's conversation** (`PatchyProposalCard.tsx`, rows of the same
+  timeline hook as run cards, `patchy-run`): each card sits inside the turn that proposed it, before
+  the next message of either side. A new assistant's card, as the mock's: its sticker and name, then
+  Its job, It never, It stays quiet when, It can reach, Proposed schedule (or "It runs: When you ask"
+  when it proposes none) and Agent, each as the server worded it, and Create <name> and Not now. Its
+  schedules' card follows Create (or comes alone from `propose_schedule`): "Give <name> a schedule",
+  each schedule's days and time with its first run and what a run does, Allow and Not now. While its
+  own answer is on its way the buttons are off and read "Creating…" (no spinner). Then one line:
+  "<name> joined your assistants" with Open (its conversation, while it exists), "Not created", "Not
+  created: you replied instead", "Not created: <why>"; "Scheduled", "Not scheduled", "Not scheduled:
+  <why>". A waiting card has the mock's shadow.
+- **`@` in the composer** (`PatchyMentions.tsx`, `patchyMentions.logic.ts`, outside developer mode)
+  lists the person's assistants (not archived, never the one whose conversation this is) and their
+  company's patches (by title or the name Patchy gives them) first, best match first, before the
+  base's own items, which leave out assistants' conversations and run threads. A pick puts a chip in
+  the message; on send each chip gets its record, rebuilt from the chip (`withPatchyReply`), also when
+  a queued message is edited (`useQueuedRunEdit.ts`) and in a side chat (`useSideChat.ts`). An
+  assistant's record names it only: the intake swaps it for its name and job, read from its
+  `IDENTITY.md` (the text under "## Job", else its first paragraph), and says the conversation can't
+  act as it, use its reach or read its memory (`AssistantMentions.ts`, `withMentions`, for every
+  message, a new chat's first and an edited queued one). The conversation's own tools are untouched. A patch's record tells
+  the agent the name Patchy gives it, to use with its Patchy tools. The sent message shows each chip
+  with the assistant's sticker or the patch's square.
+- **Profile** (`PatchyAssistantProfile.tsx`, `/patchy?assistant=<id>`, the route's own file): a page
+  with an index (hidden on a narrow window). The name, editable; Escape puts the old one back. What
+  it does: `IDENTITY.md`, rendered, and its skills under Knows how to. What it remembers:
+  `MEMORY.md`, and Add appends one line as a list item; under it, **Starts fresh after**: 6 hours,
+  18 hours, 2 days or Never, as the profile's other choices are drawn, saved as the server's
+  `idleResetMinutes` (360, 1080, 2880, null). A limit set another way (the server takes 1 minute to
+  30 days) shows as a choice of its own, in its place, while it is the current one ("1 minute",
+  "12 hours", "7 days"). The page calls them its instructions and its memory, never by file name. Edit and Add follow `fileEditor` (`patchyProfile.logic.ts`, with
+  tests): a draft saves against the hash it was read with for its whole life; while a save or an add
+  is in flight its field is read-only, and each answer lands only on the attempt that sent it.
+  Refused because the file moved on, the page says so, and once the file has been read again it
+  shows the newer text above the draft and the person keeps theirs (saved against the text just
+  shown, refused again if it moved again) or takes the new one. If the newer text can't be read, Try
+  again reads it again and Cancel goes back to the draft, unsaved. A refused add keeps the line
+  typed; an edit and an add never overlap. Each file's editor and its Add line live outside the page
+  (`patchyFileEditors.ts`, per assistant and file, for the life of the window), so an answer that
+  comes back after the person left still lands, and coming back shows the draft or the conflict;
+  nothing typed is dropped but by the person's own Cancel or Take the new one, or deleting the
+  assistant. Every message about the files, the server's included, says "its instructions" or "its
+  memory", never a file name or a path (what went wrong underneath is logged); a file that can't be
+  read says why, with Try again, never an older copy. One limit, 256 KB in UTF-8 bytes
+  (`ASSISTANT_FILE_MAX_BYTES`), holds for reading and saving, so nothing is saved that can't be read
+  back. What it can
+  reach: Patchy's level (Off, Read only, Everything), each other server Patchy adds with a switch,
+  the base's own permissions picker for its conversation, "Applies on next turn." while the record
+  waits, a line for each of its runs in progress, every one ("… is running and may keep its current
+  access until it ends": a run reaching Patchy natively keeps that server until its session ends,
+  while the apps door checks reach on each call), the patchy-command line where read-only can't cover the shell, and
+  "Your own agent settings and connections still apply." A permissions change reaches the
+  assistant's idle run threads at once and a busy one when its run ends (`syncRunThread`); a run
+  dispatched before that lands still starts no broader than its conversation (below, Schedules).
+  When it runs (`PatchyWhenItRuns.tsx`): its schedules, each with its `problem` line when it has
+  one, a switch that pauses and resumes it (Done instead for a once schedule whose time has passed),
+  and Edit; Add a schedule; one line per schedule with missed occurrences, with Run now; and its last
+  ten runs (missed records aren't runs). The form (`patchySchedules.logic.ts`, with tests): what it
+  does, one of its skills or an instruction the person writes, and when, a time on chosen days or
+  once on a day. Times are the computer's own clock, read in the zone the server reports (the same
+  computer): a repeating schedule keeps its time of day through clock changes; a once schedule is the
+  instant its day and time show, the earlier one when clocks go back, refused when clocks go forward
+  past it or when it has passed; an edit that leaves a once schedule's day and time alone keeps its
+  stored instant (read back from the fields, seconds or a repeated hour could move it). A schedule is
+  named after its skill or its instruction's first line. Save sends it, Cancel drops the draft, and
+  Delete asks once, saying its runs and their cards in the conversation go with it. A once time stored before the calendar
+  check is shown as written.
+  For any assistant but the default: Archive or Restore, and Delete after a confirmation. A profile
+  link to an assistant that is gone says so, with Back to Today.
+
+## Recent tidies itself
+
+Chats in the sidebar are one-offs and patch builds. One that is done and has been quiet for a day
+leaves the list by itself, through the base app's own settling (`apps/server/src/patchy/PatchyRecent.ts`):
+
+- **The window** is the base's server setting `sidebarAutoSettleAfterDays`, in days; `null` is never.
+  The base's default stays a week; Patchy sets a day once on each home, at start-up, through the
+  base's settings service, and marks that in `assistants.sqlite` (`PatchyHomeDefaults.ts`), so a
+  person's later choice is never overridden. A home whose window already differed from the base's
+  default keeps it. The base's own Settings › Threads › Auto-settle offers whole days and off, and
+  its "reset to default" gives a week, which then stays. Settings › General › Patchy has the same
+  window as one row, "Finished chats leave Recent": After a day, After two days or Never
+  (`PatchyRecentRow` in `PatchyDeveloperModeSection.tsx`). It reads and writes the base's setting
+  through the same scoped settings as the base's row, so the two always agree; a window set there
+  that isn't one of these shows as its own choice ("After 7 days"). Quiet means no message, run start
+  or run end on the thread for that long. The base sweeps every minute and when a run ends.
+- **Never settled**, whatever the window. The base already keeps a conversation that is running,
+  waiting on a modelled request, holding work it awaits, pinned or snoozed. Just before it settles
+  one, `keptInRecent` (in place of its terminal check) also keeps: an assistant's conversation or
+  run thread; a thread one of the base's scheduled tasks is bound to (`continue` or
+  `fresh_session`, from the task list the schedules service follows from before the first sweep);
+  one the thread shell says waits on the person (its own summary, secret and link cards included);
+  one with any queued run, whatever its newest run did; one with a provider command or monitor
+  still running, such as a patch's preview; and one with a terminal whose process is live, a
+  terminal the base would stop on settling included. So a chat with a running preview stays until
+  the preview stops. The registry checks and the base's own terminal check are `keptInRecent`'s;
+  the reads beyond them are `RecentReads` (`PatchyRecentReads.ts`), an optional service `server.ts`
+  provides to the settling worker. Where it isn't provided (the base's own settlement tests) only
+  the base's rules apply; a read that fails keeps the chat.
+- **Out of the list, not gone.** Outside Developer mode the sidebar leaves settled conversations out,
+  except the one open. Cmd+K finds them by typing: the palette's thread rows include settled ones,
+  and for older ones the base's search returns their rows. Open, it shows the base's "Settled 2d
+  ago · Un-settle". One action brings one back: that Un-settle, Un-settle in its menu, in the
+  palette's actions for the open thread, or its shortcut; it then stays in Recent until a message is
+  sent to it. Any message sent to it brings it back too, and it then waits for a whole new quiet
+  window. Nothing is archived or deleted. The person-facing word is the base's, "settled",
+  everywhere it shows (the open chat's line, the menu, the palette); Patchy's own row names no state
+  ("Finished chats leave Recent"). "Archived" is never used for it: Archive is the base's other,
+  stronger action, in the same menus.
+
+## Auto by default
+
+New chats and new assistants start in the base's `auto` mode, where the base starts them in full
+access. Patchy sets the base's `defaultRuntimeMode` to `auto` once on each home, at start-up before
+the server takes commands (while the assistants service is built, ahead of its repair), and
+marks it in `assistants.sqlite` like Recent's window (`PatchyHomeDefaults.ts`), so a person's later
+choice holds, and a home whose default already differed keeps it. The base's own default and its
+tests are untouched. A conversation keeps the mode it was made with until the composer's picker,
+or the profile's, changes it. An agent without Auto runs in what the base's own rule gives it
+(`providerRuntimeMode`: Supervised):
+
+- Auto as the agent's own: Claude (its auto permission mode; when the person's Claude settings or
+  account turn it off, Claude asks and the conversation says why), Codex (approvals reviewed by its
+  auto reviewer, in a workspace-write sandbox), Cursor (its auto-review, sandboxed), Grok and fx
+  (which list Auto among their modes), and Antigravity when its session offers an auto mode;
+- Auto taken as asking: OpenCode, which asks before shell commands and edits as in Supervised;
+- Supervised: Kiro, Pi, Muse, and Antigravity without an auto mode. An ACP Registry agent lists no
+  modes, so its conversation keeps Auto and asks as its own permission requests do (not tried).
+
+## Assistants
+
+An assistant is one continuous conversation with its own files (`apps/server/src/patchy/Assistants.ts`).
+Its screens are below (Today and the assistant screens); the calls follow.
+
+- **Made by naming it** (1 to 60 characters on one line), or by asking the default one (below). The
+  first one made is the default:
+  listed first, renamed only, never archived or deleted (the server refuses). There is no built-in
+  name.
+- **Its folder** is `<home>/assistants/<id>/`, keyed by an id that never changes: `IDENTITY.md`,
+  `MEMORY.md`, `skills/<slug>/SKILL.md`. Its conversation is a base thread, made by the base's
+  launch service in a base project rooted at that folder, so the folder is the agent's working
+  folder and the agent edits the files with its own tools. A rename changes the row and the
+  thread's and project's titles, never the folder.
+- **The assistant is its conversation thread.** Every seam finds it by thread id
+  (`AssistantRegistry.ts`): a second chat in its folder is not the assistant and gets none of what
+  follows; a worker, delegated task, fork or side chat launched from its conversation (at any depth,
+  traced by the lineage the base records) resolves its tools under its record, without its identity.
+  What the seams know is published from one read of the rows and records, numbered so a late one
+  never steps back; a new conversation's id is chosen with the base's own allocator, recorded and
+  published before the launch, so no session of it resolves as an ordinary thread.
+- **Who it is** (`AssistantContext.ts`): its conversation's standing instructions carry a block with
+  its name and folder, `IDENTITY.md` (the first 8 KB, and a line saying it was cut), `MEMORY.md`
+  (whole up to 4 KB; past that, its newest 4 KB from a line start and a nudge to consolidate;
+  nothing is moved or deleted) and up to 20 of its skills. The files are read with bounded,
+  asynchronous reads (the memory from its tail, each `SKILL.md` from its head) at the start of each
+  of its runs, before the agent builds its instructions; a file that is missing or can't be read
+  says so in one line, and neither a file's text nor the name can close its block. A file is read
+  only when it is a plain file (checked before it is opened, so a symlink or a FIFO never is), and a
+  symlinked `skills/` isn't listed. Codex takes the block as numbered context entries under its 4,000-byte cap, split between
+  lines. ACP agents, Cursor, OpenCode and Muse resend changed standing instructions themselves.
+- **Claude keeps what it started with.** Claude Code pins a session's system prompt, so Claude's
+  process isn't restarted for an edit. Instead, when `IDENTITY.md` or `MEMORY.md` (its whole
+  content) changed since the conversation was last told, its prompts carry one line per file: the
+  file changed, and if the assistant didn't just change it itself, to read it again now. A file
+  counts as told once a prompt carrying the line reached the agent (its run started); a failed,
+  cancelled or prompt-less one doesn't, and neither does a turn on an agent that resends its
+  instructions itself. A new process or a compaction builds the prompt from the files again.
+- **Each prompt opens with a header** well under 100 tokens:
+  `[Now: Sunday 29 November 2026, 17:04 (Europe/London). From: Jordan Lee, in this chat.]`. A
+  message a scheduled task sent says "From: a schedule"; an agent's message names no sender (the
+  base's own note says who). A steer gets no header. The open patch joins `TurnTrigger` with its
+  ticket.
+- **A fresh start after a gap, in the same conversation** (`AssistantFreshStart.ts`). Compaction
+  handles a long conversation; a message the person sends after it sat idle for the assistant's
+  limit (`idleResetMinutes`, 18 hours for every assistant unless changed, 1 minute to 30 days, or
+  null for never) starts its turn with a fresh session, through the base's own fresh start
+  (`freshContext`): the earlier messages stay in the conversation for the person and aren't sent to
+  the agent. Idle means no message, run start or run end on the thread. Never while an approval or
+  a question waits, a run is going or queued, or any background work runs, nor for a command (`/…`)
+  or a steer, nor on a conversation with no turn yet. Asked for (`startAssistantFresh`), the
+  person's next message that can start fresh does, whatever the gap. The composer's own fresh start
+  counts as asked. Only a person's message decides one: a schedule's message, even one bound to the
+  conversation itself, never uses an ask or an idle gap.
+  - **One per quiet spell, in the order the base takes messages.** Messages to an assistant's
+    conversation are taken one at a time (`oneAtATime`, inside the `patchyDispatch` hook in `ws.ts`):
+    the decision (`assistantIntake`, hooked in `ThreadMessageIntake.ts`, where the command is still a
+    value the layer can change) and the base's acceptance happen together, so the next message is
+    decided against the conversation as the last left it. The claim itself is one transaction in
+    `assistants.sqlite`: the quiet interval it ends (the conversation's last activity) can be claimed
+    once, and an ask is moved onto the claim. Nothing is claimed while the base would refuse a fresh
+    start (a fork's or merge-back's context still to apply): the message goes as written.
+  - **Spent only when it really started.** A claim is provisional until its run has started (it
+    has a start time: the agent has the prompt); a run that ends first (stopped, failed, cancelled)
+    gives the ask back and leaves no reset. Before each decision, and at start, an assistant's claims
+    are healed: one whose message the base doesn't hold (a send it refused, a client gone before the
+    base took it) is given back, one whose run started or ended is settled. Cancelling reaches only
+    an unused ask: a message already sent fresh stays fresh, since the base has no way to change a
+    queued message.
+  - **Stable.** A message the base already holds keeps what it got: fresh exactly when it has a
+    claim. The newest 200 reset points are kept per assistant.
+
+  The fresh turn's header adds one line: the session is fresh because the conversation sat idle
+  since a given time, or because the person asked, so rely on `MEMORY.md`, not on recall. Identity,
+  memory and skills are read again as at any session start. Each reset point is listed with the
+  message and run it precedes, when, and why; the conversation draws it as a line saying why (Today
+  and the assistant screens, above). Scheduled runs are fresh sessions of their own on their
+  run threads, and never a reset point. The fresh start is the orchestrator's, the same for every
+  agent: a new provider thread with no native session to resume and none of the earlier items handed
+  over. Tried on Claude and Codex: each fresh run went to a new provider thread (Claude wrote a new
+  session file without the earlier messages), and both answered from `IDENTITY.md` and `MEMORY.md`
+  without recalling what was said before; the other agents weren't tried.
+
+- **What it reaches** is two records. Patchy is a connection with a level in
+  `assistant_connection_reach`: `off`, `read` (find, open and read patches; refused a change) or
+  `all`; without a row the default assistant follows its conversation's switch and any other is off.
+  Every other server and every skill is `assistant_scopes`: on or off per name the base's tools
+  layer knows. Servers known when the assistant is made keep their settings;
+  a server without a row isn't owned and follows settings, so a connection added later reaches
+  every assistant, as it does plain chat, until its profile switches it off (Connections, below);
+  the conversation's own switch for such a server is dropped, since earlier builds mirrored an
+  automatic off there. The
+  record is enforced where every session's tools are resolved (`PatchyAgentTools.resolveAgentTools`):
+  it is laid over the conversation's own overrides, so a session never gets more than it allows,
+  whatever the thread's overrides say; the base matches names ignoring case, so a switch spelling an
+  owned name differently is dropped first. `tools.list` for the conversation shows the same, and its
+  terminals open with or without the CLI as its sessions resolve Patchy. The record
+  is also mirrored onto the thread's overrides, by one applier per assistant that merges only the
+  switches the record owns, Patchy's on only at `all`: a change to or from everything changes the
+  switch, which is the base's own way to detach an idle session so its next turn resolves again, and
+  is what workers inherit. The mirror reaches the conversation and every thread of its family a
+  session was resolved for (workers, forks, side chats; run threads start fresh each run, so one in
+  flight finishes with what it had). A session that got the other side of everything from the record
+  is detached whatever its stored switch says (a switch that already reads right is flipped and set
+  back), and a family thread whose session resolves out of step with its stored switch has the
+  record mirrored onto it. A busy thread refuses and finishes its turn with what it had: `applied` is
+  false ("Applies on next turn") until every one of them carries the record and none holds a session
+  from the other side, after a run on it settles, settings change, or the app starts. A lower level
+  takes effect in memory before the change is committed (taken back if the commit fails) and holds
+  until a publish carries it; a higher one takes effect only once committed and published.
+  `readOnlyCovers` says what read-only and off take away on its agent: `everything`, or
+  `patchy-tools` on an agent whose shell keeps the signed-in CLI (below). The person's own agent
+  configuration is never touched, but a same-named `patchy` of theirs (`~/.claude.json`,
+  `~/.codex/config.toml`) is switched off in the sessions of a Claude or Codex assistant below
+  everything, so read-only and off can't be got round through it (What it does, above).
+- **What it is given whatever its reach**: its identity and memory go to whatever agent runs its
+  conversation, an OpenCode server the person runs themselves included, and with the Patchy switch
+  on or off: they are the person's own notes, not the company's token. The skills in its own folder
+  are listed whatever its reach. Pi gets no assistant context yet.
+- **Archive** archives the conversation too and keeps the folder; **restore** brings both back
+  and applies the record; **delete** removes the rows and the folder (a real folder directly in
+  `assistants/`; a symlink in its place is unlinked, never followed) and leaves the conversation in
+  the base's archive (its project stays).
+- **Repair only creates.** At start, and from a read that finds the conversation gone (until then
+  its `threadId` is null), a row gets its missing folder, files, project (made again if the base
+  deleted it, restored if the base archived it) or conversation; a conversation the base archived
+  behind the record's back is restored; one default is marked, the oldest live assistant, when none
+  is. Each parent is checked before anything is made in it. A folder without a row is left where it
+  is and logged once. Repair, create, delete, archive and restore hold one lock, so two never make
+  two conversations. While repair keeps failing, the assistant carries a plain `problem`.
+
+### Making another by asking
+
+- **The default one knows how.** Its `skills/` gets two skills, _Make another assistant_ and _Build a
+  tool with you_ (`AssistantSkillSeeds.ts`), when it is made, or at the next start on a home whose
+  default came before them. That is marked in `applied_defaults` per assistant once both are in
+  place, so a skill the person edits or deletes stays so; each `SKILL.md` is written beside and
+  renamed into place, and a seed folder without its file is finished at the next start. A skill
+  already there is never written over.
+- **`make_assistant`** (`PatchyMakeAssistantTool.ts`) is a tool of the app's own MCP server, beside
+  `report`, offered only to sessions of the default assistant's own conversation and refused anywhere
+  else (another assistant, a run thread, a worker or another chat). It takes the proposal: a name, its
+  job, what it must never do, when it stays quiet, which of the servers Patchy adds it uses, and up to
+  five schedules, each a time of day on chosen days or once, with an instruction. Patchy is its own
+  field, `patchy`: `"read"`, `"all"` or `"off"` (off when left out; a `patchy` switch among the
+  servers still means everything or off, and saying it both ways differently is refused). The skill
+  asks for read-only whenever the job only looks, checks or reports. It doesn't touch
+  skills: the person's own agent's skills are left as for an assistant made through the RPC.
+- **Checked before asking, and again when acting** (`AssistantProposal.ts`), with a plain reason the
+  agent relays: no assistant already has the name (archived ones included, compared ignoring case
+  and the space around it), at most 12 assistants in all (archived ones count), 5 schedules each, only
+  `fixed_time` or `once`, a once time that exists, is on the minute and is still ahead, the name as
+  `createAssistant` takes it with at least one letter or digit, every server named must be one Patchy adds (an unknown one is refused, never dropped),
+  and each text short enough to read (job 400 characters, never 300, stays quiet 200, each
+  instruction 500). Every text is made well formed and kept as one paragraph: whitespace collapsed,
+  line breaks, characters a screen doesn't draw (controls, format, direction and zero-width marks)
+  and characters that draw as a blank (the Braille blank, Hangul fillers, private use) dropped before
+  anything is shown or kept. The second check runs inside the assistants' lifecycle lock.
+- **One proposal at a time.** While one waits for the person's answer, another in the same
+  conversation is refused with why. The claim is taken without interruption and given back on every
+  way out, an interrupted call included.
+- **Nothing is made without the person's Create** (`AssistantProposals.ts`). The proposal shows on the
+  app's own card in the conversation and on Today's Needs you (below, Today and the assistant
+  screens), and the tool call waits for its answer, so it works the same on every agent. Claude and
+  Codex give the app's own server 65 minutes per call; another agent waits as its own MCP client
+  allows. A card is written once, with exactly what Create makes, and is answered by its id:
+  Create runs what the waiting call holds for that card and nothing else; Not now makes nothing; a
+  message the person sends to the conversation instead closes it (`replaced`, once the base accepts
+  the message, `patchyDispatch`), and the call answers the agent with the person's words in a field
+  of their own (`said`, cut at 2,000 characters, never quoted into the message), so a newer proposal
+  is a new card and an older card can make nothing. A card also closes, as stopped with its own line,
+  when the person presses Stop (`thread.stop` or `run.interrupt`, in `patchyDispatch`), when the run
+  that asked ends (`run.updated`), when its conversation is archived or deleted, after an hour with
+  no answer ("No answer came within an hour."), and when Patchy restarts. A second answer, or an
+  answer to a card that no longer waits, is refused with why.
+- **The card says exactly what is made.** It is built from a plan frozen before asking
+  (`assistantCard`): the name, the job, what it never does, when it stays quiet, what it can reach
+  (a fixed line: "It can read your company's tools but not change anything.", "It can read and change
+  your company's tools." or "It doesn't use your company's tools."; on an agent whose shell keeps the
+  CLI, "Its agent keeps the patchy command, so shell commands can still change company data."; and
+  which of the other servers Patchy adds it uses, when any), the schedule it will ask for next, and
+  the agent, model and mode it will run in, the mode as the base resolves it for that agent
+  (`providerRuntimeMode`: Auto on an agent without Auto reads "Supervised: it asks before commands and
+  file changes"). The server words every line and keeps it with the card; the client shows them as
+  they are, each value in a field of its own.
+- **What is made is what was shown** (`AssistantMaker.ts`). On Create: an assistant that is never
+  the default, its `IDENTITY.md` written from the job, never and quiet lines under fixed headings, a
+  reach row for every server Patchy adds (on only where switched on) and Patchy's level as shown, its
+  conversation on the card's agent, model and mode. The limits are checked again then; a refusal is
+  the card's outcome ("Not created: …") and the agent's answer.
+- **Its schedules are a card of their own**, asked once it exists (`schedulesCard`): each one's days
+  and time, its first run as the scheduler has it now, and what one run does. On Allow they are made
+  paused and switched on only once all exist, in one step nothing interrupts, each checked to start
+  when the card said (one that would start at another time, because the person answered late, makes
+  none); if any part fails, the ones made so far are removed and the assistant stays, with no
+  schedule. Not now leaves it running only when asked.
+- **Any assistant asks for its own schedules the same way.** `propose_schedule` (beside
+  `make_assistant`, offered only in an assistant's own conversation, never a run or a worker) takes
+  schedules as `make_assistant` does and shows the same schedules card in that conversation, made
+  for that assistant only on Allow; its existing schedules count toward the 5.
+- **The base's own scheduling tools never go around Allow** (`PatchyScheduleGate.ts`, hooked in
+  `OrchestratorMcpService.ts`): `schedule_task`, `update_scheduled_task` and `delete_scheduled_task`
+  refuse an assistant's conversation, its run threads and work launched from them ("call
+  propose_schedule …"), and refuse any agent a task an assistant's schedule owns ("only the person
+  changes it, on the assistant's page"). Ordinary chats schedule as the base lets them.
+
+The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
+`reason`: `not_found`, `default_assistant`, `stale_file`, `failed`):
+
+- `patchy.listAssistants`, `patchy.getAssistant {id}`: `id`, `name`, `avatar`, `isDefault`,
+  `threadId` (null only while it is being made or repaired), `folder`, `createdAt`, `archivedAt`,
+  `problem` (why a repair failed, in a few plain words; null when fine), `idleResetMinutes` (null:
+  never) and `freshStartArmed`;
+- `patchy.createAssistant {name, avatar?, modelSelection?, asDefault?}` (`asDefault`: the first-open
+  way; made the default when none exists, otherwise nothing is made and the existing default is
+  answered, decided under the lifecycle lock), `patchy.updateAssistant {id, name?,
+  avatar?, idleResetMinutes?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`,
+  `patchy.deleteAssistant {id}`;
+- `patchy.startAssistantFresh {id}`, `patchy.cancelAssistantFreshStart {id}`: the assistant, with
+  `freshStartArmed`; `patchy.listAssistantResets {id}`: `{resets}`, oldest first, each with
+  `messageId`, `runId`, `reason` (`idle` or `asked`), `at` (when its run started) and `idleSince`;
+- `patchy.readAssistantFile {id, file}` (`IDENTITY.md` or `MEMORY.md`, never a path; at most
+  256 KB): `{content, hash}`, the hash a SHA-256; `patchy.writeAssistantFile {id, file, content,
+  expectedHash}` refuses with `stale_file` and the `currentHash` when the file changed since it was
+  read. Both, and the skills list, ask for the base's file scopes, as its project-file calls do;
+- `patchy.listAssistantSkills {id}`: `slug`, `name`, `description`, `path` from each `SKILL.md`;
+- `patchy.getAssistantReach {id}`, `patchy.setAssistantReach {id, mcpServers?, skills?,
+  connections?}`: each server and skill with `name`, `summary`, `definedBy` and `enabled`, Patchy's
+  row with its `level` too, whether the conversation and its family carry the record yet
+  (`applied`), and what read-only and off cover on its agent (`readOnlyCovers`).
+  `mcpServers: {patchy: true}` sets Patchy to `all` and `false` to `off`, as before;
+  `connections: {patchy: "read"}` sets a level and wins over a switch given beside it. Any other
+  connection name is refused (`invalid`).
+- `patchy.listAssistantProposals {threadId?, waiting?}` (`packages/contracts/src/patchyProposals.ts`):
+  `{proposals}`, oldest first, each with `id`, `threadId`, `card` (`assistant`: `name`, `job`,
+  `never`, `quietWhen`, `reach` lines, `agent` line and `runs`; or `schedules`: `name` and each
+  schedule's `when`, `instruction` and `firstRunAt`), `state` (`waiting`, `created`, `declined`,
+  `replaced`, `stopped`, `failed`), `outcome` (why it failed or stopped), `assistantId` (made or
+  scheduled), `createdAt` and `decidedAt`; with `waiting`, every card still waiting.
+  `patchy.answerAssistantProposal {id, create}`: Create or Not now, answered with the card once Create
+  has finished; refused (`invalid`) once it no longer waits. A change to a card is announced on
+  `patchy.subscribeActivity`.
+
+## Schedules
+
+A schedule is a time trigger on an assistant (`apps/server/src/patchy/AssistantSchedules.ts`): a time
+of day on chosen days (`fixed_time`), or once. It runs one of the assistant's skills, or a short
+instruction the person wrote. Nothing else comes through our calls: no webhook or interval schedules
+(the base's own automations keep them, in Developer mode). The profile makes, edits, pauses,
+resumes and deletes them and offers Run now for missed ones; Today shows their runs; cards land in
+the assistant's conversation. Every change to a schedule, a run or a card is announced
+(`changes`, `patchy.subscribeActivity`): each write moves a number clients follow, so a window asks
+again on change and never on a timer. The server's own 15-second check of time limits announces only
+a run it moves.
+
+- **Three parts.** A row in `assistant_schedule_links`; a base scheduled task that fires it, in
+  `fresh_session` mode, its id derived from the row's (`patchy-schedule:<id>`) and recorded before it
+  is made; and one hidden **run thread** per schedule, a base thread in the assistant's project,
+  launched idle with its conversation's model, modes and mirrored reach, and bound to the task. Each
+  occurrence starts a new provider session on that thread. While idle, a run thread follows its
+  assistant's conversation: the same model and modes, and a title with the assistant's current name;
+  a busy one catches up when its run ends. One sync runs at a time, so the latest settings land last;
+  a run dispatched in the instant its thread's model or modes are being set may start on either.
+- **A run is the assistant.** Run threads join the registry (`AssistantRegistry.ts`) by thread id
+  before they are launched, so every seam treats them as the assistant: identity, memory and skills in
+  the standing context, reach enforced where tools resolve, the turn header ("From: a schedule").
+  Their standing context adds a `<scheduled-run>` block: what the run is for, that nobody is watching,
+  its time limit, and to end with `report`, needing the person only for what they would act on or
+  want to know today (never the assistant's own files). Threads launched from a run thread follow its
+  reach. The record isn't mirrored onto run threads' overrides: each run starts a fresh session,
+  which resolves it.
+- **A run starts no broader than its conversation.** Where the base resolves each turn's policy
+  (`RuntimePolicy.ts`, before the agent gets the prompt), a run thread's mode is laid against its
+  assistant's conversation's mode at that moment (`runThreadRuntimeMode`): narrower wins, so a run
+  dispatched before a narrowed conversation reached its run thread starts in the conversation's mode.
+  The conversation's mode is what its agent can actually run (an agent without Auto runs a
+  conversation set to Auto Supervised, as the base does; one that lists no modes runs them all, as
+  the base reads it). Modes are compared only on one agent: a run on another agent than its
+  conversation's (the conversation moved and the run thread hasn't followed), on an agent the base
+  doesn't know, or whose conversation can't be read, starts Supervised, since the same name means
+  different things on different agents. An archived assistant's run is refused there, so its prompt
+  never reaches the agent (the observer's cancel stays as a second line), and so is one whose
+  assistant can't be read; the base then records the run as not started, and ours says why in plain
+  words, with Run again.
+- **Only schedules start turns there.** Outside Developer mode the sidebar and the command palette
+  leave run threads out (`apps/web/src/patchy/patchyRunThreads.ts`, from `patchy.listRunThreads`,
+  asked again whenever a thread is added); a card opens one. A message a person sends to a run thread
+  is refused before it is accepted (`patchyDispatch`, hooked where `ws.ts` dispatches a client's
+  command), a new turn or a steer, in any mode, with why: it is a scheduled run's own conversation;
+  answer its question or approval where it asks, or cancel it; talk to the assistant in its own.
+- **`report({ summary, needsAttention })`** is a tool of the app's own MCP server
+  (`PatchyReportTool.ts`), which knows the calling thread from the session's credential. Only a run
+  thread's sessions see it (Claude loads it up front); anywhere else it is refused. It records on the
+  thread's active run; calling it again replaces what it said. The summary is kept as plain text: at
+  most 2,000 characters, line breaks kept, other control and bidirectional characters dropped.
+- **Run history** is `assistant_runs`, keyed by run thread and the base's run id (each run and card
+  carries it, so a client opens the right run in a thread that holds them all), kept from the base's
+  run and request events. Going: `running`, `waiting` (while an approval or a question is open; the
+  base keeps the run itself `running`), `stopping`. Ended: `quiet`, `attention`, `unreported`
+  (completed without `report`), `failed` (an interruption nobody here asked for, such as a restart,
+  counts, and so does a dispatch the base couldn't make), `timed_out`, or `cancelled` by the person.
+  A run of another message on a run thread isn't recorded. The newest 200 runs of a schedule are kept,
+  and every card not yet acknowledged.
+- **No run without a trace.** Run events are followed from before the scheduler can dispatch, and at
+  start a run the base holds for a schedule's message gets a record if it has none and is new: still
+  going, or started after everything held (a pruned or deleted old run stays gone). A dispatch the
+  base couldn't make (scheduled, or Run now, which also returns the error) is recorded as `failed`,
+  with a card; only when the base holds no run for that occurrence, since it marks a run that
+  started and then failed the same way, and that one has its own record. Each record is written
+  with the history's pruning, in one transaction.
+- **Cards.** An `attention`, `failed`, `timed_out` or `unreported` run is a card for the assistant's
+  conversation, with an acknowledged flag. A reply to one carries the text
+  `patchy.getAssistantCardReplyContext` returns: which run, when and how it ended, then the run's own
+  report inside `<run-report>` as the run's words, not the person's (its own closing marker broken up),
+  and the run thread and run. A reply rides on its message: the composer adds a `patchy-run`
+  context record naming the card (`CardReplyAsk`). The assistants' intake (`assistantIntake`,
+  AssistantRegistry.ts) never passes that ask on: for a message to the card's own assistant that the
+  base's own check doesn't take for a slash command (`isSlashCommandMessage`; a reply starting with a
+  path is an ordinary reply), and a card not yet replied, it adds a record holding that text and a
+  reference to it at the message's start (`cardReplyAttachment`). The base sends the record to the
+  agent beside the message, as it does any context it doesn't know. The card is acknowledged only
+  once the base accepted the message (`settleCardReply`, from `patchyDispatch`, inside the
+  conversation's one-at-a-time lock, so a second message carrying it finds it replied). Each run
+  keeps its schedule's title as it was when it ran (`schedule_title`), so a rename relabels no card
+  and no reply; deleting a schedule removes its runs and cards with it.
+- **A run's steps** (`patchy.getAssistantRunSteps`, `runSteps`): its turn items in order, as what it
+  said, did (a tool, a command, a file, a helper), asked and what went wrong, with failures marked;
+  its prompt, its thinking and the base's bookkeeping are left out, and an answer the base keeps only
+  on its message is read from there.
+- **Stopping.** Cancel, and a run's time limit, ask the base to stop it: a queued run is taken off the
+  queue, a going one interrupted (and one the base wouldn't dequeue is interrupted the moment it
+  starts, so it may do some work first). It reads `stopping` until the base's run has ended, then
+  `cancelled` (no card) or `timed_out`, however the base's run ended: `report` is refused once a stop
+  is asked. Every 15 s each stopping run is moved on: settled if the base's run has ended or is gone,
+  otherwise its stop is sent again; a read of the base's state that fails is neither, and the run
+  stays stopping until the next check; Cancel on a stopping run does the same. A stopping run doesn't
+  hold up Run now longer than the base's own queue would. A time limit reads the base run first, so
+  one that just finished is recorded as it finished.
+- **Time limit.** A run still going after the limit it started with (its schedule's `timeoutMinutes`
+  then, default 60, 5 to 720), waiting included, is stopped; checked every 15 s. A later edit doesn't
+  shorten a run in flight. A skill that takes long needs a longer limit on its schedule. A fixed-time
+  schedule's occurrences are a day or more apart, so a stuck run is gone before the next one. Run now
+  is refused (`busy`) while a run of the schedule is going, in our history or in the base's queue on
+  its run thread; it holds the schedules' lock through the dispatch.
+- **Missed occurrences.** The base keeps one next run per task. When it wakes more than ten minutes
+  past a fixed-time occurrence, it skips to the next future one and runs nothing, so a backlog never
+  fires. Each change to the base's tasks is compared with the next run the schedule expected: if it
+  moved on with no dispatch since, every occurrence in between was missed. They coalesce into one
+  `missed` record per schedule (first, last, count) until a run starts after it (by time); the record
+  and the new expectation are written in one transaction. A once schedule whose time came while
+  Patchy wasn't running, however recently, is paused at start before the scheduler can fire it, then
+  recorded as missed (nothing is recorded if the pause fails), and offered as Run now, like any other
+  missed run. The client words a missed record; nothing says why Patchy wasn't
+  running.
+- **Clock changes.** On the night clocks go back, a daily schedule fires once (the base resolves the
+  repeated hour to its first instant, and its next run is the next day; a test holds this). After the
+  machine's time zone changes, the next occurrence fires at the old zone's instant; later ones are
+  right.
+- **Archive** pauses an assistant's schedules (row and task) and cancels its runs in progress as
+  Cancel does, so nothing of it keeps waiting on the person; a run the scheduler dispatches after
+  the archive (having read the task before it) is cancelled the same way where it is first recorded; **restore** leaves them paused; resume
+  and run now are refused while it is archived. **Delete** stops its runs, deletes its tasks,
+  archives its run threads and removes the rows, before the assistant's own rows go. While work its
+  conversation or one of its run threads delegated still acts (a run handed work to a worker and
+  finished its own turn), here or on a linked computer, the delete is refused, "It is still working.
+  Stop it first, then delete.", before anything is touched: the conversation and every run thread
+  are asked first, since archiving a thread cancels what it has queued. If removing the schedules
+  then fails for another reason, a conversation the delete archived is opened again; one already
+  archived with its assistant stays archived. The schedules'
+  lock is nested strictly inside the assistants' lifecycle lock: an archive marks its row, then pauses
+  schedules under the schedules' lock, and a schedule is made only after reading the row under that
+  lock, so it is either refused or paused.
+- **Before the scheduler can fire**, at start: run threads are registered, a task of ours whose
+  schedule is gone (or whose delete a crash interrupted) is deleted, an archived assistant's tasks are
+  paused, and a once task too far past its time is recorded as missed and paused. **Repair** then
+  remakes a run thread or task that is gone (a once task whose time has passed is spent, never
+  remade), brings run threads in step, and settles runs left going from the base's record (one it no
+  longer has is `failed`).
+
+The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssistantError`, whose
+`reason` can also be `archived`, `busy` or `invalid`):
+
+- `patchy.listAssistantSchedules {assistantId?}` (without one, every assistant's): `{schedules,
+  timeZone}`, each with `id`, `title`, `when`, `skill`, `instruction`, `timeoutMinutes`, `enabled`,
+  `state` (`scheduled`, `paused`, `done`), `nextRunAt`, `runThreadId`, `missed`, `lastRun` (its
+  newest run, going or ended, never a missed record; null before it first runs; absent from older
+  servers, read as unknown) and `problem`; every schedule's newest run and missed record come from
+  two queries, however many schedules there are;
+- `patchy.createAssistantSchedule {assistantId, when, skill or instruction, title?, timeoutMinutes?,
+  enabled?}`, `patchy.updateAssistantSchedule {id, ...}`, `patchy.pauseAssistantSchedule`,
+  `patchy.resumeAssistantSchedule`, `patchy.deleteAssistantSchedule` (a once time set by a create or
+  an update must be a real instant; one stored before that check, such as 29 February of a common
+  year, is listed as written with a `problem` saying it may run on another day, logged once, and
+  never stops the listing or start-up), `patchy.runAssistantScheduleNow
+  {id, ifLastRun?, ifMissed?: {runId, firstAt, lastAt, count}}` (both times instants; refused,
+  `invalid`, once the
+  schedule's newest run, in our history or the base's, is no longer `ifLastRun`, or its open missed
+  record is no longer exactly `ifMissed` or the base already holds a run of the schedule since its
+  first occurrence; of the base's runs only those of the schedule's own messages count, so another
+  message's run on the run thread never holds a card back; a paused schedule still runs by hand);
+- `patchy.listAssistantRuns {assistantId?, scheduleId?, active?, since?, limit?}`: `{runs, missed}`,
+  newest first, the last ten by default, each run with its `baseRunId` and `timeLimitMinutes`;
+  `active` keeps every run still going; `since` (an instant that exists, with an offset a zone can
+  have, at most 14:00 either way; a date the calendar doesn't have is refused; turned into one UTC instant on the server, so
+  nothing hangs on SQLite reading an offset) keeps every run that started or ended then or later; neither is cut to ten; `patchy.cancelAssistantRun {id}` (answers `stopping` until
+  the run has stopped);
+- `patchy.listAssistantCards {assistantId, includeAcknowledged?}` (each with its `baseRunId`),
+  `patchy.acknowledgeAssistantCard {id}`, `patchy.getAssistantCardReplyContext {id}`: `{text}`;
+- `patchy.getAssistantRunSteps {id}`: `{steps}`, each `{kind, text, failed}` with `kind` one of
+  `said`, `did`, `asked`, `error`; none for a run that never started;
+- `patchy.listRunThreads {}`: every run thread, with its assistant and schedule;
+- `patchy.subscribeActivity {}` (a stream): a number, now and again on every change to a schedule,
+  a run or a card.
+
+## Connections
+
+Outside tools (MCP servers) are connected once, in the app, for every agent: the base app's own MCP
+gateway and its screen, reached outside developer mode as Settings › Connections. There is no
+connection hub of Patchy's own; a Patchy-level one is later work.
+
+- **The gateway is on.** Patchy turns the base's `mcpGatewayEnabled` on once per home, like Auto
+  (`PatchyHomeDefaults.ts`, marked `mcp_gateway_on`), so a home made before this gets it too, once,
+  and a person's later "off" in Labs holds. With it on, the base signs each HTTP server in itself
+  and keeps the token: agents get the app's own address for it (`/mcp/up/<name>`) and their
+  session's credential, never the server's token.
+- **Where a person finds it** (`apps/web/src/patchy/PatchyConnections.tsx`). Outside developer mode
+  the base's Tools page is named Connections in the settings nav (under Agents), its breadcrumb and
+  settings search, since Patchy's own Tools are the company's patches; the base's group headed
+  Connections (Environments, Sharing & access, Secrets) keeps its pages with its heading hidden, as
+  the nav's first and last groups are. On the page, plain words replace "MCP server" where a person
+  meets it: the section is Connections, its button and the dialog's Add connection ("Add a
+  connection"), "Checking…", "Nothing else connected yet", and "None found" for an empty import
+  list. Developer mode keeps the base's words and places.
+- **Patchy is the first row**, not a gateway server: "Connected through the app as <person> at
+  <company>", or "Not signed in", with no Edit or Remove (signing in and out is Settings › General).
+- **`patchy` is the app's own connection's name** (`apps/server/src/patchy/PatchyConnections.ts`).
+  A server called that in an agent's own config is never offered under Found in your agents (the
+  import list), the add dialog says the name is taken, and the server refuses any save that gives a
+  `patchy` an address, globally or in a project (removing one stays possible). No conversation shows
+  a sign-in card or notice for a server called `patchy`, nor for one of the app's servers it doesn't
+  get (an assistant switched it off): the rule is checked as the base stores an agent's sign-in
+  notice (`ProviderEventIngestor.ts`) and as the gateway announces one (`McpSignInNotices.ts`),
+  against what the thread's next session would get, its assistant's record included. A server only
+  the agent's own config names keeps the base's card, signed in by the agent.
+- **Per assistant**: each connection has its switch in the profile under What it can reach, beside
+  Patchy's level, through the same per-thread tool overrides (Assistants, above). A new connection
+  is on for every assistant and plain chat; a scheduled run gets what its assistant has.
+
+What was found by trying, on this machine, against a throwaway MCP server with an OAuth sign-in and
+another with none (2026-12-07):
+
+- **Which agents get a connection:** Claude (Haiku 5.5) and Codex (GPT 6.0 Astra) each called the
+  server's tool through the app, with nothing about it in `~/.claude.json` or `~/.codex/config.toml`;
+  Codex's per-thread config named only the app's own address for it. They are the only agents
+  installed here, so no other was tried. Upstream says the gateway's servers reach Cursor, OpenCode
+  and the ACP agents (over the stdio bridge where they lack HTTP), and not Muse, Pi, or an OpenCode
+  attached to the person's own server.
+- **A chat already open** (one Claude, one Codex, both idle between messages):
+  - a connection added: its next message has it;
+  - signed out on the screen: the next call fails; the conversation shows the base's notice "Sign in
+    to notebook in Patchy for the agent to use it." with Sign in, and the agent says what failed in
+    its own words (Claude reports its header was rejected and suggests its own `/mcp`; Codex quotes
+    the raw error);
+  - signed in again, from that notice (the notice then reads Signed in) or from the screen: the next
+    message works, in the same session;
+  - removed: the next message no longer has the tool.
+- **A sign-in that has expired** (the server forgot its tokens): Patchy's one refresh is refused, the
+  call fails, and the conversation shows the same notice with Sign in; the screen lists the
+  connection under Needs sign-in with Sign in. Nothing else warns the person beforehand.
+- **Switched off for one assistant:** its conversation no longer had the tool and the server saw
+  no call, while plain chats kept it. Its scheduled run's session had no tool for it either, though
+  its agent still reached a connection with no sign-in by shell (Rough or faked).
+
+## Its own database, and the guard
+
+**`assistants.sqlite`** (`apps/server/src/patchy/AssistantsDatabase.ts`) holds the app's own state,
+in the same folder as the base app's database (`<home>/userdata/`). It has its own migrations, its
+own ledger (`assistants_migrations`) and its own service, `AssistantsDatabase`, whose `sql` our
+services use; the server opens it at startup, before anything that could use it. The first
+migration only sets `PRAGMA user_version = 1`; each later one ends by setting `user_version` to its
+own id, and tables arrive with the tickets that use them: the second adds `assistants` and
+`assistant_scopes`, the third `assistant_schedule_links` and `assistant_runs`, the fourth each
+assistant's idle limit and fresh-start ask, `assistant_resets` and `applied_defaults` (the defaults
+Patchy sets once on a home), the fifth `assistant_connection_reach`, moving Patchy's on or off row
+out of `assistant_scopes` (on becomes `all`, off stays `off`), the sixth each run's title, the
+seventh `assistant_proposals` (a proposal's card and how it was answered). The base app's database
+gets no migration from us.
+
+Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
+private folder beside it (`assistants-check/`, removed on every exit and cleared at startup if a
+killed start left it). It reads a copy because SQLite rewrites the `-shm` index even on a read-only
+open, and a read-write close folds a leftover WAL into the file. The server stops, without a
+degraded mode and with an error that names the paths and says what to do, when:
+
+- the copy's `user_version` or its ledger is ahead of this build (`AssistantsDatabaseTooNewError`);
+- the copy isn't readable as SQLite (`AssistantsDatabaseUnreadableError`);
+- the copy can't be made or read for another reason, such as a full disk
+  (`AssistantsDatabaseCheckFailedError`; it says the database may be fine and not to move it);
+- `assistants.sqlite` is missing but `assistants.sqlite-wal` is still there, as when someone moved
+  only the main file aside (`AssistantsDatabaseOrphanedWalError`). Opening would discard that WAL,
+  which can hold saved data. A `-shm` left alone holds no data, so it doesn't stop a fresh start.
+
+In each of those cases the file is left byte for byte as it was. After the read-write open, and
+before any migration, the server reads `user_version` and the ledger again on the real file. That
+stops a version reset if another process swapped the file in after the check, though a refusal at
+that point may already have recovered a leftover WAL. To start fresh, quit Patchy, then move
+`assistants.sqlite` and any `assistants.sqlite-wal` and `assistants.sqlite-shm` beside it out of
+the folder.
+
+**The guard**, `pnpm patchy:guard` (`scripts/patchy-guard.ts`; `--base <ref>`, default
+`origin/desktop-base`), measures the working tree (staged, unstaged and untracked changes together; it is
+not a commit hook) against the base branch. Its report opens with the ref and its commit. It exits
+2 when the ref doesn't resolve or isn't an ancestor of `HEAD` (this branch hasn't merged that base
+yet), and 1 with one line per violation when:
+
+- anything under the base app's persistence folder (`BASE_PERSISTENCE_DIR`) differs from the base:
+  added, changed, removed or moved. The layer has no business there;
+- a file in a `patchy/` folder imports a database client (the shared SQLite client, `SqlClient`,
+  `node:sqlite`) or anything from the base's persistence folder. The layer reads base state through
+  the base's services, never its tables. `AssistantsDatabase.ts` may import what builds its own
+  client, and tests, which don't ship, may build fixture files;
+- our reach into the base passes `HOOK_BUDGET` at the top of the script: base files edited, lines
+  added, lines removed, and new files outside our own paths (`patchy/` folders, this file, files
+  named `patchy…`), which it lists. A base file is one that exists on the base branch. Renames are
+  off, so a moved base file counts as removed plus a new file, and a new symlink, dangling or not,
+  is a new file. A changed binary base file is a violation of its own, since lines can't measure
+  it. The four files a base merge regenerates (lockfile, route tree, English catalogues) are
+  exempt, hand edits included. It prints the totals and the ten largest hooks. Raising the budget
+  is a decision, not a fix;
+- upstream naming (its names, hosts, home folder, URL schemes and ports) appears in a line or a
+  file name we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
+  compares salted digests of every token and every pair of neighbouring tokens; `--digest <token>`
+  makes a new entry. Every git listing is read NUL-separated, so tabs, newlines and quoted paths
+  come through whole. A line that also appears in the file's base version is the base's, and a new
+  file whose content matches a base blob is a moved or copied base file, so only its new name is
+  checked; a moved base file that was also edited is scanned whole. A symlink's name and target
+  are checked. The renaming moves the base off upstream's ports, so the app and upstream's own can
+  run side by side: the app listens on 4773, dev servers from 14773 and dev web servers from 6733.
+  The guard flags upstream's default port and its dev servers' first ports.
+
+What the guard can miss:
+
+- a name run into a longer lowercase word, broken up by other characters or encoded, or inside a
+  binary file;
+- a large rewrite on few lines, such as a 1 MB single-line file, which the line budget barely sees;
+- layer code that reaches the base's database some way other than importing a client or
+  persistence module;
+- a stale local base ref that is still an ancestor of `HEAD`, which passes. Fetch first.
+
+## Updating the base app
+
+The product lives on `main`. The `desktop-base` branch holds only renamed snapshots of the
+base app. Each snapshot records its upstream commit and the digest of the renaming rules.
+Keep the snapshot in the product's ancestry. **Use a merge commit for a base update.**
+Squashing or rebasing the merge loses the parent the guard and the next sync rely on.
+
+1. Fetch both branches with `git fetch origin`. Start an update branch from `origin/main`.
+   Confirm that `origin/desktop-base` is an ancestor of your starting point before updating.
+2. Fetch the upstream commit in the separate upstream clone. Run `sync-base.sh <upstream commit>`
+   from the maintainer's scrub folder, next to `scrub.mjs`. These tools live outside the repo
+   because they name upstream. `UPSTREAM_REPO` and `PRIVATE_REPO` select the source clone and
+   this repo. The script exports and renames the source, checks it, then adds a snapshot to
+   the local `desktop-base` branch. It never pushes.
+3. On the update branch run `git merge desktop-base`. Keep upstream changes and reapply the
+   smallest product hooks. Update the list below. Record the upstream revision and the conflict
+   resolutions in the merge commit.
+4. Run `node <scrub folder>/scrub.mjs <checkout> --regenerate-only` for the lockfile, route
+   tree, English catalogues and naming check. Run `pnpm check`, `pnpm patchy:guard --base desktop-base`
+   and `pnpm patchy:base-tests --base desktop-base`. The explicit ref measures the new local
+   snapshot before it is on the remote. Check the app against local Cloud as above.
+5. Push the checked snapshot with `git push origin desktop-base` and open the product update
+   branch as a PR into `main`. Use **Create a merge commit**. A new clone should pass
+   `pnpm patchy:guard` with no override. Never push a raw snapshot to `main`.
+
+**The base's tests**, `pnpm patchy:base-tests` (`scripts/patchy-base-tests.ts`), run every test file
+in the checkout, the base's and ours, and fail on a failing file that isn't in
+`scripts/patchy-base-tests-known.txt`. That list holds only files that also fail on the base app
+before its renaming; a file on it that passes is reported so it can leave the list. A failing file
+off the list runs again on its own with two workers before it counts, because browser tests time
+out on a busy machine; one that passes then is reported as load-sensitive. The whole suite takes
+about an hour on a busy machine, which is why it runs once per sync, beside the app check, rather
+than on every change. `--changed <ref>` runs only the test files whose imports changed since
+`<ref>` (quick while resolving a merge, but a renaming rule can break a file whose imports didn't
+change), and file arguments run just those. `--base <ref>` is the base the guard's test of this
+checkout measures against. The runner's output goes to a log the report names.
+A new failure is the renaming's or a hook's. To tell which, run the file in the folder
+`sync-base.sh` left: failing there too, it's the renaming, so fix the rules (their notes say how)
+and go back to step 1; passing there, it's a hook, so fix the hook, or, where the hook changes
+behaviour on purpose, adjust the base test to it with a `Patchy:` comment (a base-file edit the
+guard counts) and list it under "Base files edited".
+
+## Base files edited (the hooks)
+
+Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
+`packages/contracts/src/patchy*.ts`, `packages/provider-core/src/server/patchy.ts`,
+`apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
+marked `Patchy` in a comment where they are not a plain rename.
+
+Identity (stage 1)
+
+The base snapshot supplies the icons, the glyph used by `patchy/PatchyMark.tsx`, URL schemes,
+the default home and the analytics default. The product layer changes the following files.
+
+- `apps/desktop/src/app/DesktopUserData.ts` per-run profile directory and legacy names
+- `apps/desktop/src/app/DesktopLegacyLocalStorage.ts` legacy profile names
+- `apps/desktop/scripts/electron-launcher.mjs` display name
+- `packages/shared/src/patchyDesktopMcpToolPresentation.ts` keeps pages and messages from older chats
+  readable under the per-thread server's former name
+- `scripts/dev-runner.ts` seeding off by default
+- `packages/contracts/src/settings.ts` channel artwork default `none`
+- `apps/web/public/manifest.webmanifest` paper background and theme color
+- `apps/web/src/components/sidebar/SidebarChrome.tsx` brand mark
+- `apps/web/src/cloud/publicConfig.ts` Remote access off unless `VITE_PATCHY_ALLOW_REMOTE_ACCESS=1`
+- `apps/web/src/components/settings/SettingsPanels.tsx` About row
+- `apps/web/src/routes/__root.tsx` imports `patchy/patchy.css`
+
+Connection (stage 2)
+
+- `apps/server/src/server.ts` `startPatchySession` after `fixPath`
+- `apps/server/src/orchestration-v2/ProviderSessionManager.ts` resolves tools for a thread through
+  `patchy/PatchyAgentTools.ts` with the session's agent. Missing threads use the base resolver.
+- `apps/server/src/ws.ts` imports `listAgentTools` from there too and passes the thread's agent;
+  terminal launches go through `patchyTerminalLaunch`
+- `packages/contracts/src/agentTools.ts` a `tools.list` entry can be `builtin`
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` pre-approves `mcp__patchy__*` while
+  Patchy is on; denies the person's own `patchy` in the session settings while it is not, and keeps
+  a server the launch arguments' `--settings` deny denied beside it; the CLI's variables in the
+  query's environment; the instructions' switch
+- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` records each app-server's environment;
+  the CLI's variables as per-thread shell settings over it; the person's own `patchy` off in the
+  per-thread config while ours isn't on; the instructions' switch, with the working folder, on a
+  local beside the base's runtime info; re-exports `codexThreadRuntimeParams` for the switch's test
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts` and `CodexAdapterV2.test.ts`
+  expect that denial and that disabled entry in sessions that have no `patchy` of ours
+- Both adapters skip next-prompt suggestions on scheduled run threads. A person replies in the
+  assistant's conversation, where the normal preference still applies.
+- `packages/provider-acp/src/server/adapter.ts` recognizes the local Patchy endpoint in the base
+  gateway's routing check. That gives agents without HTTP the same stdio bridge and keeps Patchy
+  out of the skipped-server warning. It also supplies the CLI environment and instructions.
+- `packages/provider-acp/src/server/AcpSessionRuntime.ts` the spawn takes the thread's variables
+  (Grok passes them through) and the CLI's folder placed on its own `PATH`
+- `packages/provider-opencode/src/server/adapter.ts` a server started for a session gets the CLI's
+  variables; the instructions' switch (none for a server the person runs)
+- `packages/provider-opencode/src/server/v2/adapter.ts` the instructions follow the switch per turn
+- `apps/server/src/mcp/AcpMcpStdioBridge.ts` (a base fix) once stdin closes, requests still open
+  after 2 s are aborted so the bridge exits
+- `packages/provider-core/src/server/McpProviderSessions.ts` `withLocalPatchy` resolves the local endpoint
+  and session credential in the same state update that stores the session
+- `packages/provider-core/src/server/runtimeInstructions.ts` appends the Patchy instructions for the
+  session's mode: with Patchy MCP, CLI only, or none while off
+- `packages/provider-core/package.json` export for `patchy`
+- `packages/contracts/src/rpc.ts` spreads `PATCHY_RPCS` and `PATCHY_WS_METHODS`;
+  `packages/contracts/src/index.ts` exports them
+- `apps/server/src/ws.ts` spreads `patchyRpcHandlers` and provides `patchyRpcServices` to each
+  connection; `apps/server/src/auth/RpcAuthorization.ts` and
+  `apps/server/src/observability/RpcInstrumentation.ts` spread `PATCHY_RPC_SCOPES` and
+  `PATCHY_RPC_AGGREGATES` (`apps/server/src/patchy/PatchyRpcPolicy.ts`)
+- `packages/provider-pi/src/server/mcpExtensionSource.ts` the apps door's tools among those Pi lists
+  directly (Pi hides the rest behind its own search and gets no Patchy instructions); its test is
+  `patchyAppsDoor.test.ts` beside it
+
+Shell (stage 3)
+
+- `packages/contracts/src/settings.ts` `patchyDeveloperMode`
+- `apps/web/src/components/Sidebar.tsx` Tools section, slim rows
+- `apps/web/src/components/sidebar/SidebarThreadHeader.tsx` New chat, project picker
+- `apps/web/src/components/sidebar/SidebarChrome.tsx` Pull requests, Issues
+- `apps/web/src/components/ChatView.tsx` branch toolbar, terminal drawers, thread panel controls
+- `apps/web/src/components/chat/PanelLayoutControls.tsx` terminal toggle
+- `apps/web/src/components/chat/ThreadDetailsPanel.tsx`, `threadDetailsItems.ts` details card
+- `apps/web/src/components/chat/ChatHeader.tsx` project crumb
+- `apps/web/src/components/chat/ChatComposer.tsx` placeholder
+- `apps/web/src/components/chat/DraftHeroHeadline.tsx` no project picker
+- `apps/web/src/components/NoProjectsHero.tsx` home outside developer mode (Today since the Today
+  screens, below)
+- `apps/web/src/components/settings/SettingsSidebarNav.tsx` code settings pages
+- `apps/web/src/components/preview/PreviewView.tsx`, `PreviewChromeRow.tsx` reduced Patchy header
+- `apps/web/src/components/preview/agentOpenedPreviews.ts` agent-opened Patchy pages beside the chat
+- `apps/web/src/rightPanelStore.ts` `openBrowser(..., automatic)` (no focus move)
+- `apps/web/src/components/onboarding/WelcomePage.tsx` sections, Patchy row (project import, the
+  phone section and the projects hint only in developer mode)
+- `apps/web/src/i18n/translations/en.json` regenerated with the Patchy screens and settings
+- `apps/web/src/routeTree.gen.ts` generated for the `/patchy` route
+- `package.json` `patchy:desktop`, `patchy:web`, `patchy:shot`, `patchy:cdp-shot`
+
+Projects, palette and refresh (stage 4)
+
+- `apps/server/src/project/ManagedProjectFolders.ts` named projects are empty patch folders in the
+  projects folder while connected, decided when each is made
+- `apps/server/src/serverRuntimeStartup.ts` lists the projects folder's folders as projects
+- `apps/server/src/provider/CodexDeveloperInstructions.ts`, `CodexAdapterV2.ts` pass the working
+  folder to the instructions
+- `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the working folder
+- `apps/web/src/components/CommandPalette.tsx`, `CommandPalette.logic.ts` Patchy's group,
+  `runAlternate` on Ctrl/Cmd+Enter, placeholder, footer hint
+- `apps/web/src/routes/__root.tsx` the New patch dialog host and the sign-in host
+- `apps/web/src/components/sidebar/SidebarThreadHeader.tsx` New patch beside New chat
+- `apps/web/src/components/sidebar/SidebarThreadRow.tsx` a patch's name on its conversations' rows
+- `apps/web/src/components/chat/ChatHeader.tsx`, `DraftHeroHeadline.tsx` a patch's chat names it
+- `apps/desktop/src/app/DesktopUserData.ts` `PATCHY_DESKTOP_USER_DATA`
+- `apps/desktop/scripts/dev-electron.mjs` `PATCHY_DESKTOP_ELECTRON_FLAGS`
+
+The combined build (stage 5)
+
+- `apps/server/src/os-jank.ts`, `apps/server/src/resourceTelemetry/DesktopTelemetryReceiver.ts`
+  apply the Patchy environment again after `PATH` is replaced
+- `apps/web/src/components/onboarding/FirstRunGate.tsx` patch folders don't make a home look used
+- `apps/web/src/routes/_chat.index.tsx` outside developer mode, home is a no-project chat
+- `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/sidebar/SidebarListMarkers.tsx`
+  plain conversation list outside developer mode
+- `README.md` points here
+
+Own database and guard (stage 0c)
+
+- `apps/server/src/server.ts` opens `assistants.sqlite` at startup (`AssistantsDatabase.layer`)
+- `package.json` `patchy:guard`, `patchy:base-tests`
+
+Signing in to Patchy (stage 1S)
+
+- `apps/server/src/server.ts` adds the local `patchy` endpoint's route (`PatchyForward.routeLayer`)
+- `apps/server/src/http.ts` leaves that endpoint out of the browser API's CORS, as it does `/mcp`
+- `packages/contracts/src/orchestrationV2.ts` `thread.tool-overrides.set` takes `detach`, and
+  `apps/server/src/orchestration-v2/Orchestrator.ts` treats it as a tools change that leaves the
+  stored switches alone: the base's guarded detach, for a conversation following a connection
+  change (its case in `Orchestrator.control-reads.test.ts`)
+- `apps/server/src/mcp/McpSessionRegistry.ts` stamps a credential with `patchyGeneration` when it is
+  issued (a field of `McpInvocationContext.ts`'s thread caller), and
+  `apps/server/src/orchestration-v2/ProviderSessionManager.ts`'s MCP prepare issues it the thread's
+  set-up stamp (`credentialStamp`) and keeps an existing credential only while that still matches,
+  or while another live runtime holds it
+- `apps/server/src/mcp/toolkits/preview/handlers.ts` the preview tools' `invoke` refuses a credential
+  stamped with an earlier sign-in (`PatchyBrowser.patchyBrowserGate`)
+- `clearCookies` takes an `origin`, to delete only the cookies that site is sent, by name, domain and
+  path (`patchy/siteCookies.ts`; a window sign-out finished here): `packages/contracts/src/ipc.ts`,
+  `apps/desktop/src/preload.ts`,
+  `apps/desktop/src/ipc/methods/preview.ts`, `apps/desktop/src/preview/Manager.ts` and
+  `apps/desktop/src/preview/BrowserSession.ts`
+- `packages/contracts/src/desktopBootstrap.ts` the bootstrap carries `patchyCredentialKey`
+- `apps/desktop/src/backend/DesktopBackendConfiguration.ts` the primary backend's bootstrap gets it
+  (`patchy/patchyCredentialKey.ts`)
+- `apps/server/src/binMain.ts` dispatches `__patchy-update-cli`, behind the app's `patchy-update`, to
+  `PatchyBuilding.runPatchyUpdateCli`
+- `apps/server/src/cli/config.ts` hands it to `PatchyCredentials.setPatchyCredentialKey`
+- `package.json` `patchy:app`, `patchy:dist`
+- the client's status and patch-list queries moved out of `packages/client-runtime/src/state/server.ts`
+  into `apps/web/src/patchy/patchyState.ts`, so that file is the base's again
+- `packages/client-runtime/src/rpc/client.ts` lists `patchy.subscribeStatus` among the subscriptions
+
+Sign in through the browser
+
+- `apps/desktop/src/electron/ElectronShell.ts` `openExternal` opens a link with the run's own browser
+  command when `PATCHY_DESKTOP_BROWSER` names one (`patchy/patchyBrowser.ts`), else the desktop's
+
+Base tests and test tooling
+
+- `oxlint-plugin-patchy-desktop/legacy-mock-soup-allowlist.json` lists the five existing Patchy
+  suites using partial service fixtures. New suites use the base's in-memory layers or stories.
+- `apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts` checks the local server reaches the agent and stays out of warnings
+- `apps/web/test/browserSetup.ts` the web client's browser tests run in developer mode, where the
+  base app is whole (Patchy's own browser tests set `patchyDeveloperMode: false` to see Patchy's)
+- `apps/web/src/cloud/publicConfig.test.ts` turns Remote access on for the base's checks of it
+  (`apps/web/src/patchy/remoteAccess.test.ts` checks it stays off without the switch)
+- `scripts/dev-runner.test.ts` seeding takes `seed: true`, and the default doesn't seed
+- `apps/desktop/src/app/DesktopUserData.test.ts`, `DesktopAppIdentity.test.ts` the legacy profiles
+  are `Patchy (Legacy)` and `Patchy (Dev legacy)`
+
+Assistants (stage 1A)
+
+- `apps/server/src/server.ts` provides `Assistants.layer`
+- `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` once per run, an assistant's prompt
+  is read and headed (`assistantPrompt`) and sent that way on both paths (with handoff context and
+  without)
+- `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the thread id
+- the thread id passed to the instructions: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts`
+  (and to its query options), `CodexAdapterV2.ts` (the assistant block as context entries of its
+  own, and since the apps door the thread in its runtime entry, so its Patchy wording follows the
+  thread's route), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
+  `packages/provider-opencode/src/server/v2/adapter.ts`, `packages/provider-cursor/src/server/adapter.ts`,
+  `packages/provider-muse/src/server/adapter.ts`
+- `apps/server/src/ws.ts` `tools.list` passes the thread, for its agent and an assistant's record
+
+Schedules (stage 1B)
+
+- `apps/server/src/mcp/McpHttpServer.ts` registers the layer's tools (`patchy/PatchyMcpTools.ts`:
+  `report`, and since stage 1C `make_assistant`, through the same line) beside the
+  server's tools, outside the set the agent-context budget measures
+- `apps/server/src/ws.ts` a client's message to a run thread is refused (`patchyDispatch`)
+- `apps/web/src/components/Sidebar.tsx`, `CommandPalette.tsx` run threads left out outside developer
+  mode (`patchy/patchyRunThreads.ts`)
+
+Recent and fresh starts (stage 1C)
+
+- `apps/server/src/orchestration-v2/ThreadSettlementService.ts` the sweep's terminal check is
+  `keptInRecent`, which includes it
+- `apps/web/src/components/Sidebar.tsx` settled conversations out of the plain list (the shell's
+  hook, changed)
+- `apps/server/src/orchestration-v2/ThreadMessageIntake.ts` a client's message goes through
+  `assistantIntake`, which may start it fresh
+- `apps/server/src/ws.ts` the run-thread refusal hook is now `patchyDispatch`, which also takes
+  messages to an assistant's conversation one at a time
+- `apps/server/src/server.ts` provides `RecentReads` (`patchy/PatchyRecentReads.ts`) to the settling
+  worker
+
+Today and the assistant screens
+
+- `apps/web/src/components/NoProjectsHero.tsx` home is Today, where it started a chat
+- `apps/web/src/routes/_chat.index.tsx` its comment says so
+- `apps/web/src/components/Sidebar.tsx` Today and the assistants above Recent; Recent without
+  assistants' conversations (`useRecentThreads`, the run-thread hook changed); no empty-list line
+  (in `canShowEmptyState`)
+- `apps/web/src/components/chat/ChatHeader.tsx` an assistant's conversation gets its own header
+- `apps/web/src/components/onboarding/WelcomePage.tsx` on the primary computer, once its agent is
+  ready, first open is `PatchyFirstOpen`
+- `apps/server/src/orchestration-v2/RuntimePolicy.ts` a run thread's mode goes through
+  `runThreadRuntimeMode`, never broader than its conversation, and an archived assistant's run is
+  refused there
+- `apps/web/src/routes/_chat.patchy.tsx` (the one file of ours outside `patchy/`, counted by the
+  guard as a new file) also takes `?assistant=<id>`, the profile page
+
+Schedules' screens (stage 1B)
+
+- `apps/web/src/components/chat/MessagesTimeline.logic.ts` the row union has `patchy-run`
+  (`PatchyRunTimelineRow`), and the rows' equality compares it
+- `apps/web/src/components/chat/MessagesTimeline.tsx` the rows go through `usePatchyTimelineRows`
+  before they are made stable, and a `patchy-run` row is drawn by `PatchyRunRow` (since stage 1C
+  also the line where an assistant's conversation started fresh, through the same two hooks)
+- `apps/web/src/components/chat/UserMessageContextChips.tsx` the chips' fallback draws a reply's
+  `patchy-run` chip (`patchyContextChip`)
+- `apps/web/src/components/ChatView.tsx` the composer's banners add "Replying to"
+  (`usePatchyComposerBanners`), on both of its paths, and since stage 1C "Your next message starts
+  fresh" through the same hook
+- `apps/web/src/components/chat/useComposerSend.ts` a message's context gets the card it replies to
+  (`withPatchyReply`)
+- `packages/client-runtime/src/rpc/client.ts` the Patchy status line also lists
+  `patchy.subscribeActivity` among the subscriptions
+
+Making another assistant and `@` (stage 1C)
+
+- `apps/server/src/orchestration-v2/ThreadMessageIntake.ts` a launch's first message goes through
+  `launchIntake`, and an edited queued message through `withMentions`, so an `@` assistant is worded
+  there too (`assistantIntake`, already hooked, words them in every other message); `patchyDispatch`
+  (ws.ts, already hooked) also closes a waiting proposal's card once the base accepts a message to
+  its conversation, or the person's Stop
+- `apps/server/src/mcp/OrchestratorMcpService.ts` the base's `schedule_task`, `update_scheduled_task`
+  and `delete_scheduled_task` pass `patchyScheduleGate` first
+- `apps/web/src/components/chat/useQueuedRunEdit.ts`, `useSideChat.ts` an edited queued message and a
+  side chat's first message carry their `@` chips' records (`mentionRecords`, `withPatchyMentions`)
+- `apps/web/src/components/chat/useComposerMenuItems.ts` our `@` items lead the list
+  (`usePatchyMentionItems`), and the thread matches leave out assistants' threads (`useRecentThreads`)
+- `apps/web/src/components/chat/ComposerCommandMenu.tsx` the item union has `PatchyMentionItem`, drawn
+  with its mark (`PatchyMentionMark`)
+- `apps/web/src/components/chat/ChatComposer.tsx` a pick puts the chip in (`patchyMentionChipText`)
+- `apps/web/src/components/composerContextPresentation.tsx` the composer's chip fallback draws a
+  mention's chip (`patchyMentionChip`)
+- `apps/web/src/components/chat/useComposerSend.ts` the existing reply hook also gets the message's
+  text, for each chip's record (`withPatchyReply`); and the base's GitHub star prompt is never
+  counted toward or shown (it would star a placeholder repository with the person's own account)
+- `apps/web/src/components/chat/UserMessageContextChips.tsx` the existing fallback
+  (`patchyContextChip`) also draws a mention's chip
+
+Connections (stage 2)
+
+- `apps/server/src/ws.ts` the import list (`tools.agentMcpServers`) leaves out a server called
+  `patchy` (`withoutOwnPatchy`)
+- `apps/server/src/serverSettings.ts` a save that gives `patchy` an address is refused, globally and
+  in a project (`refuseOwnPatchyServer`)
+- `apps/server/src/orchestration-v2/ProviderEventIngestor.ts` an agent's sign-in notice for a
+  personal `patchy`, or a server the conversation doesn't get, isn't stored (`signInItemShown`)
+- `apps/server/src/mcp/McpSignInNotices.ts` the gateway's own sign-in notice follows the same rule
+  (`signInOffered`)
+- `apps/web/src/components/settings/SettingsSidebarNav.tsx` (already hooked) Tools reads Connections
+  in the nav and in search results outside developer mode (`patchySettingsLabel`,
+  `patchySearchItems`), and the base's Connections heading is hidden (`patchySettingsNavGroups`)
+- `apps/web/src/components/settings/SettingsBreadcrumb.tsx` the breadcrumb says Connections
+- `apps/web/src/components/settings/ToolsSettingsPanel.tsx` the Patchy row, `patchy` taken as a
+  name, and plain words outside developer mode (`usePatchyWord`)
+- `apps/web/src/components/settings/McpServerDialog.tsx` the dialog's title and button words
+
+The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
+
+## Rough or faked
+
+- **Plain Settings.** Outside developer mode a person now sees
+  Pull requests and Issues switches under General (the links they switch stay hidden), an MCP
+  gateway row under Labs (on by default since Connections), and Read aloud under Voice, whose local
+  models that need reference clips can't download (the scrub points those downloads nowhere). Prompt
+  suggestions are on by default for ordinary chats. Thread groups and pop-outs start off.
+  A chat whose folder
+  disappeared shows the base's "Workspace folder missing" warning with project controls. A chat
+  banner's Set up for an agent that the welcome page guides opens the base's welcome page, not
+  Patchy's first open.
+
+- **Connections.**
+  - Signing in is the base's paste-back: Open sign-in page opens the system browser, and the person
+    copies the address of a page that doesn't load back into the dialog. That is the hardest step
+    for someone who doesn't code.
+  - When a sign-in fails or has expired, the agent words it itself: Claude suggests its own `/mcp`
+    command, Codex quotes a transport error. The app's own notice beside it says what to do.
+  - A switch takes away the tool, not the address. A scheduled run of an assistant with a
+    connection switched off had no tool for it, but read the environment's servers through the
+    base's own `pd_mcp_servers_read` and called one that needs no sign-in with `curl`. A connection
+    signed in through the app can't be reached that way: its token stays in the app.
+  - Changing the environment's servers from a chat needs full access (the base's rule); in Auto
+    the agent's `pd_mcp_server_update` is refused before Patchy's own check.
+  - A `patchy` in the person's own Claude or Codex config no longer reaches a session below
+    everything, or one while the app is signed out (What it does). Tried against a recording server
+    in throwaway agent homes (2026-12-07), what is left:
+    - at everything on Claude, theirs still connects once as the session starts (initialize and
+      tools/list, nothing called): the app hands Claude its servers only after it boots, then ours
+      replaces it. Denying theirs by name would deny ours too: Claude applies the denylist to
+      servers registered later;
+    - at everything on Codex, a stdio `patchy` of theirs stops every turn ("url is not supported for
+      stdio"): Codex merges our address into their entry and refuses the mix. An http one works
+      unless theirs says `enabled = false`, which the merge keeps, so ours stays off;
+    - below everything on Codex, a stdio `patchy` in a workspace's own Codex config (not the
+      person's) stops Undo, or an MCP app's request, after the thread went idle: those two reopen
+      the thread without reading its workspace's config, so the off entry carries an address. The
+      same happens to any stdio `patchy` if Codex's config can't be read as a turn starts;
+    - Codex reopening a native child whose model it can't read sends none of this, so that child
+      would load theirs (read in the code, not seen);
+    - a new chat's title job lists Codex's servers (`codex mcp list --json`) to switch them all off
+      for itself, and Codex fetches an http `patchy`'s sign-in discovery documents as it lists (eight
+      GETs, no MCP session), at any level;
+    - other agents (Cursor, OpenCode, the ACP family, Pi, Muse) still load a `patchy` from their
+      own config below everything. None is installed here, so none was tried.
+  - A `patchy` stored in this app's settings before this change still shows on the screen with its
+    Sign in; Remove takes it away. No session gets it, signed in or out, and `tools.list` shows it
+    off.
+  - A sign-in notice already in a chat keeps its Sign in button after the connection is switched
+    off for that assistant or removed: the rule is checked when a notice is written, not shown.
+  - Settings search still finds Labs' "MCP gateway" row, and Codex's own "MCP client … failed to
+    start" warning shows in a chat as the agent words it.
+  - A home that had deliberately left the gateway off before is taken as never set and turned on
+    once, like Auto.
+  - Still in the base's words: the page's "Applying settings for All projects on <computer>" line, the
+    import list's description and column headings, the command palette's settings entries ("MCP
+    servers", "Tools"), and Labs' Linked environments line, whose link says Connections and opens
+    Environments.
+  - The Patchy row sits above the server table's column headings, not in the table.
+  - Only Claude and Codex were tried.
+
+- **Sign-in.** Nobody has signed in to production yet: the flow is proven against local and
+  throwaway instances only. The browser route was run against a dev instance (2026-12-07), where the
+  window's address is Patchy's own `/dev/browser-sign-in`; production's passes through its sign-in
+  provider's page on another origin, which no run has seen, nor Google sign-in in a real browser. The
+  embedded route, still the fallback and the route where Patchy doesn't offer the browser one, keeps
+  its unknowns: Google's policy refuses embedded views, though this one sends a plain Chrome user
+  agent.
+  Patchy has no revocation for one agent connection, so sign-out leaves it on Your agents. A crash
+  longer than a minute between Patchy rotating and the store finishing ends in Reconnect (closing
+  that needs a patchy-cloud change). If the disk refuses a rotated pair, it stays in memory (the old
+  one is spent) and a restart before the next save means Reconnect. The OAuth connection and the
+  window's sign-in are compared by name only (the connection reports no email), so the app never
+  calls them the same person, only flags a different name. Patchy names agent-access admins only in
+  its refusal's sentence, which the app reads (`adminsOf`); a reworded sentence loses the names, not
+  the state. The window check loads Patchy's Home in an unseen view at every launch with an instance
+  set up, connected or not. A conversation follows a connection change at its next message only:
+  one busy then (a running turn, or background work) keeps its old session, its Patchy calls refused,
+  until a quiet one. The thread's set-up generation lives in memory, so after a restart every
+  session is set up afresh with a new credential. A disk that refuses both writing "signed out" and
+  removing the pair leaves only the in-memory note: quitting then brings the sign-in back, which
+  the line says. If it refuses the write but allows the removal, the pair is gone but the window's
+  pending logout doesn't survive a quit. Which tools only read is learnt from the listings the
+  local endpoint passes on; before a session has listed them, a lost answer is worded as a change.
+  An agent with the app's browser can act in Patchy's pages as the signed-in person, whatever the
+  assistant's Patchy setting says (read-only or off covers Patchy's tools, not the browser); whether
+  it should is the owner's decision.
+  On the browser route:
+  - only Linux on a headless display was run, with the run's own browser command; the desktop's real
+    opener and bringing the window forward on macOS, Windows or a real Linux desktop are untried;
+  - signing the window in again later is a whole new sign-in: a new connection on Your agents (the
+    old one stays listed until disconnected there or idle), and the connection's generation moves, so
+    conversations set up again at their next message;
+  - Cancel stops the app's attempt only: the consent tab stays open in the browser, and its Allow
+    then lands on a refused `127.0.0.1` page;
+  - the page the browser lands on is plain text, as the failure pages always were;
+  - where the browser sign-in went, and whether its window sign-in failed, live in the window that
+    started it: a reload in between forgets both, and the line then offers the browser Sign in rather
+    than the one more sign-in in the app;
+  - the route for signing the window in again is learnt once per server run; an instance that stops
+    offering it is noticed at the next sign-in's discovery, which then opens the embedded view, and
+    one that starts offering it while the app runs is used for the window only after a restart;
+  - the address passes through this client's own state on its way to the unseen view, and any
+    client of this server allowed to manage credentials may take it by its attempt's number, not
+    only the one that started the attempt;
+  - until the connection's person is known (its first tool listing), a window signed in as anyone
+    counts as theirs, so with someone else already in the window and a slow listing, adding this
+    computer could open under that account;
+  - Cancel is gone for the seconds the unseen view takes (at most twenty);
+  - a panel that had loaded Patchy's sign-in page while the window was signed out keeps showing it
+    after the window signs in again, until it is reloaded or reopened;
+  - Settings always offers Sign out for a connected account, the whole sign-out, so the one more
+    sign-in and the window-alone Sign out are offered in the welcome row and the sidebar only;
+  - `PATCHY_DESKTOP_BROWSER` is honoured by any launch that inherits it, and a test run that forgets
+    it reaches the desktop's opener.
+- **One install is for one person** (the owner's decision). Switching to a different Patchy account
+  while chats are running is guarded only by what is already there: a session set up with Patchy
+  carries the sign-in it was set up under, so its Patchy calls and the app's browser refuse it after
+  a switch until the person's next message. Anything else a switch could leave reaching the new
+  account (other sessions, work an agent starts, the window signed in as someone else) waits until
+  shared computers matter. A conversation carried across a sign-in as someone else keeps its earlier
+  turns, which name the earlier person, so the agent may remark on the change. The window's door is told by its 401 at `/`: a navigation's headers aren't readable in
+  the view, so the confirmation can't see `x-patchy-sign-in-url` itself. The consent page
+  inside the first-open card's Patchy row is a short scroll box. Patchy's Home shows its own
+  "Final step" (set up a CLI agent) inside the app, which is patchy-cloud's onboarding, not the
+  app's. A sign-out that can't reach Patchy's logout says the window couldn't sign out; it doesn't
+  retry. The browser client's Sign in opens Patchy in the system browser: agents connect, the tool
+  pages there aren't the app's.
+- **Tools from `find_patches`.** Its answer has no tier or title: a patch with tools for agents
+  is listed under Tools and any other under Pages (Brightline's Kudos and Design Review, tier 2
+  without an agent area, land under Pages), and names are the slug title-cased.
+- **No Node, no package manager, from source.** The downloadable build brings both. Run from
+  source (`pnpm patchy:app`), a computer with no pnpm still can't build a patch project: only `node`
+  falls back to the app's runtime there.
+- **A repo inside a Patchy checkout.** Inside a patch repo, `pnpm patchy` runs the repo's own pinned
+  CLI, which takes the app's instance from the environment; a repo sitting inside a Patchy
+  development checkout with its own local instance config follows that config instead. Only
+  developers of Patchy itself meet this.
+- **What the downloadable build still fetches.** It fetches Patchy's CLI when building is set up and
+  when Patchy releases a newer one, checked against the release's own SHA-512, by design: the CLI
+  has to match the Patchy it talks to, which changes often, so a copy baked into the file would be
+  stale within days. Installing Claude from the welcome page runs Anthropic's own installer after
+  the person presses Enter; that is the base app's behaviour, and the agent is the person's own.
+- **What the downloadable build asks at first open.** The base app looks up agent versions on npm,
+  and Chromium's component updater runs. Neither sends anything about the person; both are the
+  base's behaviour and left as they are.
+- **Windows launchers.** On Windows the launcher is a `.cmd` without the `process.execPath`
+  preload, so the dev loop there would start the app itself, not Node (The downloadable build ›
+  Windows). An AppImage's moving runtime is followed at each launch, offline too.
+- The launcher's release check needs Patchy; a session that sets up while Patchy is unreachable
+  keeps the release already staged.
+- Two windows, or a sign-in as someone else mid-build, get nothing special: one install is one
+  person. A computer added for someone other than the connection's person is shown, with Sign out,
+  not refused.
+- Browser client: full-window is a fallback, and the welcome page's Sign in opens a system browser
+  tab, which does not sign in the server-hosted browser. There, the first Patchy page beside a chat
+  shows Patchy's own sign-in, inside the panel, once.
+- Readable names are the slug title-cased (`new-business` → New Business): Patchy MCP's
+  `find_patches` returns no title (the server has one, and `patchy publish --json` reports it).
+  Panel tab labels show the page title, not the patch name.
+- New patch doesn't check that the name is free. Names collide with live patches and with every
+  name a retired or deleted patch ever had, for 30 days. In the filmed run the agent hit
+  `name_taken` at publish and renamed the patch itself, so the folder, the conversation's patch
+  label ("Deal Analytics") and the tool ("Deals By Month") disagree.
+- An error from the person's own agent config is shown, not handled. On a Codex turn, Codex's own
+  `codex_apps` connector failed to start (HTTP 401 from its sign-in) and the full message showed
+  in the conversation above the right answer. Claude turns showed nothing of the kind.
+- A wide patch cut off on the right did not reproduce: the webview reflows on window and pane
+  resizes (measured 1184 → 724 px). What remains is a patch's own table clipping inside a very
+  narrow pane.
+- Claude sessions load the machine's own `~/.claude` (global CLAUDE.md, skills, other MCP servers).
+  A global CLAUDE.md that names the machine's owner makes the agent stop to work out whom it acts
+  for.
+- The Patchy switch has no button yet: the base app's own tool settings are still to come, so it is
+  set through `thread.tool-overrides.set`. What it doesn't do:
+  - an already-open terminal keeps its environment until it is reopened;
+  - Codex starts a person's own stdio MCP servers outside the per-thread shell settings, so they
+    inherit the connected environment;
+  - switching off doesn't take back what the agent already read (Claude's resumed history keeps
+    earlier Patchy results), and on agents other than Claude and Codex it brings a person's own
+    same-named `patchy` server back (Connections, above);
+  - off leaves the CLI in Cursor, OpenCode 2, Pi and Muse sessions;
+  - the stdio bridge gives open requests two seconds after its agent closes stdin, then aborts
+    them: a slow call can be cut off after the agent has gone (it may still complete on the server).
+- The test connection file is read once at startup. A file whose MCP token isn't a valid HTTP header
+  value is refused (not connected), with a log line that doesn't print it.
+- Antigravity stores the MCP entries it is given, the bridge's environment included, in its own
+  conversation database under the app's home: since sign-in that is the session's own credential
+  for the local endpoint, never a Patchy token.
+- Developer mode hides UI, not keybindings or command palette entries (the terminal shortcut and
+  "new thread in project" still exist). It also hides lineage, side chats and automations, which
+  live in the thread details card.
+- The server-hosted browser (browser client) downloads its own headless Chromium (~280 MB) into the
+  home's `tools/` on first use, as the base app does.
+- The Electron dev run registers `~/.local/share/applications/com.patchyhq.PatchyDesktop.Development.desktop`
+  and a `x-scheme-handler/patchy-desktop-dev` line in `~/.config/mimeapps.list` (the base app's behaviour,
+  renamed). Delete both to undo.
+- Fonts stay the base app's (Inter); only the default light theme is restyled; dark mode is the base app's.
+- The stretch "Publish" button for local dev previews is not built; publishing is asked of the
+  agent.
+- The screens leave out what the mock shows but the app can't do or know yet: a live line of what a
+  working assistant is doing, Reply on This morning's reports (Reply is on the conversation's card),
+  Run now beside each skill (no call runs a skill by itself), a switch per tool
+  under Patchy (reach is per connection), Forget beside each memory (Edit covers it), status tags
+  and the phone tab bar. A narrow window gets the base's own collapsed sidebar.
+- The schedule form has no name and no time limit: a schedule is named after its skill or its
+  instruction's first line, and runs get the default 60 minutes (a skill that takes longer needs it
+  set through the call). The mock drew no editor; the form follows the profile's own editing idiom.
+- An armed Reply lives in the window that armed it; reloading drops it, and another window doesn't
+  see it. While it is armed in a conversation that itself waits on an approval, a reply typed as that
+  approval's feedback is refused by the base's own check ("without attachments or added context"):
+  Cancel reply first.
+- Recurring schedules at a time that doesn't exist, or happens twice, on a clock-change night follow
+  the base's scheduler: a 02:30 schedule runs at 03:30 the night clocks go forward, and pausing and
+  resuming one inside the repeated hour in autumn can run it a second time. Changing that means
+  changing the base's scheduler, which we leave alone.
+- An approval whose request carries neither detail nor choices stays unanswerable on a card; Open
+  answers it in its conversation.
+- A card that lands while a turn is going sits at the end of the conversation until the person's
+  next message; a waiting run's card becomes its result's card (or nothing, for a quiet one) in the
+  same place.
+- View run shows each step's title, not its output; the run thread itself (Open on Today's card)
+  holds everything.
+- Today's approvals use the base's approval buttons (Decline, Approve, and more choices), not the
+  mock's Allow and Not now. A question Today can't answer in one click opens its conversation.
+- A thread with several requests shows on Today one at a time, as its conversation does. Child
+  threads that wait (a worker's approval) are listed under their own title.
+- This morning means since midnight; a report from yesterday is only in the profile's last runs.
+  Failed runs wait until the schedule runs again, whatever their age; there is no dismiss.
+- Also left out: the report card's direct link to the tool it is about, and a missed row's result
+  after Run now: the row goes once the run is dispatched, and the run shows up in This morning,
+  Needs you, the profile's runs and (when it has something to say) the conversation when it ends.
+- View run and Open on a run open its schedule's run thread, which holds every run of it; the base
+  has no way to open a thread at one run.
+- A home that had deliberately chosen full access before Patchy's one-time Auto default is taken as
+  never set and moved to Auto: settings are stored without defaults, so the two read the same.
+- The composer's placeholder in an assistant's conversation is still "Ask, or describe a tool to
+  build", not "Ask <name>".
+- The prototype ships English only. Its screens use the base's message catalogue and shared styles.
+- The apps door: an agent client that lists the app's own server in a deferred mode (an ACP agent
+  with deferred tools, Antigravity's proxy) finds the door's tools through its `tool_search`, not
+  listed up front; Antigravity cuts a result near 10 KB, below the door's 40 KB bound. Claude's
+  read-only sandbox pre-approves a fixed list of the app's tools that doesn't name the door. A
+  result too large is refused, not written to a file. A door session's instructions follow a level
+  change at its next process start; the door itself checks the record on every call.
+- **What read-only and off don't cover:** Pi, Muse, Cursor and a local OpenCode (its generation is
+  known only once it runs, so both count) keep the signed-in `patchy` CLI at read-only and at off,
+  because one process or one environment serves every conversation. There they take away Patchy's
+  tools only, and shell commands can still change company data. The app says so: the reach call's
+  `readOnlyCovers`, the proposal card, and the standing instructions (read-only and off both say not
+  to use the `patchy` command to change anything; Pi gets no standing instructions to say it in).
+- The door's accepted limits: a describe of several tools can return an earlier one after a later
+  one saw a revocation; a token echoed split across strings or re-encoded is not scrubbed (a literal
+  or JSON-escaped echo is); failed listing refreshes can queue separate attempts, each with its own
+  deadline. A thread's binding to an assistant lives in memory, so after a restart a deleted
+  assistant's worker resolves by its own switch.
+- An agent that asks before tools that don't declare themselves read-only (Codex in supervised mode)
+  asks before every `apps_call`, reads included: one tool serves reads and changes. A separate read
+  tool would match native Patchy.
+- Through the door, Patchy is a door inside a door (`apps_call` on `find_patches`, `open_patch`,
+  `read_patch`), so a read takes the same calls as native plus the door's own when the agent
+  searches first.
+- On agents other than Claude and Codex, a conversation that reaches Patchy only through the door,
+  or not at all, still loads a person's own same-named `patchy` server from their agent's config.
+- `make_assistant` and `propose_schedule` wait for their card inside the agent's tool call, at most
+  an hour. Claude and Codex give the app's own server 65 minutes per call; only Claude (Haiku 5.5)
+  was tried with the cards. On an agent that gives up a call sooner (not tried), a card answered
+  after that, before its run ends, still makes what it shows, and the agent doesn't hear of it.
+- A message the person writes while a card waits closes it and reaches the agent twice: in the
+  answer's `said`, so the agent can propose again at once, then as itself when its turn reads it, so
+  the agent may ask about it again.
+- A proposed name is compared with existing ones ignoring case and the space around it only; one
+  differing by a look-alike letter is a different name.
+- A provider-native child that shares the default assistant's session may be offered
+  `make_assistant` (unverified).
+- The card leaves out two lines the old approval text had: that the person's own agent settings still
+  apply (the profile says it) and a reference (a card is answered by its id). Times are in this
+  computer's time zone.
+- Cards are kept for good (`assistant_proposals` isn't pruned); a deleted assistant's card keeps its
+  words, without Open. A schedules card shows what a run does in the agent's own words, which may
+  name the new assistant's `MEMORY.md`, though the screens otherwise never name its files.
+- `@` keeps the base's own items after ours (in an assistant's conversation, its own files too). An
+  assistant renamed after its chip was typed is told by its new name; the chip keeps the old one. A
+  chip's mark is found by its label, so two patches with one title share a tint. A mentioned
+  assistant's job is what its instructions say under "## Job", else their first paragraph; one with
+  none is said to have none written down.
+- Two windows get nothing special: a card answered in one shows its outcome in the other at the next
+  pushed change. One install is one person.
+- A process that stops while a new assistant's schedules are being switched on can leave some of
+  them on and the rest paused; each is one the person approved.
+- Look-alike letters in a proposal are shown as they are; each value sits in a field of its own under
+  its label, so none can pass for one.
+- A new assistant has no skills of its own, so its schedules follow an instruction.
+- A once schedule whose time passed while the machine slept with Patchy open runs late on waking: the
+  base's scheduler fires it before anything of ours can look. Closing Patchy is handled.
+- Run threads are hidden in the sidebar, the palette and `@` only; another list that shows threads (a
+  thread link picker, say) still offers them.
+- On Claude, an edit reaches a running conversation as a line asking it to read the file again,
+  not in its system prompt. The assistant's own memory edits add that line to its next prompt too.
+  After a compaction, Claude's prompt carries the files as they were when its process started.
+- Claude Code can pin a session's first system prompt (it does for the account this was tried on),
+  so Patchy's own instructions don't follow the Patchy switch in a resumed Claude conversation.
+- Saving through the editor checks the hash again just before the rename; an agent's edit landing
+  in that last instant is still replaced.
+- A scheduled dispatch the base's scheduler had already read can still go out after an archive
+  followed at once by a restore: one run happens that the schedule would have made anyway.
+- A Run now clicked in the instant a scheduled occurrence is being dispatched can start a second run
+  of that schedule: the base reserves a task per dispatch, and nothing spans Run now and the
+  scheduler's own dispatch.
+- An agent that takes its own native permission choice with no mapping (the generic adapter, with no
+  managed ceiling) isn't narrowed by the run-mode hook: the hook sets the mode the base passes on, and
+  such an agent doesn't read it.
+- An agent that moves an approval on to a new requirement under the same request id can have a click
+  on Today's card decide the newer requirement, when the click lands before the update reaches the
+  window. The conversation's own approval buttons have the same exposure: both answer by request id
+  alone (`runtime-request.respond`), from the same pending requests.
+- A run whose turn policy was already resolved when its assistant is archived depends on the
+  observer's cancel to stop it.
+- A dispatch that fails before the base makes its run (the agent switched off, say) is recorded with
+  the base's own words: the plain reason for an unreadable assistant comes from the turn's policy,
+  which only a run that exists reaches.
+- A thread on an agent without Auto keeps Auto as its stored mode while running Supervised; work it
+  delegates to another agent inherits the stored mode, as the base's delegation does for any thread.
+- Moving a conversation to Plan just as one of its runs starts can leave that one run outside Plan.
+- A deletion made in another window can leave a profile open there showing that assistant's draft
+  until it is closed or refreshed.
+- A delete asks whether anything of the assistant still works, then acts: work delegated in the
+  moment between the two can be cancelled by a delete that is then refused, or outlive one that
+  succeeds.
+- A delete looks at the assistant's conversation and its run threads. Work delegated from another
+  chat started in its folder, or from a run thread already archived, isn't looked at.
+- A worker on a linked computer that can't be reached counts as stopped once it is cancelled here,
+  though it may still be running there; one that finished there while unreachable holds a delete
+  until the two computers talk again.
+- A delete that fails after it has started (a schedule's trigger that can't be deleted, say) leaves
+  what it had already removed removed; the start-up repair finishes a schedule's delete.
+- A schedule made in the instant its assistant is being deleted can leave a trigger without an
+  assistant; its run is refused at the start, and the start-up repair removes it.
+- A base override edit landing between the reach applier's read and its write is replaced by the
+  mirror; the record still holds at resolution.
+- `tools.list` shows the configured switches; a live session keeps what it started with until its
+  next start.
+- A file checked as plain and then swapped before it is opened, or a parent folder swapped under a
+  check, isn't guarded against: the agent already has the person's own file access.
+- A deleted assistant's base project stays.
+- Recent keeps a chat for what the base records: a question asked only in the reply's text, an
+  unsent draft, or someone just reading it doesn't. A schedule bound during a sweep, and the base's
+  settling of a finished subagent, aren't checked by `keptInRecent`.
+- A preview started in the moments before the terminal poll catches up can still be closed by
+  settling.
+- **Fresh starts on screen.** Start fresh set in one window shows in another at that window's next
+  run start or end; one install is one person. So does a limit changed outside the profile. A line's
+  reason comes once its run has started, so a message just sent fresh reads "Started fresh" for a
+  moment. A message sent fresh whose run never started (stopped first) keeps the base's marker and
+  reads "Started fresh" though the agent never got it; the ask returns and the next message gets its
+  own line. Past an assistant's newest 200 reset points a line has no reason. In a narrow window the
+  composer's banner cuts its second half behind the base's details button.
+- A home that had deliberately chosen a week before Patchy's one-time window existed is taken as
+  never set, and moved to a day.
+- While a message to an assistant's conversation is being taken in, a second message or steer to
+  that conversation waits for it.
+- Run `pnpm check` for the whole workspace, including the prototype. It checks formatting, lint,
+  types and Effect diagnostics. Knip is a separate check.

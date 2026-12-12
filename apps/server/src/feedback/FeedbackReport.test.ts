@@ -22,4 +22,17 @@ describe("resolveFeedbackSubject", () => {
     expect(paths).toContain("patchy-desktop thread send");
     expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
   });
+
+  it("resolves an unlisted Patchy tool under single- or double-underscore prefixes", () => {
+    const tools = ["pd_feedback", "tool_search", "tool_call"];
+    for (const [name, subject] of [
+      ["mcp_patchy-desktop_tool_search", "tool_search"],
+      ["patchy-desktop_pd_feedback", "pd_feedback"],
+      ["patchy-desktop-direct.tool_call", "tool_call"],
+      ["mcp_patchy-desktop_not_a_tool", "general"],
+      ["patchy-desktop-thread_1_not_a_tool", "general"],
+    ] as const) {
+      expect(resolveFeedbackSubject(name, tools), name).toBe(subject);
+    }
+  });
 });

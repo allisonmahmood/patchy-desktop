@@ -1,0 +1,51 @@
+/* Shared by the assistant stickers, setup steps and run cards in either theme. */
+:root {
+  --patchy-stroke: 1.5px;
+  --patchy-detail: 13px;
+  --patchy-wordmark: 15px;
+  --patchy-shadow: 4px 4px 0 var(--foreground);
+  --patchy-yellow: #ffd76e;
+  --patchy-attention: #ffbf35;
+  --patchy-success: #2f6a17;
+  --patchy-success-muted: #eff9e8;
+  --patchy-success-light: #8fd36b;
+}
+
+[data-patchy-tools] {
+  border-top: 1px solid var(--contrast-sidebar-border);
+}
+
+/* Patchy's light palette (paper, ink, yellow selection) over the base app's default light theme.
+   Applies only when no custom theme is chosen; dark mode and custom themes are untouched. */
+html:not(.dark):not([data-theme-id]),
+html:not(.dark):not([data-theme-id]) [data-app-sidebar] {
+  --background: #fffdf4;
+  --foreground: #12110f;
+  --card: #fffefa;
+  --card-foreground: #12110f;
+  --popover: #fffefa;
+  --popover-foreground: #12110f;
+  --primary: #1263e6;
+  --secondary: #f6f4eb;
+  --secondary-foreground: #36332d;
+  --muted: #f6f4eb;
+  --muted-foreground: #5e5950;
+  --accent: #f6f4eb;
+  --accent-foreground: #12110f;
+  --border: #d9d7cf;
+  --input: #d9d7cf;
+  --message-surface: #f6f4eb;
+  --sidebar: #fffdf4;
+  --sidebar-foreground: #12110f;
+  --sidebar-muted-foreground: #5e5950;
+  --sidebar-control-surface: #f6f4eb;
+  --sidebar-row-hover: #f6f4eb;
+  --sidebar-row-active: #ffeec4;
+  --sidebar-row-selected: #ffeec4;
+  --sidebar-border: #e7e5dd;
+}
+
+html:not(.dark) ::selection {
+  background: #ffeec4;
+  color: #12110f;
+}

@@ -50,7 +50,6 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { useCloudLinkState } from "../../cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
-import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
 import { useRemoteAccessAuthPrompt } from "../clerk/useRemoteAccessAuthPrompt";
@@ -88,11 +87,7 @@ import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import {
-  managedInstanceLocks,
-  managedTelemetryOffMessage,
-  useManagedPolicy,
-} from "../../state/managedPolicy";
+import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
@@ -108,6 +103,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
+import { PatchyWelcomeSection } from "~/patchy/PatchyWelcomeSection";
+import { PatchyFirstOpen } from "~/patchy/PatchyFirstOpen";
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
@@ -151,6 +149,7 @@ export function WelcomePage({
   // An agent to start setting up on arrival, such as from a chat banner's Set up button.
   readonly setupInstanceId?: ProviderInstanceId | undefined;
 }) {
+  const patchyDeveloperMode = useDeveloperMode();
   const { environments } = useEnvironments();
   const gt = useGT();
   const label =
@@ -284,7 +283,9 @@ export function WelcomePage({
     onDone: finish,
   });
   // Without import permission, or while the projects are hidden, starting skips them.
-  const selected = projectImport.canWrite && projectsOpen ? projectImport.selected : [];
+  // Patchy: outside developer mode the welcome page never imports projects from agent history.
+  const selected =
+    patchyDeveloperMode && projectImport.canWrite && projectsOpen ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
     keepChoicesRef.current =
@@ -299,6 +300,11 @@ export function WelcomePage({
     void projectImport.runImport(selected);
   };
 
+  // Patchy: on the primary computer, once its agent is ready, first open is naming the assistant.
+  // Arriving to set up one agent (a chat banner's Set up) keeps the base's page, which sets it up.
+  if (!patchyDeveloperMode && isPrimary && agentReady && setupInstanceId === undefined) {
+    return <PatchyFirstOpen onDone={finish} />;
+  }
   return (
     <SidebarInset
       {...workspaceAreaProps("home", 1, gt`Welcome`)}
@@ -317,7 +323,8 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
-            {projectsOpen ? (
+            {/* Patchy: import and phone sections only in developer mode, then Patchy's row. */}
+            {patchyDeveloperMode && projectsOpen ? (
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
                   <ProjectsSection
@@ -336,9 +343,13 @@ export function WelcomePage({
                 )}
               </div>
             ) : null}
-            {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
+            {patchyDeveloperMode && projectsOpen && showPhone ? (
+              <PhoneSection environmentId={environmentId} />
+            ) : null}
+            <PatchyWelcomeSection />
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {projectsOpen ? (
+              {/* Patchy: no projects hint outside developer mode. */}
+              {projectsOpen || !patchyDeveloperMode ? (
                 <span />
               ) : (
                 <span className="text-sm text-muted-foreground/60">
@@ -415,45 +426,6 @@ function WelcomeHeadline({
       </h1>
       {action}
     </div>
-  );
-}
-
-function TelemetryNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const messages = useMessages();
-  const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
-  return (
-    <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
-      {telemetryOff === undefined ? (
-        <T>
-          Patchy collects pseudonymous product usage data to improve the app. To opt out, see the{" "}
-          <a
-            className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-            href={PRIVACY_POLICY_URL}
-            target="_blank"
-            rel="noreferrer noopener"
-          >
-            privacy policy
-          </a>
-          .
-        </T>
-      ) : (
-        <>
-          {telemetryOff}{" "}
-          <T>
-            See the{" "}
-            <a
-              className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
-              href={PRIVACY_POLICY_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              privacy policy
-            </a>
-            .
-          </T>
-        </>
-      )}
-    </p>
   );
 }
 
@@ -1089,7 +1061,7 @@ function ProjectsSection({
                 ? gt`${plural(
                     { count: selected.length },
                     {
-                      one: part`Import ${{ count: selected.length }} project and their threads`,
+                      one: part`Import ${{ count: selected.length }} project and its threads`,
                       other: part`Import ${{ count: selected.length }} projects and their threads`,
                     },
                   )}`
@@ -1148,7 +1120,7 @@ function ProjectsSection({
                 variant="ghost"
                 size="xs"
                 disabled={selected.length === 0}
-                onClick={() => setSelectedKeys(new Set())}
+                onClick={() => setSelectedKeys(new Set(), { optedOut: true })}
               >
                 <T>Select none</T>
               </Button>

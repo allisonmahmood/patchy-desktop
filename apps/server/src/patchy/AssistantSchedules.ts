@@ -1,0 +1,2198 @@
+// Patchy prototype: an assistant's schedules, runs and cards. A schedule is a row here, a base task
+// that fires it (`fresh_session`) and its run thread, registered as the assistant before launch. The
+// base records success at dispatch and keeps no history, so outcomes, cards, timeouts and misses come
+// from its events here; each change is announced (`changes`), so clients never ask on a timer.
+import {
+  type AssistantCard,
+  type AssistantRun,
+  type AssistantRunStep,
+  type AssistantSchedule,
+  type AssistantScheduleList,
+  AssistantScheduleWhen,
+  CommandId,
+  type CreateAssistantScheduleInput,
+  MessageId,
+  DEFAULT_RUN_TIMEOUT_MINUTES,
+  isInstant,
+  isRuntimeModeAbove,
+  type ListAssistantCardsInput,
+  type ListAssistantRunsInput,
+  ModelSelection,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
+  PatchyAssistantError,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  type RunAssistantScheduleNowInput,
+  type RuntimeMode,
+  type ScheduledTask,
+  ScheduledTaskError,
+  ScheduledTaskId,
+  ThreadId,
+  type UpdateAssistantScheduleInput,
+} from "@patchy-desktop/contracts";
+import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
+import { latestRootProviderFailure } from "@patchy-desktop/shared/orchestrationV2ThreadError";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Statement from "effect/sql/Statement";
+import * as Stream from "effect/Stream";
+
+import * as ServerConfig from "../config.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import {
+  providerRuntimeMode,
+  RuntimePolicyResolveError,
+} from "../orchestration-v2/RuntimePolicy.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
+import { forkParked } from "../serverActivation.ts";
+import { ASSISTANTS_DIR, assistantFolder, readAssistantSkills } from "./AssistantContext.ts";
+import {
+  type RunReport,
+  assistantForThread,
+  clearRunThreads,
+  runThreadFor,
+  setReplyHooks,
+  setReportHook,
+  setRunModeHook,
+  setRunThreads,
+} from "./AssistantRegistry.ts";
+import {
+  CARD_STATUSES,
+  cardReplyAttachment,
+  cleanSummary,
+  defaultTitle,
+  hasWorkingDelegates,
+  missedSince,
+  renderCardReplyContext,
+  renderRunInstructions,
+  renderRunPrompt,
+  runMove,
+  runSteps,
+  STILL_WORKING,
+} from "./AssistantRunRules.ts";
+import * as AssistantsDatabase from "./AssistantsDatabase.ts";
+import { setScheduleBoundThreads } from "./PatchyRecent.ts";
+
+/** The base task a schedule's id names: the create's idempotency key, so a replay rewrites it. */
+const TASK_COMMAND_PREFIX = "patchy-schedule:";
+const taskIdOf = (scheduleId: string) =>
+  ScheduledTasks.scheduledTaskIdForCommand(CommandId.make(`${TASK_COMMAND_PREFIX}${scheduleId}`));
+const OUR_TASK_PREFIX = taskIdOf("");
+const DEFAULT_RUNS_LISTED = 10;
+/** Runs kept per schedule; a card not yet acknowledged is kept whatever its age. */
+const KEPT_RUNS = 200;
+const TERMINAL_BASE_RUN = new Set([
+  "completed",
+  "interrupted",
+  "failed",
+  "cancelled",
+  "rolled_back",
+]);
+/** How often runs past their time limit are looked for; limits are whole minutes. */
+const LATE_RUN_CHECK = "15 seconds";
+
+const isTaskError = Schema.is(ScheduledTaskError);
+const sameModel = Schema.toEquivalence(ModelSelection);
+const decodeWhen = Schema.decodeUnknownSync(Schema.fromJsonString(AssistantScheduleWhen));
+const encodeWhen = Schema.encodeSync(Schema.fromJsonString(AssistantScheduleWhen));
+
+interface LinkRow {
+  readonly id: string;
+  readonly assistant_id: string;
+  readonly task_id: string;
+  readonly run_thread_id: string | null;
+  readonly title: string;
+  readonly when_json: string;
+  readonly skill: string | null;
+  readonly instruction: string | null;
+  readonly timeout_minutes: number;
+  readonly enabled: number;
+  readonly created_at: string;
+  readonly expected_at: string | null;
+  readonly deleted_at: string | null;
+}
+
+interface RunRow {
+  readonly id: string;
+  readonly schedule_id: string;
+  readonly assistant_id: string;
+  readonly run_thread_id: string;
+  readonly base_run_id: string | null;
+  readonly trigger: AssistantRun["trigger"];
+  readonly status: AssistantRun["status"];
+  readonly started_at: string;
+  readonly time_limit_minutes: number | null;
+  readonly waiting_since: string | null;
+  readonly stop_requested: "cancelled" | "timed_out" | null;
+  readonly finished_at: string | null;
+  readonly summary: string | null;
+  readonly error: string | null;
+  readonly missed_count: number | null;
+  readonly missed_last_at: string | null;
+  readonly card: number;
+  readonly acknowledged_at: string | null;
+  /** Its schedule's title when it ran (`schedule_title`), else the schedule's as it is now. */
+  readonly title: string;
+}
+
+/** What the schedules read of an assistant's own row. */
+interface AssistantRow {
+  readonly id: string;
+  readonly name: string;
+  readonly project_id: string | null;
+  readonly thread_id: string | null;
+  readonly archived_at: string | null;
+}
+
+const describe = (cause: unknown) =>
+  typeof cause === "object" && cause !== null && "message" in cause
+    ? String(cause.message)
+    : String(cause);
+
+const failed = (what: string) => (cause: unknown) =>
+  new PatchyAssistantError({ reason: "failed", message: `${what}: ${describe(cause)}` });
+
+const refused = (reason: "not_found" | "archived" | "busy" | "invalid", message: string) =>
+  new PatchyAssistantError({ reason, message });
+
+const toRun = (row: RunRow): AssistantRun => ({
+  id: row.id,
+  scheduleId: row.schedule_id,
+  assistantId: row.assistant_id,
+  scheduleTitle: row.title,
+  runThreadId: ThreadId.make(row.run_thread_id),
+  baseRunId: row.base_run_id === null ? null : RunId.make(row.base_run_id),
+  trigger: row.trigger,
+  // Asked to stop, it is `stopping` until the agent has.
+  status:
+    row.stop_requested !== null && (row.status === "running" || row.status === "waiting")
+      ? "stopping"
+      : row.status,
+  startedAt: row.started_at,
+  waitingSince: row.waiting_since,
+  finishedAt: row.finished_at,
+  summary: row.summary,
+  error: row.error,
+  timeLimitMinutes: row.time_limit_minutes,
+  missedCount: row.missed_count,
+  missedLastAt: row.missed_last_at,
+});
+
+const toCard = (row: RunRow): AssistantCard => ({
+  id: row.id,
+  assistantId: row.assistant_id,
+  scheduleId: row.schedule_id,
+  scheduleTitle: row.title,
+  runThreadId: ThreadId.make(row.run_thread_id),
+  baseRunId: row.base_run_id === null ? null : RunId.make(row.base_run_id),
+  kind: row.status as AssistantCard["kind"],
+  summary: row.summary,
+  error: row.error,
+  ranAt: row.started_at,
+  finishedAt: row.finished_at ?? row.started_at,
+  acknowledgedAt: row.acknowledged_at,
+});
+
+const runThreadTitle = (assistant: Pick<AssistantRow, "name">, link: Pick<LinkRow, "title">) =>
+  `${assistant.name} · ${link.title}`;
+
+/** What a Run now card showed: the run it was about, or the missed record exactly as listed. */
+type RunNowSeen = Omit<RunAssistantScheduleNowInput, "id">;
+
+/**
+ * Whether the base holds a run on the run thread newer than `card`, which our history hasn't caught
+ * up with yet: one after the card's own base run, or (a card for a run that never started) one
+ * requested after it.
+ */
+const newerBaseRun = (
+  card: AssistantRun,
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "ordinal" | "requestedAt">>,
+) => {
+  const own = card.baseRunId === null ? undefined : runs.find((run) => run.id === card.baseRunId);
+  const since = DateTime.toEpochMillis(DateTime.makeUnsafe(card.startedAt));
+  return runs.some((run) =>
+    own === undefined
+      ? DateTime.toEpochMillis(run.requestedAt) > since
+      : run.id !== own.id && run.ordinal > own.ordinal,
+  );
+};
+
+const jobOf = (link: Pick<LinkRow, "title" | "skill" | "instruction" | "timeout_minutes">) => ({
+  title: link.title,
+  skill: link.skill,
+  instruction: link.instruction,
+  timeoutMinutes: link.timeout_minutes,
+});
+
+export class AssistantSchedules extends Context.Service<
+  AssistantSchedules,
+  {
+    /** Without an assistant, every assistant's schedules. */
+    readonly list: (
+      assistantId?: string,
+    ) => Effect.Effect<AssistantScheduleList, PatchyAssistantError>;
+    readonly create: (
+      input: CreateAssistantScheduleInput,
+    ) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
+    readonly update: (
+      input: UpdateAssistantScheduleInput,
+    ) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
+    readonly pause: (id: string) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
+    /** Refused while the assistant is archived. */
+    readonly resume: (id: string) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
+    /** Its active run is cancelled, its task deleted, its run thread archived, its rows removed. */
+    readonly remove: (id: string) => Effect.Effect<void, PatchyAssistantError>;
+    /**
+     * Refused (`busy`) while a run of it is going, and (`invalid`) when what the person saw has
+     * changed: its newest run, ours or the base's, is no longer `ifLastRun`, or its open missed
+     * record is no longer exactly `ifMissed`. A paused schedule still runs by hand.
+     */
+    readonly runNow: (
+      id: string,
+      seen?: RunNowSeen,
+    ) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
+    readonly listRuns: (input: ListAssistantRunsInput) => Effect.Effect<
+      {
+        readonly runs: ReadonlyArray<AssistantRun>;
+        readonly missed: ReadonlyArray<AssistantMissedFor>;
+      },
+      PatchyAssistantError
+    >;
+    /** A running or waiting run: stopped, and recorded as cancelled. */
+    readonly cancelRun: (id: string) => Effect.Effect<AssistantRun, PatchyAssistantError>;
+    readonly listCards: (
+      input: ListAssistantCardsInput,
+    ) => Effect.Effect<ReadonlyArray<AssistantCard>, PatchyAssistantError>;
+    readonly acknowledgeCard: (id: string) => Effect.Effect<AssistantCard, PatchyAssistantError>;
+    readonly cardReplyContext: (id: string) => Effect.Effect<string, PatchyAssistantError>;
+    /** What a run did, read only, in order (`runSteps`); none for a run that never started. */
+    readonly runSteps: (
+      id: string,
+    ) => Effect.Effect<ReadonlyArray<AssistantRunStep>, PatchyAssistantError>;
+    /** A number that moves on every change to a schedule, a run or a card: now, then on each. */
+    readonly changes: Stream.Stream<number>;
+    /** Moves `changes` for a change kept elsewhere (a proposal's card, AssistantProposals.ts). */
+    readonly announce: Effect.Effect<void>;
+    readonly runThreads: Effect.Effect<
+      ReadonlyArray<{
+        readonly threadId: ThreadId;
+        readonly assistantId: string;
+        readonly scheduleId: string;
+      }>,
+      PatchyAssistantError
+    >;
+    /**
+     * For an archive: every schedule of the assistant paused, and its runs in progress cancelled as
+     * Cancel does; a restore leaves them paused.
+     */
+    readonly pauseAll: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
+    /**
+     * Before a delete touches anything: refused while work any of the assistant's run threads
+     * delegated still acts. It only reads.
+     */
+    readonly refuseWhileWorking: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
+    /** For a delete: every schedule of the assistant removed, as `remove` does. */
+    readonly removeAll: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
+    /**
+     * The start-up repair: a schedule's missing run thread or task made again (never a once task
+     * whose time has passed), a delete a crash interrupted finished, a task of ours without a
+     * schedule deleted, an archived assistant's tasks paused, and runs a crash left going settled.
+     */
+    readonly repair: Effect.Effect<void>;
+    /** Done once the start-up repair has run and runs and tasks are followed. */
+    readonly started: Effect.Effect<void>;
+  }
+>()("patchy-desktop/patchy/AssistantSchedules") {}
+
+export interface AssistantMissedFor {
+  readonly scheduleId: string;
+  readonly runId: string;
+  readonly firstAt: string;
+  readonly lastAt: string;
+  readonly count: number;
+}
+
+const make = Effect.gen(function* () {
+  const { sql } = yield* AssistantsDatabase.AssistantsDatabase;
+  const config = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const random = yield* SecureRandom.SecureRandom;
+  const tasks = yield* ScheduledTasks.ScheduledTaskService;
+  const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const providers = yield* ProviderRegistry.ProviderRegistry;
+  const ids = yield* IdAllocator.IdAllocatorV2;
+
+  const root = path.join(config.baseDir, ASSISTANTS_DIR);
+  const dbFailed = failed("Patchy's assistants database could not be read or written");
+  // The base refuses a once time that has passed, and the like, in words meant for people; a
+  // refusal with a cause underneath is a failure to read or write.
+  const taskFailed = (cause: unknown) =>
+    isTaskError(cause) && cause.cause === undefined
+      ? refused("invalid", cause.message)
+      : failed("The schedule's trigger could not be saved")(cause);
+
+  // Every change to a schedule's existence or its task (create, edit, pause, resume, delete, the
+  // repair, the miss check) holds this one lock. Runs are recorded with guarded single statements.
+  const bookkeeping = yield* Semaphore.make(1);
+  const locked = <A, E, R>(effect: Effect.Effect<A, E, R>) => bookkeeping.withPermits(1)(effect);
+  // Why a schedule's last repair failed, for the client; cleared by one that works.
+  const problems = new Map<string, string>();
+  const loggedOffCalendar = new Set<string>();
+  let publication = 0;
+
+  // Clients follow `changes` and ask again on each; every write below announces itself.
+  const listeners = new Set<(version: number) => void>();
+  let activity = 0;
+  const changed = Effect.sync(() => {
+    activity += 1;
+    for (const listener of listeners) listener(activity);
+  });
+  const announced = <A, E, R>(write: Effect.Effect<A, E, R>) => Effect.tap(write, () => changed);
+  const changes = Stream.callback<number>(
+    (queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const listener = (version: number) => void Queue.offerUnsafe(queue, version);
+          listeners.add(listener);
+          listener(activity);
+          return listener;
+        }),
+        (listener) => Effect.sync(() => listeners.delete(listener)),
+      ),
+    { bufferSize: 1, strategy: "sliding" },
+  );
+  // The card each message being taken in replies to, by message, until the base accepts or refuses it.
+  const replying = new Map<string, string>();
+
+  const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+  const uuid = random.uuidV4().pipe(Effect.orDie);
+
+  const links = sql<LinkRow>`SELECT * FROM assistant_schedule_links ORDER BY created_at, id`.pipe(
+    Effect.mapError(dbFailed),
+  );
+  const findLink = (id: string) =>
+    sql<LinkRow>`SELECT * FROM assistant_schedule_links WHERE id = ${id}`.pipe(
+      Effect.mapError(dbFailed),
+      Effect.map((found) => found[0]),
+    );
+  const requireLink = (id: string) =>
+    findLink(id).pipe(
+      Effect.filterOrFail(
+        (link): link is LinkRow => link !== undefined && link.deleted_at === null,
+        () => refused("not_found", `No schedule has the id ${id}.`),
+      ),
+    );
+  const findAssistant = (id: string) =>
+    sql<AssistantRow>`
+      SELECT id, name, project_id, thread_id, archived_at FROM assistants WHERE id = ${id}
+    `.pipe(
+      Effect.mapError(dbFailed),
+      Effect.map((found) => found[0]),
+    );
+  const requireAssistant = (id: string) =>
+    findAssistant(id).pipe(
+      Effect.filterOrFail(
+        (row): row is AssistantRow => row !== undefined,
+        () => refused("not_found", `No assistant has the id ${id}.`),
+      ),
+    );
+  const refuseArchived = (assistant: AssistantRow) =>
+    assistant.archived_at === null
+      ? Effect.void
+      : Effect.fail(refused("archived", "The assistant is archived: restore it first."));
+
+  const runRows = (where: Statement.Fragment) =>
+    sql<RunRow>`
+      SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
+      WHERE ${where} ORDER BY r.started_at DESC, r.rowid DESC
+    `.pipe(Effect.mapError(dbFailed));
+  const findRun = (id: string) => runRows(sql`r.id = ${id}`).pipe(Effect.map((found) => found[0]));
+  const requireRun = (id: string) =>
+    findRun(id).pipe(
+      Effect.filterOrFail(
+        (row): row is RunRow => row !== undefined,
+        () => refused("not_found", `No run has the id ${id}.`),
+      ),
+    );
+
+  /** Tells the seams which threads are run threads, and what their runs are for. */
+  const publish = Effect.gen(function* () {
+    publication += 1;
+    const version = publication;
+    const all = yield* links;
+    setRunThreads(
+      version,
+      all.flatMap((link) =>
+        link.run_thread_id === null
+          ? []
+          : [
+              {
+                threadId: link.run_thread_id,
+                assistantId: link.assistant_id,
+                scheduleId: link.id,
+                instructions: renderRunInstructions(jobOf(link)),
+              },
+            ],
+      ),
+    );
+  });
+
+  const findThread = (threadId: string | null) =>
+    threadId === null
+      ? Effect.succeed(null)
+      : projections.findThread(ThreadId.make(threadId)).pipe(
+          Effect.mapError(failed("A thread could not be read")),
+          Effect.map((thread) => (thread === null || thread.deletedAt !== null ? null : thread)),
+        );
+
+  const allTasks = tasks.list().pipe(
+    Effect.map((listed) => listed.tasks),
+    Effect.mapError(failed("Scheduled tasks could not be read")),
+  );
+  const taskOf = (link: LinkRow) =>
+    Effect.map(allTasks, (all) => all.find((task) => task.id === link.task_id));
+
+  const skillNames = Effect.fn("AssistantSchedules.skillNames")(
+    function* (assistantId: string) {
+      const folder = yield* assistantFolder(root, assistantId);
+      const { skills } = yield* readAssistantSkills(folder);
+      return skills;
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.orElseSucceed(() => []),
+      ),
+  );
+
+  /** Whether a once schedule's time has come and gone: past, and nothing armed for it any more. */
+  const isDone = (when: AssistantScheduleWhen, task: ScheduledTask | undefined, nowMs: number) =>
+    when.type === "once" &&
+    Date.parse(when.runAt) <= nowMs &&
+    (task === undefined || task.nextRunAt === null);
+
+  /** A schedule's newest run, going or ended, never a missed record. */
+  const lastRun = (scheduleId: string) =>
+    sql<RunRow>`
+      SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
+      WHERE r.schedule_id = ${scheduleId} AND r.status <> 'missed'
+      ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1
+    `.pipe(
+      Effect.mapError(dbFailed),
+      Effect.map((found) => (found[0] === undefined ? null : toRun(found[0]))),
+    );
+
+  const latestMissed = (scheduleId: string) =>
+    sql<RunRow>`
+      SELECT r.*, '' AS title FROM assistant_runs r WHERE r.schedule_id = ${scheduleId}
+      ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1
+    `.pipe(
+      Effect.mapError(dbFailed),
+      Effect.map((found) => {
+        const row = found[0];
+        return row === undefined || row.status !== "missed"
+          ? null
+          : {
+              runId: row.id,
+              firstAt: row.started_at,
+              lastAt: row.missed_last_at ?? row.started_at,
+              count: row.missed_count ?? 1,
+            };
+      }),
+    );
+
+  /**
+   * Every schedule's newest run and open missed record (of one schedule, or all), in two queries
+   * whatever the number of schedules, for a listing.
+   */
+  const latestOfAll = Effect.fn("AssistantSchedules.latestOfAll")(function* (scheduleId?: string) {
+    const only = scheduleId === undefined ? sql`1 = 1` : sql`schedule_id = ${scheduleId}`;
+    const newest = (missed: boolean) =>
+      sql<RunRow>`
+        SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r
+        JOIN assistant_schedule_links l ON l.id = r.schedule_id
+        WHERE r.rowid IN (
+          SELECT rowid FROM (
+            SELECT rowid, ROW_NUMBER() OVER (
+              PARTITION BY schedule_id ORDER BY started_at DESC, rowid DESC
+            ) AS rank
+            FROM assistant_runs
+            WHERE ${only} AND ${missed ? sql`1 = 1` : sql`status <> 'missed'`}
+          ) WHERE rank = 1
+        )
+      `.pipe(Effect.mapError(dbFailed));
+    const lastRuns = new Map((yield* newest(false)).map((row) => [row.schedule_id, toRun(row)]));
+    const missed = new Map(
+      (yield* newest(true)).flatMap((row) =>
+        row.status === "missed"
+          ? [
+              [
+                row.schedule_id,
+                {
+                  runId: row.id,
+                  firstAt: row.started_at,
+                  lastAt: row.missed_last_at ?? row.started_at,
+                  count: row.missed_count ?? 1,
+                },
+              ] as const,
+            ]
+          : [],
+      ),
+    );
+    return { lastRuns, missed };
+  });
+
+  const present = Effect.fn("AssistantSchedules.present")(function* (
+    link: LinkRow,
+    known?: ReadonlyArray<ScheduledTask>,
+    latest?: Effect.Success<ReturnType<typeof latestOfAll>>,
+  ) {
+    const newest = latest ?? (yield* latestOfAll(link.id));
+    const task = (known ?? (yield* allTasks)).find((candidate) => candidate.id === link.task_id);
+    const when = decodeWhen(link.when_json);
+    // A once time saved before the calendar check is shown as written, with why, and logged once.
+    const offCalendar = when.type === "once" && !isInstant(when.runAt);
+    if (offCalendar && !loggedOffCalendar.has(link.id)) {
+      loggedOffCalendar.add(link.id);
+      yield* Effect.logWarning("A once schedule's time isn't on the calendar", {
+        scheduleId: link.id,
+        runAt: when.runAt,
+      });
+    }
+    const enabled = task?.enabled ?? link.enabled === 1;
+    const done = isDone(when, task, DateTime.toEpochMillis(yield* DateTime.now));
+    return {
+      id: link.id,
+      assistantId: link.assistant_id,
+      title: link.title,
+      when,
+      skill: link.skill,
+      instruction: link.instruction,
+      timeoutMinutes: link.timeout_minutes,
+      enabled,
+      state: done ? "done" : enabled ? "scheduled" : "paused",
+      nextRunAt: task?.nextRunAt ?? null,
+      runThreadId: link.run_thread_id === null ? null : ThreadId.make(link.run_thread_id),
+      createdAt: link.created_at,
+      missed: newest.missed.get(link.id) ?? null,
+      lastRun: newest.lastRuns.get(link.id) ?? null,
+      problem:
+        problems.get(link.id) ??
+        (offCalendar ? "Its date isn't on the calendar, so it may run on another day." : null),
+    } satisfies AssistantSchedule;
+  });
+
+  /**
+   * Makes what is gone of a schedule's run thread: its id chosen by the base's allocator, recorded
+   * and published before the launch so no session of it resolves as an ordinary thread. It starts
+   * idle, with the assistant's model, modes and mirrored reach from its conversation.
+   */
+  const ensureRunThread = Effect.fn("AssistantSchedules.ensureRunThread")(function* (
+    link: LinkRow,
+    assistant: AssistantRow,
+  ) {
+    const recorded =
+      link.run_thread_id === null
+        ? null
+        : yield* projections
+            .findThread(ThreadId.make(link.run_thread_id))
+            .pipe(Effect.mapError(failed("The run thread could not be read")));
+    if (recorded !== null && recorded.deletedAt === null) {
+      if (recorded.archivedAt !== null) {
+        yield* orchestrator
+          .dispatch({
+            type: "thread.unarchive",
+            commandId: CommandId.make(`${TASK_COMMAND_PREFIX}${link.id}:unarchive:${yield* uuid}`),
+            threadId: recorded.id,
+          })
+          .pipe(Effect.mapError(failed("The run thread could not be restored")));
+      }
+      return recorded;
+    }
+    if (assistant.project_id === null) {
+      return yield* refused("invalid", "The assistant is still being set up. Try again shortly.");
+    }
+    const conversation = yield* findThread(assistant.thread_id);
+    if (conversation === null) {
+      return yield* refused(
+        "invalid",
+        "The assistant's conversation is being repaired. Try again shortly.",
+      );
+    }
+    const projectId = ProjectId.make(assistant.project_id);
+    // A recorded id that was never launched (a crash) is launched now; a deleted one is replaced.
+    const threadId =
+      link.run_thread_id !== null && recorded === null
+        ? ThreadId.make(link.run_thread_id)
+        : yield* ids.allocate
+            .thread({ projectId })
+            .pipe(Effect.mapError(failed("The run thread could not be named")));
+    if (threadId !== link.run_thread_id) {
+      yield* sql`UPDATE assistant_schedule_links SET run_thread_id = ${threadId} WHERE id = ${link.id}`.pipe(
+        Effect.mapError(dbFailed),
+      );
+    }
+    yield* publish;
+    yield* threadLaunch
+      .launch({
+        commandId: CommandId.make(`${TASK_COMMAND_PREFIX}${link.id}:thread:${threadId}`),
+        threadId,
+        projectId,
+        title: runThreadTitle(assistant, link),
+        titleRenamed: true,
+        modelSelection: conversation.modelSelection,
+        runtimeMode: conversation.runtimeMode,
+        interactionMode: conversation.interactionMode,
+        ...(conversation.toolOverrides === undefined
+          ? {}
+          : { toolOverrides: conversation.toolOverrides }),
+        workspaceStrategy: { type: "root" },
+        createdBy: "user",
+        creationSource: "server",
+      })
+      .pipe(Effect.mapError(failed("The run thread could not be made")));
+    const launched = yield* findThread(threadId);
+    if (launched === null) return yield* refused("invalid", "The run thread could not be made.");
+    return launched;
+  });
+
+  /** Saves the schedule's task: made from the row when missing, or rewritten in place. */
+  const saveTask = Effect.fn("AssistantSchedules.saveTask")(function* (
+    link: LinkRow,
+    assistant: AssistantRow,
+    thread: OrchestrationV2AppThread,
+    existing: ScheduledTask | undefined,
+    enabled: boolean,
+  ) {
+    const { task } = yield* tasks
+      .upsert({
+        ...(existing === undefined
+          ? { commandId: CommandId.make(`${TASK_COMMAND_PREFIX}${link.id}`) }
+          : { id: ScheduledTaskId.make(link.task_id), requireExisting: true }),
+        title: link.title,
+        prompt: renderRunPrompt(jobOf(link)),
+        enabled: enabled && assistant.archived_at === null,
+        schedule: decodeWhen(link.when_json),
+        projectId: thread.projectId,
+        threadId: thread.id,
+        threadMode: "fresh_session",
+        workspaceStrategy: { type: "root" },
+        modelSelection: thread.modelSelection,
+        runtimeMode: thread.runtimeMode,
+        interactionMode: thread.interactionMode,
+        createdBy: "user",
+        creationSource: "server",
+      })
+      .pipe(Effect.mapError(taskFailed));
+    return task;
+  });
+
+  const setExpected = (id: string, expectedAt: string | null) =>
+    sql`UPDATE assistant_schedule_links SET expected_at = ${expectedAt} WHERE id = ${id}`.pipe(
+      Effect.mapError(dbFailed),
+    );
+
+  const command = (what: string) =>
+    Effect.map(uuid, (nonce) => CommandId.make(`${TASK_COMMAND_PREFIX}${what}:${nonce}`));
+
+  /** Why the run-mode hook refused a run thread's start, in plain words, for the run's record. */
+  const refusedStarts = new Map<string, string>();
+
+  /**
+   * The base's run, `undefined` once the base no longer has it; a read that fails is an error, never
+   * taken for a run that is gone, so nothing is settled on a failed read.
+   */
+  const baseRunOf = (threadId: string, runId: string) =>
+    projections
+      .getThreadRecords(ThreadId.make(threadId), ["runs"], { runIds: [RunId.make(runId)] })
+      .pipe(
+        Effect.map(({ runs }) => runs.find((candidate) => candidate.id === runId)),
+        Effect.mapError(failed("The run thread could not be read")),
+      );
+
+  /**
+   * The base's runs on a run thread that the observer would record as the schedule's: those of a
+   * message its own task sent. Another message's run there (a fork, a person's) is not the schedule's.
+   */
+  const scheduleRunsOf = Effect.fn("AssistantSchedules.scheduleRunsOf")(function* (
+    link: LinkRow,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+  ) {
+    if (runs.length === 0 || link.run_thread_id === null) return [];
+    const { messages } = yield* projections
+      .getThreadRecords(ThreadId.make(link.run_thread_id), ["messages"], {
+        messageIds: runs.map((run) => run.userMessageId),
+      })
+      .pipe(Effect.mapError(failed("The run thread could not be read")));
+    const own = new Set(
+      messages.filter((message) => message.scheduledTaskId === link.task_id).map((m) => m.id),
+    );
+    return runs.filter((run) => own.has(run.userMessageId));
+  });
+
+  /**
+   * Asks the base to stop a run: a queued one is taken off the queue, a going one is interrupted,
+   * and one that already ended is recorded as it ended. A refusal is logged: a queued run the base
+   * wouldn't remove is interrupted the moment it starts (observeRun).
+   */
+  const stopBaseRun = Effect.fn("AssistantSchedules.stopBaseRun")(
+    function* (row: Pick<RunRow, "run_thread_id" | "base_run_id">, reason: string) {
+      if (row.base_run_id === null) return;
+      // Unreadable now: the next check sends the stop again.
+      const run = yield* baseRunOf(row.run_thread_id, row.base_run_id).pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
+      if (run === undefined) return;
+      if (TERMINAL_BASE_RUN.has(run.status)) return yield* observeRun(run);
+      const threadId = ThreadId.make(row.run_thread_id);
+      yield* orchestrator.dispatch(
+        run.status === "queued"
+          ? {
+              type: "queued-run.cancel",
+              commandId: yield* command("dequeue"),
+              threadId,
+              runId: run.id,
+            }
+          : {
+              type: "run.interrupt",
+              commandId: yield* command("interrupt"),
+              threadId,
+              runId: run.id,
+              reason,
+            },
+      );
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.ignoreCause({
+          log: true,
+          message: "A run could not be stopped yet; it may have ended",
+        }),
+      ),
+  );
+
+  /** Ends a going run as `status`, unless it already ended; true when this call ended it. */
+  const finish = (id: string, status: AssistantRun["status"], error: string | null) =>
+    nowIso.pipe(
+      Effect.flatMap(
+        (now) => sql<{ readonly id: string }>`
+          UPDATE assistant_runs
+          SET status = ${status}, finished_at = ${now}, waiting_since = NULL,
+              error = ${error}, card = ${CARD_STATUSES.has(status) ? 1 : 0}
+          WHERE id = ${id} AND status IN ('running', 'waiting')
+          RETURNING id
+        `,
+      ),
+      Effect.map((ended) => ended.length > 0),
+      Effect.mapError(dbFailed),
+      Effect.tap((ended) => (ended ? changed : Effect.void)),
+    );
+
+  /**
+   * Asks a going run to stop, to end as `outcome` once the base says it has (or as first asked, when
+   * asked again); true when the run was still going. Until then it reads as `stopping`.
+   */
+  const requestStop = Effect.fn("AssistantSchedules.requestStop")(function* (
+    row: RunRow,
+    outcome: "cancelled" | "timed_out",
+  ) {
+    const asked = yield* sql<RunRow>`
+      UPDATE assistant_runs SET stop_requested = COALESCE(stop_requested, ${outcome})
+      WHERE id = ${row.id} AND status IN ('running', 'waiting')
+      RETURNING *, '' AS title
+    `.pipe(Effect.mapError(dbFailed));
+    const stopping = asked[0];
+    if (stopping === undefined) return false;
+    yield* changed;
+    yield* pressStop(stopping);
+    return true;
+  });
+
+  /**
+   * Moves a stopping run on: settled once the base's run has ended or is gone, otherwise the stop is
+   * sent again. Each check of the runs does this, so a refused or lost stop doesn't last.
+   */
+  const pressStop = Effect.fn("AssistantSchedules.pressStop")(function* (row: RunRow) {
+    if (row.stop_requested === null) return;
+    const read =
+      row.base_run_id === null
+        ? undefined
+        : yield* baseRunOf(row.run_thread_id, row.base_run_id).pipe(Effect.result);
+    // A read that failed is not a stopped run: it stays stopping and the next check tries again.
+    if (read?._tag === "Failure") return;
+    const run = read?.success;
+    if (run === undefined) {
+      yield* finish(row.id, row.stop_requested, stopError(row, row.stop_requested));
+    } else if (TERMINAL_BASE_RUN.has(run.status)) {
+      yield* observeRun(run);
+    } else {
+      yield* stopBaseRun(row, row.stop_requested === "cancelled" ? "Cancelled" : "Timed out");
+    }
+  });
+
+  /** Why a stopped run ended, in a few plain words. */
+  const stopError = (
+    row: Pick<RunRow, "time_limit_minutes" | "waiting_since">,
+    outcome: "cancelled" | "timed_out",
+  ) =>
+    outcome === "cancelled"
+      ? null
+      : row.waiting_since === null
+        ? `It gave up after ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes.`
+        : // The limit runs from the start, so the wait may have been only its last minutes.
+          `It reached its limit of ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes while waiting for an answer.`;
+
+  /** Keeps a schedule's newest runs, and every card not yet acknowledged. */
+  const prune = (scheduleId: string) =>
+    sql`
+      DELETE FROM assistant_runs
+      WHERE schedule_id = ${scheduleId}
+        AND status NOT IN ('running', 'waiting')
+        AND NOT (card = 1 AND acknowledged_at IS NULL)
+        AND id NOT IN (
+          SELECT id FROM assistant_runs WHERE schedule_id = ${scheduleId}
+          ORDER BY started_at DESC, rowid DESC LIMIT ${KEPT_RUNS}
+        )
+    `.pipe(Effect.mapError(dbFailed));
+
+  /** Records a run and prunes the schedule's history in one transaction. */
+  const withPrune = <A, E, R>(scheduleId: string, insert: Effect.Effect<A, E, R>) =>
+    announced(
+      sql
+        .withTransaction(Effect.andThen(insert, prune(scheduleId)))
+        .pipe(Effect.mapError(dbFailed)),
+    );
+
+  const failureOf = (run: OrchestrationV2Run) =>
+    projections
+      .getThreadRecords(run.threadId, ["turnItems"], {
+        turnItemRunId: run.id,
+        turnItemTypes: ["error"],
+        turnItemStatuses: ["failed"],
+      })
+      .pipe(
+        Effect.map(({ turnItems }) => latestRootProviderFailure(run, turnItems)?.message ?? null),
+        Effect.orElseSucceed(() => null),
+      );
+
+  /**
+   * Follows a base run on a run thread: the first sight of a scheduled message's run records it
+   * (with the time limit it starts under), and each status moves the record until it ends. Runs of
+   * other messages there are ignored. A run asked to stop ends as asked, however the base's run ended.
+   */
+  const observeRun: (run: OrchestrationV2Run) => Effect.Effect<void, PatchyAssistantError> =
+    Effect.fn("AssistantSchedules.observeRun")(function* (run: OrchestrationV2Run) {
+      const link = (yield* sql<LinkRow>`
+        SELECT * FROM assistant_schedule_links WHERE run_thread_id = ${run.threadId}
+      `.pipe(Effect.mapError(dbFailed)))[0];
+      if (link === undefined) return;
+      const recorded = () =>
+        sql<RunRow>`
+          SELECT r.*, '' AS title FROM assistant_runs r
+          WHERE r.run_thread_id = ${run.threadId} AND r.base_run_id = ${run.id}
+        `.pipe(
+          Effect.mapError(dbFailed),
+          Effect.map((found) => found[0]),
+        );
+      let row = yield* recorded();
+      if (row === undefined) {
+        const { messages } = yield* projections
+          .getThreadRecords(run.threadId, ["messages"], { messageIds: [run.userMessageId] })
+          .pipe(Effect.mapError(failed("A run's message could not be read")));
+        const message = messages.find((candidate) => candidate.id === run.userMessageId);
+        if (message?.scheduledTaskId !== link.task_id) return;
+        // The base names a run-now's message after its trigger.
+        const trigger = message.id.endsWith(":manual") ? "manual" : "scheduled";
+        const id = yield* uuid;
+        yield* withPrune(
+          link.id,
+          sql`
+            INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, base_run_id,
+              trigger, status, started_at, time_limit_minutes, schedule_title)
+            VALUES (${id}, ${link.id}, ${link.assistant_id}, ${run.threadId}, ${run.id},
+              ${trigger}, 'running', ${DateTime.formatIso(run.requestedAt)}, ${link.timeout_minutes},
+              ${link.title})
+            ON CONFLICT (run_thread_id, base_run_id) DO NOTHING
+          `,
+        );
+        row = yield* recorded();
+        // The scheduler can read a task before an archive pauses it and dispatch after: a run of an
+        // archived assistant, first seen here, is cancelled as Cancel does.
+        const owner = yield* findAssistant(link.assistant_id);
+        if (row !== undefined && (owner === undefined || owner.archived_at !== null)) {
+          yield* requestStop(row, "cancelled");
+          return;
+        }
+      }
+      if (row === undefined || (row.status !== "running" && row.status !== "waiting")) return;
+      const move = runMove(run.status);
+      const now = yield* nowIso;
+      if (move.kind === "going") {
+        if (row.status === "waiting") {
+          yield* announced(
+            sql`
+            UPDATE assistant_runs SET status = 'running', waiting_since = NULL
+            WHERE id = ${row.id} AND status = 'waiting' AND stop_requested IS NULL
+          `.pipe(Effect.mapError(dbFailed)),
+          );
+        }
+        // A stop asked while it was queued reaches it now that it has started.
+        if (row.stop_requested !== null && run.status !== "queued") {
+          yield* stopBaseRun(row, "Stopped as asked");
+        }
+        return;
+      }
+      if (move.kind === "waiting") {
+        yield* announced(
+          sql`
+          UPDATE assistant_runs SET status = 'waiting', waiting_since = COALESCE(waiting_since, ${now})
+          WHERE id = ${row.id} AND status IN ('running', 'waiting')
+        `.pipe(Effect.mapError(dbFailed)),
+        );
+        return;
+      }
+      if (row.stop_requested !== null) {
+        // Asked to stop, it ends as asked. A queued run the base wouldn't dequeue may have done some
+        // work between its start and the interrupt; that is accepted.
+        yield* finish(row.id, row.stop_requested, stopError(row, row.stop_requested));
+      } else if (move.kind === "completed") {
+        // It finished: its report decides. Quiet is only logged.
+        yield* announced(
+          sql`
+          UPDATE assistant_runs
+          SET status = CASE WHEN reported = 0 THEN 'unreported'
+                            WHEN needs_attention = 1 THEN 'attention' ELSE 'quiet' END,
+              card = CASE WHEN reported = 1 AND needs_attention = 0 THEN 0 ELSE 1 END,
+              finished_at = ${now}, waiting_since = NULL
+          WHERE id = ${row.id} AND status IN ('running', 'waiting')
+        `.pipe(Effect.mapError(dbFailed)),
+        );
+      } else {
+        const refusal = refusedStarts.get(run.threadId);
+        refusedStarts.delete(run.threadId);
+        const error =
+          run.status !== "failed" ? move.error : (refusal ?? (yield* failureOf(run)) ?? move.error);
+        yield* finish(row.id, move.status, error);
+      }
+      // Idle again: it takes up whatever changed in its assistant meanwhile.
+      yield* syncRunThread(link);
+    });
+
+  /**
+   * Keeps a run thread in step with its assistant's conversation while it is idle: the same model,
+   * modes and a title with the assistant's current name. A busy one catches up when its run ends.
+   */
+  // One sync at a time, each reading its assistant fresh, so the latest settings land last. A run
+  // dispatched in the instant its thread's model or modes are being set may start on either.
+  const syncing = yield* Semaphore.make(1);
+  const syncRunThread = Effect.fn("AssistantSchedules.syncRunThread")(
+    function* (link: LinkRow) {
+      if (link.run_thread_id === null || link.deleted_at !== null) return;
+      const assistant = yield* findAssistant(link.assistant_id);
+      if (assistant === undefined) return;
+      const conversation = yield* findThread(assistant.thread_id);
+      const thread = yield* findThread(link.run_thread_id);
+      if (conversation === null || thread === null) return;
+      const shell = yield* orchestrator
+        .getThreadShell(thread.id)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (shell?.activeRunId != null) return;
+      const send = <E>(dispatch: Effect.Effect<unknown, E>) =>
+        dispatch.pipe(Effect.ignoreCause({ log: true, message: "A run thread kept its settings" }));
+      if (!sameModel(thread.modelSelection, conversation.modelSelection)) {
+        yield* send(
+          orchestrator.dispatch({
+            type: "thread.model-selection.set",
+            commandId: yield* command("model"),
+            threadId: thread.id,
+            modelSelection: conversation.modelSelection,
+          }),
+        );
+      }
+      if (thread.runtimeMode !== conversation.runtimeMode) {
+        yield* send(
+          orchestrator.dispatch({
+            type: "thread.runtime-mode.set",
+            commandId: yield* command("runtime-mode"),
+            threadId: thread.id,
+            runtimeMode: conversation.runtimeMode,
+          }),
+        );
+      }
+      if (thread.interactionMode !== conversation.interactionMode) {
+        yield* send(
+          orchestrator.dispatch({
+            type: "thread.interaction-mode.set",
+            commandId: yield* command("interaction-mode"),
+            threadId: thread.id,
+            interactionMode: conversation.interactionMode,
+          }),
+        );
+      }
+      const title = runThreadTitle(assistant, link);
+      if (thread.title !== title) {
+        yield* send(
+          orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: yield* command("title"),
+            threadId: thread.id,
+            title,
+          }),
+        );
+      }
+    },
+    (effect) =>
+      effect.pipe(
+        syncing.withPermits(1),
+        Effect.ignoreCause({ log: true, message: "A run thread was not brought in step" }),
+      ),
+  );
+
+  /** Every run thread of an assistant, after its conversation changed. */
+  const syncAssistant = (assistantId: string) =>
+    links.pipe(
+      Effect.flatMap((all) =>
+        Effect.forEach(
+          all.filter((link) => link.assistant_id === assistantId),
+          syncRunThread,
+          { discard: true },
+        ),
+      ),
+      Effect.ignoreCause({ log: true, message: "Run threads were not brought in step" }),
+    );
+
+  /**
+   * An approval or a question on a run thread: while one is open, its run is waiting (the base keeps
+   * the run's own status `running` meanwhile); once none is, it is running again. A tool call the
+   * host answers itself (`dynamic_tool_call`) never makes a run wait.
+   */
+  const observeRequest = Effect.fn("AssistantSchedules.observeRequest")(function* (
+    threadId: ThreadId,
+    runId: RunId | undefined,
+    request: OrchestrationV2RuntimeRequest,
+  ) {
+    if (request.kind === "dynamic_tool_call") return;
+    const target =
+      runId ??
+      (yield* orchestrator.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)))
+        ?.activeRunId;
+    if (target === undefined || target === null) return;
+    if (request.status === "pending") {
+      yield* announced(
+        sql`
+        UPDATE assistant_runs SET status = 'waiting', waiting_since = COALESCE(waiting_since, ${yield* nowIso})
+        WHERE run_thread_id = ${threadId} AND base_run_id = ${target}
+          AND status IN ('running', 'waiting')
+      `.pipe(Effect.mapError(dbFailed)),
+      );
+      return;
+    }
+    const { runtimeRequests } = yield* projections
+      .getThreadRecords(threadId, ["runtimeRequests"])
+      .pipe(Effect.mapError(failed("A run's requests could not be read")));
+    const open = runtimeRequests.some(
+      (other) => other.status === "pending" && other.kind !== "dynamic_tool_call",
+    );
+    if (open) return;
+    // A run being stopped keeps its waiting mark: stopping it ends its request first, and why it
+    // gave up ("while waiting for an answer") is read from the mark when it ends.
+    yield* announced(
+      sql`
+      UPDATE assistant_runs SET status = 'running', waiting_since = NULL
+      WHERE run_thread_id = ${threadId} AND base_run_id = ${target} AND status = 'waiting'
+        AND stop_requested IS NULL
+    `.pipe(Effect.mapError(dbFailed)),
+    );
+  });
+
+  /**
+   * A run thread's report, on the run going on it now. Refusals are sentences for the agent; a
+   * failure to read or write is logged, and the agent is told to try once more.
+   */
+  const report = (threadId: string, input: RunReport): Effect.Effect<string, string> => {
+    const unrecorded = <A, E>(effect: Effect.Effect<A, E>) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A run's report could not be recorded", cause).pipe(
+            Effect.andThen(Effect.fail("The report could not be recorded. Try once more.")),
+          ),
+        ),
+      );
+    return Effect.gen(function* () {
+      const summary = cleanSummary(input.summary);
+      if (summary === "")
+        return yield* Effect.fail("The summary is empty. Say in a few words what you found.");
+      const shell = yield* unrecorded(orchestrator.getThreadShell(ThreadId.make(threadId)));
+      const runId = shell?.activeRunId ?? null;
+      if (runId === null) return yield* Effect.fail("No run is going on this thread.");
+      const { runs } = yield* unrecorded(
+        projections.getThreadRecords(ThreadId.make(threadId), ["runs"], { runIds: [runId] }),
+      );
+      const run = runs.find((candidate) => candidate.id === runId);
+      if (run !== undefined) yield* unrecorded(observeRun(run));
+      // A run asked to stop keeps nothing it reports: it ends as cancelled or timed out.
+      const updated = yield* unrecorded(sql<{ readonly stopped: string | null }>`
+        UPDATE assistant_runs
+        SET reported = 1, needs_attention = ${input.needsAttention ? 1 : 0}, summary = ${summary}
+        WHERE run_thread_id = ${threadId} AND base_run_id = ${runId}
+          AND status IN ('running', 'waiting') AND stop_requested IS NULL
+        RETURNING stop_requested AS stopped
+      `);
+      yield* changed;
+      if (updated.length === 0) {
+        const held = yield* unrecorded(sql<{ readonly stopped: string | null }>`
+          SELECT stop_requested AS stopped FROM assistant_runs
+          WHERE run_thread_id = ${threadId} AND base_run_id = ${runId}
+        `);
+        if (held[0]?.stopped != null) {
+          return yield* Effect.fail("This run was stopped, so its report isn't kept. Stop now.");
+        }
+        return yield* Effect.fail("This run isn't one Patchy is following, or it already ended.");
+      }
+      return input.needsAttention
+        ? "Reported: the person will see your summary. Stop now."
+        : "Reported quietly: it is only logged. Stop now.";
+    }).pipe(Effect.withSpan("AssistantSchedules.report"));
+  };
+
+  /**
+   * Runs past the time limit they started with are asked to stop, and end as timed out once the base
+   * has stopped them. One the base already finished is recorded as it finished.
+   */
+  const giveUpLateRuns = Effect.gen(function* () {
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const going = yield* sql<RunRow>`
+      SELECT r.*, '' AS title FROM assistant_runs r WHERE r.status IN ('running', 'waiting')
+    `.pipe(Effect.mapError(dbFailed));
+    for (const row of going) {
+      // A stopping run is moved on each time: settled, or its stop sent again.
+      if (row.stop_requested !== null) {
+        yield* pressStop(row);
+        continue;
+      }
+      const limit = row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES;
+      if (Date.parse(row.started_at) + limit * 60_000 > nowMs) continue;
+      const read =
+        row.base_run_id === null
+          ? undefined
+          : yield* baseRunOf(row.run_thread_id, row.base_run_id).pipe(Effect.result);
+      const run = read?._tag === "Success" ? read.success : undefined;
+      if (run !== undefined && TERMINAL_BASE_RUN.has(run.status)) {
+        yield* observeRun(run);
+        continue;
+      }
+      yield* requestStop(row, "timed_out");
+    }
+  }).pipe(Effect.withSpan("AssistantSchedules.giveUpLateRuns"));
+
+  /** Coalesces missed occurrences into the schedule's newest record while no run came after it. */
+  const recordMissed = Effect.fn("AssistantSchedules.recordMissed")(function* (
+    link: LinkRow,
+    missed: { readonly firstAt: string; readonly lastAt: string; readonly count: number },
+  ) {
+    const open = yield* latestMissed(link.id);
+    if (open !== null) {
+      yield* sql`
+        UPDATE assistant_runs SET missed_count = missed_count + ${missed.count},
+          missed_last_at = ${missed.lastAt}, finished_at = ${missed.lastAt}
+        WHERE id = ${open.runId}
+      `.pipe(Effect.mapError(dbFailed), announced);
+      return;
+    }
+    const id = yield* uuid;
+    yield* withPrune(
+      link.id,
+      sql`
+        INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
+          started_at, finished_at, missed_count, missed_last_at, schedule_title)
+        VALUES (${id}, ${link.id}, ${link.assistant_id}, ${link.run_thread_id ?? ""},
+          'missed', 'missed', ${missed.firstAt}, ${missed.lastAt}, ${missed.count}, ${missed.lastAt},
+          ${link.title})
+      `,
+    );
+  });
+
+  /** A dispatch the base couldn't make: no run exists, so the record and its card say why. */
+  const recordUnstarted = Effect.fn("AssistantSchedules.recordUnstarted")(function* (
+    link: LinkRow,
+    trigger: "scheduled" | "manual",
+    startedAt: string,
+    reason: string | null,
+  ) {
+    const id = yield* uuid;
+    const now = yield* nowIso;
+    yield* withPrune(
+      link.id,
+      sql`
+        INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, trigger, status,
+          started_at, finished_at, error, card, schedule_title)
+        VALUES (${id}, ${link.id}, ${link.assistant_id}, ${link.run_thread_id ?? ""},
+          ${trigger}, 'failed', ${startedAt}, ${now},
+          ${`It couldn't start: ${reason ?? "no reason was given."}`}, 1, ${link.title})
+      `,
+    );
+  });
+
+  /** Whether the base holds a run on a schedule's run thread requested at or after `since`. */
+  const dispatchedSince = (link: LinkRow, since: string) =>
+    link.run_thread_id === null
+      ? Effect.succeed(false)
+      : projections.getThreadRecords(ThreadId.make(link.run_thread_id), ["runs"]).pipe(
+          Effect.map(({ runs }) =>
+            runs.some((run) => DateTime.toEpochMillis(run.requestedAt) >= Date.parse(since)),
+          ),
+          Effect.mapError(failed("The run thread could not be read")),
+        );
+
+  /**
+   * Compares each schedule's task with the next run it expected. Moved on with a failed dispatch
+   * since: a run that couldn't start. Moved on with none: missed occurrences. The record and the new
+   * cursor are written together, so a crash can't count the same dates twice.
+   */
+  const checkMisses = locked(
+    Effect.gen(function* () {
+      const all = yield* allTasks;
+      const now = DateTime.setZone(yield* DateTime.now, DateTime.zoneMakeLocal());
+      for (const link of yield* links) {
+        if (link.deleted_at !== null) continue;
+        const task = all.find((candidate) => candidate.id === link.task_id);
+        if (task === undefined) continue;
+        // The base also marks a run that started and then failed: that one has a base run, and its
+        // own record and card.
+        const dispatchFailed =
+          link.expected_at !== null &&
+          task.nextRunAt !== link.expected_at &&
+          task.lastRunAt !== null &&
+          Date.parse(task.lastRunAt) >= Date.parse(link.expected_at) &&
+          task.lastRunStatus === "failed" &&
+          !(yield* dispatchedSince(link, task.lastRunAt));
+        const { expectedAt, missed } = missedSince({
+          when: decodeWhen(link.when_json),
+          expectedAt: link.expected_at,
+          nextRunAt: task.nextRunAt,
+          lastRunAt: task.lastRunAt,
+          now,
+        });
+        if (!dispatchFailed && missed === null && expectedAt === link.expected_at) continue;
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              if (dispatchFailed) {
+                yield* recordUnstarted(link, "scheduled", task.lastRunAt!, task.lastRunError);
+              }
+              if (missed !== null) yield* recordMissed(link, missed);
+              yield* setExpected(link.id, expectedAt);
+            }),
+          )
+          .pipe(Effect.mapError(dbFailed), announced);
+      }
+    }),
+  ).pipe(
+    Effect.catchCause((cause) => Effect.logWarning("Missed runs could not be checked", cause)),
+    Effect.withSpan("AssistantSchedules.checkMisses"),
+  );
+
+  const create = Effect.fn("AssistantSchedules.create")(function* (
+    input: CreateAssistantScheduleInput,
+  ) {
+    if ((input.skill === undefined) === (input.instruction === undefined)) {
+      return yield* refused(
+        "invalid",
+        "A schedule runs either a skill or an instruction, not both or neither.",
+      );
+    }
+    // Refused before a run thread is made for it; the base checks again when the task is saved.
+    if (
+      input.when.type === "once" &&
+      input.enabled !== false &&
+      Date.parse(input.when.runAt) <= DateTime.toEpochMillis(yield* DateTime.now)
+    ) {
+      return yield* refused("invalid", "That time has passed. Pick a time in the future.");
+    }
+    const skill =
+      input.skill === undefined
+        ? undefined
+        : (yield* skillNames(input.assistantId)).find(
+            (candidate) => candidate.slug === input.skill,
+          );
+    if (input.skill !== undefined && skill === undefined) {
+      return yield* refused("invalid", `The assistant has no skill in skills/${input.skill}.`);
+    }
+    const id = yield* uuid;
+    const link: LinkRow = {
+      id,
+      assistant_id: input.assistantId,
+      task_id: taskIdOf(id),
+      run_thread_id: null,
+      title:
+        input.title ??
+        defaultTitle({ skillName: skill?.name ?? null, instruction: input.instruction ?? null }),
+      when_json: encodeWhen(input.when),
+      skill: input.skill ?? null,
+      instruction: input.instruction ?? null,
+      timeout_minutes: input.timeoutMinutes ?? DEFAULT_RUN_TIMEOUT_MINUTES,
+      enabled: input.enabled === false ? 0 : 1,
+      created_at: yield* nowIso,
+      expected_at: null,
+      deleted_at: null,
+    };
+    const made = yield* locked(
+      Effect.gen(function* () {
+        // Read under the lock: an archive marks the row, then pauses schedules under this lock, so a
+        // schedule made here is either refused or paused by it.
+        const assistant = yield* requireAssistant(input.assistantId);
+        yield* refuseArchived(assistant);
+        // The row first: a crash after it leaves a schedule the repair finishes.
+        yield* sql`
+          INSERT INTO assistant_schedule_links (id, assistant_id, task_id, title, when_json, skill,
+            instruction, timeout_minutes, enabled, created_at)
+          VALUES (${link.id}, ${link.assistant_id}, ${link.task_id}, ${link.title}, ${link.when_json},
+            ${link.skill}, ${link.instruction}, ${link.timeout_minutes}, ${link.enabled},
+            ${link.created_at})
+        `.pipe(Effect.mapError(dbFailed));
+        return yield* Effect.gen(function* () {
+          const thread = yield* ensureRunThread(link, assistant);
+          const task = yield* saveTask(link, assistant, thread, undefined, link.enabled === 1);
+          yield* setExpected(link.id, task.nextRunAt);
+          return { ...link, run_thread_id: thread.id, expected_at: task.nextRunAt };
+        }).pipe(
+          // A failure removes what was made; the run thread stays in the base's archive.
+          Effect.tapError(() =>
+            Effect.gen(function* () {
+              yield* tasks.delete({ id: ScheduledTaskId.make(link.task_id) }).pipe(Effect.ignore);
+              const current = yield* findLink(link.id).pipe(Effect.orElseSucceed(() => undefined));
+              yield* sql`DELETE FROM assistant_schedule_links WHERE id = ${link.id}`.pipe(
+                Effect.ignore,
+              );
+              yield* publish.pipe(Effect.ignore);
+              if (current?.run_thread_id != null) yield* archiveThread(current.run_thread_id);
+            }),
+          ),
+        );
+      }),
+    );
+    return yield* present(made);
+  });
+
+  const archiveThread = (threadId: string) =>
+    findThread(threadId).pipe(
+      Effect.flatMap((thread) =>
+        thread === null || thread.archivedAt !== null
+          ? Effect.void
+          : uuid.pipe(
+              Effect.flatMap((nonce) =>
+                orchestrator.dispatch({
+                  type: "thread.archive",
+                  commandId: CommandId.make(`${TASK_COMMAND_PREFIX}archive:${nonce}`),
+                  threadId: thread.id,
+                }),
+              ),
+            ),
+      ),
+      Effect.ignoreCause({ log: true, message: "A run thread was left unarchived" }),
+    );
+
+  const update = Effect.fn("AssistantSchedules.update")(function* (
+    input: UpdateAssistantScheduleInput,
+  ) {
+    if (input.skill !== undefined && input.instruction !== undefined) {
+      return yield* refused(
+        "invalid",
+        "A schedule runs either a skill or an instruction, not both.",
+      );
+    }
+    const saved = yield* locked(
+      Effect.gen(function* () {
+        const link = yield* requireLink(input.id);
+        const assistant = yield* requireAssistant(link.assistant_id);
+        if (
+          input.skill !== undefined &&
+          !(yield* skillNames(assistant.id)).some((skill) => skill.slug === input.skill)
+        ) {
+          return yield* refused("invalid", `The assistant has no skill in skills/${input.skill}.`);
+        }
+        const next: LinkRow = {
+          ...link,
+          title: input.title ?? link.title,
+          when_json: input.when === undefined ? link.when_json : encodeWhen(input.when),
+          skill: input.instruction !== undefined ? null : (input.skill ?? link.skill),
+          instruction: input.skill !== undefined ? null : (input.instruction ?? link.instruction),
+          timeout_minutes: input.timeoutMinutes ?? link.timeout_minutes,
+        };
+        const thread = yield* ensureRunThread(link, assistant);
+        const existing = yield* taskOf(link);
+        // The task first: the base refuses a time that has passed, and then nothing changes.
+        const task = yield* saveTask(
+          { ...next, run_thread_id: thread.id },
+          assistant,
+          thread,
+          existing,
+          existing?.enabled ?? link.enabled === 1,
+        );
+        yield* sql`
+          UPDATE assistant_schedule_links
+          SET title = ${next.title}, when_json = ${next.when_json}, skill = ${next.skill},
+              instruction = ${next.instruction}, timeout_minutes = ${next.timeout_minutes},
+              expected_at = ${task.nextRunAt}
+          WHERE id = ${link.id}
+        `.pipe(Effect.mapError(dbFailed));
+        yield* publish;
+        yield* syncRunThread({ ...next, run_thread_id: thread.id });
+        return { ...next, run_thread_id: thread.id, expected_at: task.nextRunAt };
+      }),
+    );
+    return yield* present(saved);
+  });
+
+  const setEnabled = (id: string, enabled: boolean) =>
+    locked(
+      Effect.gen(function* () {
+        const link = yield* requireLink(id);
+        const assistant = yield* requireAssistant(link.assistant_id);
+        if (enabled) yield* refuseArchived(assistant);
+        const existing = yield* taskOf(link);
+        if (
+          enabled &&
+          isDone(decodeWhen(link.when_json), existing, DateTime.toEpochMillis(yield* DateTime.now))
+        ) {
+          return yield* refused(
+            "invalid",
+            "Its time has passed. Give it a new time, or run it now.",
+          );
+        }
+        let nextRunAt: string | null = null;
+        if (existing === undefined) {
+          const thread = yield* ensureRunThread(link, assistant);
+          nextRunAt = (yield* saveTask(link, assistant, thread, undefined, enabled)).nextRunAt;
+        } else {
+          nextRunAt = (yield* tasks
+            .setEnabled({ id: existing.id, enabled })
+            .pipe(Effect.mapError(taskFailed))).task.nextRunAt;
+        }
+        yield* sql`
+          UPDATE assistant_schedule_links SET enabled = ${enabled ? 1 : 0}, expected_at = ${nextRunAt}
+          WHERE id = ${link.id}
+        `.pipe(Effect.mapError(dbFailed));
+        return { ...link, enabled: enabled ? 1 : 0, expected_at: nextRunAt };
+      }),
+    ).pipe(Effect.flatMap((link) => present(link)));
+
+  const activeRuns = (where: Statement.Fragment) =>
+    sql<RunRow>`
+      SELECT r.*, '' AS title FROM assistant_runs r
+      WHERE r.status IN ('running', 'waiting') AND ${where}
+    `.pipe(Effect.mapError(dbFailed));
+
+  /** Finishes a delete: runs stopped, the task deleted, the run thread archived, the rows gone. */
+  const finishDelete = Effect.fn("AssistantSchedules.finishDelete")(function* (link: LinkRow) {
+    // Its rows go with it, so its runs are asked to stop without waiting to record how they ended.
+    for (const row of yield* activeRuns(sql`r.schedule_id = ${link.id}`)) {
+      yield* stopBaseRun(row, "Schedule deleted");
+    }
+    yield* tasks
+      .delete({ id: ScheduledTaskId.make(link.task_id) })
+      .pipe(Effect.mapError(failed("The schedule's trigger could not be deleted")));
+    if (link.run_thread_id !== null) yield* archiveThread(link.run_thread_id);
+    yield* sql`DELETE FROM assistant_schedule_links WHERE id = ${link.id}`.pipe(
+      Effect.mapError(dbFailed),
+    );
+    problems.delete(link.id);
+    yield* publish;
+  });
+
+  const startDelete = (link: LinkRow) =>
+    nowIso.pipe(
+      Effect.flatMap(
+        (now) => sql`
+          UPDATE assistant_schedule_links SET deleted_at = COALESCE(deleted_at, ${now})
+          WHERE id = ${link.id}
+        `,
+      ),
+      Effect.mapError(dbFailed),
+      Effect.andThen(finishDelete(link)),
+    );
+
+  /**
+   * A schedule's run thread, when a delete has to archive it: refused while work it delegated still
+   * acts. It only reads, so every schedule can be asked before anything of any of them is touched.
+   */
+  const threadToArchive = Effect.fn("AssistantSchedules.threadToArchive")(function* (
+    link: LinkRow,
+  ) {
+    const thread = yield* findThread(link.run_thread_id);
+    if (thread === null || thread.archivedAt !== null) return null;
+    const { subagents } = yield* projections
+      .getThreadRecords(thread.id, ["subagents"])
+      .pipe(Effect.mapError(failed("The run thread could not be read")));
+    if (hasWorkingDelegates(subagents)) return yield* refused("busy", STILL_WORKING);
+    return thread;
+  });
+
+  /** Archives a run thread before its schedule is deleted, refused as `threadToArchive` refuses. */
+  const archiveForDelete = Effect.fn("AssistantSchedules.archiveForDelete")(function* (
+    link: LinkRow,
+  ) {
+    const thread = yield* threadToArchive(link);
+    if (thread === null) return;
+    yield* orchestrator
+      .dispatch({
+        type: "thread.archive",
+        commandId: CommandId.make(`${TASK_COMMAND_PREFIX}archive:${yield* uuid}`),
+        threadId: thread.id,
+      })
+      .pipe(Effect.mapError(failed("The run thread could not be archived")));
+  });
+
+  const remove = (id: string) =>
+    locked(
+      Effect.gen(function* () {
+        const link = yield* requireLink(id);
+        yield* archiveForDelete(link);
+        yield* startDelete(link);
+      }),
+    ).pipe(Effect.withSpan("AssistantSchedules.remove"));
+
+  /**
+   * Runs a schedule now, all under the lock: refused while a run of it is going, by our record or the
+   * base's queue on its run thread. A dispatch the base couldn't make is recorded, with a card, and
+   * the caller is told.
+   */
+  const runNow = Effect.fn("AssistantSchedules.runNow")(function* (
+    id: string,
+    seen: RunNowSeen = {},
+  ) {
+    const outcome = yield* locked(
+      Effect.gen(function* () {
+        const link = yield* requireLink(id);
+        const assistant = yield* requireAssistant(link.assistant_id);
+        yield* refuseArchived(assistant);
+        const thread = yield* ensureRunThread(link, assistant);
+        const { runs } = yield* projections
+          .getThreadRecords(thread.id, ["runs"])
+          .pipe(Effect.mapError(failed("The run thread could not be read")));
+        // What the person saw must still be so, in our history and in the base's, which our history
+        // can trail: a newer run of the schedule, or a missed record that changed, refuses. Only the
+        // runs the observer would record as the schedule's count: its own scheduled messages.
+        const scheduleRuns =
+          seen.ifLastRun === undefined && seen.ifMissed === undefined
+            ? []
+            : yield* scheduleRunsOf(link, runs);
+        if (seen.ifLastRun !== undefined) {
+          const ours = yield* lastRun(link.id);
+          if (ours === null || ours.id !== seen.ifLastRun || newerBaseRun(ours, scheduleRuns)) {
+            return yield* refused("invalid", "This schedule has run since. Look at it again.");
+          }
+        }
+        if (seen.ifMissed !== undefined) {
+          const open = yield* latestMissed(link.id);
+          // A run since the record's first occurrence settles it, though our history may not say yet;
+          // that occurrence is read from our record, which matched what was seen.
+          const firstAt =
+            open === null ? undefined : Option.getOrUndefined(DateTime.make(open.firstAt));
+          if (
+            open === null ||
+            open.runId !== seen.ifMissed.runId ||
+            open.count !== seen.ifMissed.count ||
+            open.lastAt !== seen.ifMissed.lastAt ||
+            open.firstAt !== seen.ifMissed.firstAt ||
+            firstAt === undefined ||
+            scheduleRuns.some((run) => DateTime.isGreaterThanOrEqualTo(run.requestedAt, firstAt))
+          ) {
+            return yield* refused("invalid", "Those missed runs have changed. Look at them again.");
+          }
+        }
+        const busy =
+          runs.some((run) => !TERMINAL_BASE_RUN.has(run.status)) ||
+          (yield* activeRuns(sql`r.schedule_id = ${link.id} AND r.stop_requested IS NULL`)).length >
+            0;
+        if (busy) {
+          return yield* refused(
+            "busy",
+            "A run of this schedule is still going. Cancel it, or wait for it.",
+          );
+        }
+        // A once task the base removed after its run is made again, paused, to run by hand.
+        const existing = yield* taskOf(link);
+        if (existing === undefined) yield* saveTask(link, assistant, thread, undefined, false);
+        else if (existing.threadId !== thread.id) {
+          yield* saveTask(link, assistant, thread, existing, existing.enabled);
+        }
+        const startedAt = yield* nowIso;
+        const result = yield* tasks
+          .runNow({ id: ScheduledTaskId.make(link.task_id) })
+          .pipe(Effect.result);
+        const reason =
+          result._tag === "Failure"
+            ? describe(result.failure)
+            : result.success.threadId === null
+              ? (result.success.task.lastRunError ?? null)
+              : undefined;
+        if (reason !== undefined) {
+          yield* recordUnstarted(
+            { ...link, run_thread_id: thread.id },
+            "manual",
+            startedAt,
+            reason,
+          );
+        }
+        return { link, reason };
+      }),
+    );
+    if (outcome.reason !== undefined) {
+      return yield* new PatchyAssistantError({
+        reason: "failed",
+        message: `The run couldn't start: ${outcome.reason ?? "no reason was given."}`,
+      });
+    }
+    return yield* present((yield* findLink(id)) ?? outcome.link);
+  });
+
+  const listRuns = Effect.fn("AssistantSchedules.listRuns")(function* (
+    input: ListAssistantRunsInput,
+  ) {
+    const since =
+      input.since === undefined
+        ? undefined
+        : Option.match(DateTime.make(input.since), {
+            onNone: () => null,
+            onSome: DateTime.formatIso,
+          });
+    if (since === null) return yield* refused("invalid", "That isn't a time Patchy can read.");
+    const filters = [
+      ...(input.assistantId === undefined ? [] : [sql`r.assistant_id = ${input.assistantId}`]),
+      ...(input.scheduleId === undefined ? [] : [sql`r.schedule_id = ${input.scheduleId}`]),
+      ...(input.active === true ? [sql`r.status IN ('running', 'waiting')`] : []),
+      // One UTC instant, as the rows are written, so nothing hangs on SQLite reading an offset.
+      ...(since === undefined
+        ? []
+        : [
+            sql`(julianday(r.started_at) >= julianday(${since})
+              OR julianday(r.finished_at) >= julianday(${since}))`,
+          ]),
+    ];
+    const where = filters.length === 0 ? sql`1 = 1` : sql.and(filters);
+    // Every run going, or every run of a window: a day holds at most a few per schedule.
+    const limit =
+      input.limit ??
+      (input.since === undefined && input.active !== true ? DEFAULT_RUNS_LISTED : -1);
+    const runs = yield* sql<RunRow>`
+      SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
+      WHERE ${where} AND l.deleted_at IS NULL
+      ORDER BY r.started_at DESC, r.rowid DESC LIMIT ${limit}
+    `.pipe(Effect.mapError(dbFailed));
+    const scheduleFilter = [
+      ...(input.assistantId === undefined ? [] : [sql`assistant_id = ${input.assistantId}`]),
+      ...(input.scheduleId === undefined ? [] : [sql`id = ${input.scheduleId}`]),
+    ];
+    const schedules = yield* sql<{ readonly id: string }>`
+      SELECT id FROM assistant_schedule_links
+      WHERE deleted_at IS NULL AND ${scheduleFilter.length === 0 ? sql`1 = 1` : sql.and(scheduleFilter)}
+    `.pipe(Effect.mapError(dbFailed));
+    const missed: Array<AssistantMissedFor> = [];
+    for (const schedule of schedules) {
+      const open = yield* latestMissed(schedule.id);
+      if (open !== null) missed.push({ scheduleId: schedule.id, ...open });
+    }
+    return { runs: runs.map(toRun), missed };
+  });
+
+  /** Asks a going run to stop; it reads as `stopping` until the base has stopped it. */
+  const cancelRun = Effect.fn("AssistantSchedules.cancelRun")(function* (id: string) {
+    const row = yield* requireRun(id);
+    // Asked again while stopping, the stop is sent again.
+    if (!(yield* requestStop(row, "cancelled"))) {
+      return yield* refused("invalid", "That run has already ended.");
+    }
+    return toRun(yield* requireRun(id));
+  });
+
+  const requireCard = (id: string) =>
+    requireRun(id).pipe(
+      Effect.filterOrFail(
+        (row) => row.card === 1,
+        () => refused("not_found", `No card has the id ${id}.`),
+      ),
+    );
+
+  const listCards = Effect.fn("AssistantSchedules.listCards")(function* (
+    input: ListAssistantCardsInput,
+  ) {
+    const rows = yield* runRows(
+      input.includeAcknowledged === true
+        ? sql`r.assistant_id = ${input.assistantId} AND r.card = 1`
+        : sql`r.assistant_id = ${input.assistantId} AND r.card = 1 AND r.acknowledged_at IS NULL`,
+    );
+    return rows.map(toCard);
+  });
+
+  const acknowledgeCard = Effect.fn("AssistantSchedules.acknowledgeCard")(function* (id: string) {
+    yield* requireCard(id);
+    yield* sql`
+      UPDATE assistant_runs SET acknowledged_at = COALESCE(acknowledged_at, ${yield* nowIso})
+      WHERE id = ${id}
+    `.pipe(Effect.mapError(dbFailed), announced);
+    return toCard(yield* requireCard(id));
+  });
+
+  const cardReplyContext = Effect.fn("AssistantSchedules.cardReplyContext")(function* (id: string) {
+    return renderCardReplyContext(
+      toCard(yield* requireCard(id)),
+      DateTime.zoneToString(DateTime.zoneMakeLocal()),
+    );
+  });
+
+  /**
+   * The intake's side of Reply: a message whose composer says it replies to a card of its assistant,
+   * not yet replied, carries what that run reported. The card is marked replied only once the base
+   * accepts the message (`settleReply`); a refused message leaves it as it was, for the retry.
+   */
+  const attachReply = Effect.fn("AssistantSchedules.attachReply")(
+    function* (assistantId: string, messageId: string, cardId: string) {
+      const row = yield* findRun(cardId);
+      if (
+        row === undefined ||
+        row.card !== 1 ||
+        row.assistant_id !== assistantId ||
+        row.acknowledged_at !== null
+      ) {
+        return null;
+      }
+      replying.set(messageId, cardId);
+      return cardReplyAttachment(toCard(row), DateTime.zoneToString(DateTime.zoneMakeLocal()));
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A reply to a card went without its run", cause).pipe(Effect.as(null)),
+        ),
+      ),
+  );
+
+  const settleReply = (messageId: string, accepted: boolean) =>
+    Effect.suspend(() => {
+      const cardId = replying.get(messageId);
+      replying.delete(messageId);
+      return cardId === undefined || !accepted
+        ? Effect.void
+        : acknowledgeCard(cardId).pipe(
+            Effect.asVoid,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A replied card was not marked replied", cause),
+            ),
+          );
+    });
+
+  const stepsOf = Effect.fn("AssistantSchedules.runSteps")(function* (id: string) {
+    const row = yield* requireRun(id);
+    if (row.base_run_id === null) return [];
+    const baseRunId = RunId.make(row.base_run_id);
+    const { turnItems, messages } = yield* projections
+      .getThreadRecords(ThreadId.make(row.run_thread_id), ["turnItems", "messages"], {
+        turnItemRunId: baseRunId,
+        messageRunIds: [baseRunId],
+      })
+      .pipe(Effect.mapError(failed("The run could not be read")));
+    const texts = new Map(messages.map((message) => [message.id, message.text]));
+    return runSteps(turnItems, (messageId) => texts.get(MessageId.make(messageId)));
+  });
+
+  const list = Effect.fn("AssistantSchedules.list")(function* (assistantId?: string) {
+    if (assistantId !== undefined) yield* requireAssistant(assistantId);
+    const known = yield* allTasks;
+    const own = (yield* links).filter(
+      (link) =>
+        (assistantId === undefined || link.assistant_id === assistantId) &&
+        link.deleted_at === null,
+    );
+    const latest = yield* latestOfAll();
+    return {
+      schedules: yield* Effect.forEach(own, (link) => present(link, known, latest)),
+      timeZone: DateTime.zoneToString(DateTime.zoneMakeLocal()),
+    };
+  });
+
+  const runThreads = Effect.map(links, (all) =>
+    all.flatMap((link) =>
+      link.run_thread_id === null
+        ? []
+        : [
+            {
+              threadId: ThreadId.make(link.run_thread_id),
+              assistantId: link.assistant_id,
+              scheduleId: link.id,
+            },
+          ],
+    ),
+  );
+
+  const pauseAll = (assistantId: string) =>
+    locked(
+      Effect.gen(function* () {
+        const known = yield* allTasks;
+        for (const link of yield* links) {
+          if (link.assistant_id !== assistantId || link.deleted_at !== null) continue;
+          const task = known.find((candidate) => candidate.id === link.task_id);
+          if (task?.enabled === true) {
+            yield* tasks
+              .setEnabled({ id: task.id, enabled: false })
+              .pipe(Effect.mapError(taskFailed));
+          }
+          yield* sql`
+            UPDATE assistant_schedule_links SET enabled = 0, expected_at = NULL WHERE id = ${link.id}
+          `.pipe(Effect.mapError(dbFailed));
+        }
+        // Nothing of an archived assistant keeps working or waiting on the person.
+        for (const row of yield* activeRuns(sql`r.assistant_id = ${assistantId}`)) {
+          yield* requestStop(row, "cancelled");
+        }
+      }),
+    ).pipe(Effect.withSpan("AssistantSchedules.pauseAll"));
+
+  const refuseWhileWorking = (assistantId: string) =>
+    locked(
+      Effect.gen(function* () {
+        const own = (yield* links).filter((link) => link.assistant_id === assistantId);
+        for (const link of own) yield* threadToArchive(link);
+      }),
+    ).pipe(Effect.withSpan("AssistantSchedules.refuseWhileWorking"));
+
+  const removeAll = (assistantId: string) =>
+    locked(
+      Effect.gen(function* () {
+        const own = (yield* links).filter((link) => link.assistant_id === assistantId);
+        // Every run thread is asked first: one still working refuses before any thread is archived
+        // (which cancels what it has queued) or any schedule removed.
+        for (const link of own) yield* threadToArchive(link);
+        for (const link of own) yield* archiveForDelete(link);
+        for (const link of own) yield* startDelete(link);
+      }),
+    ).pipe(Effect.withSpan("AssistantSchedules.removeAll"));
+
+  /** Brings one schedule in step with its row, under the lock; a failure is kept as its `problem`. */
+  const repairOne = (id: string) =>
+    locked(
+      Effect.gen(function* () {
+        const link = yield* findLink(id);
+        if (link === undefined) return;
+        if (link.deleted_at !== null) return yield* finishDelete(link);
+        const assistant = yield* requireAssistant(link.assistant_id);
+        const thread = yield* ensureRunThread(link, assistant);
+        const task = yield* taskOf(link);
+        const archived = assistant.archived_at !== null;
+        if (task === undefined) {
+          // A once task the base removed after its run is spent, never made again.
+          if (
+            !isDone(
+              decodeWhen(link.when_json),
+              undefined,
+              DateTime.toEpochMillis(yield* DateTime.now),
+            )
+          ) {
+            const made = yield* saveTask(link, assistant, thread, undefined, link.enabled === 1);
+            yield* setExpected(link.id, made.nextRunAt);
+          }
+        } else if (task.threadId !== thread.id) {
+          yield* saveTask(link, assistant, thread, task, task.enabled && !archived);
+        } else if (archived && task.enabled) {
+          yield* tasks
+            .setEnabled({ id: task.id, enabled: false })
+            .pipe(Effect.mapError(taskFailed));
+        }
+        yield* syncRunThread({ ...link, run_thread_id: thread.id });
+        problems.delete(id);
+      }),
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.gen(function* () {
+          problems.set(id, "Its run thread or trigger couldn't be repaired.");
+          yield* Effect.logWarning("A schedule could not be repaired", { scheduleId: id, cause });
+        }),
+      ),
+      Effect.withSpan("AssistantSchedules.repairOne"),
+    );
+
+  /**
+   * Our history brought in step with the base's: every run of a schedule's message on its run thread
+   * gets a record if it has none (a dispatch just before a crash, or while nothing was following),
+   * and runs left going are settled from how the base left them; one it no longer has failed.
+   */
+  const reconcileRuns = Effect.gen(function* () {
+    for (const link of yield* links) {
+      if (link.run_thread_id === null || link.deleted_at !== null) continue;
+      const { runs } = yield* projections
+        .getThreadRecords(ThreadId.make(link.run_thread_id), ["runs"])
+        .pipe(Effect.orElseSucceed(() => ({ runs: [] })));
+      const held = yield* sql<{ readonly base_run_id: string | null; readonly started_at: string }>`
+        SELECT base_run_id, started_at FROM assistant_runs WHERE schedule_id = ${link.id}
+      `.pipe(Effect.mapError(dbFailed));
+      const heldIds = new Set(held.map((row) => row.base_run_id));
+      // What isn't held is new only if it is still going, or started after everything held (after
+      // the schedule was made, when nothing is): a pruned or deleted old run stays gone.
+      const newest = Math.max(
+        Date.parse(link.created_at),
+        ...held.map((row) => Date.parse(row.started_at)),
+      );
+      for (const run of runs) {
+        const isNew =
+          !TERMINAL_BASE_RUN.has(run.status) || DateTime.toEpochMillis(run.requestedAt) > newest;
+        if (heldIds.has(run.id) || isNew) yield* observeRun(run);
+      }
+    }
+    for (const row of yield* activeRuns(sql`1 = 1`)) {
+      const read =
+        row.base_run_id === null
+          ? undefined
+          : yield* baseRunOf(row.run_thread_id, row.base_run_id).pipe(Effect.result);
+      // Unreadable now, it is left going: the time limit's checks settle it later.
+      if (read?._tag === "Failure") continue;
+      const run = read?.success;
+      if (run === undefined) yield* finish(row.id, "failed", "Patchy stopped before it finished.");
+      else yield* observeRun(run);
+    }
+  }).pipe(Effect.withSpan("AssistantSchedules.reconcileRuns"));
+
+  /** Our tasks with no schedule (an interrupted delete) never run unregistered: deleted. */
+  const deleteOrphanTasks = Effect.gen(function* () {
+    const known = new Set((yield* links).map((link) => link.task_id));
+    for (const task of yield* allTasks) {
+      if (task.id.startsWith(OUR_TASK_PREFIX) && !known.has(task.id)) {
+        yield* tasks
+          .delete({ id: task.id })
+          .pipe(Effect.mapError(failed("An orphaned task stayed")));
+        yield* Effect.logInfo("Deleted a scheduled task whose schedule is gone", {
+          taskId: task.id,
+        });
+      }
+    }
+  });
+
+  const repair = Effect.gen(function* () {
+    yield* deleteOrphanTasks;
+    yield* Effect.forEach(yield* links, (link) => repairOne(link.id), { discard: true });
+    yield* reconcileRuns;
+    yield* publish;
+  }).pipe(
+    Effect.catchCause((cause) => Effect.logWarning("Schedules were not repaired", cause)),
+    Effect.withSpan("AssistantSchedules.repair"),
+  );
+
+  /**
+   * Before the scheduler can fire anything (plain writes to the base's tasks, no dispatch): tasks of
+   * ours with no schedule, or whose delete a crash interrupted, are deleted; an archived assistant's
+   * tasks are paused; and a once task whose time came while Patchy wasn't running is recorded as
+   * missed and paused, so it is offered as Run now, like any other missed run, instead of running late.
+   */
+  const disarm = Effect.gen(function* () {
+    yield* deleteOrphanTasks;
+    const known = yield* allTasks;
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    for (const link of yield* links) {
+      const task = known.find((candidate) => candidate.id === link.task_id);
+      if (link.deleted_at !== null) {
+        yield* tasks.delete({ id: ScheduledTaskId.make(link.task_id) }).pipe(Effect.ignore);
+        continue;
+      }
+      if (task === undefined || !task.enabled) continue;
+      const assistant = yield* findAssistant(link.assistant_id);
+      const when = decodeWhen(link.when_json);
+      const late =
+        when.type === "once" && task.nextRunAt !== null && Date.parse(task.nextRunAt) <= nowMs;
+      if (assistant?.archived_at == null && !late) continue;
+      // Paused first; the miss is recorded only once the pause holds. If it fails, nothing is
+      // recorded and the base does what it would have.
+      yield* Effect.gen(function* () {
+        yield* tasks.setEnabled({ id: task.id, enabled: false }).pipe(Effect.mapError(taskFailed));
+        yield* sql`
+          UPDATE assistant_schedule_links SET enabled = 0, expected_at = NULL WHERE id = ${link.id}
+        `.pipe(Effect.mapError(dbFailed));
+        if (late) {
+          yield* recordMissed(link, {
+            firstAt: task.nextRunAt!,
+            lastAt: task.nextRunAt!,
+            count: 1,
+          });
+        }
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A schedule was not disarmed", { scheduleId: link.id, cause }),
+        ),
+      );
+    }
+  }).pipe(
+    Effect.catchCause((cause) => Effect.logWarning("Schedules were not disarmed", cause)),
+    Effect.withSpan("AssistantSchedules.disarm"),
+  );
+
+  const follow = <A, E>(
+    changes: Stream.Stream<A, E>,
+    apply: (change: A) => Effect.Effect<unknown, PatchyAssistantError>,
+  ) =>
+    Effect.forkScoped(
+      Stream.runForEach(changes, (change) =>
+        apply(change).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("A schedule change was not followed", cause),
+          ),
+        ),
+      ).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Schedules stopped following changes", cause),
+        ),
+      ),
+      { startImmediately: true },
+    );
+
+  // Registered, disarmed and following run events before the scheduler can dispatch, so no run of
+  // a schedule's goes unrecorded; the repair then reconciles with what the base already holds.
+  yield* publish;
+  yield* disarm;
+  // Threads the base's schedules are bound to stay in Recent, known before the first settling sweep.
+  setScheduleBoundThreads(yield* allTasks.pipe(Effect.orElseSucceed(() => [])));
+  yield* follow(tasks.subscribeList(), (list) =>
+    Effect.sync(() => setScheduleBoundThreads(list.tasks)),
+  );
+  yield* follow(orchestrator.streamDomainEvents, (event) => {
+    if (runThreadFor(event.threadId) !== undefined) {
+      if (event.type === "run.created" || event.type === "run.updated") {
+        return observeRun(event.payload);
+      }
+      return event.type === "runtime-request.updated"
+        ? observeRequest(event.threadId, event.runId, event.payload)
+        : Effect.void;
+    }
+    // An assistant's conversation changed its model, modes or name: its run threads follow.
+    const assistant = assistantForThread(event.threadId);
+    return assistant !== undefined &&
+      (event.type === "thread.metadata-updated" ||
+        event.type === "thread.model-selection-updated" ||
+        event.type === "thread.runtime-mode-updated" ||
+        event.type === "thread.interaction-mode-updated" ||
+        event.type === "thread.provider-switched")
+      ? syncAssistant(assistant.id)
+      : Effect.void;
+  });
+  setReportHook(report);
+  setReplyHooks({ attach: attachReply, settle: settleReply });
+  // Where the base resolves a run's policy, before the agent gets the prompt: an archived or
+  // unreadable assistant's run fails its start (the observer's cancel is the second line for an
+  // archive). Otherwise it starts no broader than its conversation, comparing modes only on one agent
+  // whose modes the base knows; anything else starts Supervised.
+  setRunModeHook((input) =>
+    Effect.gen(function* () {
+      const owner = runThreadFor(input.thread.id);
+      const refuse = (reason: string) => {
+        refusedStarts.set(input.thread.id, reason);
+        return new RuntimePolicyResolveError({
+          projectId: ProjectId.make(input.thread.projectId),
+          providerInstanceId: ProviderInstanceId.make(input.modelSelection.instanceId),
+          cause: reason,
+        });
+      };
+      const read =
+        owner === undefined ? undefined : yield* Effect.result(findAssistant(owner.assistantId));
+      if (read?._tag === "Failure") {
+        return yield* refuse(
+          "Its assistant couldn't be read, so the run didn't start. Run it again.",
+        );
+      }
+      const assistant = read?.success;
+      if (assistant === undefined || assistant.archived_at !== null) {
+        return yield* refuse("Its assistant is archived or gone, so the run didn't start.");
+      }
+      refusedStarts.delete(input.thread.id);
+      const conversation = yield* findThread(assistant.thread_id);
+      // The same mode names mean different things on different agents (Auto on one writes and
+      // reviews by itself, on another it asks before edits), so they are never compared across two.
+      const agentId = conversation?.modelSelection.instanceId;
+      if (conversation === null || agentId !== input.modelSelection.instanceId) {
+        return "approval-required" as const;
+      }
+      const agent = (yield* providers.getProviders).find((known) => known.instanceId === agentId);
+      if (agent === undefined) return "approval-required" as const;
+      // An agent that lists no modes runs every mode, as the base reads it (`providerRuntimeMode`).
+      const allowed = providerRuntimeMode(conversation.runtimeMode, agent.supportedRuntimeModes);
+      return isRuntimeModeAbove(input.thread.runtimeMode, allowed)
+        ? allowed
+        : input.thread.runtimeMode;
+    }).pipe(
+      Effect.catchIf(
+        (error) => error._tag !== "RuntimePolicyResolveError",
+        () => Effect.succeed<RuntimeMode>("approval-required"),
+      ),
+    ),
+  );
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      setReportHook(undefined);
+      setReplyHooks(undefined);
+      setRunModeHook(undefined);
+      clearRunThreads();
+      setScheduleBoundThreads([]);
+    }),
+  );
+  const started = yield* Deferred.make<void>();
+  yield* forkParked(
+    Effect.gen(function* () {
+      yield* repair;
+      // Each change to the base's tasks (a run dispatched, a missed occurrence skipped) is checked.
+      yield* follow(tasks.subscribeList(), () => checkMisses);
+      yield* follow(Stream.tick(LATE_RUN_CHECK), () => giveUpLateRuns);
+      yield* Deferred.succeed(started, undefined);
+    }),
+  );
+
+  // A schedule's changes reach clients when the call returns, made or refused part way.
+  const announcing =
+    <I extends ReadonlyArray<unknown>, A, E>(f: (...input: I) => Effect.Effect<A, E>) =>
+    (...input: I) =>
+      f(...input).pipe(Effect.ensuring(changed));
+
+  return AssistantSchedules.of({
+    list,
+    create: announcing(create),
+    update: announcing(update),
+    pause: announcing(Effect.fn("AssistantSchedules.pause")((id: string) => setEnabled(id, false))),
+    resume: announcing(
+      Effect.fn("AssistantSchedules.resume")((id: string) => setEnabled(id, true)),
+    ),
+    remove: announcing(remove),
+    runNow: announcing(runNow),
+    listRuns,
+    cancelRun,
+    listCards,
+    acknowledgeCard,
+    cardReplyContext,
+    runSteps: stepsOf,
+    changes,
+    announce: changed,
+    runThreads,
+    pauseAll: announcing(pauseAll),
+    refuseWhileWorking,
+    removeAll: announcing(removeAll),
+    repair: Effect.ensuring(repair, changed),
+    started: Deferred.await(started),
+  });
+});
+
+/** The server's schedules; Assistants.layer provides it beside the assistants. */
+export const layer = Layer.effect(AssistantSchedules, make);
