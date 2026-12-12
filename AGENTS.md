@@ -34,8 +34,8 @@ A Node WebSocket server (`apps/server`) wraps provider CLIs and agents and serve
 
 ## Development
 
-- Desktop and Web actions share this checkout's ignored `.patchy-desktop/`. Let background setup
-  finish before installing or launching. Look there for `setup-running`, `setup-done` or `setup-failed`.
+- Desktop and Web share a per-checkout home outside Git. Run `node scripts/patchy-dev-root.mjs`
+  to locate it. Wait for setup in `.patchy-desktop/` (`setup-running`, `setup-done`, `setup-failed`).
 - For client verification use `test-patchy-desktop`. For PR footage use `record-feature-clip`.
 - Before writing Effect code, read `scripts/node_modules/effect/AGENTS.md`. The adjacent `src/`
   and `ai-docs/` match the installed version. Treat these pnpm references as read-only.

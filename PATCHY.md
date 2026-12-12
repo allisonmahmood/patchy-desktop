@@ -30,7 +30,9 @@ Rust is optional for process telemetry. `pnpm patchy:desktop` starts the Electro
 `pnpm patchy:web` starts its browser client. Either can start disconnected. A live agent
 conversation needs a configured provider.
 
-Each checkout keeps its dev state under the ignored `.patchy-desktop/`. Use separate worktrees
+Run `node scripts/patchy-dev-root.mjs` to print the dev root for this checkout. It lives under
+`~/.local/share/patchy-desktop-dev/<hash of checkout path>/` so New chat and new patch folders
+stay outside the Git repository. The data survives worktree removal. Use separate worktrees
 for simultaneous sessions. The editor and Patchy project manifests both install pinned dependencies
 on worktree creation and expose Desktop and Web actions. Setup leaves the parent checkout's
 environment files alone. Existing shared dev data is left in place and is no longer loaded by default.
@@ -117,16 +119,16 @@ To see the first open again, start with a new home: `PATCHY_DESKTOP_HOME=<empty 
 environment's address and folder from the checkout (`pnpm dev --dry-run --json`), mints an agent
 connection for the person (`pnpm dev mcp-token`), signs the environment's CLI in as them in its own
 state folder (`cli-state-<person>/` beside the file), and writes the connection file, by default
-`.patchy-desktop/connection.json`. It refuses any address that is not on a
+`<dev root>/connection.json`. It refuses any address that is not on a
 `.localhost` host. If the checkout's `pnpm dev` commands fail, check that the Node its `mise.toml`
 pins comes first on `PATH`.
 
 `scripts/patchy-dev.sh desktop|web` (`pnpm patchy:desktop`, `pnpm patchy:web`) sets:
 
-- the app's home to `.patchy-desktop/home` (`PATCHY_DESKTOP_HOME` overrides),
-- `PATCHY_DESKTOP_CONNECTION` to `.patchy-desktop/connection.json` (set it empty for
+- the app's home to `<dev root>/home` (`PATCHY_DESKTOP_HOME` overrides),
+- `PATCHY_DESKTOP_CONNECTION` to `<dev root>/connection.json` (set it empty for
   none),
-- `PATCHY_DESKTOP_PROJECTS`, the projects folder, to `.patchy-desktop/Patchy`, so
+- `PATCHY_DESKTOP_PROJECTS`, the projects folder, to `<dev root>/Patchy`, so
   dev runs never touch the real `~/Patchy`,
 - `PATCHY_DESKTOP_INSTANCE` to `none` unless it is set, so a development run never signs in to
   production: without a local instance named, sign-in says it isn't available,
@@ -169,7 +171,7 @@ sign-in, and gives agents its signed-in CLI. Without one, the app signs in for r
 ### Screenshot helpers
 
 - `pnpm patchy:shot <url> <out.png> [--steps steps.mjs]`: headless Chromium against the
-  browser client (persistent profile under `.patchy-desktop/browser-profile`;
+  browser client (persistent profile under `<dev root>/browser-profile`;
   `CHROMIUM_PATH` names the browser, default `/usr/bin/chromium`).
 - `pnpm patchy:cdp-shot <out.png> [--steps steps.mjs]`: attaches to a running Electron
   started with `PATCHY_DESKTOP_DESKTOP_REMOTE_DEBUGGING_PORT=9339`.
@@ -738,7 +740,7 @@ The packaged app is the real-use launch, sharing nothing with the dev launches:
   from dev launches for that reason): server state in `userdata/` (the sealed sign-in in
   `userdata/secrets/`), building in `patchy/cli/`, the base's `bin/patchy-desktop`.
   `PATCHY_DESKTOP_HOME` moves it. `pnpm patchy:desktop` keeps its home in
-  `.patchy-desktop/home` and `pnpm patchy:app` in `~/.patchy-desktop-app`; a plain
+  `<dev root>/home` and `pnpm patchy:app` in `~/.patchy-desktop-app`; a plain
   base `pnpm dev:desktop` (not one of ours) uses `~/.patchy-desktop/dev`.
 - **Chromium profile**: `~/.config/patchy-desktop` on Linux, `~/Library/Application
   Support/patchy-desktop` on a Mac, beside the base's `patchy-desktop-backend-recovery`; the key file
