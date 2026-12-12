@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the tests build a small gzipped tarball and read the files building writes
+// oxlint-disable effecttsgo/node-builtin-import -- the tests build a small gzipped tarball and read the files building writes
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

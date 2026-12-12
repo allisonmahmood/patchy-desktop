@@ -5,7 +5,7 @@
 // no credential. Before that layer starts, the test-only connection file named by
 // PATCHY_DESKTOP_CONNECTION is read once (startPatchySession): its bearer goes to PatchyAccount, and
 // its `cli` is the only way the app provides the `patchy` command until building lands.
-// @effect-diagnostics nodeBuiltinImport:off -- the file is read once, synchronously, before any layer exists
+// oxlint-disable effecttsgo/node-builtin-import -- the file is read once, synchronously, before any layer exists
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a temporary home on disk, opened again as a restart would.
+// oxlint-disable effecttsgo/node-builtin-import -- a temporary home on disk, opened again as a restart would.
 // The app's own card for a proposed assistant: what can go wrong without anyone noticing. Not now
 // makes nothing; a card the person wrote over can't make what it showed; Stop, its run ending, an
 // archive, an hour without an answer or a restart close a card for good; a failed Create says why.

@@ -15,7 +15,7 @@
 // The app names itself with a Client ID Metadata Document at an https URL Patchy fetches when a
 // sign-in starts. That URL is one configured value: PATCHY_DESKTOP_CLIENT_ID, or
 // PRODUCTION_CLIENT_ID below.
-// @effect-diagnostics nodeBuiltinImport:off -- the loopback listener is Node's http server, as the base's own sign-ins use
+// oxlint-disable effecttsgo/node-builtin-import -- the loopback listener is Node's http server, as the base's own sign-ins use
 import * as NodeHttp from "node:http";
 
 import * as Digest from "effect/crypto/Digest";

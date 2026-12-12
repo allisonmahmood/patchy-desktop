@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - the tests edit an assistant's files on disk, as its agent would.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- the tests edit an assistant's files on disk, as its agent would.
 // The assistants service over a real database and real folders, with the base's services it calls
 // (projects, thread launch, orchestration, projections, settings) as small in-memory stand-ins.
 import * as NodeChildProcess from "node:child_process";

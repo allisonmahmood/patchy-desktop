@@ -47,7 +47,7 @@ describe("the sign-in's callback", () => {
       `code=pwc_1&state=${expected.state}`,
       `code=pwc_1&state=${expected.state}&iss=${encodeURIComponent("https://cloud.patchyhq.com/")}`,
       `code=pwc_1&state=${expected.state}&iss=${encodeURIComponent("https://evil.example")}`,
-      `${ok}`,
+      ok,
       `code=&${ok}`,
       `code=a&code=b&${ok}`,
     ]) {

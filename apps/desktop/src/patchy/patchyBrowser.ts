@@ -2,7 +2,7 @@
 // command in PATCHY_DESKTOP_BROWSER (an absolute path), given the link as its one argument, so Sign
 // in to Patchy, and every other link the app opens outside itself, reaches a browser the run drives
 // and never the desktop's. Hook: electron/ElectronShell.ts's openExternal.
-// @effect-diagnostics nodeBuiltinImport:off -- one detached child per link, from Electron's main process
+// oxlint-disable effecttsgo/node-builtin-import -- one detached child per link, from Electron's main process
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 

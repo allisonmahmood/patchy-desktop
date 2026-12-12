@@ -2,10 +2,10 @@
 
 A prototype of a Patchy desktop app. It is for trying the idea, not for merging or shipping.
 
-You talk to your own agent (Claude or Codex, with your own subscription). You sign in to Patchy once,
-inside the app, and every agent session is connected to your company's Patchy as you: it can use
-the company's tools (patches) and open what it used beside the conversation. The company's tools are
-listed in the sidebar and open full-window, already signed in as you. The same Sign in adds this
+You use your own agent and subscription. Sign in to Patchy once in your usual browser. If your
+Patchy instance doesn't offer browser sign-in, the app opens its sign-in page inside the window.
+Agent sessions can use your company's tools as you and open them beside the conversation. You
+can also open a tool full-window from the sidebar, already signed in. The same Sign in adds this
 computer, so your agent can build a new tool and publish it with the app's own copy of the `patchy`
 CLI, without you installing it or Node.
 
@@ -13,7 +13,7 @@ CLI, without you installing it or Node.
 
 You need:
 
-- this repo, with `pnpm install` (it runs on Node 26; Rust is optional, for process telemetry);
+- this repo with the Node and pnpm versions pinned in `package.json`, then `pnpm install`. Rust is optional for process telemetry.
 - a patchy-cloud checkout whose local instance runs the Brightline scenario:
   `pnpm dev up brightline` there (that checkout runs on Node 24);
 - Claude Code or Codex installed and signed in: the app runs your own agent on your subscription.
@@ -193,11 +193,11 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   saving a new one is refused (Connections, below). Short of native (read-only, off, through the
   door, or the app signed out) a session gets no `patchy` at all: a stored one isn't passed on, and
   on Claude and Codex one in the agent's own config is switched off for the session, never edited
-  in its file: Claude's session settings deny it (`deniedMcpServers`, which Claude merges from every
-  source), and Codex's per-thread config sets theirs `enabled = false` when it is stdio, or else
-  puts a disabled entry that reaches nothing in its place (Codex merges thread config into theirs
-  key by key and refuses an entry without an address or command; `codexServerSettings` and
-  `claudeSettings` in provider-core's `patchy.ts`). Claude pre-approves its tools (`mcp__patchy__*`). An ACP agent without
+  in its file. Both use `disabledAgentServers` in provider-core's `patchy.ts`. Claude combines the
+  session's `deniedMcpServers` with the person's own list. Codex sets `enabled = false` for
+  either transport when it finds the entry in its config. Otherwise `codexFallback` provides a
+  complete disabled entry because Codex requires a command or URL. With Patchy on, Claude
+  pre-approves its tools (`mcp__patchy__*`). An ACP agent without
   HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), which opens the local
   endpoint with the session's credential in its environment, not its arguments;
 - the resolver decides, once per session, whether its agent may receive Patchy at all:
@@ -1609,7 +1609,7 @@ takes a newer base by merging `main`: nothing is rebased or force-pushed, so any
    `sync-base.sh <upstream commit>`. It lives beside `scrub.mjs`, the renaming script, in the scrub
    folder the build plan's working rules name: outside this repo, because both name upstream. It
    exports the commit to a throwaway folder, renames it, checks that no upstream naming is left,
-   typechecks it, and commits the result on local `main` on top of the last snapshot, without a
+   runs `pnpm check`, and commits the result on local `main` on top of the last snapshot, without a
    checkout or a push (`COMMIT_TRAILERS` appends lines, such as a co-author). If it stops, extend
    the renaming rules (their notes say how) and run it again.
 2. **Merge.** On a ticket branch cut from this branch, `git merge main`. Conflicts land only in
@@ -1619,8 +1619,8 @@ takes a newer base by merging `main`: nothing is rebased or force-pushed, so any
    merge as `chore(desktop): merge the base app at upstream <sha10>`, saying how each conflict was
    settled.
 3. **Regenerate and check.** `node <scrub folder>/scrub.mjs <checkout> --regenerate-only` rebuilds
-   the lockfile, the route tree and the English catalogue and runs the naming check. Then format the
-   files you touched, typecheck, and run `pnpm patchy:guard --base main`: until step 4 only local
+   the lockfile, the route tree and both English catalogues and runs the naming check. Format the
+   files you touched, then run `pnpm check` and `pnpm patchy:guard --base main`: until step 4 only local
    `main` has the new snapshot, and against `origin/main` the guard would count upstream's changes
    as ours. Start `pnpm patchy:base-tests --base main` (below; `--base` is for the guard's own test,
    which otherwise measures this checkout against `origin/main`), and while it runs check the app
@@ -1656,41 +1656,27 @@ marked `Patchy` in a comment where they are not a plain rename.
 
 Identity (stage 1)
 
-- `apps/server/src/os-jank.ts` default home
-- `apps/server/src/cli/browser.ts` home under sudo
-- `apps/server/src/cliCompileCache.ts`, `apps/desktop/src/compileCache.ts` compile cache folder
-- `apps/server/src/httpCors.ts` desktop renderer origins
-- `apps/server/src/telemetry/AnalyticsService.ts` analytics off by default
-- `apps/desktop/src/app/DesktopStatePaths.ts` default home
-- `apps/desktop/src/app/DesktopUserData.ts` userData names (and legacy names, so nothing migrates in)
+The base snapshot supplies the icons, the glyph used by `patchy/PatchyMark.tsx`, URL schemes,
+the default home and the analytics default. The product layer changes the following files.
+
+- `apps/desktop/src/app/DesktopUserData.ts` per-run profile directory and legacy names
 - `apps/desktop/src/app/DesktopLegacyLocalStorage.ts` legacy profile names
-- `apps/desktop/src/backend/DesktopBackendRecovery.ts` recovery folder
-- `apps/desktop/src/app/DesktopEarlyElectronStartup.ts` Linux app id
-- `apps/desktop/src/app/DesktopEnvironment.ts` app name
-- `apps/desktop/src/electron/ElectronProtocol.ts` URL schemes
-- `apps/desktop/scripts/electron-launcher.mjs` display name, bundle id, schemes
-- `apps/desktop/src/snapShot/{HyprlandSnapShot,KdeSnapShot,GnomeCaptureSetup}.ts` helper data folders
-- `packages/shared/src/patchyDesktopMcpToolPresentation.ts` one line: a tool named for the
-  per-thread server's old, longer name still resolves, so chats saved before the third base sync
-  keep their rendered pages and messages.
-- `packages/shared/src/providerAuthReturnUrl.ts`, `packages/shared/src/codexAuthHandoff.ts` schemes
-- `scripts/dev-runner.ts` default home, seeding off by default
+- `apps/desktop/scripts/electron-launcher.mjs` display name
+- `packages/shared/src/patchyDesktopMcpToolPresentation.ts` keeps pages and messages from older chats
+  readable under the per-thread server's former name
+- `scripts/dev-runner.ts` seeding off by default
 - `packages/contracts/src/settings.ts` channel artwork default `none`
-- `apps/web/src/branding.ts`, `apps/web/vite.config.ts`, `apps/web/index.html`,
-  `apps/web/public/manifest.webmanifest` name
-- `apps/web/src/components/PatchyDesktopWordmark.tsx` renders Patchy's glyph
+- `apps/web/public/manifest.webmanifest` paper background and theme color
 - `apps/web/src/components/sidebar/SidebarChrome.tsx` brand mark
 - `apps/web/src/cloud/publicConfig.ts` Remote access off unless `VITE_PATCHY_ALLOW_REMOTE_ACCESS=1`
 - `apps/web/src/components/settings/SettingsPanels.tsx` About row
 - `apps/web/src/main.tsx` imports `patchy/patchy.css`
-- icons: `assets/dev/*`, `assets/prod/*` (PNG/ICO only), `apps/web/public/*` icons
 
 Connection (stage 2)
 
 - `apps/server/src/server.ts` `startPatchySession` after `fixPath`
-- `apps/server/src/orchestration-v2/ProviderSessionManager.ts` imports `resolveAgentTools` from
-  `patchy/PatchyAgentTools.ts`, which adds Patchy MCP for an agent that may take it, and passes it
-  the thread
+- `apps/server/src/orchestration-v2/ProviderSessionManager.ts` resolves tools for a thread through
+  `patchy/PatchyAgentTools.ts` with the session's agent. Missing threads use the base resolver.
 - `apps/server/src/ws.ts` imports `listAgentTools` from there too and passes the thread's agent;
   terminal launches go through `patchyTerminalLaunch`
 - `packages/contracts/src/agentTools.ts` a `tools.list` entry can be `builtin`
@@ -1704,9 +1690,11 @@ Connection (stage 2)
   local beside the base's runtime info; re-exports `codexThreadRuntimeParams` for the switch's test
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts` and `CodexAdapterV2.test.ts`
   expect that denial and that disabled entry in sessions that have no `patchy` of ours
-- `packages/provider-acp/src/server/adapter.ts` Patchy MCP over the stdio bridge in the lists an agent
-  without HTTP takes (it wraps the one source list both are built from); the CLI's variables in the thread's process environment, and its folder on the
-  PATH an ACP agent's terminals inherit; the instructions' switch
+- Both adapters skip next-prompt suggestions on scheduled run threads. A person replies in the
+  assistant's conversation, where the normal preference still applies.
+- `packages/provider-acp/src/server/adapter.ts` recognizes the local Patchy endpoint in the base
+  gateway's routing check. That gives agents without HTTP the same stdio bridge and keeps Patchy
+  out of the skipped-server warning. It also supplies the CLI environment and instructions.
 - `packages/provider-acp/src/server/AcpSessionRuntime.ts` the spawn takes the thread's variables
   (Grok passes them through) and the CLI's folder placed on its own `PATH`
 - `packages/provider-opencode/src/server/adapter.ts` a server started for a session gets the CLI's
@@ -1714,8 +1702,8 @@ Connection (stage 2)
 - `packages/provider-opencode/src/server/v2/adapter.ts` the instructions follow the switch per turn
 - `apps/server/src/mcp/AcpMcpStdioBridge.ts` (a base fix) once stdin closes, requests still open
   after 2 s are aborted so the bridge exits
-- `packages/provider-core/src/server/McpProviderSessions.ts` a stored session's `patchy` server is
-  made the app's own endpoint with the session's credential (`withLocalPatchy`)
+- `packages/provider-core/src/server/McpProviderSessions.ts` `withLocalPatchy` resolves the local endpoint
+  and session credential in the same state update that stores the session
 - `packages/provider-core/src/server/runtimeInstructions.ts` appends the Patchy instructions for the
   session's mode: with Patchy MCP, CLI only, or none while off
 - `packages/provider-core/package.json` export for `patchy`
@@ -1749,8 +1737,7 @@ Shell (stage 3)
 - `apps/web/src/rightPanelStore.ts` `openBrowser(..., automatic)` (no focus move)
 - `apps/web/src/components/onboarding/WelcomePage.tsx` sections, Patchy row (project import, the
   phone section and the projects hint only in developer mode)
-- `apps/web/src/i18n/translations/en.json` regenerated: drops the base's Welcome description that
-  `SettingsPanels.tsx` replaces
+- `apps/web/src/i18n/translations/en.json` regenerated with the Patchy screens and settings
 - `apps/web/src/routeTree.gen.ts` generated for the `/patchy` route
 - `package.json` `patchy:desktop`, `patchy:web`
 
@@ -1822,8 +1809,10 @@ Sign in through the browser
 - `apps/desktop/src/electron/ElectronShell.ts` `openExternal` opens a link with the run's own browser
   command when `PATCHY_DESKTOP_BROWSER` names one (`patchy/patchyBrowser.ts`), else the desktop's
 
-Base tests adjusted to a hook (each marked `Patchy:`)
+Base tests and test tooling
 
+- `oxlint-plugin-patchy-desktop/legacy-mock-soup-allowlist.json` lists the five existing Patchy
+  suites using partial service fixtures. New suites use the base's in-memory layers or stories.
 - `apps/web/test/browserSetup.ts` the web client's browser tests run in developer mode, where the
   base app is whole (Patchy's own browser tests set `patchyDeveloperMode: false` to see Patchy's)
 - `apps/web/src/cloud/publicConfig.test.ts` turns Remote access on for the base's checks of it
@@ -1948,11 +1937,12 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 
 ## Rough or faked
 
-- **What the third base sync brought into plain Settings.** Outside developer mode a person now sees
+- **Plain Settings.** Outside developer mode a person now sees
   Pull requests and Issues switches under General (the links they switch stay hidden), an MCP
   gateway row under Labs (on by default since Connections), and Read aloud under Voice, whose local
-  models that need reference clips can't download (the scrub points those downloads nowhere). The
-  others default off. A chat whose folder
+  models that need reference clips can't download (the scrub points those downloads nowhere). Prompt
+  suggestions are on by default for ordinary chats. Thread groups and pop-outs start off.
+  A chat whose folder
   disappeared shows the base's "Workspace folder missing" warning with project controls. A chat
   banner's Set up for an agent that the welcome page guides opens the base's welcome page, not
   Patchy's first open.
@@ -2183,8 +2173,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   never set and moved to Auto: settings are stored without defaults, so the two read the same.
 - The composer's placeholder in an assistant's conversation is still "Ask, or describe a tool to
   build", not "Ask <name>".
-- Copy in the new screens is plain English, like the rest of the layer: the base's i18n and
-  design-token lint rules aren't followed there.
+- The prototype ships English only. Its screens use the base's message catalogue and shared styles.
 - The apps door: an agent client that lists the app's own server in a deferred mode (an ACP agent
   with deferred tools, Antigravity's proxy) finds the door's tools through its `tool_search`, not
   listed up front; Antigravity cuts a result near 10 KB, below the door's 40 KB bound. Claude's
@@ -2307,5 +2296,5 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   never set, and moved to a day.
 - While a message to an assistant's conversation is being taken in, a second message or steer to
   that conversation waits for it.
-- The base app's lint, knip and i18n gates are skipped for prototype code (commits use `--no-verify`);
-  touched packages typecheck and every web file compiles under the React Compiler.
+- Run `pnpm check` for the whole workspace, including the prototype. It checks formatting, lint,
+  types and Effect diagnostics. Knip is a separate check.

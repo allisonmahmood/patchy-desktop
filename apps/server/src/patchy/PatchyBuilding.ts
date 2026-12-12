@@ -2,7 +2,7 @@
 // `patchy` CLI, staged from its instance's release under the app's home and run on the app's own
 // runtime, and adds this computer to Patchy itself (the CLI's device login, run by the app). Nothing
 // here touches a CLI the person installed, its login or `~/.local/bin`. PatchyAccount owns it.
-// @effect-diagnostics nodeBuiltinImport:off -- staging unpacks a tarball, checks its digest and probes it in a child process
+// oxlint-disable effecttsgo/node-builtin-import -- staging unpacks a tarball, checks its digest and probes it in a child process
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -580,14 +580,11 @@ const stageUnlocked = Effect.fn("PatchyBuilding.stageRelease")(function* (input:
     const others = names.filter(
       (name) => name !== NodePath.basename(folder) && !name.endsWith(".tmp"),
     );
-    const byAge = await Promise.all(
-      others.map(async (name) => ({
-        name,
-        at:
-          (await NodeFSP.stat(NodePath.join(dirs.releases, name)).catch(() => undefined))
-            ?.mtimeMs ?? 0,
-      })),
-    );
+    const byAge = [];
+    for (const name of others) {
+      const file = await NodeFSP.stat(NodePath.join(dirs.releases, name)).catch(() => undefined);
+      byAge.push({ name, at: file?.mtimeMs ?? 0 });
+    }
     // The one before stays, for a command that started on it; the rest go.
     for (const { name } of byAge.toSorted((a, b) => b.at - a.at).slice(1)) {
       await NodeFSP.rm(NodePath.join(dirs.releases, name), { recursive: true, force: true });
@@ -1025,14 +1022,16 @@ export const makeBuilding = Effect.fn("PatchyBuilding.make")(function* (input: {
         confirmed = false;
       }
     }
-    const removed = yield* Effect.promise(() =>
-      Promise.all(
-        LOGIN_FILES.map((name) => NodeFSP.rm(NodePath.join(dirs.state, name), { force: true })),
-      ).then(
-        () => true,
-        () => false,
-      ),
-    );
+    let removed = true;
+    for (const name of LOGIN_FILES) {
+      const gone = yield* Effect.promise(() =>
+        NodeFSP.rm(NodePath.join(dirs.state, name), { force: true }).then(
+          () => true,
+          () => false,
+        ),
+      );
+      if (!gone) removed = false;
+    }
     yield* set({ login: { kind: "none" } });
     return !removed ? "kept" : confirmed ? "ended" : "unconfirmed";
   });

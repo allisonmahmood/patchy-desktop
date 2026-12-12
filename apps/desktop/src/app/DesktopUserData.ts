@@ -40,7 +40,7 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     // Patchy: a run with its own home gets its own Chromium profile (cookies, storage) too.
-    // @effect-diagnostics-next-line processEnvInEffect:off -- read once at startup, like the home
+    // oxlint-disable-next-line effecttsgo/process-env-in-effect -- read once at startup, like the home
     const patchyUserData = process.env.PATCHY_DESKTOP_USER_DATA?.trim();
     if (patchyUserData) return patchyUserData;
     const names = input.isDevelopment

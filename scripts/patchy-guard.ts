@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot check; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A one-shot check; synchronous Node APIs keep it small.
 // Guards what keeps a newer base easy to merge (PATCHY.md, "Its own database, and the guard").
 // Measures the working tree, staged, unstaged and untracked changes together, against the base
 // branch, which holds only renamed snapshots of the base app. It is not a commit hook. Exits 1 with

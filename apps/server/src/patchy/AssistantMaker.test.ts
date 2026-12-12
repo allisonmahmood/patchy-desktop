@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a temporary home on disk, read as the person would.
+// oxlint-disable effecttsgo/node-builtin-import -- a temporary home on disk, read as the person would.
 // Making another assistant from the default assistant's proposal: the real assistants service over a
 // real database and real folders, the base's services it calls as small stand-ins, the schedules
 // service as a recording stand-in (its own suite covers what a schedule does once made), and the

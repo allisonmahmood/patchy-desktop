@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a temporary home on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- a temporary home on disk.
 // An assistant's schedules over the base's real scheduler and our real services, with the clock
 // controlled. The agent side (thread launch, orchestration, projections, sending) is a small
 // in-memory stand-in: a send starts a run, and a test moves the run as an agent would.

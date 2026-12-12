@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - builds throwaway git repos on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- builds throwaway git repos on disk.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

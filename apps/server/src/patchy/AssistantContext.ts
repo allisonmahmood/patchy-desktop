@@ -2,7 +2,7 @@
 // context (who it is, what it remembers, where its files are) rides the standing-instructions seam;
 // the short header rides each prompt. Files are read with bounded, asynchronous reads that never
 // leave the assistant's own folder; AssistantRegistry.ts holds the result for the synchronous seams.
-// @effect-diagnostics globalDate:off -- a turn's header names the wall-clock time
+// oxlint-disable effecttsgo/global-date -- a turn's header names the wall-clock time
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";

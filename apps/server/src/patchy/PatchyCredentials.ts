@@ -22,7 +22,7 @@
 //
 // PatchyAccount.ts builds this with the real token endpoint and store (`layer`); the tests build it
 // with fakes and a test clock.
-// @effect-diagnostics nodeBuiltinImport:off -- AES-GCM sealing of the stored pair with the desktop's key
+// oxlint-disable effecttsgo/node-builtin-import -- AES-GCM sealing of the stored pair with the desktop's key
 import * as NodeCrypto from "node:crypto";
 
 import * as Clock from "effect/Clock";

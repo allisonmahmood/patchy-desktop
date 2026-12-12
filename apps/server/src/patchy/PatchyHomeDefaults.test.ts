@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the marks are kept in a real database file.
+// oxlint-disable effecttsgo/node-builtin-import -- the marks are kept in a real database file.
 // The settings Patchy changes once per home: set on a home still at the base's default, and never
 // again once marked, so a person's later choice survives restarts.
 import * as NodeFS from "node:fs";

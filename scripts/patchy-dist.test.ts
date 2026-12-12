@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - writes throwaway files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- writes throwaway files on disk.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

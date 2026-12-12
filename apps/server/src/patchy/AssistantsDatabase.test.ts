@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - builds and inspects real database files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- builds and inspects real database files on disk.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

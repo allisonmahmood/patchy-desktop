@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off - A one-shot build; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-fetch -- A one-shot build; synchronous Node APIs keep it small.
 // The downloadable build (pnpm patchy:dist; PATCHY.md › The downloadable build): builds the server,
 // web and desktop bundles from a clean checkout, stages them with only the packages they load from
 // disk (installed frozen to the workspace lockfile), brings a pinned pnpm, and packs an unsigned app

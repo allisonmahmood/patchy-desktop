@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The bridge needs a real Node stream to observe stdin closing.
 // The stdio bridge Patchy MCP rides on for ACP agents without HTTP MCP (the base app's own bridge).
 import * as NodeStream from "node:stream";
 

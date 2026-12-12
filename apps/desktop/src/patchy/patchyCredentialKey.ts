@@ -8,7 +8,7 @@
 // plain-text backend) there is no key, and the server keeps the pair as a permission-protected file
 // in its secret store (0600 in a 0700 folder). A key that can no longer be read is replaced, which
 // leaves the old sealed pair unreadable: the person signs in again.
-// @effect-diagnostics nodeBuiltinImport:off -- read once, synchronously, while the backend's bootstrap is built
+// oxlint-disable effecttsgo/node-builtin-import -- read once, synchronously, while the backend's bootstrap is built
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

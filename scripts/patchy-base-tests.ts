@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off - A one-shot check; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date -- A one-shot check; synchronous Node APIs keep it small.
 // Runs the base app's own tests and fails when a test file fails that isn't on the known list, so a
 // base sync, or a hook of ours in a base file, can't hide a new failure (PATCHY.md, "Updating the
 // base app"). The known list, patchy-base-tests-known.txt beside this file, holds only test files

@@ -842,7 +842,7 @@ describe("the app behind the door", () => {
               Effect.orElseSucceed((ok) => ok),
             );
           return Effect.all([read("bad"), read("good")], { concurrency: "unbounded" }).pipe(
-            Effect.flatMap((first) => Effect.map(read("good"), (after) => [...first, after])),
+            Effect.zipWith(read("good"), (first, after) => [...first, after]),
           );
         });
         assert.include(results[0], "refused: Patchy couldn't be reached");
