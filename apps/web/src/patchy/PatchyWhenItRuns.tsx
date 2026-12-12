@@ -246,7 +246,7 @@ function ScheduleRow(props: {
         </span>
       ) : (
         <Switch
-          aria-label={`${schedule.title} schedule`}
+          aria-label={gt`${{ title: schedule.title }} schedule`}
           checked={schedule.state === "scheduled"}
           disabled={busy || props.archived}
           onCheckedChange={(on) => void toggle(on)}

@@ -90,29 +90,31 @@ function minutesLabel(minutes: number): string {
   return plural(minutes, "1 minute", "minute");
 }
 
-/** How long an assistant's conversation sits quiet before it starts fresh, in the server's minutes. */
-const IDLE_RESET_CHOICES: ReadonlyArray<Choice<number | null>> = [
-  { value: 6 * 60, label: m(msg("6 hours")) },
-  { value: 18 * 60, label: m(msg("18 hours")) },
-  { value: 2 * 1440, label: m(msg("2 days")) },
-  { value: null, label: m(msg("Never")) },
-];
-
-/** The choices, with the current one added in its place when it isn't one of them. */
+/** Idle time in minutes, including a custom duration when one is set. */
 export function idleResetChoices(current: number | null): ReadonlyArray<Choice<number | null>> {
-  return withCurrent(IDLE_RESET_CHOICES, current, minutesLabel);
+  return withCurrent(
+    [
+      { value: 6 * 60, label: m(msg("6 hours")) },
+      { value: 18 * 60, label: m(msg("18 hours")) },
+      { value: 2 * 1440, label: m(msg("2 days")) },
+      { value: null, label: m(msg("Never")) },
+    ],
+    current,
+    minutesLabel,
+  );
 }
 
-/** How long a finished chat stays in Recent, in the base's days (`sidebarAutoSettleAfterDays`). */
-const RECENT_WINDOW_CHOICES: ReadonlyArray<Choice<number | null>> = [
-  { value: 1, label: m(msg("After a day")) },
-  { value: 2, label: m(msg("After two days")) },
-  { value: null, label: m(msg("Never")) },
-];
-
-/** The choices, with a window set elsewhere (the base's own row) added so the two agree. */
+/** Days in Recent, including a window set in the base app's sidebar settings. */
 export function recentWindowChoices(current: number | null): ReadonlyArray<Choice<number | null>> {
-  return withCurrent(RECENT_WINDOW_CHOICES, current, (days) => `After ${days} days`);
+  return withCurrent(
+    [
+      { value: 1, label: m(msg("After a day")) },
+      { value: 2, label: m(msg("After two days")) },
+      { value: null, label: m(msg("Never")) },
+    ],
+    current,
+    (days) => m(msg`After ${{ days }} days`),
+  );
 }
 
 function withCurrent(

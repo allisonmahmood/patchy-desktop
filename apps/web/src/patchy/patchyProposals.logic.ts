@@ -11,7 +11,7 @@ export function proposalOutcome(proposal: AssistantProposal): string {
       case "waiting":
         return "";
       case "created":
-        return `${proposal.card.name} joined your assistants`;
+        return m(msg`${{ name: proposal.card.name }} joined your assistants`);
       case "declined":
         return m(msg("Not created"));
       case "replaced":

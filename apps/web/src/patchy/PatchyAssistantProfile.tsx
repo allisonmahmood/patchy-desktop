@@ -2,7 +2,7 @@
 // index: its files and skills, how long before it starts fresh (PatchyFreshStart.tsx), its reach and
 // the base's permissions picker for its conversation, When it runs (PatchyWhenItRuns.tsx), and
 // archive, restore and delete for any but the default one.
-import { T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
@@ -67,13 +67,6 @@ import {
 import { usePatchyStatus } from "./patchyState";
 import { WhenItRuns } from "./PatchyWhenItRuns";
 
-const SECTIONS = [
-  ["does", "What it does"],
-  ["remembers", "What it remembers"],
-  ["reaches", "What it can reach"],
-  ["runs", "When it runs"],
-] as const;
-
 export function PatchyAssistantProfile(props: { readonly assistantId: string }) {
   const { assistants, refresh } = useAssistants();
   const environmentId = usePrimaryEnvironmentId();
@@ -122,6 +115,12 @@ function Profile(props: {
   readonly onChange: () => void;
 }) {
   const gt = useGT();
+  const sections = {
+    does: gt`What it does`,
+    remembers: gt`What it remembers`,
+    reaches: gt`What it can reach`,
+    runs: gt`When it runs`,
+  };
   const { assistant } = props;
   const openThread = useOpenOwnThread();
   const navigate = useNavigate();
@@ -149,7 +148,7 @@ function Profile(props: {
             aria-label={gt`On this page`}
             className="sticky top-0 hidden self-start pt-7 lg:flex lg:flex-col lg:gap-0.5"
           >
-            {SECTIONS.map(([id, label]) => (
+            {Object.entries(sections).map(([id, label]) => (
               <button
                 key={id}
                 type="button"
@@ -166,18 +165,18 @@ function Profile(props: {
           </nav>
           <div className="flex min-w-0 flex-col">
             <Head {...props} />
-            <ProfileSection id="does" title={gt`What it does`}>
-              <AssistantFile {...props} file="IDENTITY.md" label={gt`What it does`} />
+            <ProfileSection id="does" title={sections.does}>
+              <AssistantFile {...props} file="IDENTITY.md" label={sections.does} />
               <Skills {...props} />
             </ProfileSection>
-            <ProfileSection id="remembers" title={gt`What it remembers`}>
-              <AssistantFile {...props} file="MEMORY.md" label={gt`What it remembers`} remember />
+            <ProfileSection id="remembers" title={sections.remembers}>
+              <AssistantFile {...props} file="MEMORY.md" label={sections.remembers} remember />
               <IdleResetChoice {...props} />
             </ProfileSection>
-            <ProfileSection id="reaches" title={gt`What it can reach`}>
+            <ProfileSection id="reaches" title={sections.reaches}>
               <Reach {...props} />
             </ProfileSection>
-            <ProfileSection id="runs" title={gt`When it runs`}>
+            <ProfileSection id="runs" title={sections.runs}>
               <WhenItRuns {...props} />
             </ProfileSection>
             {assistant.isDefault ? null : <Lifecycle {...props} />}
@@ -225,13 +224,13 @@ function Head(props: {
   );
   const status =
     assistant.archivedAt !== null
-      ? "Archived"
+      ? gt`Archived`
       : shell?.hasPendingApprovals
-        ? "Waiting for your approval"
+        ? gt`Waiting for your approval`
         : shell?.hasPendingUserInput
-          ? "Has a question for you"
+          ? gt`Has a question for you`
           : shell && isThreadWorking(shell)
-            ? "Working"
+            ? gt`Working`
             : null;
   const commit = async () => {
     const name = draft?.trim();
@@ -286,17 +285,20 @@ function Head(props: {
   );
 }
 
-/** How the page names each file to the person, who needn't know its name. */
 const FILE_WORDS: Record<
   AssistantFileName,
   { readonly noun: string; readonly nowSays: string; readonly notSaved: string }
 > = {
   "IDENTITY.md": {
-    noun: "Its instructions",
-    nowSays: "They now say:",
-    notSaved: "Its instructions weren't saved",
+    noun: msg("Its instructions"),
+    nowSays: msg("They now say:"),
+    notSaved: msg("Its instructions weren't saved"),
   },
-  "MEMORY.md": { noun: "Its memory", nowSays: "It now says:", notSaved: "Its memory wasn't saved" },
+  "MEMORY.md": {
+    noun: msg("Its memory"),
+    nowSays: msg("It now says:"),
+    notSaved: msg("Its memory wasn't saved"),
+  },
 };
 
 /**
@@ -313,6 +315,7 @@ function AssistantFile(props: {
 }) {
   const gt = useGT();
   const { assistant, environmentId, file } = props;
+  const m = useMessages();
   const words = FILE_WORDS[file];
   const query = useEnvironmentQuery(
     assistantFileQuery({ environmentId, input: { id: assistant.id, file } }),
@@ -346,7 +349,7 @@ function AssistantFile(props: {
     dispatch({ type: "failed", attempt });
     toastManager.add({
       type: "error",
-      title: words.notSaved,
+      title: m(words.notSaved),
       ...(failure instanceof Error ? { description: failure.message } : {}),
     });
     return "failed" as const;
@@ -362,8 +365,12 @@ function AssistantFile(props: {
         {conflict ? (
           <>
             <p className="text-sm text-foreground">
-              {gt`${{ file: words.noun }} changed while you were editing.`}
-              {ready ? ` ${words.nowSays}` : stuck ? gt` The newer version couldn't be read.` : ""}
+              {gt`${{ file: m(words.noun) }} changed while you were editing.`}
+              {ready
+                ? ` ${m(words.nowSays)}`
+                : stuck
+                  ? gt` The newer version couldn't be read.`
+                  : ""}
             </p>
             {ready ? (
               <FileView
@@ -496,7 +503,7 @@ function AssistantFile(props: {
             if (outcome === "stale") {
               toastManager.add({
                 type: "warning",
-                title: gt`${{ noun: words.noun }} changed, so the line wasn't added`,
+                title: gt`${{ noun: m(words.noun) }} changed, so the line wasn't added`,
                 description: gt`It shows the newer version now. Add it again if it still belongs.`,
               });
             }
@@ -567,14 +574,14 @@ function Skills(props: { readonly assistant: Assistant; readonly environmentId: 
   );
 }
 
-const LEVELS: ReadonlyArray<readonly [AssistantReachLevel, string]> = [
-  ["off", "Off"],
-  ["read", "Read only"],
-  ["all", "Everything"],
-];
-
 function Reach(props: { readonly assistant: Assistant; readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const levels: ReadonlyArray<readonly [AssistantReachLevel, string]> = [
+    ["off", gt`Off`],
+    ["read", gt`Read only`],
+    ["all", gt`Everything`],
+  ];
+
   const { assistant, environmentId } = props;
   const query = useEnvironmentQuery(
     assistantReachQuery({ environmentId, input: { id: assistant.id } }),
@@ -620,11 +627,11 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
               aria-label="Patchy"
               value={[patchy.level ?? (patchy.enabled ? "all" : "off")]}
               onValueChange={(value) => {
-                const level = LEVELS.find(([entry]) => entry === value[0])?.[0];
+                const level = levels.find(([entry]) => entry === value[0])?.[0];
                 if (level !== undefined) void apply({ connections: { [patchy.name]: level } });
               }}
             >
-              {LEVELS.map(([level, label]) => (
+              {levels.map(([level, label]) => (
                 <Toggle key={level} value={level}>
                   {label}
                 </Toggle>
@@ -748,14 +755,14 @@ function Lifecycle(props: {
             variant="destructive"
             disabled={busy}
             onClick={() =>
-              void act(remove, `Couldn't delete ${assistant.name}`, () => {
+              void act(remove, gt`Couldn't delete ${{ name: assistant.name }}`, () => {
                 // Its drafts go with it.
                 forgetFileEditors(environmentId, assistant.id);
                 void navigate({ to: "/" });
               })
             }
           >
-            Delete
+            <T>Delete</T>
           </Button>
           <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>
             <T>Keep</T>
@@ -769,14 +776,14 @@ function Lifecycle(props: {
             disabled={busy}
             onClick={() =>
               void (archived
-                ? act(restore, `Couldn't restore ${assistant.name}`)
-                : act(archive, `Couldn't archive ${assistant.name}`))
+                ? act(restore, gt`Couldn't restore ${{ name: assistant.name }}`)
+                : act(archive, gt`Couldn't archive ${{ name: assistant.name }}`))
             }
           >
             {archived ? gt`Restore` : gt`Archive`}
           </Button>
           <Button size="sm" variant="ghost-destructive" onClick={() => setConfirming(true)}>
-            Delete
+            <T>Delete</T>
           </Button>
         </>
       )}
