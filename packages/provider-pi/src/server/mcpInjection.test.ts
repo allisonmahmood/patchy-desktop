@@ -3,6 +3,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@patchy-desktop/con
 
 import {
   PATCHY_DESKTOP_MCP_BEARER_ENV,
+  PATCHY_DESKTOP_MCP_BROWSER_TOOLS_ENV,
   PATCHY_DESKTOP_MCP_URL_ENV,
   PATCHY_DESKTOP_PI_RUNTIME_MODE_ENV,
   PATCHY_DESKTOP_PI_MCP_EXTENSION_PATH_ENV,
@@ -67,6 +68,15 @@ describe("pi Patchy Desktop MCP injection", () => {
     assert.notInclude(launch.args, "--no-extensions");
     assert.equal(launch.env[PATCHY_DESKTOP_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
     assert.equal(launch.env[PATCHY_DESKTOP_MCP_BEARER_ENV], "secret-pi-token");
+    for (const preview of [false, true]) {
+      const gated = buildPiRpcLaunch({
+        launchArgs: [],
+        environment: {},
+        extensionPath: "/tmp/extension.ts",
+        mcpSession: { ...mcpSession, capabilities: new Set(preview ? ["preview" as const] : []) },
+      });
+      assert.equal(gated.env[PATCHY_DESKTOP_MCP_BROWSER_TOOLS_ENV], preview ? "1" : "0");
+    }
     assert.equal(launch.env[PATCHY_DESKTOP_PI_RUNTIME_MODE_ENV], "approval-required");
     assert.equal(
       launch.env[PATCHY_DESKTOP_PI_MCP_EXTENSION_PATH_ENV],
@@ -78,6 +88,7 @@ describe("pi Patchy Desktop MCP injection", () => {
       environment: {
         [PATCHY_DESKTOP_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
         [PATCHY_DESKTOP_MCP_BEARER_ENV]: "stale-token",
+        [PATCHY_DESKTOP_MCP_BROWSER_TOOLS_ENV]: "1",
         [PATCHY_DESKTOP_PI_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
       },
       mcpSession: undefined,
@@ -92,6 +103,7 @@ describe("pi Patchy Desktop MCP injection", () => {
     ]);
     assert.isUndefined(permissionOnly.env[PATCHY_DESKTOP_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[PATCHY_DESKTOP_MCP_BEARER_ENV]);
+    assert.isUndefined(permissionOnly.env[PATCHY_DESKTOP_MCP_BROWSER_TOOLS_ENV]);
     assert.equal(permissionOnly.env[PATCHY_DESKTOP_PI_RUNTIME_MODE_ENV], "auto-accept-edits");
     assert.equal(
       permissionOnly.env[PATCHY_DESKTOP_PI_MCP_EXTENSION_PATH_ENV],

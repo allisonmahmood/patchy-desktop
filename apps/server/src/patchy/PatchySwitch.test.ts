@@ -105,22 +105,30 @@ describe("on, off, on", () => {
     Effect.gen(function* () {
       for (const [on, overrides] of steps) {
         const mcpSession = session(overrides);
-        const { config } = codexThreadRuntimeParams({ threadId: mcpSession.threadId, mcpSession });
+        const { config } = codexThreadRuntimeParams({
+          threadId: mcpSession.threadId,
+          mcpSession,
+          backgroundCompaction: false,
+        });
         if (on) expect(JSON.stringify(config["mcp_servers.patchy"])).toContain(LOCAL);
-        // Off, a disabled entry that reaches nothing replaces one in the person's own config; a
-        // stdio one there can't take an address, so it is only switched off.
+        // A missing config read needs a complete disabled entry. Known servers keep their
+        // transport and use the same per-name switch as other servers the person turned off.
         else {
           expect(config["mcp_servers.patchy"]).toEqual({
             url: Patchy.LOCAL_PATCHY_URL,
             enabled: false,
           });
-          const ownStdio = codexThreadRuntimeParams({
-            threadId: mcpSession.threadId,
-            mcpSession,
-            stdioMcpServers: ["patchy"],
-          }).config;
-          expect(ownStdio["mcp_servers.patchy"]).toBe(undefined);
-          expect(ownStdio["mcp_servers.patchy.enabled"]).toBe(false);
+          for (const stdio of [[], ["patchy"]]) {
+            const own = codexThreadRuntimeParams({
+              threadId: mcpSession.threadId,
+              mcpSession,
+              backgroundCompaction: false,
+              mcpServerNames: { all: ["patchy", "docs"], stdio },
+            }).config;
+            expect(own["mcp_servers.patchy"]).toBeUndefined();
+            expect(own["mcp_servers.patchy.enabled"]).toBe(false);
+            expect(own["mcp_servers.docs.enabled"]).toBeUndefined();
+          }
         }
         expect(JSON.stringify(config)).not.toContain(testConnection.mcp.url);
         expect(config["shell_environment_policy.set.PATCHY_API_URL"]).toBe(on ? url : "");
@@ -177,7 +185,11 @@ describe("on, off, on", () => {
     Patchy.rememberEnvironment(instance, { PATH: "/custom/bin:/usr/bin" });
     const settingsFor = (overrides: ThreadToolOverrides | undefined) => {
       const mcpSession = withInstance(overrides);
-      return codexThreadRuntimeParams({ threadId: mcpSession.threadId, mcpSession }).config;
+      return codexThreadRuntimeParams({
+        threadId: mcpSession.threadId,
+        mcpSession,
+        backgroundCompaction: false,
+      }).config;
     };
     expect(settingsFor(undefined)["shell_environment_policy.set.PATH"]).toBe(
       "/opt/patchy/bin:/custom/bin:/usr/bin",

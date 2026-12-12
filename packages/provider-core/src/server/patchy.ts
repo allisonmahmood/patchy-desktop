@@ -9,7 +9,7 @@ import {
 } from "@patchy-desktop/contracts";
 import { type SelfInvocation, selfInvocationArgs } from "@patchy-desktop/shared/nodeRuntime";
 
-import type { McpProviderSessionConfig } from "./mcpSession.ts";
+import type { McpProviderSessionConfig, McpProviderSessionTools } from "./mcpSession.ts";
 
 /**
  * Where a session's `patchy` server points until its session has a credential: no address anyone
@@ -339,31 +339,23 @@ export function codexShellSettings(
   );
 }
 
-/**
- * Codex thread config that keeps a `patchy` in the person's own config from loading while the session
- * has none of ours. Codex merges it into theirs key by key: a stdio one (in `stdioServers`) can't take
- * an address, so it is only switched off; anything else gets a disabled entry that reaches nothing,
- * which also stands alone (Codex refuses an entry without a transport).
- */
-export function codexServerSettings(
-  servers: ReadonlyArray<{ readonly name: string }>,
-  stdioServers: ReadonlyArray<string> = [],
-): Record<string, false | { readonly url: string; readonly enabled: false }> {
-  if (on(servers)) return {};
-  return stdioServers.includes(PATCHY_MCP_SERVER_NAME)
-    ? { [`mcp_servers.${PATCHY_MCP_SERVER_NAME}.enabled`]: false }
-    : { [`mcp_servers.${PATCHY_MCP_SERVER_NAME}`]: { url: LOCAL_PATCHY_URL, enabled: false } };
+/** Claude and Codex both honour the agent's own server switches. Reserve our name when off. */
+export function disabledAgentServers(tools: McpProviderSessionTools): ReadonlyArray<string> {
+  const disabled = tools.disabledAgentMcpServers ?? [];
+  if (on(tools.servers) || disabled.includes(PATCHY_MCP_SERVER_NAME)) return disabled;
+  return [...disabled, PATCHY_MCP_SERVER_NAME];
 }
 
 /**
- * Claude settings that keep a `patchy` server in the person's own Claude config from loading while
- * the session has none of ours: Claude merges `deniedMcpServers` from every settings source and
- * applies it to every scope. While ours is on, the session's own server outranks theirs already.
+ * Codex only switches off servers it found in config/read. When the read missed ours or failed,
+ * keep it off with a complete entry, since Codex rejects a switch without a transport.
  */
-export function claudeSettings(servers: ReadonlyArray<{ readonly name: string }>): {
-  readonly deniedMcpServers?: Array<{ readonly serverName: string }>;
-} {
-  return on(servers) ? {} : { deniedMcpServers: [{ serverName: PATCHY_MCP_SERVER_NAME }] };
+export function codexFallback(
+  servers: ReadonlyArray<{ readonly name: string }>,
+  known: ReadonlyArray<string> = [],
+): Record<string, { readonly url: string; readonly enabled: false }> {
+  if (on(servers) || known.includes(PATCHY_MCP_SERVER_NAME)) return {};
+  return { [`mcp_servers.${PATCHY_MCP_SERVER_NAME}`]: { url: LOCAL_PATCHY_URL, enabled: false } };
 }
 
 /**

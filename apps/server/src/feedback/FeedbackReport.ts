@@ -165,6 +165,7 @@ const PATCHY_DESKTOP_CLI_COMMANDS: ReadonlyArray<string> = [
   "patchy-desktop thread start",
   "patchy-desktop thread send",
   "patchy-desktop thread show",
+  "patchy-desktop thread configure",
   "patchy-desktop feedback",
   "patchy-desktop feedback list",
   "patchy-desktop workflow",
@@ -223,7 +224,7 @@ export type FeedbackReport = typeof FeedbackReport.Type;
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
 // Codex also registers `patchy-desktop-direct` for Patchy tools it keeps out of Code Mode.
 const PATCHY_DESKTOP_PREFIX =
-  /^(?:mcp__patchy[-_]?desktop(?:[-_]direct)?__|patchy[-_]?desktop(?:[-_]direct)?[.:/])/iu;
+  /^(?:mcp[-_]{1,2})?patchy[-_]?desktop(?:[-_]direct)?(?:_{1,2}|[.:/])/iu;
 
 /** The bare name of a registered Patchy tool however a provider prefixed it, else undefined. */
 export const resolvePatchyDesktopToolName = (name: string, toolNames: ReadonlyArray<string>) => {

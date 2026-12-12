@@ -33,8 +33,6 @@ import {
   shellFollowsReach,
 } from "./PatchyReach.ts";
 
-export { agentTools } from "../mcp/resolveAgentTools.ts";
-
 /**
  * Patchy MCP as a settings entry, on unless a thread turns it off. It carries no credential: its
  * address is a marker that McpProviderSessions turns into the app's own endpoint with the session's

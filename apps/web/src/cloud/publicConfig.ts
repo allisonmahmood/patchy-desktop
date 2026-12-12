@@ -42,15 +42,25 @@ function normalizeSecureUrl(value: string): string | null {
   }
 }
 
+function resolveConnectConfig() {
+  const clerkPublishableKey = trimNonEmpty(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
+  const clerkJwtTemplate = trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE);
+  const relayUrl = trimNonEmpty(import.meta.env.VITE_PATCHY_DESKTOP_RELAY_URL);
+
+  // Keep each deployment's Clerk identity and relay together, even with a partial override.
+  if (!clerkPublishableKey && !clerkJwtTemplate && !relayUrl && typeof window !== "undefined") {
+    const bundled = window.desktopBridge?.connectConfig;
+    if (bundled) return bundled;
+  }
+  return { clerkPublishableKey, clerkJwtTemplate, relayUrl };
+}
+
 export function resolveCloudPublicConfig(): CloudPublicConfig {
+  const { clerkPublishableKey, clerkJwtTemplate, relayUrl } = resolveConnectConfig();
   return {
-    clerkPublishableKey: trimNonEmpty(
-      import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined,
-    ),
-    clerkJwtTemplate: trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE as string | undefined),
-    relayUrl: normalizeSecureRelayUrl(
-      (import.meta.env.VITE_PATCHY_DESKTOP_RELAY_URL as string | undefined) ?? "",
-    ),
+    clerkPublishableKey,
+    clerkJwtTemplate,
+    relayUrl: normalizeSecureRelayUrl(relayUrl ?? ""),
     relayTracing: {
       tracesUrl: normalizeSecureUrl(
         (import.meta.env.VITE_RELAY_OTLP_TRACES_URL as string | undefined) ?? "",
@@ -94,10 +104,9 @@ export function resolveRelayTracingConfig() {
     : null;
 }
 
-export function hasCloudPublicConfig(): boolean {
+export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boolean {
   // Patchy: Remote access (relay, phone, Patchy accounts) is off unless explicitly re-enabled.
   if (import.meta.env.VITE_PATCHY_ALLOW_REMOTE_ACCESS !== "1") return false;
-  const config = resolveCloudPublicConfig();
   if (!config.clerkPublishableKey || !config.clerkJwtTemplate || !config.relayUrl) {
     return false;
   }

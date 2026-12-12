@@ -22,7 +22,7 @@ export const REMOTE_ACCESS_ACCOUNT_PAGES = [
     content: <RemoteAccessUserProfilePage />,
   },
   {
-    label: "Orchid",
+    label: msg("Orchid"),
     url: "hosted-chat",
     icon: <MessageSquareIcon className="size-4" />,
     content: <HostedChatUserProfilePage />,

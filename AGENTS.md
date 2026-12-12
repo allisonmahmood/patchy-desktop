@@ -16,9 +16,9 @@ A Node WebSocket server (`apps/server`) wraps provider CLIs and agents and serve
 
 ## Checking a change
 
-- Typecheck the packages you touched: `pnpm exec vp run --filter <package> typecheck`.
+- Run `pnpm check <paths>` for formatting, lint, types and Effect diagnostics. Use `pnpm check` for the whole workspace.
 - Run the tests beside what you changed: `pnpm exec vp test run <files>`. Avoid repo-wide runs.
-- Lint and format: `pnpm exec vp lint`, `pnpm exec vp fmt`.
+- Format with `pnpm exec vp fmt <paths>`. Run lint through `pnpm exec effect-tsgo vp lint <paths>` to load the Effect plugin.
 
 ## Taste
 

@@ -48,10 +48,12 @@ export function buildCodexAdditionalContext(
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(
-      patchyDesktopOrchestrationSections(availability.nativeSubagents).map((section, index) => [
-        `patchy_desktop_orchestration_${String(index + 1).padStart(2, "0")}`,
-        { kind: "application" as const, value: section },
-      ]),
+      patchyDesktopOrchestrationSections(availability.nativeSubagents, { themeRouting: true }).map(
+        (section, index) => [
+          `patchy_desktop_orchestration_${String(index + 1).padStart(2, "0")}`,
+          { kind: "application" as const, value: section },
+        ],
+      ),
     ),
     patchy_desktop_runtime: {
       kind: "application",

@@ -3,6 +3,7 @@ const entries: ReadonlyArray<readonly [key: string, value: string]> = [
   ["core.autocrlf", "false"],
   ["core.filemode", "false"],
   ["core.longpaths", "true"],
+  ["diff.mnemonicPrefix", "false"],
   ["commit.gpgsign", "false"],
   ["tag.gpgsign", "false"],
   ["init.defaultBranch", "main"],
