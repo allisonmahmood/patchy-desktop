@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Makes the Patchy connection file the desktop prototype reads, for one person of a patchy-cloud
+# Makes the Patchy connection file Patchy Desktop reads, for one person of a patchy-cloud
 # checkout's local dev environment. Run `pnpm dev up brightline` in that checkout first.
 #
 #   scripts/patchy-dev-connection.sh <patchy-cloud checkout> [person] [output file]
