@@ -2,7 +2,7 @@ import { serializeComposerFileLink } from "@patchy-desktop/shared/composerTrigge
 
 /** Keep TRIAGE_PLAYBOOK byte-identical to .github/triage/PLAYBOOK.md after unescaping backticks and backslashes. */
 
-export const TRIAGE_PLAYBOOK = `# Patchy triage playbook
+const TRIAGE_PLAYBOOK = `# Patchy triage playbook
 
 You are a support engineer for Patchy (https://source.invalid/patchy-desktop), working
 inside a coding-agent session on the machine of a user whose install is misbehaving:

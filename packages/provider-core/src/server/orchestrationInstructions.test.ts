@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  PATCHY_DESKTOP_BROWSER_TOOL_INSTRUCTIONS,
   PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS,
   PATCHY_DESKTOP_ORCHESTRATION_INSTRUCTIONS,
   patchyDesktopAcpPromptWithInstructions,
@@ -9,45 +10,66 @@ import {
 } from "./orchestrationInstructions.ts";
 
 describe("Patchy device instructions", () => {
-  it("reach OpenCode and Cursor only when the session holds device access", () => {
-    assert.include(
-      patchyDesktopOrchestrationSystemPrompt(true, true),
-      PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS,
-    );
-    assert.notInclude(patchyDesktopOrchestrationSystemPrompt(true, false), "## Patchy devices");
-    assert.isUndefined(patchyDesktopOrchestrationSystemPrompt(false, true));
+  it.each([
+    ["device", "## Patchy devices"],
+    ["browser", "## Patchy browser"],
+  ] as const)(
+    "reach OpenCode and Cursor only when the session holds %s access",
+    (tool, heading) => {
+      const prompt = (input: {
+        readonly granted: boolean;
+        readonly orchestrationDelivered: boolean;
+        readonly delivered: boolean;
+      }) =>
+        patchyDesktopOrchestrationPrompt({
+          prompt: "Check the login screen.",
+          hasPatchyDesktopMcp: true,
+          hasDeviceTools: tool === "device" && input.granted,
+          hasBrowserTools: tool === "browser" && input.granted,
+          orchestrationDelivered: input.orchestrationDelivered,
+          deviceInstructionsDelivered: tool === "device" && input.delivered,
+          browserInstructionsDelivered: tool === "browser" && input.delivered,
+        });
+      const block =
+        tool === "device"
+          ? PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS
+          : PATCHY_DESKTOP_BROWSER_TOOL_INSTRUCTIONS.trim();
+      assert.include(
+        patchyDesktopOrchestrationSystemPrompt(true, tool === "device", tool === "browser"),
+        block,
+      );
+      assert.notInclude(patchyDesktopOrchestrationSystemPrompt(true, false, false), heading);
+      assert.isUndefined(patchyDesktopOrchestrationSystemPrompt(false, true, true));
 
-    const firstRun = (hasDeviceTools: boolean) =>
-      patchyDesktopOrchestrationPrompt({
-        prompt: "Check the login screen.",
-        hasPatchyDesktopMcp: true,
-        hasDeviceTools,
-        orchestrationDelivered: false,
-        deviceInstructionsDelivered: false,
-      });
-    assert.include(firstRun(true), PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(firstRun(false), "## Patchy devices");
+      assert.include(
+        prompt({ granted: true, orchestrationDelivered: false, delivered: false }),
+        block,
+      );
+      assert.notInclude(
+        prompt({ granted: false, orchestrationDelivered: false, delivered: false }),
+        heading,
+      );
 
-    const laterRun = (deviceInstructionsDelivered: boolean) =>
-      patchyDesktopOrchestrationPrompt({
-        prompt: "Check the login screen.",
-        hasPatchyDesktopMcp: true,
-        hasDeviceTools: true,
-        orchestrationDelivered: true,
-        deviceInstructionsDelivered,
-      });
-    assert.include(laterRun(false), PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS);
-    assert.notInclude(laterRun(false), PATCHY_DESKTOP_ORCHESTRATION_INSTRUCTIONS.trim());
-    assert.equal(laterRun(true), "Check the login screen.");
+      const late = prompt({ granted: true, orchestrationDelivered: true, delivered: false });
+      assert.include(late, block);
+      assert.notInclude(late, PATCHY_DESKTOP_ORCHESTRATION_INSTRUCTIONS.trim());
+      assert.equal(
+        prompt({ granted: true, orchestrationDelivered: true, delivered: true }),
+        "Check the login screen.",
+      );
+    },
+  );
 
-    // A provider's own guidance reaches a conversation that already had the rest.
+  it("send a provider's own guidance to a conversation that already had the rest", () => {
     const providerRun = (providerInstructionsDelivered: boolean) =>
       patchyDesktopOrchestrationPrompt({
         prompt: "Check the login screen.",
         hasPatchyDesktopMcp: true,
         hasDeviceTools: false,
+        hasBrowserTools: false,
         orchestrationDelivered: true,
         deviceInstructionsDelivered: false,
+        browserInstructionsDelivered: false,
         providerInstructions: "Mark awaited shells.",
         providerInstructionsDelivered,
       });
@@ -61,12 +83,38 @@ describe("Patchy device instructions", () => {
       interactionMode: "default",
       hasPatchyDesktopMcp: true,
       hasDeviceTools: false,
+      hasBrowserTools: false,
     } as const;
     const withDevices = patchyDesktopAcpPromptWithInstructions({
       prompt: "Check the login screen.",
       state: { ...state, hasDeviceTools: true },
       previousState: state,
     });
+    for (const hasBrowserTools of [false, true]) {
+      const next = { ...state, hasBrowserTools };
+      const text = patchyDesktopAcpPromptWithInstructions({
+        prompt: "Hi.",
+        state: next,
+        previousState: state,
+      });
+      assert.equal(text.includes("## Patchy browser"), hasBrowserTools);
+      assert.equal(
+        patchyDesktopAcpPromptWithInstructions({
+          prompt: "Again.",
+          state: next,
+          previousState: next,
+        }),
+        "Again.",
+      );
+      assert.notInclude(
+        patchyDesktopAcpPromptWithInstructions({
+          prompt: "No browser.",
+          state,
+          previousState: { ...state, hasBrowserTools: true },
+        }),
+        "## Patchy browser",
+      );
+    }
     assert.include(withDevices, PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS);
     assert.equal(
       patchyDesktopAcpPromptWithInstructions({ prompt: "Again.", state, previousState: state }),

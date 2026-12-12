@@ -9,6 +9,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@patchy-desktop/contracts";
+import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -534,6 +535,23 @@ describe("device targeting across hosts", () => {
                 : { ...McpToolAccessTestkit.liveThreadShell(id), title: "Fix login" },
       );
     },
+  );
+
+  it.effect("writes a Windows launcher path as a PowerShell command", () =>
+    run(
+      [],
+      ({ call }) =>
+        Effect.gen(function* () {
+          const result = yield* call("device_open", { platform: "android", hostId: "local" });
+          const { quickStart } = result.structuredContent as { quickStart: string };
+          expect(quickStart).toContain(
+            "  & 'C:\\Users\\O''Neil\\Patchy\\agent-device.cmd' snapshot -i  #",
+          );
+        }),
+      {
+        agentLauncher: () => Effect.succeedSome("C:\\Users\\O'Neil\\Patchy\\agent-device.cmd"),
+      },
+    ).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
 
   it.effect("binds the launcher to the id the device booted with", () => {
