@@ -3,8 +3,14 @@
   "iconPath": "assets/dev/blueprint-web-apple-touch-180.png",
   "scripts": [
     {
-      "name": "Dev",
-      "command": "vp run dev",
+      "name": "Desktop",
+      "command": "pnpm patchy:desktop",
+      "icon": "play",
+      "stopOnSettle": true
+    },
+    {
+      "name": "Web",
+      "command": "pnpm patchy:web",
       "icon": "play",
       "stopOnSettle": true
     },

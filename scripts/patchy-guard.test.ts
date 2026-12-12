@@ -128,6 +128,19 @@ it("fails when the layer's reach into the base passes the budget", () => {
   ]);
 });
 
+it("allows only the editor's root manifest to use its required name", () => {
+  const { write, guard } = fixture();
+  const file = `${UPSTREAM}.json`;
+  write(file, JSON.stringify({ name: UPSTREAM }));
+  write(`src/${file}`, "{}");
+  const result = guard();
+  expect(result.newFiles).toEqual([`src/${file}`]);
+  expect(result.violations).toEqual([
+    `naming: src/${file}: file name carries an ${SHORT_NAME}`,
+    `naming: ${file}:1: carries an ${SHORT_NAME}`,
+  ]);
+});
+
 it("fails on upstream naming the layer writes, but not on the base's own lines or moved files", () => {
   const { path, write, guard } = fixture();
   write(

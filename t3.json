@@ -1,0 +1,23 @@
+{
+  "iconPath": "assets/dev/blueprint-web-apple-touch-180.png",
+  "scripts": [
+    {
+      "name": "Desktop",
+      "command": "pnpm patchy:desktop",
+      "icon": "play",
+      "stopOnSettle": true
+    },
+    {
+      "name": "Web",
+      "command": "pnpm patchy:web",
+      "icon": "play",
+      "stopOnSettle": true
+    },
+    {
+      "name": "Setup Worktree",
+      "command": "node scripts/setup-worktree.ts",
+      "icon": "configure",
+      "runOnWorktreeCreate": true
+    }
+  ]
+}

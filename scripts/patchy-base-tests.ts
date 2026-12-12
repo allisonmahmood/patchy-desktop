@@ -166,6 +166,8 @@ if (import.meta.main) {
       result = merged;
     }
   }
+  // Hosted runners discard their temporary files when the job ends.
+  if (!result.ok && process.env.CI) console.error(NodeFS.readFileSync(log, "utf8").slice(-32_000));
   console.log(formatResult(result, log, passedAlone));
   console.log(`Took ${Math.round((Date.now() - started) / 60_000)} minutes.`);
   process.exitCode = result.ok ? 0 : 1;

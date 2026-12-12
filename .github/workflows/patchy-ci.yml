@@ -1,0 +1,43 @@
+name: Desktop CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # The guard compares against origin/desktop-base and checks ancestry.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: package.json
+      - run: node scripts/patchy-guard.ts
+      - name: Install pinned dependencies
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+      - name: Format, lint and type check
+        run: pnpm check
+      - name: Test affected files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+          pnpm patchy:base-tests --changed "$BASE" --passWithNoTests
+      - name: Build and verify the desktop bundle
+        run: |
+          pnpm build:desktop:bundle
+          node apps/desktop/scripts/verify-preload-bundle.mjs

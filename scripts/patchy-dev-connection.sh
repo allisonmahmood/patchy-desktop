@@ -5,7 +5,7 @@
 #   scripts/patchy-dev-connection.sh <patchy-cloud checkout> [person] [output file]
 #
 # person: a key, first name or email of someone in the environment (default jordan).
-# output: default ~/.local/share/patchy-desktop-dev/connection.json, where scripts/patchy-dev.sh
+# output: default <dev root>/connection.json, where scripts/patchy-dev.sh
 #         looks; the person's signed-in CLI state goes beside it, in cli-state-<person>/.
 #
 # It mints an agent connection for Patchy MCP (`pnpm dev mcp-token`), signs the environment's CLI in
@@ -25,7 +25,9 @@ command -v pnpm > /dev/null || die "needs pnpm"
 
 checkout="$(cd "$1" 2> /dev/null && pwd)" || die "no folder at $1"
 person="${2:-jordan}"
-out="${3:-$HOME/.local/share/patchy-desktop-dev/connection.json}"
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+dev_root="$(node "$repo/scripts/patchy-dev-root.mjs")"
+out="${3:-$dev_root/connection.json}"
 [ "$(jq -r .name "$checkout/package.json" 2> /dev/null)" = patchy-cloud ] ||
   die "$checkout is not a patchy-cloud checkout"
 
