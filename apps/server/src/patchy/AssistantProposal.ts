@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 import { defaultTitle } from "./AssistantRunRules.ts";
 
 /** Every assistant counts, archived ones and the default included. */
-export const MAX_ASSISTANTS = 12;
+const MAX_ASSISTANTS = 12;
 export const MAX_SCHEDULES = 5;
 /** Sized for a person to read on one card, in code points. The name's is the RPC's own (60). */
 const JOB_MAX = 400;
@@ -456,7 +456,7 @@ export const SHELL_KEEPS_PATCHY =
   "Its agent keeps the patchy command, so shell commands can still change company data.";
 
 /** What the card says it may do with the company's tools, in plain words. */
-export const PATCHY_REACH_WORDS: Record<AssistantReachLevel, string> = {
+const PATCHY_REACH_WORDS: Record<AssistantReachLevel, string> = {
   off: "It doesn't use your company's tools.",
   read: "It can read your company's tools but not change anything.",
   all: "It can read and change your company's tools.",

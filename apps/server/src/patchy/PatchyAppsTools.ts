@@ -215,7 +215,7 @@ const CallTool = Tool.make(PATCHY_APPS_TOOLS.call, {
 export const AppsToolkit = Toolkit.make(SearchTool, DescribeTool, CallTool);
 
 /** A tool's input in a few words: its fields, `?` after an optional one. */
-export const takes = (inputSchema: unknown): string => {
+const takes = (inputSchema: unknown): string => {
   const schema = typeof inputSchema === "object" && inputSchema !== null ? inputSchema : {};
   const properties =
     "properties" in schema && typeof schema.properties === "object" && schema.properties !== null

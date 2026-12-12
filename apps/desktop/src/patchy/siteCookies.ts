@@ -12,7 +12,7 @@ export interface SiteCookie {
 }
 
 /** Whether `host` is sent a cookie: a host-only one for that host, a domain one for it or a parent. */
-export function sentTo(host: string, cookie: SiteCookie): boolean {
+function sentTo(host: string, cookie: SiteCookie): boolean {
   const domain = (cookie.domain ?? "").replace(/^\./, "").toLowerCase();
   if (domain === "") return false;
   if (domain === host) return true;

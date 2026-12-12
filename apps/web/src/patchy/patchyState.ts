@@ -29,17 +29,17 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useEnvironmentQuery } from "~/state/query";
 
 /** The status the server pushes: now, then whenever it changes. */
-export const patchyStatusSubscription = createEnvironmentRpcSubscriptionAtomFamily(
-  connectionAtomRuntime,
-  { label: "environment-data:patchy:status", tag: WS_METHODS.patchySubscribeStatus },
-);
+const patchyStatusSubscription = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:status",
+  tag: WS_METHODS.patchySubscribeStatus,
+});
 
 /**
  * Asked again on every connection generation and every reconnection, never on a timer; the sidebar
  * also refreshes it when a turn settles (it may have published), when the window regains focus,
  * and on its own refresh.
  */
-export const patchyPatchesQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+const patchyPatchesQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:patches",
   tag: WS_METHODS.patchyListPatches,
   staleTimeMs: 10_000,

@@ -126,7 +126,7 @@ export function mentionReference(mention: PatchyMention): {
 }
 
 /** The sentence the agent reads for a patch the person mentioned. */
-export const patchMentionText = (title: string, name: string) =>
+const patchMentionText = (title: string, name: string) =>
   `The person means their company's tool "${title}", which Patchy calls ${name}. Use it by that name with your Patchy tools.`;
 
 /**

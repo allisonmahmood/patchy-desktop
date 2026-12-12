@@ -82,7 +82,7 @@ export const STOPPED_BY_CLOSE = "Its conversation was archived or deleted before
 export const STOPPED_BY_DEADLINE = "No answer came within an hour.";
 
 /** How long a card waits for an answer: inside the 65 minutes Claude and Codex give the call. */
-export const ANSWER_WAIT = "60 minutes";
+const ANSWER_WAIT = "60 minutes";
 const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
 interface Row {
@@ -143,7 +143,7 @@ interface Waiter {
   readonly settled: Deferred.Deferred<void>;
 }
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const { sql } = yield* AssistantsDatabase.AssistantsDatabase;
   const schedules = yield* AssistantSchedules.AssistantSchedules;
   const orchestrator = yield* Orchestrator.OrchestratorV2;

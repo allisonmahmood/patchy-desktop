@@ -14,7 +14,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { changedOrFocus } from "./patchyAssistants";
 import { useDeveloperMode } from "./patchyState";
 
-export const assistantProposalsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+const assistantProposalsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistant-proposals",
   tag: WS_METHODS.listAssistantProposals,
   staleTimeMs: 5_000,

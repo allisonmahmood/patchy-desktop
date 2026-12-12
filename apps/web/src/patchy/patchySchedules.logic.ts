@@ -22,14 +22,14 @@ export interface ScheduleDraft {
   readonly shownOnce?: { readonly date: string; readonly time: string };
 }
 
-export const WEEKDAYS = [1, 2, 3, 4, 5] as const;
+const WEEKDAYS = [1, 2, 3, 4, 5] as const;
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6] as const;
 const DEFAULT_TIME = "09:00";
 const INSTRUCTION_MAX_CHARS = 4000;
 const TITLE_MAX_CHARS = 80;
 
 /** The date, time and weekday `at` shows on a clock in `timeZone`. */
-export function wallClock(
+function wallClock(
   at: Date,
   timeZone: string,
 ): { readonly date: string; readonly time: string; readonly weekday: number } {
@@ -116,7 +116,7 @@ export function newScheduleDraft(now: Date, timeZone: string, skill: string | nu
 }
 
 /** The day a once schedule at `time` would run next: today if still ahead, else tomorrow. */
-export function onceDate(now: Date, time: string, timeZone: string): string {
+function onceDate(now: Date, time: string, timeZone: string): string {
   const today = wallClock(now, timeZone).date;
   const at = localInstant(today, time, timeZone);
   return at !== null && at.getTime() > now.getTime() ? today : addDays(today, 1);

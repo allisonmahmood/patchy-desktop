@@ -12,7 +12,7 @@
 }
 
 [data-patchy-tools] {
-  border-top: 1px solid var(--sidebar-border);
+  border-top: 1px solid var(--contrast-sidebar-border);
 }
 
 /* Patchy's light palette (paper, ink, yellow selection) over the base app's default light theme.

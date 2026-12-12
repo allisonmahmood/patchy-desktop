@@ -176,7 +176,7 @@ export function patchyProjectsFolder(): string {
 }
 
 /** A patch's project: a folder directly inside the projects folder. */
-export function isPatchyProjectFolder(folder: string): boolean {
+function isPatchyProjectFolder(folder: string): boolean {
   return NodePath.dirname(NodePath.resolve(folder)) === patchyProjectsFolder();
 }
 
@@ -223,7 +223,7 @@ const pathKey = (env: NodeJS.ProcessEnv) =>
  * outrank its signed-in state). Off: both emptied. Without an app-provided CLI, none: scopes govern
  * only what the app injects. Its bin dir on PATH is provider-core's withCliPath.
  */
-export function patchyCliVariables(
+function patchyCliVariables(
   connection: PatchyConnection | undefined,
   on: boolean,
 ): Record<string, string> {
@@ -260,7 +260,7 @@ export function patchySession(
  * Read-only leaves out building; `shellStays` forbids changes through a CLI the agent keeps. Building
  * is described only when the app provides the `patchy` command, else said not to be set up.
  */
-export function patchyStandingInstructions(
+function patchyStandingInstructions(
   connection: PatchyConnection,
   cwd: string | null,
   wording: PatchyWording,

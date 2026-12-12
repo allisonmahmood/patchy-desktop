@@ -40,7 +40,7 @@ export function scheduleWhen(when: AssistantScheduleWhen, clock: Clock = {}): st
 }
 
 /** A time of day ("HH:MM", the computer's clock) as the app writes times: "8:30", "8:30 AM". */
-export function clockTime(timeOfDay: string, clock: Clock = {}): string {
+function clockTime(timeOfDay: string, clock: Clock = {}): string {
   const [hour, minute] = timeOfDay.split(":").map(Number);
   return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(clock.locale, {
     hour: "numeric",

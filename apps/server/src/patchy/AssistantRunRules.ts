@@ -210,7 +210,7 @@ export function missedSince(input: {
 }
 
 /** A moment as people read it, in the server's zone: "Sunday 29 November 2026 at 09:00 (Europe/London)". */
-export function readableTime(iso: string, timeZone: string): string {
+function readableTime(iso: string, timeZone: string): string {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-GB", {
       timeZone,

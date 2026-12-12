@@ -10,8 +10,7 @@ import {
 import * as Effect from "effect/Effect";
 
 /** Whether a server name is the app's own Patchy connection's, however a config spells it. */
-export const isOwnPatchyName = (name: string) =>
-  name.trim().toLowerCase() === PATCHY_MCP_SERVER_NAME;
+const isOwnPatchyName = (name: string) => name.trim().toLowerCase() === PATCHY_MCP_SERVER_NAME;
 
 /** The servers agents' own configs name, less any called `patchy`: never offered for import. */
 export const withoutOwnPatchy = <

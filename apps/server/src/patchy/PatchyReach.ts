@@ -65,7 +65,7 @@ export function shellFollowsReach(
 }
 
 /** A thread's own Patchy switch as its overrides say: on unless they turn `patchy` off, in any spelling. */
-export const switchedOn = (overrides: ThreadToolOverrides | undefined): boolean =>
+const switchedOn = (overrides: ThreadToolOverrides | undefined): boolean =>
   !Object.entries(overrides?.mcpServers ?? {}).some(
     ([name, on]) => name.toLowerCase() === PATCHY_MCP_SERVER_NAME && !on,
   );
@@ -96,7 +96,7 @@ export function reachLevel(
 }
 
 /** The route from what the agent can take and the thread's reach. */
-export function patchyRoute(agent: AgentReach, level: ReachLevel): PatchyRoute {
+function patchyRoute(agent: AgentReach, level: ReachLevel): PatchyRoute {
   if (agent === "none") return "none";
   if (level === "off") return "off";
   if (agent === "native" && level === "all") return "native";

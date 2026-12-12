@@ -172,7 +172,7 @@ const hide = (text: string, secrets: ReadonlyArray<string>) =>
   );
 
 /** A value with every occurrence of each secret replaced, in its strings and its keys at any depth. */
-export const scrubbed = (value: unknown, secret: string | ReadonlyArray<string>): unknown => {
+const scrubbed = (value: unknown, secret: string | ReadonlyArray<string>): unknown => {
   const secrets = typeof secret === "string" ? [secret] : secret;
   if (typeof value === "string") return hide(value, secrets);
   if (Array.isArray(value)) return value.map((item) => scrubbed(item, secrets));

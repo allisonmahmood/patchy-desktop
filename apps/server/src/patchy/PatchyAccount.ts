@@ -103,7 +103,7 @@ export const ACCOUNT_CHANGED =
 /** How long one forwarded call may take, its answer read included. */
 const FORWARD_DEADLINE = Duration.minutes(3);
 /** Patchy's answers are capped near 100,000 characters of result; anything past this isn't read. */
-export const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
+const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 
 export class BodyTooLarge extends Schema.TaggedError<BodyTooLarge>()("BodyTooLarge", {}) {}
 
@@ -599,7 +599,7 @@ export const makeCatalogue = (input: {
   return { listPatches };
 };
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const http = yield* HttpClient.HttpClient;
   const layerScope = yield* Effect.scope;
   const instance = configuredInstance();

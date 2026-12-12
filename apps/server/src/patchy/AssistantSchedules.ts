@@ -328,7 +328,7 @@ export interface AssistantMissedFor {
   readonly count: number;
 }
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const { sql } = yield* AssistantsDatabase.AssistantsDatabase;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;

@@ -127,7 +127,6 @@ import { readPatchyConnection } from "./PatchyConnection.ts";
 import { setThreadServersLookup } from "./PatchyConnections.ts";
 import { setAutoModeOnce, setGatewayOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
 
-export { ASSISTANTS_DIR };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
  * Agents whose sessions keep the standing instructions they started with (Claude Code pins a

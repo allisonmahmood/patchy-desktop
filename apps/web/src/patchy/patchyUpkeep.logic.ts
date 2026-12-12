@@ -37,7 +37,7 @@ const plural = (count: number, one: string, unit: string) =>
   count === 1 ? one : `${count} ${unit}s`;
 
 /** A quiet gap in plain words: minutes under an hour, hours under two days, then days. */
-export function quietGap(ms: number): string {
+function quietGap(ms: number): string {
   const minutes = Math.max(1, Math.floor(ms / 60_000));
   if (minutes < 60) return plural(minutes, "a minute", "minute");
   const hours = Math.floor(minutes / 60);
@@ -84,7 +84,7 @@ export interface Choice<V> {
 }
 
 /** A whole number of minutes in the largest unit that divides it: "1 minute", "6 hours", "2 days". */
-export function minutesLabel(minutes: number): string {
+function minutesLabel(minutes: number): string {
   if (minutes % 1440 === 0) return plural(minutes / 1440, "1 day", "day");
   if (minutes % 60 === 0) return plural(minutes / 60, "1 hour", "hour");
   return plural(minutes, "1 minute", "minute");

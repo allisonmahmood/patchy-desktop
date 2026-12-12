@@ -30,17 +30,17 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { type Grant, withoutRedirects } from "./PatchyCredentials.ts";
 
 /** The Patchy every real launch signs in to. PATCHY_DESKTOP_INSTANCE points dev and tests elsewhere. */
-export const DEFAULT_INSTANCE = "https://cloud.patchyhq.com";
+const DEFAULT_INSTANCE = "https://cloud.patchyhq.com";
 
 /**
  * The address of the app's Client ID Metadata Document, a static file on Patchy's website. Patchy
  * fetches it when a sign-in starts and refuses a redirect or a `client_id` inside that isn't this
  * exact address, so the two change together or not at all.
  */
-export const PRODUCTION_CLIENT_ID = "https://patchyhq.com/desktop/client.json";
+const PRODUCTION_CLIENT_ID = "https://patchyhq.com/desktop/client.json";
 
 /** The loopback path the metadata document lists (`http://127.0.0.1/callback`); only the port varies. */
-export const CALLBACK_PATH = "/callback";
+const CALLBACK_PATH = "/callback";
 
 /** How long the listener waits for an answer: as long as Patchy's consent page lasts. */
 export const ANSWER_WAIT_MS = 10 * 60_000;

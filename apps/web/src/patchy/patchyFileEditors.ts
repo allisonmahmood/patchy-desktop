@@ -23,7 +23,7 @@ const UNTOUCHED: FileEditorEntry = { editor: FILE_VIEW, line: "" };
 export const fileEditorKey = (environmentId: string, assistantId: string, file: string) =>
   `${environmentId}:${assistantId}:${file}`;
 
-export const fileEditors = createStore<Readonly<Record<string, FileEditorEntry>>>(() => ({}));
+const fileEditors = createStore<Readonly<Record<string, FileEditorEntry>>>(() => ({}));
 
 /** Moves the editor at `key` on by `event`, whether or not its page is showing. */
 export function sendFileEditor(key: string, event: FileEditorEvent): void {

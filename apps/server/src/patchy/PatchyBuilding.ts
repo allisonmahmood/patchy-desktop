@@ -296,10 +296,10 @@ const writeEntries = async (folder: string, entries: ReadonlyArray<TarEntry>) =>
 const shellWord = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 const cmdWord = (value: string) => `"${value.replaceAll("%", "%%")}"`;
 
-export const LAUNCHER_MARKER = "Written by Patchy Desktop";
+const LAUNCHER_MARKER = "Written by Patchy Desktop";
 
 /** The server's own subcommand behind `patchy-update` (binMain.ts). */
-export const UPDATE_COMMAND = "__patchy-update-cli";
+const UPDATE_COMMAND = "__patchy-update-cli";
 
 /**
  * The launchers in `dirs.bin`: `patchy` runs the release on the app's runtime, pinned to `instance`,
@@ -671,7 +671,7 @@ export type DevicePoll =
   | { readonly kind: "gone"; readonly code: "expired" | "denied" | "unknown" };
 
 /** Starts this computer's device login, naming it after the computer as `patchy login` does. */
-export const startDeviceLogin = (
+const startDeviceLogin = (
   http: HttpClient.HttpClient,
   instance: string,
   previousMachineTokenId: string | undefined,
@@ -701,7 +701,7 @@ export const startDeviceLogin = (
   );
 
 /** One poll of a device login. */
-export const pollDeviceLogin = (
+const pollDeviceLogin = (
   http: HttpClient.HttpClient,
   instance: string,
   deviceCode: string,
@@ -725,7 +725,7 @@ export const pollDeviceLogin = (
   );
 
 /** Who this computer's login acts as: its person, `expired` once Patchy refuses it. */
-export const whoBuilds = (
+const whoBuilds = (
   http: HttpClient.HttpClient,
   instance: string,
   token: string,
@@ -749,7 +749,7 @@ export const whoBuilds = (
   );
 
 /** Ends this computer's login on Patchy: true once Patchy says it is ended (or already was). */
-export const endComputerLogin = (http: HttpClient.HttpClient, instance: string, token: string) =>
+const endComputerLogin = (http: HttpClient.HttpClient, instance: string, token: string) =>
   requestJson(http, bearer(HttpClientRequest.post(`${instance}/api/logout`), token)).pipe(
     Effect.map(({ status }) => status === 200 || status === 401),
     Effect.orElseSucceed(() => false),
@@ -769,7 +769,7 @@ type Login =
 type Cli = "missing" | "staging" | "ready" | "failed" | "offline";
 
 /** The one line's state, from this computer's login and the app's CLI. */
-export function buildingStatus(login: Login, cli: Cli): PatchyBuilding {
+function buildingStatus(login: Login, cli: Cli): PatchyBuilding {
   const approval =
     login.kind === "waiting"
       ? { userCode: login.userCode, verificationUrl: login.verificationUrl }

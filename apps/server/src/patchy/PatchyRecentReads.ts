@@ -8,7 +8,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { RecentReads } from "./PatchyRecent.ts";
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const terminals = yield* TerminalManager.TerminalManager;
   const busy = Effect.fn("RecentReads.busy")(function* (threadId: ThreadId) {

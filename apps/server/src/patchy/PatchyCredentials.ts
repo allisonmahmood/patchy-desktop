@@ -39,7 +39,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 
 /** An access token is refreshed this long before Patchy would refuse it. */
-export const EARLY_REFRESH_MS = 60_000;
+const EARLY_REFRESH_MS = 60_000;
 
 /** Where Patchy's authorization server is, for this app: what refresh and Reconnect need. */
 export const Grant = Schema.Struct({

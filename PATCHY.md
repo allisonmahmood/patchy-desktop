@@ -121,13 +121,13 @@ sign-in, and gives agents its signed-in CLI. Without one, the app signs in for r
 
 ### Screenshot helpers
 
-- `node scripts/patchy-shot.mjs <url> <out.png> [--steps steps.mjs]`: headless Chromium against the
+- `pnpm patchy:shot <url> <out.png> [--steps steps.mjs]`: headless Chromium against the
   browser client (persistent profile under `~/.local/share/patchy-desktop-dev/browser-profile`;
   `CHROMIUM_PATH` names the browser, default `/usr/bin/chromium`).
-- `node scripts/patchy-cdp-shot.mjs <out.png> [--steps steps.mjs]`: attaches to a running Electron
+- `pnpm patchy:cdp-shot <out.png> [--steps steps.mjs]`: attaches to a running Electron
   started with `PATCHY_DESKTOP_DESKTOP_REMOTE_DEBUGGING_PORT=9339`.
 
-Run both from `scripts/` so `playwright-core` resolves. On a window parked on a hidden Hyprland
+Run both commands from the repo root. On a window parked on a hidden Hyprland
 workspace, forced captures (`page.screenshot`, `Page.captureScreenshot`) hang once a `<webview>` is
 showing and a special workspace stalls everything; on a regular hidden workspace, with
 `PATCHY_DESKTOP_ELECTRON_FLAGS` switching off background throttling, `Page.startScreencast` still
@@ -1670,7 +1670,7 @@ the default home and the analytics default. The product layer changes the follow
 - `apps/web/src/components/sidebar/SidebarChrome.tsx` brand mark
 - `apps/web/src/cloud/publicConfig.ts` Remote access off unless `VITE_PATCHY_ALLOW_REMOTE_ACCESS=1`
 - `apps/web/src/components/settings/SettingsPanels.tsx` About row
-- `apps/web/src/main.tsx` imports `patchy/patchy.css`
+- `apps/web/src/routes/__root.tsx` imports `patchy/patchy.css`
 
 Connection (stage 2)
 
@@ -1739,7 +1739,7 @@ Shell (stage 3)
   phone section and the projects hint only in developer mode)
 - `apps/web/src/i18n/translations/en.json` regenerated with the Patchy screens and settings
 - `apps/web/src/routeTree.gen.ts` generated for the `/patchy` route
-- `package.json` `patchy:desktop`, `patchy:web`
+- `package.json` `patchy:desktop`, `patchy:web`, `patchy:shot`, `patchy:cdp-shot`
 
 Projects, palette and refresh (stage 4)
 
@@ -1813,6 +1813,7 @@ Base tests and test tooling
 
 - `oxlint-plugin-patchy-desktop/legacy-mock-soup-allowlist.json` lists the five existing Patchy
   suites using partial service fixtures. New suites use the base's in-memory layers or stories.
+- `apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts` checks the local server reaches the agent and stays out of warnings
 - `apps/web/test/browserSetup.ts` the web client's browser tests run in developer mode, where the
   base app is whole (Patchy's own browser tests set `patchyDeveloperMode: false` to see Patchy's)
 - `apps/web/src/cloud/publicConfig.test.ts` turns Remote access on for the base's checks of it

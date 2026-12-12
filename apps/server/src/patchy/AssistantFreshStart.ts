@@ -36,7 +36,7 @@ const GOING = new Set(["preparing", "queued", "starting", "running", "waiting"])
  * Never while anything waits or runs: an approval or a question open, a run going or queued, or
  * background work (the base refuses a fresh start then, and a reset mid-task would lose it).
  */
-export function conversationBusy(thread: ConversationShell): boolean {
+function conversationBusy(thread: ConversationShell): boolean {
   return (
     thread.pendingRuntimeRequest !== null ||
     (thread.activityRunStatus ?? null) !== null ||

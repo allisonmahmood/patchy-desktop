@@ -17,7 +17,7 @@ import { useOpenOwnThread } from "./openAssistant";
 import { useAssistants } from "./patchyAssistants";
 
 /** What the "+" says for the person, in the first assistant's conversation. */
-export const ANOTHER_ASSISTANT_REQUEST = "I'd like another assistant.";
+const ANOTHER_ASSISTANT_REQUEST = "I'd like another assistant.";
 
 /** Returns the "+"'s action, or null while there is no first assistant to ask. */
 export function useAskForAnotherAssistant(): (() => void) | null {

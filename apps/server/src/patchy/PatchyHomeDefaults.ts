@@ -13,7 +13,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 
 /** A day, in the base's unit. */
-export const RECENT_WINDOW_DAYS = 1;
+const RECENT_WINDOW_DAYS = 1;
 
 /** Sets `key` to `value` unless this home was marked before. Safe to run again. */
 const setOnce = Effect.fn("PatchyHomeDefaults.setOnce")(function* <

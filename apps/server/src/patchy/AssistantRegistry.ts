@@ -5,6 +5,8 @@
 import {
   type AssistantReachLevel,
   type ComposerContextRecord,
+  isDelegatedAppThread,
+  type OrchestrationV2AppThread,
   MentionedAssistant,
   type OrchestrationMessageContext,
   PATCHY_ASSISTANT_MENTION_KIND,
@@ -149,6 +151,13 @@ export function assistantById(id: string): RegisteredAssistant | undefined {
 /** The schedule's run thread this thread is, if it is one. */
 export function runThreadFor(threadId: string | null | undefined): RegisteredRunThread | undefined {
   return threadId === null || threadId === undefined ? undefined : runThreads.get(threadId);
+}
+
+/** Suggestions are useful only in conversations that take replies. */
+export function canSuggestPrompt(
+  thread: Pick<OrchestrationV2AppThread, "id" | "lineage" | "delegatedFrom">,
+): boolean {
+  return !isDelegatedAppThread(thread) && runThreadFor(thread.id) === undefined;
 }
 
 /**

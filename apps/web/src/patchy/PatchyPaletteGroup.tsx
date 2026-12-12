@@ -16,7 +16,7 @@ import { requestNewPatch } from "./PatchyNewPatchDialog";
 import { usePatchyPatches, usePatchyStatus } from "./patchyState";
 import { useStartPatchyChat } from "./startPatchyChat";
 
-export const PATCHY_PALETTE_GROUP = "patchy";
+const PATCHY_PALETTE_GROUP = "patchy";
 
 export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null {
   const gt = useGT();

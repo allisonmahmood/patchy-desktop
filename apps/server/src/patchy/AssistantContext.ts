@@ -79,7 +79,7 @@ export type FileShown =
   | { readonly kind: "missing" | "unreadable" };
 
 /** MEMORY.md as injected, from its last bytes: whole up to the cap; past it, the newest part. */
-export function memoryShown(tail: Uint8Array, size: number): FileShown {
+function memoryShown(tail: Uint8Array, size: number): FileShown {
   if (size <= MEMORY_CAP_BYTES)
     return { kind: "read", text: decoder.decode(tail), cut: false, bytes: size };
   const window = tail.subarray(Math.max(0, tail.length - MEMORY_CAP_BYTES));
@@ -88,7 +88,7 @@ export function memoryShown(tail: Uint8Array, size: number): FileShown {
 }
 
 /** IDENTITY.md as injected, from its first bytes: whole up to the cap, else its beginning. */
-export function identityShown(head: Uint8Array, size: number): FileShown {
+function identityShown(head: Uint8Array, size: number): FileShown {
   if (size <= IDENTITY_CAP_BYTES)
     return { kind: "read", text: decoder.decode(head), cut: false, bytes: size };
   return {
@@ -176,7 +176,7 @@ export function renderAssistantInstructions(files: AssistantFiles): string {
 }
 
 /** A SKILL.md's name and description, from the frontmatter at its head; the folder's name otherwise. */
-export function readSkillSummary(slug: string, head: string): AssistantSkillSummary {
+function readSkillSummary(slug: string, head: string): AssistantSkillSummary {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head);
   let record: unknown;
   try {

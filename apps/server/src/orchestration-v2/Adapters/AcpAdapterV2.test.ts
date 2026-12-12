@@ -4457,6 +4457,7 @@ describe("AcpAdapterV2", () => {
               },
               http("notes", `${endpoint}/up/notes`),
               ...(includeUnbridgedHttp ? [http("sentry")] : []),
+              http("patchy", new URL("/patchy/mcp", endpoint).href), // Patchy: bridged, never skipped.
             ],
             disabledSkills: [],
             fingerprint: "skipped-mcp",
@@ -4521,7 +4522,7 @@ describe("AcpAdapterV2", () => {
           created === undefined ? undefined : rawProtocolRequestParam(created, "mcpServers");
         assert.deepEqual(
           Array.isArray(mcpServers) ? mcpServers.map((server) => Reflect.get(server, "name")) : [],
-          [...sent],
+          [...sent, "patchy"],
         );
         assert.deepEqual(
           notices,
