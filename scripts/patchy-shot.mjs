@@ -1,8 +1,7 @@
 // Prototype helper: open a URL in headless Chromium with a persistent profile and save a screenshot.
 // Usage: node scripts/patchy-shot.mjs <url> <out.png> [--profile dir] [--wait ms] [--width w --height h] [--eval js] [--steps steps.mjs]
-// The profile defaults to ~/.local/share/patchy-desktop-dev/browser-profile.
+// The profile defaults to this checkout’s .patchy-desktop/browser-profile.
 // A steps module default-exports async (page) => {} and runs before the screenshot.
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { chromium } from "playwright-core";
@@ -15,7 +14,7 @@ const flag = (name, fallback) => {
 const [url, out] = args;
 const profile = flag(
   "profile",
-  NodePath.join(NodeOS.homedir(), ".local/share/patchy-desktop-dev/browser-profile"),
+  NodePath.resolve(import.meta.dirname, "../.patchy-desktop/browser-profile"),
 );
 const wait = Number(flag("wait", "4000"));
 const width = Number(flag("width", "1440"));

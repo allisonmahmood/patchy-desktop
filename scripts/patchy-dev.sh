@@ -4,7 +4,7 @@
 #   scripts/patchy-dev.sh web       browser client, development folders (pnpm patchy:web)
 #   scripts/patchy-dev.sh app       Electron app for real use            (pnpm patchy:app)
 #
-# desktop and web keep everything under ~/.local/share/patchy-desktop-dev and never reach
+# desktop and web keep everything under this checkout’s .patchy-desktop and never reach
 # production: they use the test connection file when there is one, and sign-in points at
 # PATCHY_DESKTOP_INSTANCE only when it is set (unset, sign-in says it isn't available).
 #
@@ -22,7 +22,7 @@ set -euo pipefail
 mode="${1:-desktop}"
 shift || true
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dev="$HOME/.local/share/patchy-desktop-dev"
+dev="$repo/.patchy-desktop"
 
 case "$mode" in
   desktop | web)

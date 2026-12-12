@@ -27,8 +27,13 @@ A desktop change never needs to live in a Cloud worktree.
 
 Use the Node and pnpm versions in `package.json` and run `pnpm install --frozen-lockfile`.
 Rust is optional for process telemetry. `pnpm patchy:desktop` starts the Electron app and
-`pnpm patchy:web` starts its browser client. Either can start disconnected. An interactive
-agent conversation needs a configured provider.
+`pnpm patchy:web` starts its browser client. Either can start disconnected. A live agent
+conversation needs a configured provider.
+
+Each checkout keeps its dev state under the ignored `.patchy-desktop/`. Use separate worktrees
+for simultaneous sessions. The editor and Patchy project manifests both install pinned dependencies
+on worktree creation and expose Desktop and Web actions. Setup leaves the parent checkout's
+environment files alone. Existing shared dev data is left in place and is no longer loaded by default.
 
 ### Check against local Cloud
 
@@ -112,16 +117,16 @@ To see the first open again, start with a new home: `PATCHY_DESKTOP_HOME=<empty 
 environment's address and folder from the checkout (`pnpm dev --dry-run --json`), mints an agent
 connection for the person (`pnpm dev mcp-token`), signs the environment's CLI in as them in its own
 state folder (`cli-state-<person>/` beside the file), and writes the connection file, by default
-`~/.local/share/patchy-desktop-dev/connection.json`. It refuses any address that is not on a
+`.patchy-desktop/connection.json`. It refuses any address that is not on a
 `.localhost` host. If the checkout's `pnpm dev` commands fail, check that the Node its `mise.toml`
 pins comes first on `PATH`.
 
 `scripts/patchy-dev.sh desktop|web` (`pnpm patchy:desktop`, `pnpm patchy:web`) sets:
 
-- the app's home to `~/.local/share/patchy-desktop-dev/home` (`PATCHY_DESKTOP_HOME` overrides),
-- `PATCHY_DESKTOP_CONNECTION` to `~/.local/share/patchy-desktop-dev/connection.json` (set it empty for
+- the app's home to `.patchy-desktop/home` (`PATCHY_DESKTOP_HOME` overrides),
+- `PATCHY_DESKTOP_CONNECTION` to `.patchy-desktop/connection.json` (set it empty for
   none),
-- `PATCHY_DESKTOP_PROJECTS`, the projects folder, to `~/.local/share/patchy-desktop-dev/Patchy`, so
+- `PATCHY_DESKTOP_PROJECTS`, the projects folder, to `.patchy-desktop/Patchy`, so
   dev runs never touch the real `~/Patchy`,
 - `PATCHY_DESKTOP_INSTANCE` to `none` unless it is set, so a development run never signs in to
   production: without a local instance named, sign-in says it isn't available,
@@ -164,7 +169,7 @@ sign-in, and gives agents its signed-in CLI. Without one, the app signs in for r
 ### Screenshot helpers
 
 - `pnpm patchy:shot <url> <out.png> [--steps steps.mjs]`: headless Chromium against the
-  browser client (persistent profile under `~/.local/share/patchy-desktop-dev/browser-profile`;
+  browser client (persistent profile under `.patchy-desktop/browser-profile`;
   `CHROMIUM_PATH` names the browser, default `/usr/bin/chromium`).
 - `pnpm patchy:cdp-shot <out.png> [--steps steps.mjs]`: attaches to a running Electron
   started with `PATCHY_DESKTOP_DESKTOP_REMOTE_DEBUGGING_PORT=9339`.
@@ -733,7 +738,7 @@ The packaged app is the real-use launch, sharing nothing with the dev launches:
   from dev launches for that reason): server state in `userdata/` (the sealed sign-in in
   `userdata/secrets/`), building in `patchy/cli/`, the base's `bin/patchy-desktop`.
   `PATCHY_DESKTOP_HOME` moves it. `pnpm patchy:desktop` keeps its home in
-  `~/.local/share/patchy-desktop-dev/home` and `pnpm patchy:app` in `~/.patchy-desktop-app`; a plain
+  `.patchy-desktop/home` and `pnpm patchy:app` in `~/.patchy-desktop-app`; a plain
   base `pnpm dev:desktop` (not one of ours) uses `~/.patchy-desktop/dev`.
 - **Chromium profile**: `~/.config/patchy-desktop` on Linux, `~/Library/Application
   Support/patchy-desktop` on a Mac, beside the base's `patchy-desktop-backend-recovery`; the key file
@@ -1614,14 +1619,14 @@ yet), and 1 with one line per violation when:
   client, and tests, which don't ship, may build fixture files;
 - our reach into the base passes `HOOK_BUDGET` at the top of the script: base files edited, lines
   added, lines removed, and new files outside our own paths (`patchy/` folders, this file, files
-  named `patchy…`), which it lists. A base file is one that exists on the base branch. Renames are
+  named `patchy…`, the editor manifest and the two development skills with their discovery link), which it lists. A base file is one that exists on the base branch. Renames are
   off, so a moved base file counts as removed plus a new file, and a new symlink, dangling or not,
   is a new file. A changed binary base file is a violation of its own, since lines can't measure
   it. The four files a base merge regenerates (lockfile, route tree, English catalogues) are
   exempt, hand edits included. It prints the totals and the ten largest hooks. Raising the budget
   is a decision, not a fix;
 - upstream naming (its names, hosts, home folder, URL schemes and ports) appears in a line or a
-  file name we added, outside `third-party-licenses/`. The repo never spells those names, so the guard
+  file name we added, outside `third-party-licenses/`. The root editor manifest’s filename alone is exempt. The guard
   compares salted digests of every token and every pair of neighbouring tokens; `--digest <token>`
   makes a new entry. Every git listing is read NUL-separated, so tabs, newlines and quoted paths
   come through whole. A line that also appears in the file's base version is the base's, and a new
@@ -1802,6 +1807,12 @@ The combined build (stage 5)
 - `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/sidebar/SidebarListMarkers.tsx`
   plain conversation list outside developer mode
 - `README.md` points here
+
+Developer tooling
+
+- `AGENTS.md` points agents to the development skills and the versioned Effect guide.
+- `patchy-desktop.json` starts the isolated Desktop and Web launchers.
+- `scripts/setup-worktree.ts` installs directly with pnpm and skips inherited environment files.
 
 Own database and guard (stage 0c)
 

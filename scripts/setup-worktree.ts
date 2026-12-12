@@ -1,15 +1,13 @@
-// oxlint-disable effecttsgo/node-builtin-import -- runs before `vp i`, so only Node built-ins exist.
+// oxlint-disable effecttsgo/node-builtin-import -- runs before `pnpm install`, so only Node built-ins exist.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-
-const ENV_FILES = [".env", NodePath.join("infra", "relay", ".env")];
 
 const worktree = NodePath.dirname(import.meta.dirname);
 
 // Patchy runs setup in the background, so agents can start before it ends.
 // `setup-running` holds this PID until setup ends with `setup-done` or
-// `setup-failed`, so agents wait instead of racing it with their own `vp i`.
+// `setup-failed`, so agents wait instead of racing it with their own `pnpm install`.
 const markerDir = NodePath.join(worktree, ".patchy-desktop");
 const runningMarker = NodePath.join(markerDir, "setup-running");
 const doneMarker = NodePath.join(markerDir, "setup-done");
@@ -30,7 +28,7 @@ process.on("exit", (code) => {
 // A cancelled setup must still leave a marker, or agents would wait forever.
 // During install, the signal goes on to the installer and setup exits when the
 // install output closes. Any child the shell leaves behind holds that output
-// open, so no marker appears while `vp i` can still write node_modules.
+// open, so no marker appears while `pnpm install` can still write node_modules.
 let cancelSignal: NodeJS.Signals | undefined;
 let activeInstall: NodeChildProcess.ChildProcess | undefined;
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -41,17 +39,11 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
   });
 }
 
-const projectRoot = process.env.PATCHY_DESKTOP_PROJECT_ROOT;
-if (!projectRoot) {
-  throw new Error(
-    "PATCHY_DESKTOP_PROJECT_ROOT is not set. Run this through the patchy-desktop.json setup action.",
-  );
-}
-
-// Use the shell for Windows vp shims. Unattended installs need pnpm's confirmation
+// Keep worktrees independent. Never link the parent checkout’s environment files.
+// Use the shell for Windows pnpm shims. Unattended installs need pnpm's confirmation
 // flag and closed stdin so other prompts fail. A stale lockfile must fail, not be rewritten.
 // Pipe output so the failure marker can keep its tail.
-const install = NodeChildProcess.spawn("vp i --frozen-lockfile -- --yes", {
+const install = NodeChildProcess.spawn("pnpm install --frozen-lockfile --yes", {
   cwd: worktree,
   shell: true,
   stdio: ["ignore", "pipe", "pipe"],
@@ -99,20 +91,4 @@ if (
       "",
     ].join("\n"),
   );
-}
-
-// Worktrees link main-checkout env files; replace only symlinks so real files always survive.
-for (const file of ENV_FILES) {
-  const source = NodePath.join(projectRoot, file);
-  const sourceStat = NodeFS.lstatSync(source, { throwIfNoEntry: false });
-  if (!sourceStat) continue;
-  if (!sourceStat.isFile()) {
-    process.stderr.write(`Skipping ${file}: ${source} is not a regular file.\n`);
-    continue;
-  }
-  const target = NodePath.join(worktree, file);
-  const existing = NodeFS.lstatSync(target, { throwIfNoEntry: false });
-  if (existing && !existing.isSymbolicLink()) continue;
-  if (existing) NodeFS.rmSync(target);
-  NodeFS.symlinkSync(source, target);
 }
