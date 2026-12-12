@@ -8,8 +8,8 @@
 //   node scripts/patchy-base-tests.ts                  (pnpm patchy:base-tests: every test file)
 //   node scripts/patchy-base-tests.ts --changed <ref>  (only test files whose imports changed since <ref>)
 //   node scripts/patchy-base-tests.ts <files...>       (only these)
-//   --base <ref>  the base the guard's own test measures against (default origin/main), as for
-//                 `pnpm patchy:guard --base main` while a newer base is merged but not pushed
+//   --base <ref>  the base the guard's own test measures against (default origin/desktop-base), as for
+//                 `pnpm patchy:guard --base desktop-base` while a newer base is merged but not pushed
 //
 // A file that fails and isn't on the list runs again on its own with two workers before it counts:
 // on a busy machine browser tests time out. The test runner's output goes to a log file the report

@@ -11,12 +11,15 @@
 //     ports.
 // Exits 2 when the base ref doesn't resolve or this branch hasn't merged it.
 //
-//   node scripts/patchy-guard.ts [--base <ref>]     (pnpm patchy:guard; the base defaults to origin/main)
+//   node scripts/patchy-guard.ts [--base <ref>]     (pnpm patchy:guard; the base defaults to origin/desktop-base)
 //   node scripts/patchy-guard.ts --digest <token>   (prints a token's digest for UPSTREAM_TOKENS)
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+
+// main carries the product. Measuring against it would hide every hook already merged.
+export const DEFAULT_BASE = "origin/desktop-base";
 
 // Our reach into the base, exactly as it stands. Raising this is a decision, not a fix: every
 // edited line is one a base merge can conflict on, and every new file outside our own paths is
@@ -291,7 +294,7 @@ export function runGuard(options: {
   const resolved = run(cwd, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
   if (resolved.status !== 0) {
     throw new Error(
-      `The base ref ${base} doesn't resolve here; fetch it first (git fetch origin main).`,
+      `The base ref ${base} doesn't resolve here; fetch it first (git fetch origin desktop-base).`,
     );
   }
   const sha = resolved.stdout.toString("utf8").trim();
@@ -390,7 +393,7 @@ if (import.meta.main) {
   if (token !== undefined) {
     console.log(digest(token));
   } else {
-    const base = flag("--base") ?? "origin/main";
+    const base = flag("--base") ?? DEFAULT_BASE;
     try {
       const cwd = git(process.cwd(), ["rev-parse", "--show-toplevel"]).trim();
       const result = runGuard({ cwd, base });

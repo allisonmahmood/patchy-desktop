@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it } from "vite-plus/test";
 
-import { formatReport, runGuard } from "./patchy-guard.ts";
+import { DEFAULT_BASE, formatReport, runGuard } from "./patchy-guard.ts";
 
 // Upstream's short name, built so this file never spells it.
 const UPSTREAM = String.fromCharCode(116, 51);
@@ -222,7 +222,7 @@ it("fails when a file in a patchy folder imports a database client or the base's
 
 const repo = NodePath.resolve(import.meta.dirname, "..");
 // `pnpm patchy:base-tests --base <ref>` sets this while a newer base is merged but not pushed.
-const base = process.env.PATCHY_GUARD_BASE ?? "origin/main";
+const base = process.env.PATCHY_GUARD_BASE ?? DEFAULT_BASE;
 const hasBase =
   NodeChildProcess.spawnSync("git", ["merge-base", "--is-ancestor", base, "HEAD"], {
     cwd: repo,

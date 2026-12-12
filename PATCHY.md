@@ -1,31 +1,71 @@
-# Patchy desktop prototype
+# Patchy Desktop
 
-A prototype of a Patchy desktop app. It is for trying the idea, not for merging or shipping.
+A person signs in, names an assistant and starts working. They can ask about sales, check
+the underlying deals beside the conversation and schedule a follow-up. An agent can build
+a tool when the team needs one. Everyday use starts with the work, with projects and source
+control available in Developer mode.
 
-You use your own agent and subscription. Sign in to Patchy once in your usual browser. If your
-Patchy instance doesn't offer browser sign-in, the app opens its sign-in page inside the window.
-Agent sessions can use your company's tools as you and open them beside the conversation. You
-can also open a tool full-window from the sidebar, already signed in. The same Sign in adds this
-computer, so your agent can build a new tool and publish it with the app's own copy of the `patchy`
-CLI, without you installing it or Node.
+## Desktop and Cloud
+
+This is the standalone Desktop repository. Start product work from `main`. Keep the imported
+app on `desktop-base`. [Updating the base app](#updating-the-base-app) describes the merge.
+A desktop change never needs to live in a Cloud worktree.
+
+- **Desktop** runs the person's agents on their own computer and subscription. It owns
+  conversations, assistant files, schedules and the window that shows tools. Local schedules
+  need a running computer. Today shows missed runs.
+- **[Cloud](https://github.com/allisonmahmood/patchy-cloud)** owns the account, company, access
+  rules, published patches and hosted data. A patch is a company tool with a page. Its builder
+  chooses which operations agents may use. A patch can have a page without agent tools.
+- **Between them**, Desktop discovers the instance's sign-in capabilities. It lists patches with
+  `find_patches` and uses the returned addresses for the sidebar and the embedded pages. Agents
+  use `open_patch`, `read_patch` and `change_patch` through Patchy MCP. Building and publishing use
+  the instance's CLI with its own machine login. Keep page access, agent access and building
+  distinct when diagnosing a problem.
 
 ## Try it
 
-You need:
+Use the Node and pnpm versions in `package.json` and run `pnpm install --frozen-lockfile`.
+Rust is optional for process telemetry. `pnpm patchy:desktop` starts the Electron app and
+`pnpm patchy:web` starts its browser client. Either can start disconnected. An interactive
+agent conversation needs a configured provider.
 
-- this repo with the Node and pnpm versions pinned in `package.json`, then `pnpm install`. Rust is optional for process telemetry.
-- a patchy-cloud checkout whose local instance runs the Brightline scenario:
-  `pnpm dev up brightline` there (that checkout runs on Node 24);
-- Claude Code or Codex installed and signed in: the app runs your own agent on your subscription.
+### Check against local Cloud
 
-Then, from this repo:
+Use a separate Cloud checkout for a disposable test company. In that checkout follow its
+[development guide](https://github.com/allisonmahmood/patchy-cloud/blob/main/docs/DEVELOPMENT.md)
+and start `pnpm dev up brightline`. Wait for `pnpm dev status` to succeed. The scenario loads
+sample data using Chromium. It needs no personal account.
+
+Run the following from the Desktop root. Replace the first path with the Cloud checkout.
+The connection helper calls Cloud's dev runner, so run that line with Cloud's Node and pnpm
+versions on PATH. Use Desktop's versions for the test and app.
 
 ```sh
-scripts/patchy-dev-connection.sh ~/code/patchy-cloud   # connects you as Jordan Lee; or add: priya, allison…
-pnpm patchy:desktop                                     # the Electron app (pnpm patchy:web: browser client)
+cloud="$HOME/Dev/patchy-cloud"
+check_dir="$(mktemp -d)"
+scripts/patchy-dev-connection.sh "$cloud" jordan "$check_dir/connection.json"
+PATCHY_TEST_BRIGHTLINE="$check_dir/connection.json" pnpm exec vp test run apps/server/src/patchy/PatchyCloud.integration.test.ts
 ```
 
-That runs on the test connection file. To try the real sign-in instead, against a local instance
+The helper signs in the isolated CLI as Jordan Lee and checks who it acts for. The opt-in
+test checks discovery, the sidebar's New Business entry, its agent tools and a read of
+Brightline's deals through Desktop's MCP client. It accepts a local instance only and skips
+when `PATCHY_TEST_BRIGHTLINE` is unset. It doesn't need an agent subscription or exercise
+the interactive browser login. To use the same test account in a separate window, run
+
+```sh
+PATCHY_DESKTOP_CONNECTION="$check_dir/connection.json" PATCHY_DESKTOP_HOME="$check_dir/home" \
+  PATCHY_DESKTOP_PROJECTS="$check_dir/projects" pnpm patchy:desktop
+```
+
+Keep the connection file and CLI state outside Git. When finished, close the test app,
+run `pnpm dev down` in the disposable Cloud checkout you started and discard the temporary
+directory. Leave shared dev instances alone.
+
+### Try sign-in and the app
+
+To try the real sign-in instead, against a local instance
 that serves the app's client metadata document (Signing in to Patchy, below, says what a dev
 instance needs), start with no file and point the app at the instance:
 
@@ -34,9 +74,11 @@ PATCHY_DESKTOP_CONNECTION= PATCHY_DESKTOP_INSTANCE=http://<label>.localhost:<por
 PATCHY_DESKTOP_CLIENT_ID=<the document's https URL> PATCHY_DESKTOP_HOME=<empty folder> pnpm patchy:desktop
 ```
 
-An instance started with `PATCHY_DESKTOP_CLIENT_ID=https://patchyhq.com/desktop/client.json`
-(patchy-cloud's `docs/DEVELOPMENT.md`) takes the app's own client document and hands the app's
-window a sign-in, so Sign in goes through a browser and the app's own client id needs no setting.
+Desktop uses the person's usual browser only when Cloud advertises this app's client id in
+its OAuth metadata. Other instances open sign-in in the app. The Cloud side of the browser
+handoff is tracked in [Cloud PR #1787](https://github.com/allisonmahmood/patchy-cloud/pull/1787).
+On a build that supports it, set `PATCHY_DESKTOP_CLIENT_ID=https://patchyhq.com/desktop/client.json`
+when starting local Cloud. The default Desktop client id already matches.
 A test run points `PATCHY_DESKTOP_BROWSER` at its own script (Signing in to Patchy › Test runs), so
 the desktop's real browser is never opened.
 
@@ -403,9 +445,8 @@ projects folder don't count as signs the home was used before; only conversation
 The app is an OAuth client of Patchy, as any connected agent is (`PatchySignIn.ts`,
 `PatchyCredentials.ts`, `PatchyAccount.ts`; the client's `patchySignIn.ts`, `patchySignIn.logic.ts`
 and `PatchySessionHost.tsx`). Where the instance offers it, consent goes through the person's own
-browser and the code exchange hands the app's window a one-use sign-in (patchy-cloud's
-`docs/OPERATIONS.md` › Desktop app); elsewhere consent opens in the app's embedded view, as it
-always did.
+browser and the code exchange gives the app's window a one-use sign-in. Otherwise consent
+opens in the app's embedded view.
 
 - **Where.** `https://cloud.patchyhq.com` unless `PATCHY_DESKTOP_INSTANCE` names another (an https
   origin, or plain http only on a loopback dev origin, `localhost`, `*.localhost`, `127.0.0.1` or
@@ -1560,7 +1601,7 @@ that point may already have recovered a leftover WAL. To start fresh, quit Patch
 the folder.
 
 **The guard**, `pnpm patchy:guard` (`scripts/patchy-guard.ts`; `--base <ref>`, default
-`origin/main`), measures the working tree (staged, unstaged and untracked changes together; it is
+`origin/desktop-base`), measures the working tree (staged, unstaged and untracked changes together; it is
 not a commit hook) against the base branch. Its report opens with the ref and its commit. It exits
 2 when the ref doesn't resolve or isn't an ancestor of `HEAD` (this branch hasn't merged that base
 yet), and 1 with one line per violation when:
@@ -1601,34 +1642,28 @@ What the guard can miss:
 
 ## Updating the base app
 
-`main` holds only renamed snapshots of the base app, one commit per update, each naming the upstream
-commit it came from and the date of the renaming rules. This branch, and every branch cut from it,
-takes a newer base by merging `main`: nothing is rebased or force-pushed, so any checkout can pull.
+The product lives on `main`. The `desktop-base` branch holds only renamed snapshots of the
+base app. Each snapshot records its upstream commit and the digest of the renaming rules.
+Keep the snapshot in the product's ancestry. **Use a merge commit for a base update.**
+Squashing or rebasing the merge loses the parent the guard and the next sync rely on.
 
-1. **Make the base commit.** In the clone that fetches upstream, fetch and pick the commit, then run
-   `sync-base.sh <upstream commit>`. It lives beside `scrub.mjs`, the renaming script, in the scrub
-   folder the build plan's working rules name: outside this repo, because both name upstream. It
-   exports the commit to a throwaway folder, renames it, checks that no upstream naming is left,
-   runs `pnpm check`, and commits the result on local `main` on top of the last snapshot, without a
-   checkout or a push (`COMMIT_TRAILERS` appends lines, such as a co-author). If it stops, extend
-   the renaming rules (their notes say how) and run it again.
-2. **Merge.** On a ticket branch cut from this branch, `git merge main`. Conflicts land only in
-   files listed under "Base files edited" below. Keep upstream's change and put the hook back in its
-   smallest form; when upstream rewrote a hooked file, update its line in that list. The clone
-   records resolutions (`rerere`), so a conflict settled once settles itself next time. Commit the
-   merge as `chore(desktop): merge the base app at upstream <sha10>`, saying how each conflict was
-   settled.
-3. **Regenerate and check.** `node <scrub folder>/scrub.mjs <checkout> --regenerate-only` rebuilds
-   the lockfile, the route tree and both English catalogues and runs the naming check. Format the
-   files you touched, then run `pnpm check` and `pnpm patchy:guard --base main`: until step 4 only local
-   `main` has the new snapshot, and against `origin/main` the guard would count upstream's changes
-   as ours. Start `pnpm patchy:base-tests --base main` (below; `--base` is for the guard's own test,
-   which otherwise measures this checkout against `origin/main`), and while it runs check the app
-   (Try it above).
-4. **Push.** Once the checks pass, `git push origin main` (a fast-forward), push the ticket branch
-   and open a pull request into this branch. If a check sends you back to the rules instead, nothing
-   is pushed yet: `git branch -f main origin/main`, cut the ticket branch again and start over at
-   step 1; recorded resolutions replay in the merge.
+1. Fetch both branches with `git fetch origin`. Start an update branch from `origin/main`.
+   Confirm that `origin/desktop-base` is an ancestor of your starting point before updating.
+2. Fetch the upstream commit in the separate upstream clone. Run `sync-base.sh <upstream commit>`
+   from the maintainer's scrub folder, next to `scrub.mjs`. These tools live outside the repo
+   because they name upstream. `UPSTREAM_REPO` and `PRIVATE_REPO` select the source clone and
+   this repo. The script exports and renames the source, checks it, then adds a snapshot to
+   the local `desktop-base` branch. It never pushes.
+3. On the update branch run `git merge desktop-base`. Keep upstream changes and reapply the
+   smallest product hooks. Update the list below. Record the upstream revision and the conflict
+   resolutions in the merge commit.
+4. Run `node <scrub folder>/scrub.mjs <checkout> --regenerate-only` for the lockfile, route
+   tree, English catalogues and naming check. Run `pnpm check`, `pnpm patchy:guard --base desktop-base`
+   and `pnpm patchy:base-tests --base desktop-base`. The explicit ref measures the new local
+   snapshot before it is on the remote. Check the app against local Cloud as above.
+5. Push the checked snapshot with `git push origin desktop-base` and open the product update
+   branch as a PR into `main`. Use **Create a merge commit**. A new clone should pass
+   `pnpm patchy:guard` with no override. Never push a raw snapshot to `main`.
 
 **The base's tests**, `pnpm patchy:base-tests` (`scripts/patchy-base-tests.ts`), run every test file
 in the checkout, the base's and ours, and fail on a failing file that isn't in
