@@ -1,8 +1,6 @@
-// Patchy prototype: Patchy's group in the command palette, ahead of the base app's groups. With an empty
-// query: New chat, New patch…, the company's tools (tier 2) and All patches; pages (tier 1) join
-// once the person types. A patch matches by name, description or owner. Enter opens it full-window;
-// the palette's primary modifier with Enter opens it beside the open conversation. The patches are
-// the list the sidebar already fetched.
+// Reuse the sidebar list. Tier 1 pages only join the palette once the person types.
+// Enter opens a patch full-window, Cmd/Ctrl+Enter opens it beside the conversation.
+import { useGT } from "gt-react";
 import type { PatchyPatch } from "@patchy-desktop/contracts";
 import { LayoutGridIcon, SquarePenIcon, SquarePlusIcon } from "lucide-react";
 
@@ -21,6 +19,7 @@ import { useStartPatchyChat } from "./startPatchyChat";
 export const PATCHY_PALETTE_GROUP = "patchy";
 
 export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null {
+  const gt = useGT();
   const status = usePatchyStatus();
   const patches = usePatchyPatches().data?.patches ?? [];
   const openPage = useOpenPatchyPage();
@@ -45,7 +44,7 @@ export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null
     {
       kind: "action",
       value: "patchy:new-chat",
-      title: "New chat",
+      title: gt`New chat`,
       searchTerms: ["new chat", "conversation", "ask"],
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
@@ -55,8 +54,8 @@ export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null
     {
       kind: "action",
       value: "patchy:new-patch",
-      title: "New patch…",
-      searchTitle: "New patch",
+      title: gt`New patch…`,
+      searchTitle: gt`New patch`,
       searchTerms: ["new patch", "build", "tool", "create"],
       icon: <SquarePlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => requestNewPatch(),
@@ -67,7 +66,7 @@ export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null
           {
             kind: "action" as const,
             value: "patchy:all-patches",
-            title: "All patches",
+            title: gt`All patches`,
             searchTerms: ["all patches", "home", "portal", "tools", "pages"],
             icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
             run: async () => openPage(status.homeUrl!),

@@ -1,6 +1,8 @@
 // Patchy prototype: conversations look after themselves. Where an assistant's conversation started
 // fresh and how the line says why (PatchyFreshStart.tsx), how long before it does, and how long a
 // finished chat stays in Recent (PatchyDeveloperModeSection.tsx).
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import type { AssistantReset, OrchestrationV2ThreadShell } from "@patchy-desktop/contracts";
 
 /** A divider in an assistant's conversation, just before the message that started fresh. */
@@ -45,8 +47,10 @@ export function quietGap(ms: number): string {
 
 /** The divider's line: after a quiet gap, how long it was; asked for, or not yet known, plainly. */
 export function freshStartLabel(reset: AssistantReset | null): string {
-  if (reset?.reason !== "idle" || reset.idleSince === null) return "Started fresh";
-  return `Started fresh after ${quietGap(Date.parse(reset.at) - Date.parse(reset.idleSince))}`;
+  if (reset?.reason !== "idle" || reset.idleSince === null) return m(msg("Started fresh"));
+  return m(
+    msg`Started fresh after ${{ gap: quietGap(Date.parse(reset.at) - Date.parse(reset.idleSince)) }}`,
+  );
 }
 
 type ConversationShell = Pick<
@@ -88,10 +92,10 @@ export function minutesLabel(minutes: number): string {
 
 /** How long an assistant's conversation sits quiet before it starts fresh, in the server's minutes. */
 const IDLE_RESET_CHOICES: ReadonlyArray<Choice<number | null>> = [
-  { value: 6 * 60, label: "6 hours" },
-  { value: 18 * 60, label: "18 hours" },
-  { value: 2 * 1440, label: "2 days" },
-  { value: null, label: "Never" },
+  { value: 6 * 60, label: m(msg("6 hours")) },
+  { value: 18 * 60, label: m(msg("18 hours")) },
+  { value: 2 * 1440, label: m(msg("2 days")) },
+  { value: null, label: m(msg("Never")) },
 ];
 
 /** The choices, with the current one added in its place when it isn't one of them. */
@@ -101,9 +105,9 @@ export function idleResetChoices(current: number | null): ReadonlyArray<Choice<n
 
 /** How long a finished chat stays in Recent, in the base's days (`sidebarAutoSettleAfterDays`). */
 const RECENT_WINDOW_CHOICES: ReadonlyArray<Choice<number | null>> = [
-  { value: 1, label: "After a day" },
-  { value: 2, label: "After two days" },
-  { value: null, label: "Never" },
+  { value: 1, label: m(msg("After a day")) },
+  { value: 2, label: m(msg("After two days")) },
+  { value: null, label: m(msg("Never")) },
 ];
 
 /** The choices, with a window set elsewhere (the base's own row) added so the two agree. */

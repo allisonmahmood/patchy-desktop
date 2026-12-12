@@ -2,6 +2,7 @@
 // index: its files and skills, how long before it starts fresh (PatchyFreshStart.tsx), its reach and
 // the base's permissions picker for its conversation, When it runs (PatchyWhenItRuns.tsx), and
 // archive, restore and delete for any but the default one.
+import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
@@ -105,9 +106,11 @@ function Gone() {
   const navigate = useNavigate();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-      <p className="text-sm text-muted-foreground">This assistant is gone.</p>
+      <p className="text-sm text-muted-foreground">
+        <T>This assistant is gone.</T>
+      </p>
       <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/" })}>
-        Back to Today
+        <T>Back to Today</T>
       </Button>
     </div>
   );
@@ -118,6 +121,7 @@ function Profile(props: {
   readonly environmentId: EnvironmentId;
   readonly onChange: () => void;
 }) {
+  const gt = useGT();
   const { assistant } = props;
   const openThread = useOpenOwnThread();
   const navigate = useNavigate();
@@ -129,20 +133,20 @@ function Profile(props: {
   return (
     <>
       <WorkspacePageHeader electron={isElectron} className="gap-2 border-b border-border">
-        <Button size="icon-xs" variant="ghost" aria-label="Back" onClick={back}>
+        <Button size="icon-xs" variant="ghost" aria-label={gt`Back`} onClick={back}>
           <ArrowLeftIcon />
         </Button>
         <b className="min-w-0 flex-1 truncate text-base font-semibold">{assistant.name}</b>
         {conversation !== null ? (
           <Button size="sm" variant="outline" onClick={() => openThread(conversation)}>
-            Talk to {assistant.name}
+            {gt`Talk to ${{ name: assistant.name }}`}
           </Button>
         ) : null}
       </WorkspacePageHeader>
       <div ref={body} className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto grid max-w-[860px] grid-cols-1 gap-10 px-4 pb-10 sm:px-8 lg:grid-cols-[180px_minmax(0,640px)]">
           <nav
-            aria-label="On this page"
+            aria-label={gt`On this page`}
             className="sticky top-0 hidden self-start pt-7 lg:flex lg:flex-col lg:gap-0.5"
           >
             {SECTIONS.map(([id, label]) => (
@@ -162,18 +166,18 @@ function Profile(props: {
           </nav>
           <div className="flex min-w-0 flex-col">
             <Head {...props} />
-            <ProfileSection id="does" title="What it does">
-              <AssistantFile {...props} file="IDENTITY.md" label="What it does" />
+            <ProfileSection id="does" title={gt`What it does`}>
+              <AssistantFile {...props} file="IDENTITY.md" label={gt`What it does`} />
               <Skills {...props} />
             </ProfileSection>
-            <ProfileSection id="remembers" title="What it remembers">
-              <AssistantFile {...props} file="MEMORY.md" label="What it remembers" remember />
+            <ProfileSection id="remembers" title={gt`What it remembers`}>
+              <AssistantFile {...props} file="MEMORY.md" label={gt`What it remembers`} remember />
               <IdleResetChoice {...props} />
             </ProfileSection>
-            <ProfileSection id="reaches" title="What it can reach">
+            <ProfileSection id="reaches" title={gt`What it can reach`}>
               <Reach {...props} />
             </ProfileSection>
-            <ProfileSection id="runs" title="When it runs">
+            <ProfileSection id="runs" title={gt`When it runs`}>
               <WhenItRuns {...props} />
             </ProfileSection>
             {assistant.isDefault ? null : <Lifecycle {...props} />}
@@ -210,6 +214,7 @@ function Head(props: {
   readonly environmentId: EnvironmentId;
   readonly onChange: () => void;
 }) {
+  const gt = useGT();
   const { assistant, environmentId } = props;
   const rename = useAtomCommand(updateAssistant, { reportFailure: false });
   const [draft, setDraft] = useState<string | null>(null);
@@ -237,7 +242,7 @@ function Head(props: {
       const description = failureMessage(result);
       toastManager.add({
         type: "error",
-        title: "Couldn't rename it",
+        title: gt`Couldn't rename it`,
         ...(description ? { description } : {}),
       });
     }
@@ -253,7 +258,7 @@ function Head(props: {
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <input
-          aria-label="Name"
+          aria-label={gt`Name`}
           value={draft ?? assistant.name}
           maxLength={60}
           onChange={(event) => setDraft(event.currentTarget.value)}
@@ -306,6 +311,7 @@ function AssistantFile(props: {
   readonly label: string;
   readonly remember?: boolean;
 }) {
+  const gt = useGT();
   const { assistant, environmentId, file } = props;
   const words = FILE_WORDS[file];
   const query = useEnvironmentQuery(
@@ -356,8 +362,8 @@ function AssistantFile(props: {
         {conflict ? (
           <>
             <p className="text-sm text-foreground">
-              {words.noun} changed while you were editing.
-              {ready ? ` ${words.nowSays}` : stuck ? " The newer version couldn't be read." : ""}
+              {gt`${{ file: words.noun }} changed while you were editing.`}
+              {ready ? ` ${words.nowSays}` : stuck ? gt` The newer version couldn't be read.` : ""}
             </p>
             {ready ? (
               <FileView
@@ -366,7 +372,9 @@ function AssistantFile(props: {
                 environmentId={environmentId}
               />
             ) : null}
-            <p className="text-sm text-foreground">Your version:</p>
+            <p className="text-sm text-foreground">
+              <T>Your version:</T>
+            </p>
           </>
         ) : null}
         <Textarea
@@ -380,10 +388,10 @@ function AssistantFile(props: {
           {stuck ? (
             <>
               <Button size="sm" onClick={() => query.refresh()}>
-                Try again
+                <T>Try again</T>
               </Button>
               <Button size="sm" variant="outline" onClick={() => dispatch({ type: "backToDraft" })}>
-                Cancel
+                <T>Cancel</T>
               </Button>
             </>
           ) : conflict ? (
@@ -398,7 +406,7 @@ function AssistantFile(props: {
                   void send(editor.attempt + 1, editor.draft, loaded.hash);
                 }}
               >
-                Keep mine
+                <T>Keep mine</T>
               </Button>
               <Button
                 size="sm"
@@ -406,7 +414,7 @@ function AssistantFile(props: {
                 disabled={!ready}
                 onClick={() => dispatch({ type: "takeTheirs" })}
               >
-                Take the new one
+                <T>Take the new one</T>
               </Button>
             </>
           ) : (
@@ -420,7 +428,7 @@ function AssistantFile(props: {
                   void send(editor.attempt + 1, editor.draft, editor.baseHash);
                 }}
               >
-                Save
+                <T>Save</T>
               </Button>
               <Button
                 size="sm"
@@ -428,7 +436,7 @@ function AssistantFile(props: {
                 disabled={editor.mode === "saving"}
                 onClick={() => dispatch({ type: "cancel" })}
               >
-                Cancel
+                <T>Cancel</T>
               </Button>
             </>
           )}
@@ -445,12 +453,14 @@ function AssistantFile(props: {
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm text-muted-foreground">{query.error}</p>
             <Button size="xs" variant="outline" onClick={() => query.refresh()}>
-              Try again
+              <T>Try again</T>
             </Button>
           </div>
         )
       ) : content.trim() === "" ? (
-        <p className="text-sm text-muted-foreground">Nothing yet.</p>
+        <p className="text-sm text-muted-foreground">
+          <T>Nothing yet.</T>
+        </p>
       ) : (
         <FileView content={content} assistant={assistant} environmentId={environmentId} />
       )}
@@ -466,7 +476,7 @@ function AssistantFile(props: {
           }}
         >
           <PencilIcon className="size-3" />
-          Edit
+          <T>Edit</T>
         </Button>
       </div>
       {props.remember ? (
@@ -486,8 +496,8 @@ function AssistantFile(props: {
             if (outcome === "stale") {
               toastManager.add({
                 type: "warning",
-                title: `${words.noun} changed, so the line wasn't added`,
-                description: "It shows the newer version now. Add it again if it still belongs.",
+                title: gt`${{ noun: words.noun }} changed, so the line wasn't added`,
+                description: gt`It shows the newer version now. Add it again if it still belongs.`,
               });
             }
           }}
@@ -495,8 +505,8 @@ function AssistantFile(props: {
           <Input
             value={line}
             readOnly={adding}
-            placeholder="Add something to remember"
-            aria-label="Add something to remember"
+            placeholder={gt`Add something to remember`}
+            aria-label={gt`Add something to remember`}
             onChange={(event) => setLine(event.currentTarget.value)}
           />
           <Button
@@ -505,7 +515,7 @@ function AssistantFile(props: {
             variant="outline"
             disabled={!line.trim() || editor.mode !== "view"}
           >
-            Add
+            <T>Add</T>
           </Button>
         </form>
       ) : null}
@@ -540,7 +550,9 @@ function Skills(props: { readonly assistant: Assistant; readonly environmentId: 
   if (skills.length === 0) return null;
   return (
     <>
-      <h4 className="mt-1.5 text-xs font-semibold text-muted-foreground">Knows how to</h4>
+      <h4 className="mt-1.5 text-xs font-semibold text-muted-foreground">
+        <T>Knows how to</T>
+      </h4>
       <ul className="flex flex-col rounded-lg border border-border bg-card">
         {skills.map((skill) => (
           <li
@@ -562,6 +574,7 @@ const LEVELS: ReadonlyArray<readonly [AssistantReachLevel, string]> = [
 ];
 
 function Reach(props: { readonly assistant: Assistant; readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const { assistant, environmentId } = props;
   const query = useEnvironmentQuery(
     assistantReachQuery({ environmentId, input: { id: assistant.id } }),
@@ -586,7 +599,7 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
       const description = failureMessage(result);
       toastManager.add({
         type: "error",
-        title: "Couldn't change what it can reach",
+        title: gt`Couldn't change what it can reach`,
         ...(description ? { description } : {}),
       });
     }
@@ -634,20 +647,24 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
         ) : null}
       </ul>
       {reach && !reach.applied ? (
-        <p className="text-xs text-muted-foreground">Applies on next turn.</p>
+        <p className="text-xs text-muted-foreground">
+          <T>Applies on next turn.</T>
+        </p>
       ) : null}
       {going.map((run) => (
         <p key={run.id} className="text-xs text-muted-foreground">
-          {run.scheduleTitle} is running and may keep its current access until it ends.
+          {gt`${{ title: run.scheduleTitle }} is running and may keep its current access until it ends.`}
         </p>
       ))}
       {reach?.readOnlyCovers === "patchy-tools" && patchy && patchy.level !== "all" ? (
         <p className="text-xs text-muted-foreground">
-          Its agent keeps the patchy command, so shell commands can still change company data.
+          <T>
+            Its agent keeps the patchy command, so shell commands can still change company data.
+          </T>
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        Your own agent settings and connections still apply.
+        <T>Your own agent settings and connections still apply.</T>
       </p>
     </>
   );
@@ -669,7 +686,9 @@ function Permissions(props: {
   const provider = providers?.find((entry) => entry.instanceId === shell.providerInstanceId);
   return (
     <li className={props.rowClassName}>
-      <span className="min-w-0 flex-1 truncate">Permissions</span>
+      <span className="min-w-0 flex-1 truncate">
+        <T>Permissions</T>
+      </span>
       <ComposerContextPermissions
         environmentId={props.environmentId}
         runtimeMode={shell.runtimeMode}
@@ -692,6 +711,7 @@ function Lifecycle(props: {
   readonly environmentId: EnvironmentId;
   readonly onChange: () => void;
 }) {
+  const gt = useGT();
   const { assistant, environmentId } = props;
   const navigate = useNavigate();
   const archive = useAtomCommand(archiveAssistant, { reportFailure: false });
@@ -721,7 +741,7 @@ function Lifecycle(props: {
       {confirming ? (
         <>
           <span className="min-w-0 flex-1 text-sm">
-            Delete {assistant.name}, its schedules and everything it remembers?
+            {gt`Delete ${{ name: assistant.name }}, its schedules and everything it remembers?`}
           </span>
           <Button
             size="sm"
@@ -738,7 +758,7 @@ function Lifecycle(props: {
             Delete
           </Button>
           <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>
-            Keep
+            <T>Keep</T>
           </Button>
         </>
       ) : (
@@ -753,7 +773,7 @@ function Lifecycle(props: {
                 : act(archive, `Couldn't archive ${assistant.name}`))
             }
           >
-            {archived ? "Restore" : "Archive"}
+            {archived ? gt`Restore` : gt`Archive`}
           </Button>
           <Button size="sm" variant="ghost-destructive" onClick={() => setConfirming(true)}>
             Delete

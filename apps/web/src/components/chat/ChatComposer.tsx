@@ -4840,7 +4840,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                 : (offeredPromptSuggestion ??
                                   (patchyDeveloperMode
                                     ? m(DEFAULT_COMPOSER_PLACEHOLDER)
-                                    : "Ask, or describe a tool to build"))
+                                    : gt`Ask, or describe a tool to build`))
                       }
                       placeholderSuffix={
                         offeredPromptSuggestion !== null ? (

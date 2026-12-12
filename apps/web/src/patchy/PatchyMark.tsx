@@ -12,14 +12,14 @@ export function PatchyWordmark(props: { readonly className?: string | undefined 
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", props.className)}>
       <PatchyGlyph className="size-[18px] shrink-0" />
-      <span className="truncate text-[15px] font-extrabold tracking-tight text-foreground">
+      <span className="truncate text-(length:--patchy-wordmark) font-extrabold tracking-tight text-foreground">
         Patchy
       </span>
     </span>
   );
 }
 
-const MARK_TINTS = ["#ffd76e", "#cdeebb", "#cfe4ff", "#f6d3e4"] as const;
+const MARK_TINTS = ["var(--patchy-yellow)", "#cdeebb", "#cfe4ff", "#f6d3e4"] as const;
 
 function markTint(name: string, tints: ReadonlyArray<string> = MARK_TINTS): string {
   let hash = 0;
@@ -32,7 +32,7 @@ export function PatchMark(props: { readonly name: string; readonly size?: number
   return (
     <span
       aria-hidden="true"
-      className="shrink-0 rounded-[4px] border-[1.5px] border-foreground"
+      className="shrink-0 rounded-sm border-(length:--patchy-stroke) border-foreground"
       style={{ width: size, height: size, background: markTint(props.name) }}
     />
   );
@@ -49,7 +49,7 @@ export function AssistantMark(props: {
   return (
     <span
       aria-hidden="true"
-      className="inline-grid shrink-0 place-items-center rounded-full border-[1.5px] border-foreground font-extrabold text-foreground"
+      className="inline-grid shrink-0 place-items-center rounded-full border-(length:--patchy-stroke) border-foreground font-extrabold text-foreground"
       style={{
         width: size,
         height: size,

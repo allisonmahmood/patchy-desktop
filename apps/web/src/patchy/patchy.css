@@ -1,3 +1,20 @@
+/* Shared by the assistant stickers, setup steps and run cards in either theme. */
+:root {
+  --patchy-stroke: 1.5px;
+  --patchy-detail: 13px;
+  --patchy-wordmark: 15px;
+  --patchy-shadow: 4px 4px 0 var(--foreground);
+  --patchy-yellow: #ffd76e;
+  --patchy-attention: #ffbf35;
+  --patchy-success: #2f6a17;
+  --patchy-success-muted: #eff9e8;
+  --patchy-success-light: #8fd36b;
+}
+
+[data-patchy-tools] {
+  border-top: 1px solid var(--sidebar-border);
+}
+
 /* Patchy's light palette (paper, ink, yellow selection) over the base app's default light theme.
    Applies only when no custom theme is chosen; dark mode and custom themes are untouched. */
 html:not(.dark):not([data-theme-id]),

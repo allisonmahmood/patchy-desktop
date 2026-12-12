@@ -2,6 +2,7 @@
 // a webview on the default browser profile, the cookie jar the app signs in at startup; the page
 // waits for that sign-in, and Close returns to where the person was. The browser client cannot
 // host a signed-in page outside a chat, so it offers the system browser instead.
+import { T, Var } from "gt-react";
 import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -43,7 +44,9 @@ export const computerTitle = (code: string, where: "inline" | "page") =>
 export function PatchyComputerNote() {
   return (
     <p className="border-b border-border/60 px-3 py-1.5 text-xs text-muted-foreground">
-      Patchy's page says a terminal ran patchy login: that was this app, adding this computer.
+      <T>
+        Patchy's page says a terminal ran patchy login: that was this app, adding this computer.
+      </T>
     </p>
   );
 }
@@ -145,10 +148,12 @@ export function PatchyFullPage(props: { readonly url: string }) {
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
             <p className="max-w-sm text-sm text-muted-foreground">
-              Open a conversation to see {title} beside it.
+              <T>
+                Open a conversation to see <Var>{title}</Var> beside it.
+              </T>
             </p>
             <Button size="sm" variant="outline" onClick={() => openInSystemBrowser(props.url)}>
-              Open in a new tab
+              <T>Open in a new tab</T>
             </Button>
           </div>
         )}

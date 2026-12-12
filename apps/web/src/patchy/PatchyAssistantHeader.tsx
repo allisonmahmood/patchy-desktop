@@ -2,6 +2,7 @@
 // its sticker and name, which open its profile, the base's guest sharing indicator with its Stop
 // sharing while a share is on, and a menu with Start fresh (PatchyFreshStart.tsx). Rendered by
 // ChatHeader.tsx in place of its breadcrumb row.
+import { useGT } from "gt-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { Assistant } from "@patchy-desktop/contracts";
 
@@ -21,6 +22,7 @@ export function PatchyAssistantHeader(props: {
   readonly assistant: Assistant;
   readonly rightPanelOpen: boolean;
 }) {
+  const gt = useGT();
   const openProfile = useOpenProfile();
   // An assistant's conversation is always on this app's own server.
   const environmentId = usePrimaryEnvironmentId();
@@ -40,7 +42,7 @@ export function PatchyAssistantHeader(props: {
             className="inline-flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg ps-1 pe-2.5 hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
-        label="Profile"
+        label={gt`Profile`}
       >
         <AssistantMark
           name={props.assistant.name}

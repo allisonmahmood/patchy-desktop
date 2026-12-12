@@ -1,6 +1,7 @@
 // Patchy prototype: New patch (requestNewPatch, from the sidebar and the palette). Makes the patch's
 // project, an empty folder through the base's projects.createNew, and opens a conversation in it.
 // Until building is ready (asked of Patchy as it opens), it says so in one line instead.
+import { T, useGT } from "gt-react";
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
@@ -64,19 +65,20 @@ function askPatchy(done: (check: NewPatchCheck) => void) {
  * with a line while it does. The form shows only once building is ready.
  */
 function PatchyNewPatchDialog() {
+  const gt = useGT();
   const status = usePatchyStatus();
   const [check, setCheck] = useState<NewPatchCheck | undefined>(undefined);
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- whether the login still works is Patchy's answer
   useEffect(() => askPatchy(setCheck), []);
   const view = newPatchView(check, status?.building ?? null);
   if (view === "form") return <NewPatchForm />;
-  if (view === "checking") return <NotYet text="Checking this computer can build…" />;
+  if (view === "checking") return <NotYet text={gt`Checking this computer can build…`} />;
   if (view === "failed") {
     const again = () => {
       setCheck(undefined);
       askPatchy(setCheck);
     };
-    return <NotYet text="Couldn't check this computer can build." again={again} />;
+    return <NotYet text={gt`Couldn't check this computer can build.`} again={again} />;
   }
   const line = status === null ? null : buildingLine({ ...status, building: view });
   return <NotYet text={line?.text} action={line?.action === "signOut" ? null : line?.action} />;
@@ -88,22 +90,25 @@ function NotYet(props: {
   readonly action?: PatchyAction | null | undefined;
   readonly again?: () => void;
 }) {
+  const gt = useGT();
   const action = props.action ?? null;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
       <DialogPopup className="sm:max-w-sm" showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>New patch</DialogTitle>
+          <DialogTitle>
+            <T>New patch</T>
+          </DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <p className="text-sm text-muted-foreground">
-            {props.text ?? "Building patches from the app isn't set up yet."}
+            {props.text ?? gt`Building patches from the app isn't set up yet.`}
           </p>
         </DialogPanel>
         <DialogFooter>
           {props.again === undefined ? null : (
             <Button type="button" variant="outline" onClick={props.again}>
-              Try again
+              <T>Try again</T>
             </Button>
           )}
           {action === null ? null : (
@@ -119,7 +124,7 @@ function NotYet(props: {
             </Button>
           )}
           <Button type="button" onClick={close}>
-            Close
+            <T>Close</T>
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -128,6 +133,7 @@ function NotYet(props: {
 }
 
 function NewPatchForm() {
+  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const { handleNewThread } = useHandleNewThread();
@@ -145,7 +151,7 @@ function NewPatchForm() {
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: "Could not make the patch",
+          title: gt`Could not make the patch`,
           description: error instanceof Error ? error.message : undefined,
         });
       }
@@ -174,13 +180,15 @@ function NewPatchForm() {
           }}
         >
           <DialogHeader>
-            <DialogTitle>New patch</DialogTitle>
+            <DialogTitle>
+              <T>New patch</T>
+            </DialogTitle>
           </DialogHeader>
           <DialogPanel>
             <Input
               autoFocus
-              aria-label="Patch name"
-              placeholder="Name"
+              aria-label={gt`Patch name`}
+              placeholder={gt`Name`}
               value={name}
               disabled={creating}
               onChange={(event) => setName(event.currentTarget.value)}
@@ -188,10 +196,10 @@ function NewPatchForm() {
           </DialogPanel>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={close} disabled={creating}>
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button type="submit" disabled={!canCreate}>
-              Create
+              <T>Create</T>
             </Button>
           </DialogFooter>
         </form>

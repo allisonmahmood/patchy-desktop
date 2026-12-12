@@ -2,6 +2,8 @@
 // the instance hands the window a sign-in at the code exchange, else in the embedded Patchy view
 // (inline, or full-window); the server takes the answer. Sign-out drops the connection, then ends
 // the window's session through Patchy's own logout (PatchySessionHost), clearing only its cookies.
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import {
   type AtomCommandResult,
   runAtomCommand,
@@ -138,7 +140,7 @@ export async function startPatchySignIn(where: "inline" | "page"): Promise<strin
     const failure = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
-      title: failure instanceof Error ? failure.message : "Sign-in couldn't start",
+      title: failure instanceof Error ? failure.message : m(msg("Sign-in couldn't start")),
     });
     return null;
   }
@@ -285,7 +287,7 @@ export async function setUpBuilding(where: "inline" | "page") {
   const result = await run(patchySetUpBuilding, { environmentId, input: {} });
   if (result._tag === "Failure") {
     usePatchySignInView.setState({ computerWhere: null });
-    toastManager.add({ type: "error", title: "Building couldn't start setting up." });
+    toastManager.add({ type: "error", title: m(msg("Building couldn't start setting up.")) });
   }
 }
 
@@ -346,7 +348,7 @@ export async function signOutOfPatchy() {
   const result = await run(patchySignOut, { environmentId, input: {} });
   // The server now holds the window's logout pending; PatchySessionHost runs it from the status.
   if (result._tag === "Failure") {
-    toastManager.add({ type: "error", title: "Sign-out didn't reach this app's server." });
+    toastManager.add({ type: "error", title: m(msg("Sign-out didn't reach this app's server.")) });
   }
 }
 
@@ -377,7 +379,10 @@ export async function finishWindowLogoutHere() {
     .then(() => true)
     .catch(() => false);
   if (!cleared) {
-    toastManager.add({ type: "error", title: "Patchy's cookies couldn't be cleared here." });
+    toastManager.add({
+      type: "error",
+      title: m(msg("Patchy's cookies couldn't be cleared here.")),
+    });
     return;
   }
   usePatchyWindowLogout.setState({ url: `${pending.origin}/`, id: pending.id, outcome: "local" });

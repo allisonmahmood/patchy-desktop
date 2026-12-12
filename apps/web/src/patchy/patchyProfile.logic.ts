@@ -1,5 +1,7 @@
 // Patchy prototype: how an assistant's profile words its schedules and runs, and how a line the
 // person adds lands in its MEMORY.md, as plain functions.
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import {
   type AssistantRun,
   type AssistantScheduleWhen,
@@ -14,7 +16,7 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 export function scheduleWhen(when: AssistantScheduleWhen, clock: Clock = {}): string {
   // A time stored before the calendar check (29 February of a common year) is shown as written,
   // never as the day a clock would roll it to.
-  if (when.type === "once" && !isInstant(when.runAt)) return `Once, ${when.runAt}`;
+  if (when.type === "once" && !isInstant(when.runAt)) return m(msg`Once, ${{ time: when.runAt }}`);
   if (when.type === "once") {
     const at = new Date(when.runAt);
     const zone = clock.timeZone === undefined ? {} : { timeZone: clock.timeZone };
@@ -24,13 +26,13 @@ export function scheduleWhen(when: AssistantScheduleWhen, clock: Clock = {}): st
       month: "short",
       ...zone,
     });
-    return `Once, ${day} at ${timeOfDay(when.runAt, clock)}`;
+    return m(msg`Once, ${{ day }} at ${{ time: timeOfDay(when.runAt, clock) }}`);
   }
   const time = clockTime(when.timeOfDay, clock);
   const days = [...new Set(when.weekdays ?? [])].toSorted();
-  if (days.length === 0 || days.length === 7) return `Every day at ${time}`;
-  if (days.join() === "1,2,3,4,5") return `Weekdays at ${time}`;
-  if (days.join() === "0,6") return `Weekends at ${time}`;
+  if (days.length === 0 || days.length === 7) return m(msg`Every day at ${{ time }}`);
+  if (days.join() === "1,2,3,4,5") return m(msg`Weekdays at ${{ time }}`);
+  if (days.join() === "0,6") return m(msg`Weekends at ${{ time }}`);
   const names = days.map((day) => WEEKDAYS[day]!);
   const list =
     names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -51,25 +53,25 @@ export function clockTime(timeOfDay: string, clock: Clock = {}): string {
 export function runResult(run: AssistantRun, clock: Clock = {}): string {
   switch (run.status) {
     case "running":
-      return "Running";
+      return m(msg("Running"));
     case "waiting":
-      return "Waiting for you";
+      return m(msg("Waiting for you"));
     case "stopping":
-      return "Stopping";
+      return m(msg("Stopping"));
     case "quiet":
-      return "Nothing to say";
+      return m(msg("Nothing to say"));
     case "attention":
-      return run.summary?.split("\n")[0]?.trim() || "Reported something";
+      return run.summary?.split("\n")[0]?.trim() || m(msg("Reported something"));
     case "unreported":
-      return "Finished without a report";
+      return m(msg("Finished without a report"));
     case "failed":
-      return run.error ?? "Failed";
+      return run.error ?? m(msg("Failed"));
     case "timed_out":
       return run.timeLimitMinutes === null
-        ? "Gave up"
-        : `Stopped after ${run.timeLimitMinutes} minutes`;
+        ? m(msg("Gave up"))
+        : m(msg`Stopped after ${{ minutes: run.timeLimitMinutes }} minutes`);
     case "cancelled":
-      return "Cancelled";
+      return m(msg("Cancelled"));
     case "missed":
       return missedText(
         {

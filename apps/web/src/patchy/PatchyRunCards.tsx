@@ -2,6 +2,8 @@
 // waiting run answered in place, proposal cards, and the line where it started fresh. Hooks:
 // MessagesTimeline.tsx, ChatView.tsx (Replying and starts-fresh banners), useComposerSend.ts (the
 // card and @ mentions on the message), UserMessageContextChips.tsx (chips).
+import { T, msg, useGT } from "gt-react";
+import { m } from "~/i18n/messages";
 import { parseScopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import {
   ASSISTANT_CARD_REPLY_KIND,
@@ -278,6 +280,7 @@ function RunCard(props: {
   readonly environmentId: EnvironmentId;
   readonly threadKey: string;
 }) {
+  const gt = useGT();
   const { card, environmentId } = props;
   const [open, setOpen] = useState(false);
   const replyingTo = useComposerReply(props.threadKey)?.id ?? null;
@@ -290,17 +293,19 @@ function RunCard(props: {
   return (
     <Card
       className={cn(
-        "border-l-[3px]",
+        "border-l-3",
         card.kind === "failed" || card.kind === "timed_out"
           ? "border-l-destructive"
-          : "border-l-[#ffbf35]",
+          : "border-l-(--patchy-attention)",
       )}
     >
       <CardHead assistant={null} title={card.scheduleTitle} at={card.finishedAt} />
       <p className="whitespace-pre-line text-foreground">{body}</p>
       <div className="flex flex-wrap items-center gap-2">
         {replyingTo === card.id ? (
-          <span className="text-xs text-muted-foreground">Replying</span>
+          <span className="text-xs text-muted-foreground">
+            <T>Replying</T>
+          </span>
         ) : card.acknowledgedAt === null ? (
           <Button
             size="xs"
@@ -311,7 +316,7 @@ function RunCard(props: {
             }}
           >
             <ReplyIcon className="size-3" />
-            Reply
+            <T>Reply</T>
           </Button>
         ) : null}
         <Button
@@ -320,7 +325,7 @@ function RunCard(props: {
           aria-expanded={open}
           onClick={() => setOpen((shown) => !shown)}
         >
-          {open ? "Hide run" : "View run"}
+          {open ? gt`Hide run` : gt`View run`}
         </Button>
       </div>
       {open ? <RunSteps runId={card.id} environmentId={environmentId} /> : null}
@@ -330,6 +335,7 @@ function RunCard(props: {
 
 /** What the run did, read only, in order. */
 function RunSteps(props: { readonly runId: string; readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const query = useEnvironmentQuery(
     assistantRunStepsQuery({ environmentId: props.environmentId, input: { id: props.runId } }),
   );
@@ -338,7 +344,12 @@ function RunSteps(props: { readonly runId: string; readonly environmentId: Envir
     return <p className="text-xs text-muted-foreground">{query.error}</p>;
   }
   if (steps === null) return null;
-  if (steps.length === 0) return <p className="text-xs text-muted-foreground">Nothing to show.</p>;
+  if (steps.length === 0)
+    return (
+      <p className="text-xs text-muted-foreground">
+        <T>Nothing to show.</T>
+      </p>
+    );
   return (
     <ol className="flex flex-col gap-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-secondary-foreground">
       {steps.map((step, index) => (
@@ -350,7 +361,7 @@ function RunSteps(props: { readonly runId: string; readonly environmentId: Envir
               <ChatMarkdown text={step.text} cwd={undefined} environmentId={props.environmentId} />
             </div>
           ) : step.kind === "asked" ? (
-            `Asked: ${step.text}`
+            gt`Asked: ${{ question: step.text }}`
           ) : (
             step.text
           )}
@@ -371,7 +382,9 @@ function WaitingRun(props: { readonly run: AssistantRun }) {
   return (
     <Card>
       <CardHead assistant={null} title={run.scheduleTitle} at={run.waitingSince ?? run.startedAt} />
-      <p className="text-foreground">Waiting for you.</p>
+      <p className="text-foreground">
+        <T>Waiting for you.</T>
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <RunWaitControls
           run={run}
@@ -414,9 +427,9 @@ const replyBanner = (card: AssistantCard, onDismiss: () => void): ComposerBanner
   id: "patchy-card-reply",
   variant: "default",
   icon: <ReplyIcon />,
-  title: "Replying to",
+  title: m(msg("Replying to")),
   description: card.scheduleTitle,
-  dismissLabel: "Cancel reply",
+  dismissLabel: m(msg("Cancel reply")),
   onDismiss,
 });
 
@@ -434,7 +447,11 @@ export function withPatchyMentions<
  */
 export function patchyContextChip(kind: string, label: string) {
   return kind === ASSISTANT_CARD_REPLY_KIND ? (
-    <ContextChipShell icon={<ReplyIcon />} label={label} aria-label={`Reply to ${label}`} />
+    <ContextChipShell
+      icon={<ReplyIcon />}
+      label={label}
+      aria-label={m(msg`Reply to ${{ label }}`)}
+    />
   ) : (
     patchyMentionChip(kind, label)
   );

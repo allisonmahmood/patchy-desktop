@@ -1,6 +1,7 @@
 // Patchy prototype: the reduced header a Patchy page gets instead of the browser toolbar, beside a
 // chat and full-window: the tool's name, reload, the switch to the other of those two views, open
 // in the system browser, close, and Publish while the page is a local dev preview being built.
+import { T, useGT } from "gt-react";
 import { ExternalLinkIcon, Maximize2Icon, PanelRightIcon, RotateCwIcon, XIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
@@ -17,6 +18,7 @@ export function PatchyPageHeader(props: {
   readonly onClose?: (() => void) | undefined;
   readonly onPublish?: (() => void) | undefined;
 }) {
+  const gt = useGT();
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2">
       <PatchyGlyph className="ml-1 size-4 shrink-0" />
@@ -25,29 +27,29 @@ export function PatchyPageHeader(props: {
       </span>
       {props.onPublish ? (
         <Button size="xs" onClick={props.onPublish}>
-          Publish
+          <T>Publish</T>
         </Button>
       ) : null}
-      <HeaderIconButton label="Reload" onClick={props.onReload}>
+      <HeaderIconButton label={gt`Reload`} onClick={props.onReload}>
         <RotateCwIcon />
       </HeaderIconButton>
       {props.onFullView ? (
-        <HeaderIconButton label="Full view" onClick={props.onFullView}>
+        <HeaderIconButton label={gt`Full view`} onClick={props.onFullView}>
           <Maximize2Icon />
         </HeaderIconButton>
       ) : null}
       {props.onBesideChat ? (
-        <HeaderIconButton label="Beside the chat" onClick={props.onBesideChat}>
+        <HeaderIconButton label={gt`Beside the chat`} onClick={props.onBesideChat}>
           <PanelRightIcon />
         </HeaderIconButton>
       ) : null}
       {props.onOpenInBrowser ? (
-        <HeaderIconButton label="Open in your browser" onClick={props.onOpenInBrowser}>
+        <HeaderIconButton label={gt`Open in your browser`} onClick={props.onOpenInBrowser}>
           <ExternalLinkIcon />
         </HeaderIconButton>
       ) : null}
       {props.onClose ? (
-        <HeaderIconButton label="Close" onClick={props.onClose}>
+        <HeaderIconButton label={gt`Close`} onClick={props.onClose}>
           <XIcon />
         </HeaderIconButton>
       ) : null}

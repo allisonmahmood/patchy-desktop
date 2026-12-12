@@ -1,6 +1,8 @@
 // Patchy prototype: the profile's "When it runs": schedules with a switch (pause, resume) and Edit,
 // Add a schedule, a line with Run now for missed occurrences, and the last ten runs. The form
 // (`patchySchedules.logic.ts`): a time on chosen days or once, running a skill or an instruction.
+import { T, msg, useGT } from "gt-react";
+import { m } from "~/i18n/messages";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
 import type {
   Assistant,
@@ -59,7 +61,7 @@ const INSTRUCTION = "instruction:";
 
 const failureText = (result: Parameters<typeof squashAtomCommandFailure>[0]) => {
   const failure = squashAtomCommandFailure(result);
-  return failure instanceof Error ? failure.message : "Something went wrong. Try again.";
+  return failure instanceof Error ? failure.message : m(msg("Something went wrong. Try again."));
 };
 
 const localTimeZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -103,7 +105,9 @@ export function WhenItRuns(props: {
   return (
     <>
       {schedules.length === 0 && editing?.kind !== "new" ? (
-        <p className="text-sm text-muted-foreground">No schedule. It works when you ask.</p>
+        <p className="text-sm text-muted-foreground">
+          <T>No schedule. It works when you ask.</T>
+        </p>
       ) : null}
       {schedules.length > 0 ? (
         <ul className="flex flex-col rounded-lg border border-border bg-card text-sm">
@@ -141,7 +145,7 @@ export function WhenItRuns(props: {
             onClick={() => setEditing({ kind: "new" })}
           >
             <PlusIcon className="size-3.5" />
-            Add a schedule
+            <T>Add a schedule</T>
           </Button>
         </div>
       )}
@@ -200,6 +204,7 @@ function ScheduleRow(props: {
   readonly onEdit: (() => void) | null;
   readonly onChange: () => void;
 }) {
+  const gt = useGT();
   const { schedule, environmentId } = props;
   const clock = usePatchyClock();
   const pause = useAtomCommand(pauseAssistantSchedule, { reportFailure: false });
@@ -213,7 +218,7 @@ function ScheduleRow(props: {
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: on ? "Couldn't turn it back on" : "Couldn't pause it",
+        title: on ? gt`Couldn't turn it back on` : gt`Couldn't pause it`,
         description: failureText(result),
       });
     }
@@ -231,12 +236,14 @@ function ScheduleRow(props: {
         )}
       </span>
       {props.onEdit === null ? null : (
-        <Button size="icon-xs" variant="ghost" aria-label="Edit" onClick={props.onEdit}>
+        <Button size="icon-xs" variant="ghost" aria-label={gt`Edit`} onClick={props.onEdit}>
           <PencilIcon />
         </Button>
       )}
       {schedule.state === "done" ? (
-        <span className="text-xs text-muted-foreground">Done</span>
+        <span className="text-xs text-muted-foreground">
+          <T>Done</T>
+        </span>
       ) : (
         <Switch
           aria-label={`${schedule.title} schedule`}
@@ -256,6 +263,7 @@ function MissedLine(props: {
   readonly environmentId: EnvironmentId;
   readonly onChange: () => void;
 }) {
+  const gt = useGT();
   const clock = usePatchyClock();
   const run = useAtomCommand(runAssistantScheduleNow, { reportFailure: false });
   const [starting, setStarting] = useState(false);
@@ -280,14 +288,14 @@ function MissedLine(props: {
             setStarting(false);
             toastManager.add({
               type: "error",
-              title: "Couldn't run it now",
+              title: gt`Couldn't run it now`,
               description: failureText(result),
             });
           }
         }}
       >
         <PlayIcon className="size-3" />
-        {starting ? "Running" : "Run now"}
+        {starting ? gt`Running` : gt`Run now`}
       </Button>
     </p>
   );
@@ -305,6 +313,7 @@ function ScheduleForm(props: {
   readonly schedule: AssistantSchedule | null;
   readonly onDone: () => void;
 }) {
+  const gt = useGT();
   const { assistant, environmentId, timeZone, schedule } = props;
   const skills =
     useEnvironmentQuery(assistantSkillsQuery({ environmentId, input: { id: assistant.id } })).data
@@ -378,7 +387,9 @@ function ScheduleForm(props: {
       }}
     >
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-semibold text-muted-foreground">What it does</span>
+        <span className="text-xs font-semibold text-muted-foreground">
+          <T>What it does</T>
+        </span>
         {skills.length > 0 || draft.skill !== null ? (
           <Select
             value={draft.skill ?? INSTRUCTION}
@@ -386,7 +397,7 @@ function ScheduleForm(props: {
               change({ skill: value === INSTRUCTION || value === null ? null : String(value) })
             }
           >
-            <SelectTrigger size="sm" aria-label="What it does">
+            <SelectTrigger size="sm" aria-label={gt`What it does`}>
               <SelectValue>
                 {(value: string) =>
                   value === INSTRUCTION
@@ -401,14 +412,16 @@ function ScheduleForm(props: {
                   {skill.name}
                 </SelectItem>
               ))}
-              <SelectItem value={INSTRUCTION}>Follow an instruction</SelectItem>
+              <SelectItem value={INSTRUCTION}>
+                <T>Follow an instruction</T>
+              </SelectItem>
             </SelectPopup>
           </Select>
         ) : null}
         {draft.skill === null ? (
           <Textarea
-            aria-label="Instruction"
-            placeholder="What should it do?"
+            aria-label={gt`Instruction`}
+            placeholder={gt`What should it do?`}
             rows={3}
             maxLength={4000}
             value={draft.instruction}
@@ -417,24 +430,30 @@ function ScheduleForm(props: {
         ) : null}
       </div>
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-semibold text-muted-foreground">When</span>
+        <span className="text-xs font-semibold text-muted-foreground">
+          <T>When</T>
+        </span>
         <ToggleGroup
-          aria-label="Repeats or once"
+          aria-label={gt`Repeats or once`}
           value={[draft.repeat]}
           onValueChange={(value) => {
             const repeat = value[0];
             if (repeat === "days" || repeat === "once") change({ repeat });
           }}
         >
-          <Toggle value="days">On days</Toggle>
-          <Toggle value="once">Once</Toggle>
+          <Toggle value="days">
+            <T>On days</T>
+          </Toggle>
+          <Toggle value="once">
+            <T>Once</T>
+          </Toggle>
         </ToggleGroup>
         <div className="flex flex-wrap items-center gap-2">
           {draft.repeat === "days" ? (
             <ToggleGroup
               multiple
               variant="default"
-              aria-label="Days"
+              aria-label={gt`Days`}
               value={draft.days.map(String)}
               onValueChange={(value) => change({ days: value.map(Number) })}
             >
@@ -452,7 +471,7 @@ function ScheduleForm(props: {
           ) : (
             <Input
               type="date"
-              aria-label="Day"
+              aria-label={gt`Day`}
               className="w-auto"
               value={draft.date}
               onChange={(event) => change({ date: event.currentTarget.value })}
@@ -460,7 +479,7 @@ function ScheduleForm(props: {
           )}
           <Input
             type="time"
-            aria-label="Time"
+            aria-label={gt`Time`}
             className="w-auto"
             value={draft.time}
             onChange={(event) => change({ time: event.currentTarget.value })}
@@ -471,7 +490,7 @@ function ScheduleForm(props: {
       {confirmingDelete && schedule !== null ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 flex-1">
-            Delete {schedule.title}? Its runs and their cards in the conversation go with it.
+            {gt`Delete ${{ title: schedule.title }}? Its runs and their cards in the conversation go with it.`}
           </span>
           <Button
             type="button"
@@ -488,16 +507,16 @@ function ScheduleForm(props: {
             variant="outline"
             onClick={() => setConfirmingDelete(false)}
           >
-            Keep
+            <T>Keep</T>
           </Button>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="sm" disabled={busy}>
-            Save
+            <T>Save</T>
           </Button>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={props.onDone}>
-            Cancel
+            <T>Cancel</T>
           </Button>
           {schedule === null ? null : (
             <Button

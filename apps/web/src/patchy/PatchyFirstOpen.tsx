@@ -2,6 +2,7 @@
 // Today for a home with no assistant: the agent, Patchy, then the name. Naming makes the default on
 // an agent the card showed as ready, at most one (`asDefault`, decided on the server); with no agent
 // ready there is no naming, only the way to the base's agent setup.
+import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProviderInstanceDisplayName } from "@patchy-desktop/client-runtime/state/provider-instance-display";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
@@ -75,6 +76,7 @@ function Steps(props: {
   readonly environmentId: EnvironmentId;
   readonly onDone: () => Promise<boolean>;
 }) {
+  const gt = useGT();
   const { environmentId } = props;
   const navigate = useNavigate();
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
@@ -122,7 +124,7 @@ function Steps(props: {
         const failure = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: "Couldn't make your assistant",
+          title: gt`Couldn't make your assistant`,
           ...(failure instanceof Error ? { description: failure.message } : {}),
         });
         setStarting(false);
@@ -153,18 +155,22 @@ function Steps(props: {
                     <b className="font-semibold">
                       {ready.map(resolveProviderInstanceDisplayName).join(", ")}
                     </b>
-                    <span className="text-sm text-muted-foreground">Signed in</span>
+                    <span className="text-sm text-muted-foreground">
+                      <T>Signed in</T>
+                    </span>
                   </>
                 ) : (
                   <div className="flex items-center gap-3">
-                    <b className="flex-1 font-semibold">Your assistant needs an agent</b>
+                    <b className="flex-1 font-semibold">
+                      <T>Your assistant needs an agent</T>
+                    </b>
                     <Button
                       size="sm"
                       onClick={() =>
                         void navigate({ to: "/welcome", hash: `agents:${environmentId}` })
                       }
                     >
-                      Set up an agent
+                      <T>Set up an agent</T>
                     </Button>
                   </div>
                 )}
@@ -173,9 +179,11 @@ function Steps(props: {
                 {patchyDone && status !== null ? (
                   <>
                     <b className="font-semibold">
-                      {status.person ?? "You"} at {status.company ?? "your company"}
+                      {status.person ?? gt`You`} at {status.company ?? gt`your company`}
                     </b>
-                    <span className="text-sm text-muted-foreground">Signed in to Patchy</span>
+                    <span className="text-sm text-muted-foreground">
+                      <T>Signed in to Patchy</T>
+                    </span>
                   </>
                 ) : (
                   <div className="min-w-0 [&_section]:border-b-0 [&_section]:py-0">
@@ -187,18 +195,22 @@ function Steps(props: {
                 {named !== null ? (
                   <b className="font-semibold">{named.name}</b>
                 ) : selection === null ? (
-                  <b className="font-semibold text-muted-foreground">Name your assistant</b>
+                  <b className="font-semibold text-muted-foreground">
+                    <T>Name your assistant</T>
+                  </b>
                 ) : (
                   <div className="flex flex-1 flex-col gap-2.5">
-                    <b className="font-semibold">Name your assistant</b>
+                    <b className="font-semibold">
+                      <T>Name your assistant</T>
+                    </b>
                     <div className="flex items-center gap-2.5">
                       <span
                         aria-hidden="true"
                         className={cn(
                           "grid size-11 shrink-0 place-items-center rounded-full text-xl font-extrabold",
                           trimmed
-                            ? "border-[1.5px] border-foreground bg-[#ffd76e] text-foreground"
-                            : "border-[1.5px] border-dashed border-border text-muted-foreground",
+                            ? "border-(length:--patchy-stroke) border-foreground bg-(--patchy-yellow) text-foreground"
+                            : "border-(length:--patchy-stroke) border-dashed border-border text-muted-foreground",
                         )}
                       >
                         {trimmed.charAt(0).toUpperCase() || "?"}
@@ -206,8 +218,8 @@ function Steps(props: {
                       <input
                         value={name}
                         maxLength={60}
-                        placeholder="Juno, Max, anything"
-                        aria-label="Name your assistant"
+                        placeholder={gt`Juno, Max, anything`}
+                        aria-label={gt`Name your assistant`}
                         onChange={(event) => setName(event.currentTarget.value)}
                         onKeyDown={(event) => {
                           if (event.key === "Enter") void start();
@@ -233,7 +245,7 @@ function Steps(props: {
             </ol>
             {named !== null || selection !== null ? (
               <Button className="self-end" disabled={!canStart} onClick={() => void start()}>
-                {starting ? "Opening…" : "Open Today"}
+                {starting ? gt`Opening…` : gt`Open Today`}
               </Button>
             ) : null}
           </div>
@@ -254,9 +266,9 @@ function Step(props: {
         className={cn(
           "grid size-6.5 shrink-0 place-items-center rounded-full border text-xs font-extrabold",
           props.state === "done"
-            ? "border-[#2f6a17] bg-[#eff9e8] text-[#2f6a17]"
+            ? "border-(--patchy-success) bg-(--patchy-success-muted) text-(--patchy-success)"
             : props.state === "now"
-              ? "border-foreground bg-[#ffbf35] text-foreground"
+              ? "border-foreground bg-(--patchy-attention) text-foreground"
               : "border-border text-muted-foreground",
         )}
       >

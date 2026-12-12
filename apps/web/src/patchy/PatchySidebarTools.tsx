@@ -2,6 +2,7 @@
 // patches), each opening full-window, refreshed on activity and on every connection change. Not
 // connected, it is one Sign in (or Reconnect) row; anything else to know is one line under it
 // (patchySignIn.logic.ts). Rows match Recent's, so the sidebar reads as one list.
+import { T, useGT } from "gt-react";
 import type { PatchyPatch } from "@patchy-desktop/contracts";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { useLocation } from "@tanstack/react-router";
@@ -42,7 +43,7 @@ function StateLine(props: {
     ...(props.secondary === undefined ? [] : [props.secondary]),
   ];
   return (
-    <div className="flex items-center gap-2 px-[var(--sidebar-row-content-inset)] py-1">
+    <div className="flex items-center gap-2 px-(--sidebar-row-content-inset) py-1">
       <p className="min-w-0 flex-1 text-2xs text-sidebar-muted-foreground">{props.text}</p>
       {actions.map((action) => (
         <Button key={action} size="xs" variant="ghost" onClick={() => props.onAction(action)}>
@@ -58,7 +59,7 @@ export function SectionLabel(props: {
   readonly action?: React.ReactNode;
 }) {
   return (
-    <div className="flex h-7 items-center justify-between px-[var(--sidebar-row-content-inset)] pt-1">
+    <div className="flex h-7 items-center justify-between px-(--sidebar-row-content-inset) pt-1">
       <span className="font-mono text-2xs font-semibold tracking-wider text-sidebar-muted-foreground uppercase">
         {props.children}
       </span>
@@ -73,18 +74,19 @@ function PatchRow(props: {
   readonly isOpen: boolean;
   readonly onOpen: (url: string) => void;
 }) {
+  const gt = useGT();
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        className="h-9 text-sm text-sidebar-foreground"
+        className="h-9"
         isActive={props.isOpen}
         title={props.patch.description || props.patch.title}
         onClick={() => props.onOpen(props.patch.address)}
       >
         <PatchMark name={props.patch.name} />
-        <span className="min-w-0 flex-1 truncate">{props.patch.title}</span>
+        <span className="min-w-0 flex-1 truncate text-sidebar-foreground">{props.patch.title}</span>
         {props.isNew ? (
-          <span aria-label="New" className="me-1 size-1.5 shrink-0 rounded-full bg-primary" />
+          <span aria-label={gt`New`} className="me-1 size-1.5 shrink-0 rounded-full bg-primary" />
         ) : null}
       </SidebarMenuButton>
     </SidebarMenuItem>
@@ -108,6 +110,7 @@ function useRefreshPatchesOnActivity(refresh: () => void) {
 }
 
 export function PatchySidebarTools() {
+  const gt = useGT();
   const status = usePatchyStatus();
   const patchesQuery = usePatchyPatches();
   const openPage = useOpenPatchyPage();
@@ -137,12 +140,14 @@ export function PatchySidebarTools() {
     const start: PatchyAction | null =
       status.state === "unavailable" ? null : status.state === "ended" ? "reconnect" : "signIn";
     return (
-      <SidebarGroup className="shrink-0 border-t border-sidebar-border">
-        <SectionLabel>Tools</SectionLabel>
+      <SidebarGroup className="shrink-0" data-patchy-tools="">
+        <SectionLabel>
+          <T>Tools</T>
+        </SectionLabel>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              className="h-9 text-sm"
+              className="h-9"
               // A sign-out under way or unfinished goes first: a new sign-in never starts over it.
               disabled={
                 start === null || status.signingIn || signOutUnfinished(status, patchyWindow)
@@ -150,7 +155,7 @@ export function PatchySidebarTools() {
               onClick={() => (start === null ? undefined : act(start))}
             >
               <LogInIcon />
-              <span>{start === "reconnect" ? "Reconnect to Patchy" : "Sign in to Patchy"}</span>
+              <span>{start === "reconnect" ? gt`Reconnect to Patchy` : gt`Sign in to Patchy`}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
           {/* Signed in to Patchy without a connection (consent refused, say): Home still opens,
@@ -159,17 +164,19 @@ export function PatchySidebarTools() {
           status.homeUrl ? (
             <SidebarMenuItem>
               <SidebarMenuButton
-                className="h-9 text-sm"
+                className="h-9"
                 isActive={openUrl === status.homeUrl}
                 onClick={() => openPage(status.homeUrl!)}
               >
                 <LayoutGridIcon />
-                <span>All patches</span>
+                <span>
+                  <T>All patches</T>
+                </span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}
         </SidebarMenu>
-        {line.text !== "Not signed in to Patchy" ? (
+        {!line.signedOut ? (
           <StateLine
             text={line.text}
             action={
@@ -192,20 +199,20 @@ export function PatchySidebarTools() {
   const tools = patches.filter((patch) => patch.tier >= 2);
   const pages = patches.filter((patch) => patch.tier < 2);
   return (
-    <SidebarGroup className="max-h-[45%] shrink-0 overflow-y-auto border-t border-sidebar-border">
+    <SidebarGroup className="max-h-[45%] shrink-0 overflow-y-auto" data-patchy-tools="">
       <SectionLabel
         action={
           <Button
             size="icon-micro"
             variant="ghost"
-            aria-label="Refresh tools"
+            aria-label={gt`Refresh tools`}
             onClick={() => patchesQuery.refresh()}
           >
             <RotateCwIcon />
           </Button>
         }
       >
-        Tools
+        <T>Tools</T>
       </SectionLabel>
       <SidebarMenu>
         {tools.map((patch) => (
@@ -220,26 +227,33 @@ export function PatchySidebarTools() {
         {status.homeUrl ? (
           <SidebarMenuItem>
             <SidebarMenuButton
-              className="h-9 text-sm"
+              className="h-9"
               isActive={openUrl === status.homeUrl}
               onClick={() => openPage(status.homeUrl!)}
             >
               <LayoutGridIcon />
-              <span>All patches</span>
+              <span>
+                <T>All patches</T>
+              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         ) : null}
         {pages.length > 0 ? (
           <SidebarMenuItem>
             <SidebarMenuButton
-              className="h-9 text-sm"
+              className="h-9"
               aria-expanded={pagesOpen}
               onClick={() => setPagesOpen((open) => !open)}
             >
               <ChevronRightIcon className={cn("transition-transform", pagesOpen && "rotate-90")} />
-              <span>Pages</span>
+              <span>
+                <T>Pages</T>
+              </span>
               {pages.some((patch) => unopened.has(patch.id)) && !pagesOpen ? (
-                <span aria-label="New" className="ms-auto me-1 size-1.5 rounded-full bg-primary" />
+                <span
+                  aria-label={gt`New`}
+                  className="ms-auto me-1 size-1.5 rounded-full bg-primary"
+                />
               ) : null}
             </SidebarMenuButton>
           </SidebarMenuItem>

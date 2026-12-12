@@ -2,6 +2,7 @@
 // started fresh and why (a timeline row, PatchyRunCards.tsx); Start fresh in the header's menu, with
 // the composer banner that says what it will do and takes it back; and, in its profile, how long its
 // conversation sits quiet before it starts fresh by itself.
+import { T, useGT } from "gt-react";
 import { parseScopedThreadKey, scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
 import type { Assistant, AssistantReset, EnvironmentId } from "@patchy-desktop/contracts";
@@ -58,10 +59,11 @@ export function useConversationResets(
  * agent starts without it, keeping its instructions and memory, which the tooltip says.
  */
 export function FreshStartDivider(props: { readonly item: FreshStartItem }) {
+  const gt = useGT();
   return (
     <SharedTooltipTrigger
       render={<div />}
-      label="From here it starts without the messages above. It keeps its instructions and memory."
+      label={gt`From here it starts without the messages above. It keeps its instructions and memory.`}
     >
       <TimelineSystemDivider label={freshStartLabel(props.item.reset)} />
     </SharedTooltipTrigger>
@@ -78,6 +80,7 @@ const failureText = (result: Parameters<typeof squashAtomCommandFailure>[0]) => 
  * nothing runs or waits on the person) and isn't already set to, and the profile.
  */
 export function AssistantConversationMenu(props: { readonly assistant: Assistant }) {
+  const gt = useGT();
   const { assistant } = props;
   const environmentId = usePrimaryEnvironmentId();
   const { refresh } = useAssistants();
@@ -102,7 +105,7 @@ export function AssistantConversationMenu(props: { readonly assistant: Assistant
       const description = failureText(result);
       toastManager.add({
         type: "error",
-        title: "Couldn't start fresh",
+        title: gt`Couldn't start fresh`,
         ...(description ? { description } : {}),
       });
     }
@@ -110,13 +113,19 @@ export function AssistantConversationMenu(props: { readonly assistant: Assistant
   return (
     <Menu>
       <MenuTrigger
-        render={<Button variant="ghost" size="icon-xs" aria-label="Conversation menu" />}
+        render={<Button variant="ghost" size="icon-xs" aria-label={gt`Conversation menu`} />}
       >
         <EllipsisIcon />
       </MenuTrigger>
       <MenuPopup align="end">
-        {offered ? <MenuItem onClick={() => void startFresh()}>Start fresh</MenuItem> : null}
-        <MenuItem onClick={() => openProfile(assistant.id)}>Profile</MenuItem>
+        {offered ? (
+          <MenuItem onClick={() => void startFresh()}>
+            <T>Start fresh</T>
+          </MenuItem>
+        ) : null}
+        <MenuItem onClick={() => openProfile(assistant.id)}>
+          <T>Profile</T>
+        </MenuItem>
       </MenuPopup>
     </Menu>
   );
@@ -128,6 +137,7 @@ export function AssistantConversationMenu(props: { readonly assistant: Assistant
  * ask holds there.
  */
 export function useFreshStartBanner(threadKey: string | null): ComposerBannerStackItem | null {
+  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const { assistants, refresh } = useAssistants();
   const cancel = useAtomCommand(cancelAssistantFreshStart, { reportFailure: false });
@@ -141,15 +151,15 @@ export function useFreshStartBanner(threadKey: string | null): ComposerBannerSta
     id: "patchy-fresh-start",
     variant: "default",
     icon: <MessageSquareDashedIcon />,
-    title: "Your next message starts fresh",
-    description: `${assistant.name} keeps its instructions and memory.`,
+    title: gt`Your next message starts fresh`,
+    description: gt`${{ assistant: assistant.name }} keeps its instructions and memory.`,
     // Cancel, not "Don't start fresh": a conversation past its quiet limit starts fresh anyway.
-    dismissLabel: "Cancel",
+    dismissLabel: gt`Cancel`,
     onDismiss: () =>
       void cancel({ environmentId, input: { id: assistant.id } }).then((result) => {
         refresh();
         if (result._tag === "Failure") {
-          toastManager.add({ type: "error", title: "Couldn't take it back" });
+          toastManager.add({ type: "error", title: gt`Couldn't take it back` });
         }
       }),
   };
@@ -161,6 +171,7 @@ export function IdleResetChoice(props: {
   readonly environmentId: EnvironmentId;
   readonly onChange: () => void;
 }) {
+  const gt = useGT();
   const { assistant, environmentId } = props;
   const update = useAtomCommand(updateAssistant, { reportFailure: false });
   // The pick shows at once; the server's answer replaces it.
@@ -176,7 +187,7 @@ export function IdleResetChoice(props: {
       const description = failureText(result);
       toastManager.add({
         type: "error",
-        title: "Couldn't change when it starts fresh",
+        title: gt`Couldn't change when it starts fresh`,
         ...(description ? { description } : {}),
       });
     }
@@ -184,9 +195,11 @@ export function IdleResetChoice(props: {
   return (
     <ul className="flex flex-col rounded-lg border border-border bg-card text-sm">
       <li className="flex min-h-11 flex-wrap items-center gap-2.5 px-3 py-1.5">
-        <span className="min-w-0 flex-1 truncate">Starts fresh after</span>
+        <span className="min-w-0 flex-1 truncate">
+          <T>Starts fresh after</T>
+        </span>
         <ToggleGroup
-          aria-label="Starts fresh after"
+          aria-label={gt`Starts fresh after`}
           value={[choiceKey(current)]}
           onValueChange={(value) => {
             const choice = choiceFromKey(choices, value[0]);

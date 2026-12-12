@@ -2,6 +2,8 @@
 // it offers, the same in the welcome row, the sidebar and Settings. Pure: from the server's status
 // (Patchy's callback and refusals) and the window's own sign-in. While a sign-in waits on the
 // person, Patchy's own page says what it needs, in the view or in their own browser.
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import type { PatchyBuilding, PatchyStatus } from "@patchy-desktop/contracts";
 
 /** The one thing a line offers. */
@@ -29,6 +31,8 @@ export interface PatchyLine {
   readonly secondary?: PatchyAction;
   /** Everything as it should be: the row shows its quiet "Signed in". */
   readonly ok: boolean;
+  /** The sidebar already shows the sign-in action for this state. */
+  readonly signedOut?: true;
 }
 
 /**
@@ -153,16 +157,18 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
   if (status.signingIn) {
     return window.browserWait
       ? {
-          text: "Sign-in continues in your browser.",
+          text: m(msg("Sign-in continues in your browser.")),
           action: "openBrowserAgain",
           secondary: "cancelSignIn",
           ok: false,
         }
-      : { text: "Signing in…", action: null, ok: false };
+      : { text: m(msg("Signing in…")), action: null, ok: false };
   }
   if (status.problem?.kind === "signOutIncomplete") {
     return {
-      text: "Sign-out didn't finish on this computer. Quitting now can bring the sign-in back.",
+      text: m(
+        msg("Sign-out didn't finish on this computer. Quitting now can bring the sign-in back."),
+      ),
       action: "retrySignOut",
       ok: false,
     };
@@ -172,12 +178,12 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
     !status.connected &&
     (window.logout === "pending" || (status.windowLogout !== null && window.logout !== "failed"))
   ) {
-    return { text: "Signing out…", action: null, ok: false };
+    return { text: m(msg("Signing out…")), action: null, ok: false };
   }
   if (!status.connected && window.logout === "failed") {
     // Never only Try again: finishing it here (Patchy's cookies cleared in the app) always works.
     return {
-      text: "This window couldn't sign out of Patchy.",
+      text: m(msg("This window couldn't sign out of Patchy.")),
       action: "retryWindowLogout",
       secondary: "finishWindowLogoutHere",
       ok: false,
@@ -185,29 +191,45 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
   }
   switch (status.state) {
     case "unavailable":
-      return { text: "Sign-in to Patchy isn't available here yet.", action: null, ok: false };
+      return {
+        text: m(msg("Sign-in to Patchy isn't available here yet.")),
+        action: null,
+        ok: false,
+      };
     case "ended":
-      return { text: "Patchy ended this app's connection.", action: "reconnect", ok: false };
+      return {
+        text: m(msg("Patchy ended this app's connection.")),
+        action: "reconnect",
+        ok: false,
+      };
     case "signedOut":
       switch (status.problem?.kind) {
         case "cancelled":
-          return { text: "Patchy didn't connect this app.", action: "signIn", ok: false };
+          return { text: m(msg("Patchy didn't connect this app.")), action: "signIn", ok: false };
         case "expired":
-          return { text: "Sign-in ran out.", action: "signIn", ok: false };
+          return { text: m(msg("Sign-in ran out.")), action: "signIn", ok: false };
         case "callbackFailed":
         case "exchangeFailed":
-          return { text: "Sign-in didn't finish.", action: "signIn", ok: false };
+          return { text: m(msg("Sign-in didn't finish.")), action: "signIn", ok: false };
         case "offline":
-          return { text: "Can't reach Patchy.", action: "signIn", ok: false };
+          return { text: m(msg("Can't reach Patchy.")), action: "signIn", ok: false };
         case "signedOutLocally":
           return {
-            text: "Signed out in this app. Patchy couldn't confirm it, so its own session or this computer's login may stay open until it ends.",
+            text: m(
+              msg(
+                "Signed out in this app. Patchy couldn't confirm it, so its own session or this computer's login may stay open until it ends.",
+              ),
+            ),
             action: "signIn",
             ok: false,
           };
         case "signedOutHere":
           return {
-            text: "Signed out. Patchy lists this app on Your agents until you disconnect it there.",
+            text: m(
+              msg(
+                "Signed out. Patchy lists this app on Your agents until you disconnect it there.",
+              ),
+            ),
             action: "signIn",
             ok: false,
           };
@@ -215,54 +237,61 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
           // No answer about the window either: Sign in stays in the sidebar; this asks again.
           return window.signIn === "unknown"
             ? {
-                text: "Couldn't check this window's Patchy sign-in.",
+                text: m(msg("Couldn't check this window's Patchy sign-in.")),
                 action: "retryWindowCheck",
                 ok: false,
               }
-            : { text: "Not signed in to Patchy", action: "signIn", ok: false };
+            : {
+                text: m(msg("Not signed in to Patchy")),
+                action: "signIn",
+                ok: false,
+                signedOut: true,
+              };
       }
     case "connected": {
       if (status.problem?.kind === "agentAccessOff") {
         const admins = status.problem.message;
         return {
-          text: `Agent access is off at ${status.company ?? "your company"}. ${admins === null ? "Ask an admin" : `Ask ${either(admins)}`} to turn it on.`,
+          text: m(
+            msg`Agent access is off at ${{ company: status.company ?? m(msg("your company")) }}. Ask ${{ contact: admins === null ? m(msg("an admin")) : either(admins) }} to turn it on.`,
+          ),
           action: null,
           ok: false,
         };
       }
       if (status.problem?.kind === "offline") {
-        return { text: "Can't reach Patchy right now.", action: "retry", ok: false };
+        return { text: m(msg("Can't reach Patchy right now.")), action: "retry", ok: false };
       }
       if (window.signIn === "signedOut") {
         // Connected, but the browser sign-in didn't sign the window in: one more, in the app.
         if (window.handoff === "failed") {
           return {
-            text: "Connected. Tools in this app need one more sign-in.",
+            text: m(msg("Connected. Tools in this app need one more sign-in.")),
             action: "signInWindow",
             ok: false,
           };
         }
         // Its session ended since: Sign in again, through the browser where Patchy offers it.
         return {
-          text: "This window is signed out of Patchy.",
+          text: m(msg("This window is signed out of Patchy.")),
           action: status.browserSignIn ? "signIn" : "signInWindow",
           ok: false,
         };
       }
       if (window.signIn === "pending") {
         // Patchy's own page (terms, or joining a company) is behind All patches; Sign out in Settings.
-        return { text: "This window has a step left in Patchy.", action: null, ok: false };
+        return { text: m(msg("This window has a step left in Patchy.")), action: null, ok: false };
       }
       if (window.signIn === "deactivated") {
         return {
-          text: "Your Patchy account is deactivated. Ask an admin to reactivate it.",
+          text: m(msg("Your Patchy account is deactivated. Ask an admin to reactivate it.")),
           action: "signOut",
           ok: false,
         };
       }
       if (window.signIn === "unknown") {
         return {
-          text: "Couldn't check this window's Patchy sign-in.",
+          text: m(msg("Couldn't check this window's Patchy sign-in.")),
           action: "retryWindowCheck",
           ok: false,
         };
@@ -270,7 +299,9 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
       if (window.signIn === "otherAccount") {
         // After a browser sign-in, only the window signs out, then signs in once more in the app.
         return {
-          text: `This window is signed in to Patchy as ${window.name ?? "someone else"}, not ${status.person ?? "you"}.`,
+          text: m(
+            msg`This window is signed in to Patchy as ${{ account: window.name ?? m(msg("someone else")) }}, not ${{ person: status.person ?? m(msg("you")) }}.`,
+          ),
           action: window.handoff === "failed" ? "signOutWindow" : "signOut",
           ok: false,
         };
@@ -303,9 +334,11 @@ export function buildingLine(status: PatchyStatus): PatchyLine | null {
     case "settingUp":
       // Waiting on approval with its page closed: Finish setting up opens it again, with a new code.
       return building.approval === null
-        ? { text: "Setting up building…", action: null, ok: false }
+        ? { text: m(msg("Setting up building…")), action: null, ok: false }
         : {
-            text: `Confirm this computer in Patchy: the code is ${building.approval.userCode}.`,
+            text: m(
+              msg`Confirm this computer in Patchy: the code is ${{ code: building.approval.userCode }}.`,
+            ),
             action: "finishSetup",
             ok: false,
           };
@@ -317,7 +350,9 @@ export function buildingLine(status: PatchyStatus): PatchyLine | null {
         plainlyDiffer(account.name, status.person)
       ) {
         return {
-          text: `This computer builds as ${account.name}, not ${status.person}.`,
+          text: m(
+            msg`This computer builds as ${{ name: account.name }}, not ${{ person: status.person }}.`,
+          ),
           action: "signOut",
           ok: false,
         };
@@ -325,8 +360,8 @@ export function buildingLine(status: PatchyStatus): PatchyLine | null {
       return {
         text:
           account === null
-            ? "Building is set up."
-            : `Builds as ${account.name} (${account.email}).`,
+            ? m(msg("Building is set up."))
+            : m(msg`Builds as ${{ name: account.name }} (${{ email: account.email }}).`),
         action: null,
         ok: true,
       };
@@ -335,17 +370,25 @@ export function buildingLine(status: PatchyStatus): PatchyLine | null {
       return {
         text:
           building.stopped === null
-            ? "Building isn't set up on this computer."
+            ? m(msg("Building isn't set up on this computer."))
             : STOPPED[building.stopped],
         action: "finishSetup",
         ok: false,
       };
     case "expired":
-      return { text: "This computer's login ran out.", action: "reconnectBuilding", ok: false };
+      return {
+        text: m(msg("This computer's login ran out.")),
+        action: "reconnectBuilding",
+        ok: false,
+      };
     case "failed":
       return { text: STOPPED.cli, action: "retryBuilding", ok: false };
     case "offline":
-      return { text: "Can't reach Patchy to set up building.", action: "retryBuilding", ok: false };
+      return {
+        text: m(msg("Can't reach Patchy to set up building.")),
+        action: "retryBuilding",
+        ok: false,
+      };
   }
 }
 

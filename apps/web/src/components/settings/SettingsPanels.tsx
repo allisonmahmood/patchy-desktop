@@ -45,7 +45,6 @@ import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
-import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import { PatchyDeveloperModeSection } from "~/patchy/PatchyDeveloperModeSection";
 import {
   canCheckForUpdate,
@@ -2646,7 +2645,7 @@ export function AboutSettingsPanel() {
         {primaryEnvironmentId === null ? null : (
           <SettingsRow
             {...setting("welcome-page")}
-            description="See your agents and your Patchy sign-in."
+            description={gt`See your agents and your Patchy sign-in.`}
             control={
               // The agents hash opens setup itself, past the first-run sign-in step.
               <Button

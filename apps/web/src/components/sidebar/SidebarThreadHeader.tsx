@@ -137,12 +137,12 @@ export function SidebarThreadHeader({
         {hasProjects && patchyDeveloperMode ? projectScope : null}
         {/* Patchy: New patch sits beside New chat outside developer mode. */}
         {patchyConnected && !patchyDeveloperMode ? (
-          <SidebarHeaderIconButton label="New patch" onClick={requestNewPatch}>
+          <SidebarHeaderIconButton label={gt`New patch`} onClick={requestNewPatch}>
             <SquarePlusIcon />
           </SidebarHeaderIconButton>
         ) : null}
         <SidebarHeaderIconButton
-          label={patchyDeveloperMode ? gt`New thread` : "New chat"}
+          label={patchyDeveloperMode ? gt`New thread` : gt`New chat`}
           tooltip={
             showNewThreadInProjectHint && patchyDeveloperMode ? (
               <span className="flex flex-col gap-0.5">
@@ -156,7 +156,7 @@ export function SidebarThreadHeader({
             ) : patchyDeveloperMode ? (
               newThreadLabel
             ) : (
-              "New chat"
+              gt`New chat`
             )
           }
           disabled={newThreadDisabled && patchyDeveloperMode}

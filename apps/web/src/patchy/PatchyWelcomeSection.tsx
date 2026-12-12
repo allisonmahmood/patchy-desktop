@@ -2,6 +2,7 @@
 // says where the connection stands (patchySignIn.logic.ts) with its way out. Sign in opens Patchy's
 // consent in the person's own browser where Patchy offers it, else in an embedded view right here,
 // which folds once the app is connected and its own window is checked signed in.
+import { T, useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
@@ -85,6 +86,7 @@ export async function runPatchyAction(action: PatchyAction, where: "inline" | "p
 }
 
 export function PatchyWelcomeSection() {
+  const gt = useGT();
   const status = usePatchyStatus();
   const environmentId = usePrimaryEnvironmentId();
   const webviewRef = useRef<PatchyWebview | null>(null);
@@ -126,12 +128,12 @@ export function PatchyWelcomeSection() {
         <div className="flex h-10 items-center gap-3">
           <PatchyGlyph className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-            {line?.text ?? "Checking Patchy…"}
+            {line?.text ?? gt`Checking Patchy…`}
           </span>
           {line?.ok ? (
             <span className="inline-flex items-center gap-1 text-xs text-success-foreground">
               <CheckIcon className="size-3.5" />
-              Signed in
+              <T>Signed in</T>
             </span>
           ) : line?.action != null && inline === null ? (
             [line.action, ...(line.secondary === undefined ? [] : [line.secondary])].map((each) => (
@@ -167,7 +169,7 @@ export function PatchyWelcomeSection() {
             <PatchyPageHeader
               title={
                 inline.computer === undefined
-                  ? "Sign in to Patchy"
+                  ? gt`Sign in to Patchy`
                   : computerTitle(inline.computer, "inline")
               }
               onReload={() => webviewRef.current?.reload()}

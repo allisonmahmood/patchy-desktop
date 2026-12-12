@@ -2,6 +2,7 @@
 // the assistants (each opens its conversation; no status tags) with a "+" that asks the first for
 // another (askForAnotherAssistant.ts), archived ones under Archived with Restore, and the label over
 // Recent (the base's list without assistants' conversations or run threads, patchyAssistants.ts).
+import { T, useGT } from "gt-react";
 import type { Assistant } from "@patchy-desktop/contracts";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { ChevronRightIcon, PlusIcon, SunIcon } from "lucide-react";
@@ -27,6 +28,7 @@ import { SectionLabel } from "./PatchySidebarTools";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 export function PatchySidebarAssistants() {
+  const gt = useGT();
   const navigate = useNavigate();
   const openThread = useOpenOwnThread();
   const { assistants, refresh } = useAssistants();
@@ -48,13 +50,13 @@ export function PatchySidebarAssistants() {
       <SidebarMenu>
         <SidebarMenuItem>
           <SidebarMenuButton
-            className="h-9 text-sm"
+            className="h-9"
             isActive={pathname === "/"}
             onClick={() => void navigate({ to: "/" })}
           >
             <SunIcon />
             <span className="min-w-0 flex-1 truncate font-semibold text-sidebar-foreground">
-              Today
+              <T>Today</T>
             </span>
             {count > 0 ? <Count value={count} /> : null}
           </SidebarMenuButton>
@@ -67,8 +69,8 @@ export function PatchySidebarAssistants() {
               <Button
                 size="icon-xs"
                 variant="ghost"
-                aria-label="New assistant"
-                title="New assistant"
+                aria-label={gt`New assistant`}
+                title={gt`New assistant`}
                 onClick={askForAnother}
               >
                 <PlusIcon />
@@ -76,14 +78,14 @@ export function PatchySidebarAssistants() {
             )
           }
         >
-          Assistants
+          <T>Assistants</T>
         </SectionLabel>
       ) : null}
       <SidebarMenu>
         {live.map((assistant) => (
           <SidebarMenuItem key={assistant.id}>
             <SidebarMenuButton
-              className="h-9 text-sm"
+              className="h-9"
               isActive={
                 profileOf === assistant.id ||
                 (assistant.threadId !== null && routeThreadId === assistant.threadId)
@@ -106,7 +108,9 @@ export function PatchySidebarAssistants() {
         ))}
         {archived.length > 0 ? <ArchivedAssistants archived={archived} onChange={refresh} /> : null}
       </SidebarMenu>
-      <SectionLabel>Recent</SectionLabel>
+      <SectionLabel>
+        <T>Recent</T>
+      </SectionLabel>
     </SidebarGroup>
   );
 }
@@ -115,6 +119,7 @@ function ArchivedAssistants(props: {
   readonly archived: ReadonlyArray<Assistant>;
   readonly onChange: () => void;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   const environmentId = usePrimaryEnvironmentId();
   const restore = useAtomCommand(restoreAssistant, { reportFailure: false });
@@ -122,12 +127,14 @@ function ArchivedAssistants(props: {
     <>
       <SidebarMenuItem>
         <SidebarMenuButton
-          className="h-9 text-sm"
+          className="h-9"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
           <ChevronRightIcon className={cn("transition-transform", open && "rotate-90")} />
-          <span className="min-w-0 flex-1 truncate text-sidebar-muted-foreground">Archived</span>
+          <span className="min-w-0 flex-1 truncate text-sidebar-muted-foreground">
+            <T>Archived</T>
+          </span>
           <span className="me-1 text-sidebar-muted-foreground">{props.archived.length}</span>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -150,13 +157,13 @@ function ArchivedAssistants(props: {
                     if (result._tag === "Failure") {
                       toastManager.add({
                         type: "error",
-                        title: `Couldn't restore ${assistant.name}`,
+                        title: gt`Couldn't restore ${{ assistant: assistant.name }}`,
                       });
                     }
                     props.onChange();
                   }}
                 >
-                  Restore
+                  <T>Restore</T>
                 </Button>
               </div>
             </SidebarMenuItem>

@@ -2,6 +2,8 @@
 // from the primary environment's server. The server pushes the status whenever it changes, so a
 // sign-in, a sign-out or an ended connection reaches every screen live and nothing ticks while the
 // app sits idle; the patches follow its generation.
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -229,14 +231,14 @@ export function usePatchyPageTitle(url: string): string | null {
   const patches = usePatchyPatches().data?.patches ?? [];
   const developerMode = useDeveloperMode();
   if (url && status?.connected === true && !developerMode && isLoopbackAddress(url)) {
-    return "Preview";
+    return m(msg("Preview"));
   }
   if (!url || !isPatchyAddress(url, status?.instanceUrl ?? null)) return null;
   const patch = patchForAddress(patches, url);
   if (patch) return patch.title;
   try {
     const path = new URL(url).pathname;
-    return path === "/" || path === "" ? "All patches" : "Patchy";
+    return path === "/" || path === "" ? m(msg("All patches")) : "Patchy";
   } catch {
     return "Patchy";
   }

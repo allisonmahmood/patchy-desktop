@@ -2,6 +2,7 @@
 // answered in place where it can be, else opened in one click (a waiting run also says when it gives
 // up, with Cancel run); This morning shows today's reports, folds quiet runs and offers missed ones;
 // Tools open full-window. A run's card in its conversation reuses `WaitingCard`.
+import { T, useGT } from "gt-react";
 import { buildPendingUserInputAnswers } from "@patchy-desktop/client-runtime/state/pending-user-input";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
 import {
@@ -170,6 +171,7 @@ function useActiveRuns(): ReadonlyArray<AssistantRun> {
 }
 
 function NeedsYou() {
+  const gt = useGT();
   const threads = useWaitingThreads();
   const failed = useFailedSchedules();
   const proposals = useWaitingProposals();
@@ -178,11 +180,11 @@ function NeedsYou() {
   const openOwnThread = useOpenOwnThread();
   const count = threads.length + failed.length + proposals.length;
   return (
-    <Section title="Needs you" count={count}>
+    <Section title={gt`Needs you`} count={count}>
       {count === 0 ? (
         <p className="flex items-center gap-2 rounded-xl border border-dashed border-border px-4 py-3.5 text-sm text-muted-foreground">
           <CheckIcon className="size-3.5" />
-          Nothing waits on you.
+          <T>Nothing waits on you.</T>
         </p>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-2.5">
@@ -307,6 +309,7 @@ interface RunStop {
 
 /** A waiting run's time limit, and Cancel, which stops it as the person's own choice. */
 export function RunWaitControls(props: { readonly run: AssistantRun } & RunStop) {
+  const gt = useGT();
   const { run, stopping } = props;
   const environmentId = usePrimaryEnvironmentId();
   const clock = usePatchyClock();
@@ -316,7 +319,7 @@ export function RunWaitControls(props: { readonly run: AssistantRun } & RunStop)
     <>
       {limit === null ? null : (
         <span className="text-xs text-muted-foreground">
-          {stopping ? "Stopping" : `Gives up at ${timeOfDay(limit, clock)}`}
+          {stopping ? gt`Stopping` : gt`Gives up at ${{ time: timeOfDay(limit, clock) }}`}
         </span>
       )}
       <Button
@@ -329,11 +332,11 @@ export function RunWaitControls(props: { readonly run: AssistantRun } & RunStop)
           const result = await cancel({ environmentId, input: { id: run.id } });
           if (result._tag === "Failure") {
             props.onCancelling(false);
-            toastManager.add({ type: "error", title: "Couldn't cancel the run" });
+            toastManager.add({ type: "error", title: gt`Couldn't cancel the run` });
           }
         }}
       >
-        Cancel run
+        <T>Cancel run</T>
       </Button>
     </>
   );
@@ -348,6 +351,7 @@ function WaitingApproval(
     readonly run: AssistantRun | null;
   } & RunStop,
 ) {
+  const gt = useGT();
   const { approval } = props;
   const { shell } = props.entry;
   const canRespond = useEnvironmentScope(shell.environmentId, AuthOrchestrationOperateScope);
@@ -397,14 +401,14 @@ function WaitingApproval(
               });
               setResponding(false);
               if (result._tag === "Failure") {
-                toastManager.add({ type: "error", title: "Couldn't send your answer" });
+                toastManager.add({ type: "error", title: gt`Couldn't send your answer` });
               }
               return result;
             }}
           />
         ) : null}
         <Button size="xs" variant="ghost" onClick={() => openThread(shell.environmentId, shell.id)}>
-          Open
+          <T>Open</T>
         </Button>
         {props.run === null ? null : (
           <RunWaitControls
@@ -445,6 +449,7 @@ function WaitingQuestion(
     readonly run: AssistantRun | null;
   } & RunStop,
 ) {
+  const gt = useGT();
   const { input } = props;
   const { shell } = props.entry;
   const canRespond = useEnvironmentScope(shell.environmentId, AuthOrchestrationOperateScope);
@@ -468,7 +473,7 @@ function WaitingQuestion(
     });
     setResponding(false);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: "Couldn't send your answer" });
+      toastManager.add({ type: "error", title: gt`Couldn't send your answer` });
     }
   };
   return (
@@ -488,14 +493,16 @@ function WaitingQuestion(
               key={option.value ?? option.label}
               size="xs"
               variant="outline"
-              className="h-auto min-h-7 flex-col items-start gap-0 py-1 text-start"
+              className="h-auto min-h-7 text-start"
               disabled={responding || !canRespond || props.stopping}
               onClick={() => void answer(option.value ?? option.label)}
             >
-              <span>{option.label}</span>
-              {description ? (
-                <span className="font-normal text-muted-foreground">{description}</span>
-              ) : null}
+              <span className="flex flex-col items-start py-1">
+                <span>{option.label}</span>
+                {description ? (
+                  <span className="font-normal text-muted-foreground">{description}</span>
+                ) : null}
+              </span>
             </Button>
           );
         })}
@@ -504,7 +511,7 @@ function WaitingQuestion(
           variant={question === null ? "outline" : "ghost"}
           onClick={() => openThread(shell.environmentId, shell.id)}
         >
-          Open
+          <T>Open</T>
         </Button>
         {props.run === null ? null : (
           <RunWaitControls
@@ -524,6 +531,7 @@ function WaitingQuestion(
  * either way.
  */
 function useRunNow() {
+  const gt = useGT();
   const environmentId = usePrimaryEnvironmentId();
   const run = useAtomCommand(runAssistantScheduleNow, { reportFailure: false });
   const schedules = useAllSchedules();
@@ -538,7 +546,7 @@ function useRunNow() {
     const failure = squashAtomCommandFailure(result);
     toastManager.add({
       type: "error",
-      title: "Couldn't run it now",
+      title: gt`Couldn't run it now`,
       ...(failure instanceof Error ? { description: failure.message } : {}),
     });
     return false;
@@ -550,6 +558,7 @@ function FailedRun(props: {
   readonly run: AssistantRun;
   readonly assistant: Assistant | null;
 }) {
+  const gt = useGT();
   const { run } = props;
   const runNow = useRunNow();
   const openThread = useOpenOwnThread();
@@ -580,10 +589,10 @@ function FailedRun(props: {
           }}
         >
           <PlayIcon className="size-3" />
-          {starting ? "Running" : "Run again"}
+          {starting ? gt`Running` : gt`Run again`}
         </Button>
         <Button size="xs" variant="ghost" onClick={() => openThread(run.runThreadId)}>
-          Open
+          <T>Open</T>
         </Button>
       </div>
     </Card>
@@ -591,6 +600,7 @@ function FailedRun(props: {
 }
 
 function ThisMorning(props: { readonly since: Date }) {
+  const gt = useGT();
   const runs = useRunsSince(props.since.toISOString()).data?.runs ?? [];
   const schedules = useAllSchedules().data?.schedules ?? [];
   const who = useWho();
@@ -608,20 +618,20 @@ function ThisMorning(props: { readonly since: Date }) {
   );
   if (reports.length === 0 && quiet.length === 0 && missed.length === 0) return null;
   return (
-    <Section title="This morning">
+    <Section title={gt`This morning`}>
       {reports.map((run) => (
-        <Card key={run.id} className="border-l-[3px] border-l-[#ffbf35]">
+        <Card key={run.id} className="border-l-3 border-l-(--patchy-attention)">
           <CardHead
             assistant={who(run.runThreadId)}
             title={run.scheduleTitle}
             at={run.finishedAt}
           />
           <p className="whitespace-pre-line text-foreground">
-            {run.status === "unreported" ? "Finished without a report." : run.summary}
+            {run.status === "unreported" ? gt`Finished without a report.` : run.summary}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button size="xs" variant="ghost" onClick={() => openThread(run.runThreadId)}>
-              View run
+              <T>View run</T>
             </Button>
           </div>
         </Card>
@@ -642,8 +652,8 @@ function ThisMorning(props: { readonly since: Date }) {
               )}
               <span className="flex-1">
                 {quiet.length === 1
-                  ? "1 run had nothing to say"
-                  : `${quiet.length} runs had nothing to say`}
+                  ? gt`1 run had nothing to say`
+                  : gt`${{ count: quiet.length }} runs had nothing to say`}
               </span>
             </button>
           ) : null}
@@ -690,6 +700,7 @@ function MissedRow(props: {
   readonly schedule: AssistantSchedule;
   readonly missed: NonNullable<AssistantSchedule["missed"]>;
 }) {
+  const gt = useGT();
   const clock = usePatchyClock();
   const runNow = useRunNow();
   const [starting, setStarting] = useState(false);
@@ -713,19 +724,20 @@ function MissedRow(props: {
         }}
       >
         <PlayIcon className="size-3" />
-        {starting ? "Running" : "Run now"}
+        {starting ? gt`Running` : gt`Run now`}
       </Button>
     </div>
   );
 }
 
 function ToolTiles() {
+  const gt = useGT();
   const patches = usePatchyPatches().data?.patches ?? [];
   const openPage = useOpenPatchyPage();
   const tools = patches.filter((patch) => patch.tier >= 2);
   if (tools.length === 0) return null;
   return (
-    <Section title="Tools">
+    <Section title={gt`Tools`}>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2.5">
         {tools.map((patch) => (
           <button

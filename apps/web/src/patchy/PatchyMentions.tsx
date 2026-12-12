@@ -2,6 +2,7 @@
 // mode (patchyMentions.logic.ts). Hooks: useComposerMenuItems.ts (items), ComposerCommandMenu.tsx
 // (item type, mark), ChatComposer.tsx (the pick), composerContextPresentation.tsx and
 // UserMessageContextChips.tsx (chips); the records ride on send (PatchyRunCards.tsx).
+import { useGT } from "gt-react";
 import {
   PATCHY_ASSISTANT_MENTION_KIND,
   PATCHY_PATCH_MENTION_KIND,
@@ -38,6 +39,7 @@ export function usePatchyMentionItems(
   trigger: ComposerTrigger | null,
   threadId: string | null,
 ): ReadonlyArray<PatchyMentionItem> {
+  const gt = useGT();
   const developerMode = useDeveloperMode();
   const { assistants } = useAssistants();
   const patches = usePatchyPatches().data?.patches;
@@ -56,7 +58,7 @@ export function usePatchyMentionItems(
     mention,
     reference: mentionReference(mention),
     label: mention.kind === "assistant" ? mention.name : mention.title,
-    description: mention.kind === "assistant" ? "Assistant" : "Patch",
+    description: mention.kind === "assistant" ? gt`Assistant` : gt`Patch`,
   }));
 }
 
@@ -98,6 +100,7 @@ export function patchyMentionChip(kind: string, label: string) {
 
 /** A mention's chip, its mark tinted as the sidebar tints that assistant or patch. */
 function MentionChip(props: { readonly kind: string; readonly label: string }) {
+  const gt = useGT();
   const { assistants } = useAssistants();
   const patches = usePatchyPatches().data?.patches;
   const { kind, label } = props;
@@ -114,7 +117,7 @@ function MentionChip(props: { readonly kind: string; readonly label: string }) {
           />
         }
         label={label}
-        aria-label={`Assistant ${label}`}
+        aria-label={gt`Assistant ${{ label }}`}
       />
     );
   }
@@ -123,7 +126,7 @@ function MentionChip(props: { readonly kind: string; readonly label: string }) {
     <ContextChipShell
       icon={<PatchMark name={patch?.name ?? label} size={12} />}
       label={label}
-      aria-label={`Patch ${label}`}
+      aria-label={gt`Patch ${{ label }}`}
     />
   );
 }

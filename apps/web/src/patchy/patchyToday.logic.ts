@@ -1,6 +1,8 @@
 // Patchy prototype: what Today shows, as plain functions over the server's records, so the rules
 // read in one place: what waits on the person, what This morning folds, how missed runs read, and
 // when the day turns.
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
 import type {
   PendingThreadRequests,
@@ -172,9 +174,10 @@ export function missedText(
     const weekday = date.toLocaleDateString(clock.locale, { weekday: "short", ...zone });
     return `${weekday} ${date.toLocaleDateString(clock.locale, { day: "numeric", ...zone })}`;
   };
-  if (missed.count <= 1) return `Missed ${day(missed.firstAt)}`;
-  if (missed.count === 2) return `Missed ${day(missed.firstAt)} and ${day(missed.lastAt)}`;
-  return `Missed ${missed.count} times since ${day(missed.firstAt)}`;
+  if (missed.count <= 1) return m(msg`Missed ${{ first: day(missed.firstAt) }}`);
+  if (missed.count === 2)
+    return m(msg`Missed ${{ first: day(missed.firstAt) }} and ${{ last: day(missed.lastAt) }}`);
+  return m(msg`Missed ${{ count: missed.count }} times since ${{ first: day(missed.firstAt) }}`);
 }
 
 /** A time of day, as the person's clock writes it. */
@@ -196,7 +199,7 @@ export function missedLine(
   missed: { readonly firstAt: string; readonly lastAt: string; readonly count: number },
   clock: Clock = {},
 ): string {
-  return `${missedText(missed, clock)} while Patchy wasn't running`;
+  return m(msg`${{ missed: missedText(missed, clock) }} while Patchy wasn't running`);
 }
 
 /**

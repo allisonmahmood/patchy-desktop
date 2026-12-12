@@ -2,6 +2,8 @@
 // with besideChat, beside the conversation, both on the default browser profile the app signs in.
 // A page already open beside the chat shows its tab again, opening a patch clears its new dot, and
 // beside the chat the composer keeps focus (panel focus would land on Reload and show its tooltip).
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
 import { useNavigate, useParams, useRouter } from "@tanstack/react-router";
@@ -75,7 +77,7 @@ export function useOpenPatchyPage(): (
       profileId: DEFAULT_BROWSER_PROFILE_ID,
     }).then((result) => {
       if (result._tag === "Failure") {
-        toastManager.add({ type: "error", title: "Could not open it beside the chat" });
+        toastManager.add({ type: "error", title: m(msg("Could not open it beside the chat")) });
         void navigate({ to: "/patchy", search: { url } });
         return;
       }

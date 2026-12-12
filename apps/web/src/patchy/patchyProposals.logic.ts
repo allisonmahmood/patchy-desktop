@@ -1,4 +1,6 @@
 // Patchy prototype: how a proposal's card words what became of it, as a plain function.
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import type { AssistantProposal } from "@patchy-desktop/contracts";
 
 /** What became of a card that no longer waits, in one line. */
@@ -11,25 +13,25 @@ export function proposalOutcome(proposal: AssistantProposal): string {
       case "created":
         return `${proposal.card.name} joined your assistants`;
       case "declined":
-        return "Not created";
+        return m(msg("Not created"));
       case "replaced":
-        return "Not created: you replied instead";
+        return m(msg("Not created: you replied instead"));
       case "stopped":
       case "failed":
-        return `Not created${why}`;
+        return m(msg`Not created${{ why }}`);
     }
   }
   switch (proposal.state) {
     case "waiting":
       return "";
     case "created":
-      return "Scheduled";
+      return m(msg("Scheduled"));
     case "declined":
-      return "Not scheduled";
+      return m(msg("Not scheduled"));
     case "replaced":
-      return "Not scheduled: you replied instead";
+      return m(msg("Not scheduled: you replied instead"));
     case "stopped":
     case "failed":
-      return `Not scheduled${why}`;
+      return m(msg`Not scheduled${{ why }}`);
   }
 }

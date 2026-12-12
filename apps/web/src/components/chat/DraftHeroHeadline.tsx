@@ -247,7 +247,7 @@ export function DraftHeroHeadline({
         : null;
     return (
       <h1 className="mx-auto w-full max-w-5xl text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
-        {patchName === null ? "What should we work on?" : `What should ${patchName} do?`}
+        {patchName === null ? gt`What should we work on?` : gt`What should ${{ patchName }} do?`}
       </h1>
     );
   }

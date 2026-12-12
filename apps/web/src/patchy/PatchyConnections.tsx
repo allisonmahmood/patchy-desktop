@@ -2,6 +2,7 @@
 // patches), in plain words, with the app's own Patchy connection as its first row. Hooks:
 // SettingsSidebarNav.tsx (nav, search), SettingsBreadcrumb.tsx, ToolsSettingsPanel.tsx,
 // McpServerDialog.tsx.
+import { useGT } from "gt-react";
 import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts";
 
 import { SettingsRow } from "~/components/settings/settingsLayout";
@@ -47,6 +48,7 @@ export function usePatchyWord(): <Base>(base: Base, plain: string) => Base | str
  * out is Settings › General › Patchy.
  */
 export function PatchyConnectionRow() {
+  const gt = useGT();
   const status = usePatchyStatus();
   if (status === null) return null;
   const who =
@@ -65,8 +67,10 @@ export function PatchyConnectionRow() {
       }
       description={
         status.connected
-          ? `Connected through the app${who === null ? "" : ` as ${who}`}`
-          : "Not signed in"
+          ? who === null
+            ? gt`Connected through the app`
+            : gt`Connected through the app as ${{ who }}`
+          : gt`Not signed in`
       }
     />
   );

@@ -2,6 +2,7 @@
 // (PatchyRunCards.tsx) and on Today. It shows what the server says Create makes, word for word, and
 // answers by the card's id, so an older card a newer one replaced makes nothing. A new assistant's
 // card has Create and Not now; its schedules' card, after Create, has Allow and Not now.
+import { T, useGT } from "gt-react";
 import type { AssistantProposal, AssistantProposalCard } from "@patchy-desktop/contracts";
 import { useState } from "react";
 
@@ -24,6 +25,7 @@ export function ProposalCard(props: {
   readonly proposal: AssistantProposal;
   readonly onOpen?: (() => void) | undefined;
 }) {
+  const gt = useGT();
   const { proposal } = props;
   const environmentId = usePrimaryEnvironmentId();
   const answer = useAtomCommand(answerAssistantProposal, { reportFailure: false });
@@ -35,7 +37,7 @@ export function ProposalCard(props: {
     const result = await answer({ environmentId, input: { id: proposal.id, create } });
     setAnswering(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: "That card no longer waits for an answer" });
+      toastManager.add({ type: "error", title: gt`That card no longer waits for an answer` });
     }
   };
   const card = proposal.card;
@@ -43,8 +45,8 @@ export function ProposalCard(props: {
     <div
       className={cn(
         // Room on the right and below for the shadow a waiting card casts.
-        "me-1 mb-1 flex min-w-0 flex-col gap-3 rounded-xl border-[1.5px] border-foreground bg-card px-4 py-3.5 text-sm",
-        waiting && "shadow-[4px_4px_0_var(--foreground)]",
+        "me-1 mb-1 flex min-w-0 flex-col gap-3 rounded-xl border-(length:--patchy-stroke) border-foreground bg-card px-4 py-3.5 text-sm",
+        waiting && "shadow-(--patchy-shadow)",
       )}
     >
       {card.kind === "assistant" ? (
@@ -57,11 +59,11 @@ export function ProposalCard(props: {
           <Button size="sm" disabled={answering !== null} onClick={() => void act(true)}>
             {answering === "create"
               ? card.kind === "assistant"
-                ? "Creating…"
-                : "Allowing…"
+                ? gt`Creating…`
+                : gt`Allowing…`
               : card.kind === "assistant"
-                ? `Create ${card.name}`
-                : "Allow"}
+                ? gt`Create ${{ name: card.name }}`
+                : gt`Allow`}
           </Button>
           <Button
             size="sm"
@@ -69,11 +71,11 @@ export function ProposalCard(props: {
             disabled={answering !== null}
             onClick={() => void act(false)}
           >
-            Not now
+            <T>Not now</T>
           </Button>
           {props.onOpen ? (
             <Button size="sm" variant="ghost" onClick={props.onOpen}>
-              Open
+              <T>Open</T>
             </Button>
           ) : null}
         </div>
@@ -113,7 +115,9 @@ function AssistantRows(props: {
             key={label}
             className="grid grid-cols-1 gap-0.5 border-b border-border py-2 sm:grid-cols-[150px_1fr] sm:gap-3"
           >
-            <dt className="text-xs text-muted-foreground sm:text-[13px]">{label}</dt>
+            <dt className="text-xs text-muted-foreground sm:text-(length:--patchy-detail)">
+              {label}
+            </dt>
             <dd className="m-0 flex min-w-0 flex-col gap-1 break-words text-foreground">
               {values.map((value) => (
                 <span key={value}>{value}</span>
@@ -131,11 +135,13 @@ function ScheduleRows(props: {
 }) {
   const { card } = props;
   const clock = usePatchyClock();
-  const many = card.schedules.length > 1;
+  const gt = useGT();
   return (
     <>
       <b className="font-semibold text-foreground">
-        Give {card.name} {many ? `${card.schedules.length} schedules` : "a schedule"}
+        {card.schedules.length > 1
+          ? gt`Give ${{ name: card.name }} ${{ count: card.schedules.length }} schedules`
+          : gt`Give ${{ name: card.name }} a schedule`}
       </b>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {card.schedules.map((schedule) => (
@@ -144,7 +150,7 @@ function ScheduleRows(props: {
             className="flex flex-col gap-0.5"
           >
             <span className="text-foreground">
-              {scheduleWhen(schedule.when, clock)}, first {firstRun(schedule.firstRunAt, clock)}
+              {gt`${{ schedule: scheduleWhen(schedule.when, clock) }}, first ${{ time: firstRun(schedule.firstRunAt, clock) }}`}
             </span>
             <span className="break-words text-muted-foreground">{schedule.instruction}</span>
           </li>
@@ -179,9 +185,9 @@ function Outcome(props: { readonly proposal: AssistantProposal }) {
     <div className="flex flex-wrap items-center gap-2">
       <span
         className={cn(
-          "text-[13px] font-semibold",
+          "text-(length:--patchy-detail) font-semibold",
           proposal.state === "created"
-            ? "text-[#2f6a17] dark:text-[#8fd36b]"
+            ? "text-(--patchy-success) dark:text-(--patchy-success-light)"
             : "text-muted-foreground",
         )}
       >
@@ -195,7 +201,7 @@ function Outcome(props: { readonly proposal: AssistantProposal }) {
             if (made.threadId !== null) openThread(made.threadId);
           }}
         >
-          Open
+          <T>Open</T>
         </Button>
       ) : null}
     </div>

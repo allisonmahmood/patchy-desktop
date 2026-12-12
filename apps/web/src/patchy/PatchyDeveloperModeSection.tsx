@@ -1,6 +1,8 @@
 // Patchy prototype: Settings › General › Patchy: the account (who the app is signed in as, Sign out
 // or Sign in), how long a finished chat stays in Recent, the developer mode switch, and the settings
 // pages and heading it hides while off.
+import { msg, useGT } from "gt-react";
+import { m } from "~/i18n/messages";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import {
   useScopedSettings,
@@ -32,6 +34,7 @@ import { runPatchyAction } from "./PatchyWelcomeSection";
 
 /** The account row: where the connection stands in one line, and Sign out or its way back in. */
 function PatchyAccountRow() {
+  const gt = useGT();
   const status = usePatchyStatus();
   const openPage = useOpenPatchyPage();
   const patchyWindow = usePatchyWindow(status?.person ?? null);
@@ -52,7 +55,7 @@ function PatchyAccountRow() {
   const description = line.text;
   return (
     <SettingsRow
-      title="Account"
+      title={gt`Account`}
       description={description}
       control={
         action === null ? null : (
@@ -81,13 +84,14 @@ function PatchyAccountRow() {
 
 /** Building: who this computer builds as, or what stands in the way, with its way out. */
 function PatchyBuildingRow() {
+  const gt = useGT();
   const status = usePatchyStatus();
   const openPage = useOpenPatchyPage();
   const line = status === null ? null : buildingLine(status);
   if (line === null) return null;
   return (
     <SettingsRow
-      title="Building"
+      title={gt`Building`}
       description={line.text}
       control={
         line.action === null ? null : (
@@ -152,6 +156,7 @@ function PatchyRecentRow() {
 }
 
 export function PatchyDeveloperModeSection() {
+  const gt = useGT();
   const developerMode = useDeveloperMode();
   return (
     <SettingsSection id="patchy" title="Patchy">
@@ -159,15 +164,15 @@ export function PatchyDeveloperModeSection() {
       <PatchyBuildingRow />
       <PatchyRecentRow />
       <SettingsRow
-        title="Developer mode"
-        description="Show projects, branches, worktrees, terminals, pull requests and the code settings."
+        title={gt`Developer mode`}
+        description={gt`Show projects, branches, worktrees, terminals, pull requests and the code settings.`}
         control={
           <Switch
             checked={developerMode}
             onCheckedChange={(checked) =>
               void updateClientSettings({ patchyDeveloperMode: checked })
             }
-            aria-label="Developer mode"
+            aria-label={gt`Developer mode`}
           />
         }
       />
@@ -199,7 +204,7 @@ export function patchySettingsNavGroups<
     .map((group) => ({
       ...group,
       ...(group.paths.includes("/settings/connections")
-        ? { heading: "Environments and sharing", headingHidden: true as const }
+        ? { heading: m(msg("Environments and sharing")), headingHidden: true as const }
         : {}),
       paths: group.paths.filter((path) => !DEVELOPER_SETTINGS_PATHS.has(path)),
     }))
