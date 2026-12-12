@@ -159,7 +159,15 @@ describe("on, off, on", () => {
       expect(bridged !== undefined && "command" in bridged && bridged.args).toEqual(
         on ? ["/app/bin.mjs", "acp-mcp-bridge"] : false,
       );
-      expect(JSON.stringify(bridged ?? {})).not.toContain('"args":["Bearer');
+      if (on && bridged && "command" in bridged) {
+        expect(bridged.env).toEqual(
+          expect.arrayContaining([
+            { name: "PATCHY_DESKTOP_ACP_MCP_ENDPOINT", value: LOCAL },
+            { name: "PATCHY_DESKTOP_ACP_MCP_AUTHORIZATION", value: mcpSession.authorizationHeader },
+          ]),
+        );
+        expect(bridged.args).not.toContain(mcpSession.authorizationHeader);
+      }
       const direct = context.httpServers.find((entry) => entry.name === "patchy");
       expect(direct !== undefined && "url" in direct && direct.url).toBe(on ? LOCAL : false);
       expect(context.processEnvironment?.PATCHY_API_URL).toBe(on ? url : "");

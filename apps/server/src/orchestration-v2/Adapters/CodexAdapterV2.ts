@@ -140,6 +140,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@patchy-desktop/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
+import { runThreadFor } from "../../patchy/AssistantRegistry.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -3011,6 +3012,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ) {
             if (
               isDelegatedAppThread(context.input.appThread) ||
+              runThreadFor(context.input.threadId) !== undefined ||
               !(yield* promptSuggestionsEnabled)
             ) {
               return;

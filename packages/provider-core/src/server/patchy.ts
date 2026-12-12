@@ -2,12 +2,7 @@
 // person's own switched off, the CLI where the app provides one, the instructions for its route
 // (`wording`), and an assistant's identity and memory. The server registers its session
 // (setPatchySession) and the assistants' context (setAssistantSource); unregistered, each is a no-op.
-import {
-  type McpServerVariable,
-  PATCHY_MCP_SERVER_NAME,
-  type ResolvedMcpServer,
-} from "@patchy-desktop/contracts";
-import { type SelfInvocation, selfInvocationArgs } from "@patchy-desktop/shared/nodeRuntime";
+import { PATCHY_MCP_SERVER_NAME, type ResolvedMcpServer } from "@patchy-desktop/contracts";
 
 import type { McpProviderSessionConfig, McpProviderSessionTools } from "./mcpSession.ts";
 
@@ -19,6 +14,15 @@ export const LOCAL_PATCHY_URL = "patchy-desktop-local:patchy";
 
 /** The path on the app's own server that forwards a session's Patchy MCP calls to Patchy. */
 export const LOCAL_PATCHY_PATH = "/patchy/mcp";
+
+/** The ACP bridge uses the session's credential only for our own endpoint. */
+export function isLocalServer(server: ResolvedMcpServer, endpoint: string): boolean {
+  return (
+    server.name === PATCHY_MCP_SERVER_NAME &&
+    server.transport.type === "http" &&
+    server.transport.url === new URL(LOCAL_PATCHY_PATH, endpoint).href
+  );
+}
 
 /**
  * A session's config with its `patchy` server made concrete: the app's own server at
@@ -394,38 +398,4 @@ export function acpRuntimeOptions<
   const inherited = extendEnv ? (registered?.serverEnvironment() ?? {}) : {};
   const env = withCliPath({ ...inherited, ...spawn.env, ...processEnvironment });
   return { ...options, spawn: { ...spawn, env, extendEnv } };
-}
-
-/**
- * A session's servers with Patchy MCP over the app's own `acp-mcp-bridge` (stdio in, the app's local
- * Patchy endpoint out), for the lists an ACP agent may take without HTTP MCP support. The endpoint
- * and the session's Authorization header ride in the bridge's environment, never in its argv.
- */
-export function overStdio(
-  servers: ReadonlyArray<ResolvedMcpServer>,
-  self: SelfInvocation,
-): ReadonlyArray<ResolvedMcpServer> {
-  return servers.map((server) => {
-    const transport = server.transport;
-    if (server.name !== PATCHY_MCP_SERVER_NAME || transport.type !== "http") return server;
-    const authorization = transport.headers.find((h) => h.name.toLowerCase() === "authorization");
-    const variable = (name: string, value: string): McpServerVariable => ({
-      name,
-      value,
-      sensitive: name.endsWith("AUTHORIZATION"),
-    });
-    return {
-      name: server.name,
-      transport: {
-        type: "stdio",
-        command: self.command,
-        args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
-        env: [
-          variable("ELECTRON_RUN_AS_NODE", "1"),
-          variable("PATCHY_DESKTOP_ACP_MCP_ENDPOINT", transport.url),
-          variable("PATCHY_DESKTOP_ACP_MCP_AUTHORIZATION", authorization?.value ?? ""),
-        ],
-      },
-    };
-  });
 }

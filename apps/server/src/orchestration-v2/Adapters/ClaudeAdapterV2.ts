@@ -255,6 +255,7 @@ import {
 } from "@patchy-desktop/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
+import { runThreadFor } from "../../patchy/AssistantRegistry.ts";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -15435,7 +15436,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             settings: adapterOptions.settings,
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
-              !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
+              !isDelegatedAppThread(turnInput.appThread) &&
+              runThreadFor(turnInput.threadId) === undefined &&
+              (yield* promptSuggestionsEnabled),
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               adapterOptions.environment,

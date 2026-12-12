@@ -1321,6 +1321,7 @@ function acpUserMcpServers(
 }
 
 function isGatewayRoutedHttpMcpServer(server: ResolvedMcpServer, endpoint: string): boolean {
+  if (Patchy.isLocalServer(server, endpoint)) return true; // Use the same bridge and skip notice.
   return server.transport.type === "http" && server.transport.url.startsWith(`${endpoint}/up/`);
 }
 
@@ -1342,8 +1343,7 @@ export function acpMcpContext(
   const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
   // The MCP gateway serves servers Patchy signed in to at `<endpoint>/up/<name>`, with the session's
   // own bearer. Agents without HTTP MCP drop those, so they reach them through the stdio bridge.
-  // Patchy: lists an agent may take without HTTP MCP reach Patchy MCP over our stdio bridge.
-  const sourceServers = Patchy.overStdio(session.tools?.servers ?? [], self);
+  const sourceServers = session.tools?.servers ?? [];
   const isRouted = (server: ResolvedMcpServer) =>
     isGatewayRoutedHttpMcpServer(server, session.endpoint);
   const bridgedUserServers: ReadonlyArray<EffectAcpSchema.McpServer> = [
