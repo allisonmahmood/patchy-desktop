@@ -141,7 +141,8 @@ pins comes first on `PATH`.
 `~/.patchy-desktop/dev` beside a plain dev launch), the server's state and the Electron profile both
 under it, no connection file, the projects folder and the instance left at their defaults (`~/Patchy`,
 `https://cloud.patchyhq.com`), and the same Electron profile, seeding and bootstrap rules. It runs
-the app from this checkout, as the dev launch does; an installable build is its own ticket.
+the app from this checkout, as the dev launch does. The [installer](#the-downloadable-build)
+keeps its own home.
 
 Each variable can be set before the command to override it. Extra arguments go to
 `scripts/dev-runner.ts` (for example `--port`). Without a connection file the app starts "not
@@ -680,8 +681,37 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
 
 ## The downloadable build
 
+Open [the latest release](https://github.com/allisonmahmood/patchy-desktop/releases/latest)
+in a browser signed in to GitHub. While the repository is private you need access to it.
+**Check for Updates** in the application menu or Settings › About opens that same page.
+Compare its version with the one in About. Quit Patchy before replacing the app. Conversations,
+assistants and settings stay in place. GitHub's Watch › Custom › Releases can notify you of
+new versions.
+
+| Computer           | Latest installer                                                                                                           |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Mac, Apple silicon | [Patchy-arm64.dmg](https://github.com/allisonmahmood/patchy-desktop/releases/latest/download/Patchy-arm64.dmg)             |
+| Mac, Intel         | [Patchy-x64.dmg](https://github.com/allisonmahmood/patchy-desktop/releases/latest/download/Patchy-x64.dmg)                 |
+| Linux, x86-64      | [Patchy-x86_64.AppImage](https://github.com/allisonmahmood/patchy-desktop/releases/latest/download/Patchy-x86_64.AppImage) |
+
+On a Mac, [replace the app in Applications](#first-open-on-a-mac). On Linux, replace the
+[AppImage](#first-open-on-linux) and mark it executable again. Local voice cleanup has no
+native ONNX binding on Intel Macs.
+
+### Cut a release
+
+Run [Patchy installers](https://github.com/allisonmahmood/patchy-desktop/actions/workflows/patchy-release.yml)
+on `main`. The workflow assigns `0.2.<run number>` to the app, client and server. Pull requests
+that change packaging exercise the builds and leave five-day artifacts. Only a manual run on
+`main` publishes. Once all three installers pass verification, the workflow checks that the
+commit is still current, tags it and publishes the installers and `SHA256SUMS` together.
+If `main` moved, start a new run. Earlier releases keep their files at their versioned tags.
+
+### Build locally
+
 `pnpm patchy:dist` (`scripts/patchy-dist.ts`) builds an app someone downloads and opens, on the
-computer it is for:
+computer it is for. It uses the release tag at HEAD or the server manifest version. Set
+`PATCHY_RELEASE_VERSION` to build a specific `X.Y.Z` locally.
 
 - **Linux**: `release/Patchy-<version>-x86_64.AppImage`, about 280 MB, in about three and a half
   minutes from cold (a minute warm).
@@ -769,9 +799,6 @@ person asks in Settings). On Linux, a hidden URL handler,
 app declares `patchy-desktop:` itself, and macOS keeps its preferences in
 `~/Library/Preferences/com.patchyhq.patchydesktop.plist`.
 
-A newer build means downloading the new file and opening it instead: the home stays, so nothing is
-lost. There is no updater.
-
 ### First open on Linux
 
 An unsigned build gets no warning:
@@ -795,7 +822,7 @@ silicon) with a copy carrying the quarantine attribute Safari gives a download. 
 screen-recording permission, so macOS's own dialogs were seen in its logs and window list, not on
 screen; each step says what was seen.
 
-1. Download `Patchy-<version>-arm64.dmg` (an Intel Mac takes `-x64`) and open it from Downloads. It
+1. Download `Patchy-arm64.dmg` (an Intel Mac takes `Patchy-x64.dmg`) and open it from Downloads. It
    opens as "Patchy <version>-arm64" with Patchy and a link to Applications. _Seen: it mounted, as a
    quarantined disk image._
 2. Drag Patchy onto Applications, then eject the disk image. Open Patchy from Applications, not
@@ -1713,6 +1740,14 @@ the default home and the analytics default. The product layer changes the follow
 - `apps/web/src/cloud/publicConfig.ts` Remote access off unless `VITE_PATCHY_ALLOW_REMOTE_ACCESS=1`
 - `apps/web/src/components/settings/SettingsPanels.tsx` About row
 - `apps/web/src/routes/__root.tsx` imports `patchy/patchy.css`
+
+Installer updates
+
+- `packages/shared/package.json` exports the release links. The menu, About and recovery paths
+  use them in `DesktopApplicationMenu.ts`, `SettingsPanels.tsx`, `DesktopStartupRecovery.ts`,
+  `branding.ts` and `bootError.ts`.
+- `apps/desktop/src/updates/DesktopUpdates.ts` and `packages/contracts/src/ipc.ts` offer the
+  release page for unmanaged standalone installs without enabling background or remote updates.
 
 Connection (stage 2)
 

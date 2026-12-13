@@ -38,6 +38,7 @@ import {
   managedUpdatesMessage,
 } from "@patchy-desktop/client-runtime/contract-labels";
 import { desktopUpdateChannelOf } from "@patchy-desktop/shared/cliRelease";
+import { PATCHY_LATEST_RELEASE_URL } from "@patchy-desktop/shared/patchyReleases";
 import { createModelSelection, pickModelSelection } from "@patchy-desktop/shared/model";
 import { resolvePastedPath } from "@patchy-desktop/shared/path";
 import * as Equal from "effect/Equal";
@@ -207,6 +208,7 @@ function AboutVersionSection() {
   const updatesDenial = hasDesktopBridge
     ? managedUpdatesDenial(primaryPolicy, messages)
     : undefined;
+  const manualReleasePage = updateState?.manualReleasePage && !updatesDenial;
   const nightlyDeniedBy =
     hasDesktopBridge && primaryPolicy?.limits?.updates?.allowNightly === false
       ? primaryPolicy.organization
@@ -234,6 +236,21 @@ function AboutVersionSection() {
   const handleButtonClick = async () => {
     const bridge = window.desktopBridge;
     if (!bridge) return;
+
+    if (manualReleasePage) {
+      try {
+        await ensureLocalApi().shell.openExternal(PATCHY_LATEST_RELEASE_URL);
+      } catch {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Could not check for updates`,
+            description: PATCHY_LATEST_RELEASE_URL,
+          }),
+        );
+      }
+      return;
+    }
 
     const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
 
@@ -341,7 +358,7 @@ function AboutVersionSection() {
         : null;
   const buttonDisabled =
     action === "none"
-      ? !canCheckForUpdate(updateState)
+      ? !manualReleasePage && !canCheckForUpdate(updateState)
       : isDesktopUpdateButtonDisabled(updateState);
 
   const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
@@ -356,7 +373,7 @@ function AboutVersionSection() {
   const description =
     action === "download" || action === "install"
       ? gt`Update available.`
-      : (disabledReason ?? gt`Current version of the application.`);
+      : ((manualReleasePage ? null : disabledReason) ?? gt`Current version of the application.`);
 
   return (
     <>
@@ -383,7 +400,7 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge ? (
+      {hasDesktopBridge && !manualReleasePage ? (
         <SettingsRow
           {...setting("update-track")}
           description={

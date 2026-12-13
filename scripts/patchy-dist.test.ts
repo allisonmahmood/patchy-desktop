@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, expect, it } from "vite-plus/test";
 
-import { findMachO, resolveTarget } from "./patchy-dist.ts";
+import { findMachO, pruneOnnxBindings, releaseVersion, resolveTarget } from "./patchy-dist.ts";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
@@ -15,6 +15,29 @@ it("builds for the computer it runs on: Apple silicon on a Mac unless --x64, x64
   expect(resolveTarget("linux", [])).toBe("linux-x64");
   expect(resolveTarget("linux", ["--x64"])).toBe("linux-x64");
   expect(() => resolveTarget("win32", [])).toThrow("not win32");
+});
+
+it("accepts stable release versions and rejects tags, paths and prereleases", () => {
+  expect(releaseVersion("0.2.19")).toBe("0.2.19");
+  for (const invalid of ["v0.2.1", "0.2.01", "0.2.1-rc.2", "../0.2.1", ""]) {
+    expect(() => releaseVersion(invalid)).toThrow("Expected a release version");
+  }
+});
+
+it.each([
+  ["linux-x64", ["linux/x64"]],
+  ["darwin-arm64", ["darwin/arm64"]],
+  ["darwin-x64", []],
+] as const)("keeps only ONNX bindings for %s, even when none ship", (target, expected) => {
+  const stage = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "patchy-onnx-"));
+  cleanups.push(() => NodeFS.rmSync(stage, { recursive: true, force: true }));
+  const bin = NodePath.join(stage, "node_modules/onnxruntime-node/bin/napi-v6");
+  const platforms = ["darwin/arm64", "linux/x64", "linux/arm64", "win32/x64"];
+  for (const platform of platforms) {
+    NodeFS.mkdirSync(NodePath.join(bin, platform), { recursive: true });
+  }
+  pruneOnnxBindings(stage, target);
+  expect(platforms.filter((name) => NodeFS.existsSync(NodePath.join(bin, name)))).toEqual(expected);
 });
 
 it("finds every Mach-O file, thin or universal, and nothing else", () => {

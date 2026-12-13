@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import type { DesktopUpdateChannel } from "@patchy-desktop/contracts";
+import { PATCHY_LATEST_RELEASE_URL } from "@patchy-desktop/shared/patchyReleases";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
@@ -157,6 +158,17 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
   const electronDialog = yield* ElectronDialog.ElectronDialog;
   const disabledReason = yield* updates.disabledReason;
   if (Option.isSome(disabledReason)) {
+    if ((yield* updates.getState).manualReleasePage) {
+      const shell = yield* ElectronShell.ElectronShell;
+      if (!(yield* shell.openExternal(PATCHY_LATEST_RELEASE_URL))) {
+        yield* electronDialog.showMessageBox({
+          type: "warning",
+          message: m(msg("Could not check for updates.")),
+          detail: PATCHY_LATEST_RELEASE_URL,
+        });
+      }
+      return;
+    }
     yield* logUpdaterInfo("manual update check requested, but updates are disabled", {
       disabledReason: disabledReason.value,
     });
