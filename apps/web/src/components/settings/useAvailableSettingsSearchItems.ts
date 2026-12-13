@@ -88,7 +88,7 @@ export function useAvailableSettingsSearchItems() {
   const wslSettingsRowVisible =
     isWslSettingsRowVisible({ state: desktopWsl.data, error: desktopWsl.error }) === true;
 
-  const manualReleasePage = useDesktopUpdateState()?.manualReleasePage;
+  const updates = useDesktopUpdateState();
   const items = filterAvailableSettingsSearchItems({
     localEnvironmentDisabled,
     hasCloudPublicConfig: cloudPublicConfig,
@@ -106,5 +106,7 @@ export function useAvailableSettingsSearchItems() {
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,
   });
-  return manualReleasePage ? items.filter((item) => !item.releaseChannelOnly) : items;
+  return updates?.manualReleasePage || updates?.githubMacUpdate
+    ? items.filter((item) => !item.releaseChannelOnly)
+    : items;
 }

@@ -183,7 +183,7 @@ export async function installLocalUpdate(
   try {
     const result = await installDesktopUpdate(bridge, expectedVersion);
     if (!result.accepted) {
-      showDesktopUpdateDownloadedToast(bridge, result.state);
+      if (result.state.downloadedVersion) showDesktopUpdateDownloadedToast(bridge, result.state);
       return false;
     }
     const actionError = shouldToastDesktopUpdateActionResult(result)
@@ -243,6 +243,7 @@ function SidebarUpdateControl() {
   const isDownloading = state?.status === "downloading";
   const localUpdateVersion =
     state && action !== "none" ? getDesktopUpdateDownloadedVersion(state) : null;
+  const macVersion = state?.githubMacUpdate ? (localUpdateVersion ?? undefined) : undefined;
   const everything = useUpdateEverything(localUpdateVersion, undefined, isConfirmingEverything);
   const checkProviderUpdates = useCheckProviderUpdates();
   const runsEverything = everything.hasUpdates && !isDownloading;
@@ -351,7 +352,9 @@ function SidebarUpdateControl() {
         setIsActionPending(false);
         return;
       }
-      void installLocalUpdate(bridge).finally(() => setIsActionPending(false));
+      void installLocalUpdate(bridge, toastUpdateError, macVersion).finally(() =>
+        setIsActionPending(false),
+      );
       return;
     }
 
@@ -362,7 +365,8 @@ function SidebarUpdateControl() {
     const appCheck = bridge
       .checkForUpdate()
       .then((result) => {
-        if (result.checked) return;
+        if (result.checked && !(result.state.githubMacUpdate && result.state.status === "error"))
+          return;
         toastManager.add(
           stackedThreadToast({
             type: "error",
@@ -402,7 +406,7 @@ function SidebarUpdateControl() {
             }
           : {}),
         ...(bridge && action !== "none"
-          ? { installLocal: (reportError) => installLocalUpdate(bridge, reportError) }
+          ? { installLocal: (reportError) => installLocalUpdate(bridge, reportError, macVersion) }
           : {}),
       }),
     );
@@ -483,7 +487,13 @@ function SidebarUpdateControl() {
                       failures: [],
                       restarting: [],
                     });
-                    if (!(await installLocalUpdate(window.desktopBridge!))) {
+                    if (
+                      !(await installLocalUpdate(
+                        window.desktopBridge!,
+                        toastUpdateError,
+                        macVersion,
+                      ))
+                    ) {
                       clearSavedUpdateEverythingResult();
                     }
                   },

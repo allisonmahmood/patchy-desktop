@@ -690,10 +690,19 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
 
 Open [the latest release](https://github.com/allisonmahmood/patchy-desktop/releases/latest)
 in a browser signed in to GitHub. While the repository is private you need access to it.
-**Check for Updates** in the application menu or Settings › About opens that same page.
-Compare its version with the one in About. Quit Patchy before replacing the app. Conversations,
-assistants and settings stay in place. GitHub's Watch › Custom › Releases can notify you of
-new versions.
+
+**Mac**. Drag Patchy into Applications or your own `~/Applications` folder. While the
+repository is private, sign in with `gh auth login` on that Mac using a GitHub account
+with read access. Public releases need no GitHub login. The app checks at startup,
+hourly and on wake, then downloads a new stable release for your chip in the background.
+Choose Install when you're ready to restart. Running local tasks will be interrupted.
+**Check for Updates** in the app menu or Settings › About checks immediately.
+If the app can't update, use **Open releases** in the app menu's error dialog and
+replace it manually. macOS can ask you to approve a new build or grant keychain access again.
+
+**Linux and manual installs**. Check for Updates opens the release page. Compare its
+version with the one in About. Quit Patchy before replacing the app. Conversations,
+assistants and settings stay in place.
 
 | Computer           | Latest installer                                                                                                           |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
@@ -716,6 +725,11 @@ installs it in a temporary home and pairs with it on loopback. After verifying t
 checking that the commit is still current, it tags the commit and publishes all three installers,
 the three host archives, `patchy-host.sh` and `SHA256SUMS` together.
 If `main` moved, start a new run. Earlier releases keep their files at their versioned tags.
+The Mac updater trusts this repository's latest stable release and the SHA-256 digest GitHub
+reports for each DMG. An ad hoc signature checks the bundle's integrity but cannot identify its
+publisher. Keep release access restricted and ship fixes as new versions. The installer checks
+the image again and verifies the staged app before stopping work. It keeps the old app until
+macOS accepts the launch, and attempts to restore it if the launch is refused.
 
 ### Build locally
 
@@ -748,7 +762,7 @@ It:
   checked against the checksum Electron's own npm package pins (`checksums.json`) and unpacked
   fresh: a mismatch refuses the build. No rebuild of native packages: `node-pty` and the others ship
   their own prebuilds, and only the target's are kept. No Developer ID, no notarising, no
-  publishing, no update feed;
+  publishing;
 - on a Mac, signs the app ad hoc (`-`): Apple silicon runs no unsigned code, and a bundle whose seal
   verifies is what lets macOS offer Open Anyway for a download instead of calling it damaged.
   electron-builder signs every executable inside (the helpers, the frameworks, pnpm, the native
@@ -867,8 +881,8 @@ screen; each step says what was seen.
 8. The first time the app or an agent runs `git` on a Mac without Apple's command line developer
    tools, macOS offers to install them (free, a few minutes); Patchy's CLI uses git only to label a
    publish. _Not seen: the mini has the tools._
-9. A newer build: download it, drag it onto Applications and Replace. A new download is checked
-   again, so expect steps 3 to 5 again (not tried). The keychain trusts the app by its
+9. A newer build: [install the update](#the-downloadable-build). If updating manually, drag it
+   onto Applications and choose Replace. macOS may repeat steps 3 to 5. The keychain trusts the app by its
    signature, which an ad hoc build may keep when little changed. _Seen once: a newer build of the
    same version opened signed in, with no keychain prompt._ Expect any new build to ask: macOS asks
    once for the Mac's login password before the new build can read
@@ -877,12 +891,11 @@ screen; each step says what was seen.
 
 ### What signing would change on a Mac
 
-A Developer ID from the Apple Developer Program ($99 a year) and notarising each build would take
-steps 3 to 6 down to one "downloaded from the internet, are you sure?" with Open; the keychain would
-trust every build from the same team, so a new version wouldn't ask for the password; and an updater
-becomes possible. It needs the Developer ID certificate, an app-specific password or API key for
-notarising, and the hardened runtime with Electron's entitlements in this script. Not done: it's
-Allison's call.
+A Developer ID and notarization would let macOS verify the publisher across releases and
+reduce approval and keychain prompts. We could then use Electron's standard Mac updater.
+That requires the Developer ID certificate, notarization credentials and the hardened
+runtime with Electron's entitlements. A configured update feed takes precedence over
+the standalone Mac installer.
 
 ### Windows (not built yet)
 
@@ -1759,10 +1772,13 @@ Installer updates
   use them in `DesktopApplicationMenu.ts`, `SettingsPanels.tsx`, `DesktopStartupRecovery.ts`,
   `branding.ts` and `bootError.ts`. The isolated startup fixture in
   `apps/web/src/bundledDev.test.ts` resolves that same module outside the workspace.
-- `apps/desktop/src/updates/DesktopUpdates.ts` and `packages/contracts/src/ipc.ts` offer the
-  release page for unmanaged standalone installs without enabling background or remote updates.
+- `apps/desktop/src/updates/DesktopUpdates.ts` selects the GitHub updater only for an
+  unmanaged installed Mac app without another feed. It shares the base's pollers, action
+  reservations and shutdown. `updatesTestHarness.ts` supplies an isolated Mac runtime in tests.
+  `packages/contracts/src/ipc.ts` distinguishes the stable Mac feed from manual installs.
 - `apps/web/src/components/settings/useAvailableSettingsSearchItems.ts` keeps the unavailable
-  update track out of Settings search and the command palette.
+  update track out of Settings search and the command palette. `SidebarUpdatePill.tsx`,
+  About and the menu pass the confirmed Mac version to the existing restart command.
 
 Connection (stage 2)
 

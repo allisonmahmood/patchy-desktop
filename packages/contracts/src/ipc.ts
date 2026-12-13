@@ -297,6 +297,8 @@ export interface DesktopUpdateState {
   notAppliedVersion?: string;
   /** Manual checks open the release page. Automatic and remote updates stay disabled. */
   manualReleasePage?: true;
+  /** Standalone Mac installs use the stable GitHub release, without a track picker. */
+  githubMacUpdate?: true;
   /** Off only because a managed policy rules out this channel; switching channels turns it on. */
   channelBlockedByPolicy?: true;
   /** The check failed only because this build's track differs from the saved `channel`. */
@@ -345,6 +347,7 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   canRetry: Schema.Boolean,
   notAppliedVersion: Schema.optionalKey(Schema.String),
   manualReleasePage: Schema.optionalKey(Schema.Literal(true)),
+  githubMacUpdate: Schema.optionalKey(Schema.Literal(true)),
   channelBlockedByPolicy: Schema.optionalKey(Schema.Literal(true)),
   trackMismatch: Schema.optionalKey(Schema.Struct({ buildChannel: DesktopUpdateChannelSchema })),
 });

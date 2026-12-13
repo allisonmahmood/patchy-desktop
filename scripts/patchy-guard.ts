@@ -24,7 +24,7 @@ export const DEFAULT_BASE = "origin/desktop-base";
 // Our reach into the base, exactly as it stands. Raising this is a decision, not a fix: every
 // edited line is one a base merge can conflict on, and every new file outside our own paths is
 // one more place the layer lives. Prefer moving code into a `patchy/` folder.
-export const HOOK_BUDGET: HookBudget = { files: 174, added: 1372, removed: 435, newFiles: 1 };
+export const HOOK_BUDGET: HookBudget = { files: 176, added: 1526, removed: 473, newFiles: 1 };
 
 export interface HookBudget {
   readonly files: number;

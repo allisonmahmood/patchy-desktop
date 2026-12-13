@@ -288,7 +288,10 @@ function AboutVersionSection() {
         setIsUpdateActionPending(false);
         return;
       }
-      void installDesktopUpdate(bridge)
+      void installDesktopUpdate(
+        bridge,
+        updateState?.githubMacUpdate ? (updateState.downloadedVersion ?? undefined) : undefined,
+      )
         .then((result) => {
           const actionError = getDesktopUpdateActionError(result);
           if (!actionError) return;
@@ -321,7 +324,7 @@ function AboutVersionSection() {
     void bridge
       .checkForUpdate()
       .then((result) => {
-        if (!result.checked) {
+        if (!result.checked || (result.state.githubMacUpdate && result.state.status === "error")) {
           toastManager.add(
             stackedThreadToast({
               type: "error",
@@ -400,7 +403,7 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge && !updateState?.manualReleasePage ? (
+      {hasDesktopBridge && !updateState?.manualReleasePage && !updateState?.githubMacUpdate ? (
         <SettingsRow
           {...setting("update-track")}
           description={

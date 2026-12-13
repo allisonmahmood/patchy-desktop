@@ -38,6 +38,7 @@ import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
+import { makeMacUpdates, macUpdateMessage } from "../patchy/patchyMacUpdates.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
@@ -410,7 +411,6 @@ export const make = Effect.gen(function* () {
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = config.mockUpdates && policy.message === null;
 
-  const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
     ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>
@@ -489,12 +489,16 @@ export const make = Effect.gen(function* () {
           )
       : false;
 
-  const hasUpdateFeedConfig = Ref.get(appUpdateYmlConfigRef).pipe(
-    Effect.map(
-      (appUpdateYmlConfig) =>
-        Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
-    ),
-  );
+  const configuredFeed =
+    Option.isSome(yield* readAppUpdateYml) || mockUpdates || policy.feedUrl !== undefined;
+  const mac =
+    !configuredFeed &&
+    policy.mode === "auto" &&
+    policy.message === null &&
+    !config.disableAutoUpdate
+      ? yield* makeMacUpdates
+      : undefined;
+  const hasUpdateFeedConfig = Effect.succeed(configuredFeed || mac !== undefined);
 
   const resolveDisabledReason = Effect.gen(function* () {
     const hasFeedConfig = yield* hasUpdateFeedConfig;
@@ -606,6 +610,14 @@ export const make = Effect.gen(function* () {
   const runUpdaterCheck = Effect.fn("desktop.updates.runUpdaterCheck")(function* (
     allowDowngrade: boolean,
   ) {
+    if (mac) {
+      const { release, changed } = yield* mac.check;
+      // Withdraw a recalled or replaced image, even when the version label stayed the same.
+      if (changed && (yield* Ref.get(updateStateRef)).downloadedVersion !== null) {
+        yield* updateState(reduceDesktopUpdateStateOnDownloadLost);
+      }
+      return yield* release ? handleUpdateAvailable(release) : handleUpdateNotAvailable;
+    }
     const restoreDowngrade = yield* electronUpdater.allowDowngrade;
     if (allowDowngrade) yield* electronUpdater.setAllowDowngrade(true);
     return yield* electronUpdater.checkForUpdates.pipe(
@@ -658,7 +670,13 @@ export const make = Effect.gen(function* () {
               // A failed check does not withdraw the offer an earlier check found.
               current.status === "available"
                 ? { ...current, checkedAt: failedAt }
-                : reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+                : reduceDesktopUpdateStateOnCheckFailure(
+                    current,
+                    mac
+                      ? macUpdateMessage(error.cause, "Could not check GitHub for updates.")
+                      : error.message,
+                    failedAt,
+                  ),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -751,6 +769,14 @@ export const make = Effect.gen(function* () {
         return { accepted: true, completed: false };
       }
       yield* setState(reduceDesktopUpdateStateOnDownloadStart(state));
+      if (mac) {
+        const run = Effect.runPromiseWith(yield* Effect.context<never>());
+        const info = yield* mac.download(state.availableVersion, (percent) => {
+          void run(handleDownloadProgress({ percent }));
+        });
+        yield* handleUpdateDownloaded(info);
+        return { accepted: true, completed: true };
+      }
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
@@ -763,7 +789,15 @@ export const make = Effect.gen(function* () {
           function* (error) {
             const cause = describeUpdateErrorCause(error.cause);
             yield* updateState((current) =>
-              reduceDesktopUpdateStateOnDownloadFailure(current, `${error.message} ${cause}`),
+              reduceDesktopUpdateStateOnDownloadFailure(
+                current,
+                mac
+                  ? macUpdateMessage(
+                      error.cause,
+                      "Could not download and verify the update. Try again or download it from GitHub Releases.",
+                    )
+                  : `${error.message} ${cause}`,
+              ),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
@@ -902,6 +936,7 @@ export const make = Effect.gen(function* () {
     Effect.all([Ref.get(notAppliedVersionRef), hasUpdateFeedConfig]).pipe(
       Effect.map(([notAppliedVersion, hasFeed]) => ({
         ...createBaseUpdateState(channel, disabledReason, environment),
+        ...(mac ? { githubMacUpdate: true as const } : {}),
         // Patchy ships standalone installers. Never redirect managed or opted-out installs.
         ...(!hasFeed &&
         environment.isPackaged &&
@@ -1007,13 +1042,18 @@ export const make = Effect.gen(function* () {
           return { accepted: false, completed: false, failed: false };
         }
 
-        yield* Ref.set(desktopState.quitting, true);
-        yield* Ref.set(installRunningBackendsRef, []);
-
         return yield* Effect.gen(function* () {
+          const { downloadedVersion } = yield* Ref.get(updateStateRef);
+          const restart = mac
+            ? yield* mac.prepare(
+                downloadedVersion,
+                Option.getOrUndefined(yield* Ref.get(downloadedFileRef)),
+              )
+            : electronUpdater.quitAndInstall({ isSilent: true, isForceRunAfter: true });
+          yield* Ref.set(desktopState.quitting, true);
+          yield* Ref.set(installRunningBackendsRef, []);
           yield* writeUpdateRestartMarker;
           yield* writeUpdateInProgressMarker;
-          const { downloadedVersion } = yield* Ref.get(updateStateRef);
           if (downloadedVersion !== null) yield* writeInstallRecord(downloadedVersion);
           // Stop pooled backends and SSH tunnels before quitAndInstall can outrun their scope finalizers.
           const instances = yield* pool.list;
@@ -1034,16 +1074,27 @@ export const make = Effect.gen(function* () {
             ],
             { concurrency: "unbounded" },
           );
-          yield* electronUpdater.quitAndInstall({
-            isSilent: true,
-            isForceRunAfter: true,
-          });
+          yield* restart;
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.catchTags({
             ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
-                yield* recoverFailedInstall(error.message);
+                const message = mac
+                  ? "Patchy couldn’t install this update. Check that you can write to Applications or download the app from GitHub Releases."
+                  : error.message;
+                if (mac && !(yield* Ref.get(desktopState.quitting))) {
+                  // Staging failed before shutdown. Retry through download so a damaged cache heals.
+                  yield* updateState((state) => ({
+                    ...reduceDesktopUpdateStateOnDownloadLost(state),
+                    errorContext: "install",
+                    message,
+                    canRetry: true,
+                  }));
+                  yield* finishUpdateAction("install");
+                } else {
+                  yield* recoverFailedInstall(message);
+                }
                 yield* logUpdaterError(error.message, {
                   errorTag: error._tag,
                   cause: describeUpdateErrorCause(error.cause),
@@ -1120,6 +1171,15 @@ export const make = Effect.gen(function* () {
           state: yield* Ref.get(updateStateRef),
         };
       }
+      if (mac) {
+        // The missing image might have been replaced, even under the same tag.
+        return {
+          accepted: false,
+          completed: false,
+          failed: false,
+          state: yield* Ref.get(updateStateRef),
+        };
+      }
       if (expectedVersion !== undefined) {
         installVersion = (yield* Ref.get(updateStateRef)).downloadedVersion ?? expectedVersion;
       }
@@ -1134,6 +1194,10 @@ export const make = Effect.gen(function* () {
       (yield* Ref.get(updateStateRef)).status === "available"
     ) {
       const refreshed = yield* Ref.get(updateStateRef);
+      if (mac) {
+        // A replaced asset needs a fresh verified download and a new restart confirmation.
+        return { accepted: false, completed: false, failed: false, state: refreshed };
+      }
       // electron-updater compares a stale feed with the running build, not the retained download.
       if (
         refreshed.availableVersion === null ||
@@ -1169,9 +1233,13 @@ export const make = Effect.gen(function* () {
     poller: DesktopUpdatePollerError["poller"],
   ) {
     if (!(yield* checkForUpdates(poller))) return;
-    if (!(yield* Ref.get(lastCheckFailedRef))) return;
-    yield* Effect.sleep(AUTO_UPDATE_RETRY_DELAY);
-    if (yield* Ref.get(lastCheckFailedRef)) yield* checkForUpdates(`${poller}-retry`);
+    if (yield* Ref.get(lastCheckFailedRef)) {
+      yield* Effect.sleep(AUTO_UPDATE_RETRY_DELAY);
+      if (yield* Ref.get(lastCheckFailedRef)) yield* checkForUpdates(`${poller}-retry`);
+    }
+    if (mac && !(yield* Ref.get(lastCheckFailedRef)) && !(yield* Ref.get(desktopState.quitting))) {
+      yield* downloadAvailableUpdate(false);
+    }
   });
 
   const forkPoller = (
@@ -1419,9 +1487,6 @@ export const make = Effect.gen(function* () {
         void Effect.runPromiseWith(context)(effect);
       };
 
-      const appUpdateYmlConfig = yield* readAppUpdateYml;
-      yield* Ref.set(appUpdateYmlConfigRef, appUpdateYmlConfig);
-
       const notAppliedInstall = yield* readNotAppliedInstall;
       if (Option.isSome(notAppliedInstall.version)) {
         if (notAppliedInstall.pendingMs === 0) {
@@ -1458,19 +1523,21 @@ export const make = Effect.gen(function* () {
       }
 
       const settings = yield* desktopSettings.get;
+      const channel = mac ? "latest" : settings.updateChannel;
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
       yield* Ref.set(desktopState.canInstallUpdates, Option.isNone(disabledReason));
       yield* setState(
         yield* baseUpdateState(
-          settings.updateChannel,
-          Option.orElse(disabledReason, () => channelBlockedReason(settings.updateChannel)),
+          channel,
+          Option.orElse(disabledReason, () => channelBlockedReason(channel)),
         ),
       );
       if (Option.isSome(disabledReason)) {
         return;
       }
       yield* Ref.set(updaterConfiguredRef, true);
+      if (mac) return yield* startUpdatePollers;
 
       yield* electronUpdater.setAutoDownload(false);
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
@@ -1515,6 +1582,12 @@ export const make = Effect.gen(function* () {
       options?: { readonly minimumVersion?: string | undefined },
     ) {
       yield* Effect.annotateCurrentSpan({ channel: nextChannel });
+      if (mac && nextChannel !== "latest") {
+        return yield* new DesktopUpdateChannelManagedError({
+          channel: nextChannel,
+          policyMessage: "Patchy for Mac only publishes stable releases.",
+        });
+      }
       if (Option.isSome(channelBlockedReason(nextChannel))) {
         return yield* new DesktopUpdateChannelManagedError({
           channel: nextChannel,

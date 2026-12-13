@@ -83,6 +83,18 @@ const trackLabel = (channel: DesktopUpdateChannel) =>
     ? m(msg({ context: "release track" })`Nightly`)
     : m(msg({ context: "release track" })`Stable`);
 
+const openPatchyReleases = Effect.gen(function* () {
+  const shell = yield* ElectronShell.ElectronShell;
+  if (!(yield* shell.openExternal(PATCHY_LATEST_RELEASE_URL))) {
+    const dialog = yield* ElectronDialog.ElectronDialog;
+    yield* dialog.showMessageBox({
+      type: "warning",
+      message: m(msg("Could not check for updates.")),
+      detail: PATCHY_LATEST_RELEASE_URL,
+    });
+  }
+});
+
 const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
@@ -111,7 +123,8 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       defaultId: 0,
       cancelId: 1,
     });
-    if (response === 0) yield* updates.download;
+    if (response !== 0) return;
+    yield* updates.download;
   } else if (updateState.status === "downloading") {
     yield* electronDialog.showMessageBox({
       type: "info",
@@ -136,8 +149,10 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       defaultId: 0,
       cancelId: 1,
     });
-    if (response === 0) yield* updates.install;
-  } else if (updateState.status === "error") {
+    if (response !== 0) return;
+    if (updateState.githubMacUpdate && version) yield* updates.installPrepared(version);
+    else yield* updates.install;
+  } else if (updateState.status === "error" && !updateState.githubMacUpdate) {
     yield* electronDialog.showMessageBox({
       type: "warning",
       title: m(msg("Update check failed")),
@@ -151,6 +166,19 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       buttons: [m(msg("OK"))],
     });
   }
+  if (updateState.githubMacUpdate) {
+    const state = yield* updates.getState;
+    if (state.errorContext && state.message) {
+      const { response } = yield* electronDialog.showMessageBox({
+        type: "warning",
+        message: state.message,
+        buttons: [m(msg("Open releases")), m(msg("Cancel"))],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0) yield* openPatchyReleases;
+    }
+  }
 }).pipe(Effect.withSpan("desktop.menu.checkForUpdates"));
 
 const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
@@ -159,15 +187,7 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
   const disabledReason = yield* updates.disabledReason;
   if (Option.isSome(disabledReason)) {
     if ((yield* updates.getState).manualReleasePage) {
-      const shell = yield* ElectronShell.ElectronShell;
-      if (!(yield* shell.openExternal(PATCHY_LATEST_RELEASE_URL))) {
-        yield* electronDialog.showMessageBox({
-          type: "warning",
-          message: m(msg("Could not check for updates.")),
-          detail: PATCHY_LATEST_RELEASE_URL,
-        });
-      }
-      return;
+      return yield* openPatchyReleases;
     }
     yield* logUpdaterInfo("manual update check requested, but updates are disabled", {
       disabledReason: disabledReason.value,

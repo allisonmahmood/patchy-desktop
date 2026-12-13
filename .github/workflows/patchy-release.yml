@@ -2,10 +2,13 @@ name: Patchy installers
 
 on:
   pull_request:
-    branches: [main, "feat/internal-releases"]
+    branches: [main, "feat/internal-releases", "feat/connected-computers"]
     paths:
       - .github/workflows/patchy-release.yml
       - scripts/patchy-dist*.ts
+      - scripts/patchy-mac-*
+      - apps/desktop/src/patchy/patchyMac*
+      - apps/desktop/src/updates/DesktopUpdates.ts
       - scripts/patchy-host*.ts
       - packages/ssh/src/patchyHostDownload.ts
       - packages/ssh/src/tunnel.ts
@@ -76,6 +79,11 @@ jobs:
             pnpm patchy:dist
           fi
           mv "release/Patchy-$PATCHY_RELEASE_VERSION-$SUFFIX" "release/Patchy-$SUFFIX"
+      - name: Stage this Mac release and test replacement and rollback with disposable apps
+        if: runner.os == 'macOS'
+        env:
+          SUFFIX: ${{ matrix.suffix }}
+        run: bash scripts/patchy-mac-installer.test.sh "$PWD/release/Patchy-$SUFFIX" "$PATCHY_RELEASE_VERSION"
       - name: Build and verify matching host
         run: node scripts/patchy-host.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -139,9 +147,9 @@ jobs:
             exit 1
           fi
           cat > notes.md <<'NOTES'
-          Quit Patchy before replacing the app. Your conversations and assistants stay on this computer.
+          Quit Patchy before replacing it manually. Your conversations and assistants stay on this computer.
 
-          - **Mac** — Download Patchy-arm64.dmg for Apple silicon or Patchy-x64.dmg for Intel. Drag Patchy into Applications and choose Replace. These builds are signed locally and aren't notarized.
+          - **Mac** — Download Patchy-arm64.dmg for Apple silicon or Patchy-x64.dmg for Intel. Drag Patchy into Applications. For private releases, sign in with GitHub CLI on that Mac. Patchy downloads future updates in the background and waits for you to restart. These builds are signed locally and aren't notarized. macOS may ask for approval again.
           - **Linux** — Replace your AppImage with Patchy-x86_64.AppImage and mark it executable.
           - **Always-on host** (Linux x64 with systemd and libatomic1, or a signed-in Mac) — Download patchy-host.sh on that computer. For private releases, sign in with GitHub CLI there first. Run `sh patchy-host.sh install`, then `~/.local/bin/patchy-desktop up --lan` on a trusted network and `~/.local/bin/patchy-desktop pair` to pair another device.
           NOTES
