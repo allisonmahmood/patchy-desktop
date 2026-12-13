@@ -84,7 +84,8 @@ export function DraftHeroHeadline({
   const gt = useGT();
   // Patchy: a new chat names its patch without a project picker.
   const patchyDeveloperMode = useDeveloperMode();
-  const patchyProjectsFolder = usePatchyStatus()?.projectsFolder ?? null;
+  const patchyProjectsFolder =
+    usePatchyStatus(activeProjectRef?.environmentId ?? null)?.projectsFolder ?? null;
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const { environments } = useEnvironments();

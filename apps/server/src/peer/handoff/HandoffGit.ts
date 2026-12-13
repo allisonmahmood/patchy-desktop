@@ -1,12 +1,12 @@
 import {
   MAX_HANDOFF_SUBAGENT_BRANCHES,
-  PATCHY_DESKTOP_PROJECT_FILE_NAME,
   VcsProcessTimeoutError,
   type WorktreeSubmodules,
 } from "@patchy-desktop/contracts";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
 import { resolveProjectFileBackedSetting } from "@patchy-desktop/shared/projectSettings";
+import { readGitProjectConfiguration } from "../../patchy/projectConfiguration.ts";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -1559,14 +1559,10 @@ const make = Effect.gen(function* () {
         savedSetting != null
           ? null
           : // Read repoRoot's own HEAD so incoming bundle content cannot override destination policy.
-            yield* git(repoRoot, ["show", `HEAD:${PATCHY_DESKTOP_PROJECT_FILE_NAME}`], {
-              allowNonZeroExit: true,
-            }).pipe(
-              Effect.map((result) =>
-                result.exitCode === 0 && !result.stdoutTruncated
-                  ? parsePatchyDesktopProjectFile(result.stdout)
-                  : null,
-              ),
+            yield* readGitProjectConfiguration("HEAD", (args) =>
+              git(repoRoot, args, { allowNonZeroExit: true }),
+            ).pipe(
+              Effect.map((file) => file && parsePatchyDesktopProjectFile(file.contents)),
               Effect.orElseSucceed(() => null),
             );
       return resolveProjectFileBackedSetting(

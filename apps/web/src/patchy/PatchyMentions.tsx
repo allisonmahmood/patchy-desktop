@@ -2,8 +2,11 @@
 // mode (patchyMentions.logic.ts). Hooks: useComposerMenuItems.ts (items), ComposerCommandMenu.tsx
 // (item type, mark), ChatComposer.tsx (the pick), composerContextPresentation.tsx and
 // UserMessageContextChips.tsx (chips); the records ride on send (PatchyRunCards.tsx).
+import { useParams } from "@tanstack/react-router";
+import { useEnvironmentIdentities } from "~/state/environments";
 import { useGT } from "gt-react";
 import {
+  type EnvironmentId,
   PATCHY_ASSISTANT_MENTION_KIND,
   PATCHY_PATCH_MENTION_KIND,
 } from "@patchy-desktop/contracts";
@@ -36,13 +39,15 @@ const isMentionItem = (item: { readonly type: string }): item is PatchyMentionIt
 
 /** What `@` plus what follows finds of ours; none for another trigger or in developer mode. */
 export function usePatchyMentionItems(
+  environmentId: EnvironmentId,
   trigger: ComposerTrigger | null,
   threadId: string | null,
 ): ReadonlyArray<PatchyMentionItem> {
   const gt = useGT();
   const developerMode = useDeveloperMode();
-  const { assistants } = useAssistants();
-  const patches = usePatchyPatches().data?.patches;
+  const target = trigger?.kind === "path" && !developerMode ? environmentId : null;
+  const { assistants } = useAssistants(target);
+  const patches = usePatchyPatches(target).data?.patches;
   if (trigger?.kind !== "path" || developerMode) return NONE;
   return matchPatchyMentions({
     query: trigger.query,
@@ -101,8 +106,12 @@ export function patchyMentionChip(kind: string, label: string) {
 /** A mention's chip, its mark tinted as the sidebar tints that assistant or patch. */
 function MentionChip(props: { readonly kind: string; readonly label: string }) {
   const gt = useGT();
-  const { assistants } = useAssistants();
-  const patches = usePatchyPatches().data?.patches;
+  const environmentId = useParams({ strict: false, select: (params) => params.environmentId });
+  const host =
+    useEnvironmentIdentities().find((entry) => entry.environmentId === environmentId)
+      ?.environmentId ?? null;
+  const { assistants } = useAssistants(host);
+  const patches = usePatchyPatches(host).data?.patches;
   const { kind, label } = props;
   if (kind === PATCHY_ASSISTANT_MENTION_KIND) {
     const assistant = assistants?.find((entry) => entry.name === label);

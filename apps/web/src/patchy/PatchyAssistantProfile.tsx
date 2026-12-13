@@ -34,13 +34,13 @@ import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useThreadShell } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useConnectedEnvironmentIds } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useOpenOwnThread } from "./openAssistant";
+import { useOpenThread } from "./openAssistant";
 import {
   archiveAssistant,
   assistantFileQuery,
@@ -67,21 +67,26 @@ import {
 import { usePatchyStatus } from "./patchyState";
 import { WhenItRuns } from "./PatchyWhenItRuns";
 
-export function PatchyAssistantProfile(props: { readonly assistantId: string }) {
-  const { assistants, refresh } = useAssistants();
-  const environmentId = usePrimaryEnvironmentId();
+export function PatchyAssistantProfile(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly assistantId: string;
+}) {
+  const { environmentId } = props;
+  const connected = useConnectedEnvironmentIds();
+  const online = environmentId !== null && connected.includes(environmentId);
+  const { assistants, refresh, error } = useAssistants(online ? environmentId : null);
   const assistant = assistants?.find((entry) => entry.id === props.assistantId) ?? null;
+  if (!online || error !== null || (assistants !== null && assistant === null)) {
+    return <AssistantUnavailable offline={!online} error={error} />;
+  }
   return (
     <SidebarInset role="main" className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         {assistant !== null && environmentId !== null ? (
           <Profile assistant={assistant} environmentId={environmentId} onChange={refresh} />
-        ) : (
-          <>
-            {isElectron ? <WorkspacePageHeader electron /> : null}
-            {assistants !== null ? <Gone /> : null}
-          </>
-        )}
+        ) : isElectron ? (
+          <WorkspacePageHeader electron />
+        ) : null}
       </div>
     </SidebarInset>
   );
@@ -95,17 +100,24 @@ const isStale = (failure: unknown) =>
   (failure as PatchyAssistantError).reason === "stale_file";
 
 /** A profile link to an assistant that was deleted, or never existed here. */
-function Gone() {
+export function AssistantUnavailable(props: { offline: boolean; error: string | null }) {
   const navigate = useNavigate();
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-      <p className="text-sm text-muted-foreground">
-        <T>This assistant is gone.</T>
-      </p>
-      <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/" })}>
-        <T>Back to Today</T>
-      </Button>
-    </div>
+    <SidebarInset role="main" className="h-dvh">
+      {isElectron ? <WorkspacePageHeader electron /> : null}
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+        <p className="text-sm text-muted-foreground">
+          {props.offline ? (
+            <T>This computer is offline.</T>
+          ) : (
+            (props.error ?? <T>This assistant is gone.</T>)
+          )}
+        </p>
+        <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/" })}>
+          <T>Back to Today</T>
+        </Button>
+      </div>
+    </SidebarInset>
   );
 }
 
@@ -122,13 +134,15 @@ function Profile(props: {
     runs: gt`When it runs`,
   };
   const { assistant } = props;
-  const openThread = useOpenOwnThread();
+  const openThread = useOpenThread();
   const navigate = useNavigate();
   const body = useRef<HTMLDivElement>(null);
   const archived = assistant.archivedAt !== null;
   const conversation = archived ? null : assistant.threadId;
   const back = () =>
-    conversation !== null ? openThread(conversation) : void navigate({ to: "/" });
+    conversation !== null
+      ? openThread(props.environmentId, conversation)
+      : void navigate({ to: "/" });
   return (
     <>
       <WorkspacePageHeader electron={isElectron} className="gap-2 border-b border-border">
@@ -137,7 +151,11 @@ function Profile(props: {
         </Button>
         <b className="min-w-0 flex-1 truncate text-base font-semibold">{assistant.name}</b>
         {conversation !== null ? (
-          <Button size="sm" variant="outline" onClick={() => openThread(conversation)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => openThread(props.environmentId, conversation)}
+          >
             {gt`Talk to ${{ name: assistant.name }}`}
           </Button>
         ) : null}
@@ -587,7 +605,7 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
     assistantReachQuery({ environmentId, input: { id: assistant.id } }),
   );
   const set = useAtomCommand(setAssistantReach, { reportFailure: false });
-  const company = usePatchyStatus()?.company ?? null;
+  const company = usePatchyStatus(environmentId)?.company ?? null;
   // Every run in progress (the server lists them all): a change may not reach one until it ends.
   const going =
     useEnvironmentQuery(

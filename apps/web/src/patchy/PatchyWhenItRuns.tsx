@@ -72,6 +72,7 @@ export function WhenItRuns(props: {
   readonly assistant: Assistant;
   readonly environmentId: EnvironmentId;
 }) {
+  const gt = useGT();
   const { assistant, environmentId } = props;
   const clock = usePatchyClock();
   const listed = useEnvironmentQuery(
@@ -104,6 +105,9 @@ export function WhenItRuns(props: {
   };
   return (
     <>
+      {timeZone !== localTimeZone() ? (
+        <p className="text-xs text-muted-foreground">{gt`Schedule times in ${{ timeZone }}`}</p>
+      ) : null}
       {schedules.length === 0 && editing?.kind !== "new" ? (
         <p className="text-sm text-muted-foreground">
           <T>No schedule. It works when you ask.</T>
@@ -120,6 +124,7 @@ export function WhenItRuns(props: {
               <ScheduleRow
                 key={schedule.id}
                 schedule={schedule}
+                timeZone={timeZone}
                 environmentId={environmentId}
                 archived={archived}
                 onEdit={
@@ -159,6 +164,7 @@ export function WhenItRuns(props: {
                     key={`${schedule.id}:${schedule.missed.runId}:${schedule.missed.count}`}
                     schedule={schedule}
                     missed={schedule.missed}
+                    timeZone={timeZone}
                     environmentId={environmentId}
                     onChange={listed.refresh}
                   />,
@@ -179,6 +185,7 @@ export function WhenItRuns(props: {
             >
               <span className="w-28 shrink-0 text-secondary-foreground tabular-nums">
                 {new Date(run.startedAt).toLocaleString(clock.locale, {
+                  timeZone,
                   weekday: "short",
                   hour: "numeric",
                   minute: "2-digit",
@@ -186,7 +193,7 @@ export function WhenItRuns(props: {
                 })}
               </span>
               <span className="min-w-0 flex-1 truncate">
-                {runResult(run, clock)}
+                {runResult(run, { ...clock, timeZone })}
                 <span className="text-muted-foreground"> · {run.scheduleTitle}</span>
               </span>
             </li>
@@ -198,6 +205,7 @@ export function WhenItRuns(props: {
 }
 
 function ScheduleRow(props: {
+  readonly timeZone: string;
   readonly schedule: AssistantSchedule;
   readonly environmentId: EnvironmentId;
   readonly archived: boolean;
@@ -229,7 +237,7 @@ function ScheduleRow(props: {
       <span className="min-w-0 flex-1">
         <b className="block truncate font-semibold">{schedule.title}</b>
         <span className="block truncate text-xs text-muted-foreground">
-          {scheduleWhen(schedule.when, clock)}
+          {scheduleWhen(schedule.when, { ...clock, timeZone: props.timeZone })}
         </span>
         {schedule.problem === null ? null : (
           <span className="block text-xs text-warning">{schedule.problem}</span>
@@ -260,6 +268,7 @@ function ScheduleRow(props: {
 function MissedLine(props: {
   readonly schedule: AssistantSchedule;
   readonly missed: AssistantMissedRuns;
+  readonly timeZone: string;
   readonly environmentId: EnvironmentId;
   readonly onChange: () => void;
 }) {
@@ -271,7 +280,7 @@ function MissedLine(props: {
   return (
     <p className="flex items-center gap-2.5 rounded-lg bg-warning-surface px-3 py-2 text-sm text-warning-foreground">
       <span className="min-w-0 flex-1">
-        {props.schedule.title}: {missedLine(props.missed, clock)}.
+        {props.schedule.title}: {missedLine(props.missed, { ...clock, timeZone: props.timeZone })}.
       </span>
       <Button
         size="xs"

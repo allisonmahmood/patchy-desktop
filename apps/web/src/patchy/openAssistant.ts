@@ -5,7 +5,6 @@ import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
 import { useNavigate } from "@tanstack/react-router";
 
-import { usePrimaryEnvironmentId } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 /** Opens a thread on the computer it lives on (`environmentId`, from the item that names it). */
@@ -18,16 +17,8 @@ export function useOpenThread(): (environmentId: EnvironmentId, threadId: Thread
     });
 }
 
-/** Opens a thread of this app's own server: an assistant's conversation or one of its run threads. */
-export function useOpenOwnThread(): (threadId: ThreadId) => void {
-  const openThread = useOpenThread();
-  const environmentId = usePrimaryEnvironmentId();
-  return (threadId) => {
-    if (environmentId !== null) openThread(environmentId, threadId);
-  };
-}
-
-export function useOpenProfile(): (assistantId: string) => void {
+export function useOpenProfile(): (environmentId: EnvironmentId, assistantId: string) => void {
   const navigate = useNavigate();
-  return (assistantId) => void navigate({ to: "/patchy", search: { assistant: assistantId } });
+  return (environmentId, assistantId) =>
+    void navigate({ to: "/patchy", search: { assistant: assistantId, computer: environmentId } });
 }

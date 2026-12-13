@@ -8,6 +8,10 @@ import {
   type ProjectReadFileResult,
   PATCHY_DESKTOP_PROJECT_FILE_NAME,
 } from "@patchy-desktop/contracts";
+import {
+  COMPAT_PROJECT_FILE_NAME,
+  projectConfigurationFile,
+} from "@patchy-desktop/shared/patchyProjectCompatibility";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -71,15 +75,18 @@ function getProjectEntriesQueryAtom(
 export function getProjectFileQueryAtom(
   environmentId: EnvironmentId,
   cwd: string,
-  relativePath: string | null,
+  file: string | null | typeof projectConfigurationFile,
 ) {
   return projectEnvironment.readFile({
     environmentId,
-    input: {
-      cwd,
-      relativePath: relativePath ?? EMPTY_PROJECT_FILE_PATH,
-      ...(relativePath === PATCHY_DESKTOP_PROJECT_FILE_NAME ? { allowMissing: true } : {}),
-    },
+    input:
+      file !== null && typeof file === "object"
+        ? { cwd, ...file }
+        : {
+            cwd,
+            relativePath: file ?? EMPTY_PROJECT_FILE_PATH,
+            ...(file === PATCHY_DESKTOP_PROJECT_FILE_NAME ? { allowMissing: true } : {}),
+          },
   });
 }
 
@@ -151,6 +158,12 @@ export function confirmProjectFileQueryData(
   });
   // Refresh first: it restarts the idle read's TTL, so the read never outlives this overlay.
   appAtomRegistry.refresh(queryAtom);
+  if (
+    relativePath === PATCHY_DESKTOP_PROJECT_FILE_NAME ||
+    relativePath === COMPAT_PROJECT_FILE_NAME
+  ) {
+    appAtomRegistry.refresh(getProjectFileQueryAtom(environmentId, cwd, projectConfigurationFile));
+  }
   releaseUnsavedFile(atom);
   return true;
 }
@@ -251,6 +264,7 @@ export function useProjectFileQuery(
   relativePath: string | null,
   enabled = true,
   resolve: MessageResolver = m,
+  purpose: "file" | "configuration" = "file",
 ): ProjectFileQueryState {
   // Read media-like paths too; a failed read is how folders with those names are detected.
   const fileAccess = useFilesystemReadAccess(environmentId, resolve);
@@ -258,15 +272,21 @@ export function useProjectFileQuery(
   const isQueryEnabled = enabled;
   const atom =
     enabled && canReadFiles
-      ? getProjectFileQueryAtom(environmentId, cwd, relativePath)
+      ? getProjectFileQueryAtom(
+          environmentId,
+          cwd,
+          purpose === "configuration" ? projectConfigurationFile : relativePath,
+        )
       : EMPTY_PROJECT_FILE_QUERY_ATOM;
   const result = useAtomValue(atom);
   const refreshAtom = useAtomRefresh(atom);
   const refresh = () => refreshAtom();
   const readData = AsyncResult.getOrElse(result, () => null);
   const isMissing = readData?.exists === false;
+  const actualPath =
+    purpose === "configuration" ? (readData?.relativePath ?? relativePath) : relativePath;
   const optimisticResult = useAtomValue(
-    optimisticFileAtom(environmentId, cwd, relativePath ?? EMPTY_PROJECT_FILE_PATH),
+    optimisticFileAtom(environmentId, cwd, actualPath ?? EMPTY_PROJECT_FILE_PATH),
   );
   const optimisticFile = relativePath === null ? null : optimisticResult;
   const cause = failureCause(result);

@@ -30,6 +30,8 @@ import {
   resolveEffectiveDefaultModelSelection,
 } from "~/modelSelection";
 import { welcomeAgentState } from "~/onboarding/welcomePage.logic";
+import { PairComputer, ComputerHint } from "./PatchyComputer";
+import { PatchyRemoteAccount } from "./PatchyRemoteAccount";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -67,13 +69,26 @@ function readyAgentSelection(
 }
 
 /** `onDone` finishes setup; it says whether it did, so a failed finish can be tried again. */
-export function PatchyFirstOpen(props: { readonly onDone: () => Promise<boolean> }) {
-  const environmentId = usePrimaryEnvironmentId();
-  return environmentId === null ? null : <Steps environmentId={environmentId} {...props} />;
+export function PatchyFirstOpen(props: {
+  readonly host?: EnvironmentId;
+  readonly onDone: () => Promise<boolean>;
+}) {
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = props.host ?? primary;
+  return environmentId === null ? null : (
+    <Steps
+      key={environmentId}
+      environmentId={environmentId}
+      remote={environmentId !== primary}
+      {...props}
+    />
+  );
 }
 
 function Steps(props: {
   readonly environmentId: EnvironmentId;
+  readonly remote: boolean;
+  readonly host?: EnvironmentId;
   readonly onDone: () => Promise<boolean>;
 }) {
   const gt = useGT();
@@ -81,21 +96,20 @@ function Steps(props: {
   const navigate = useNavigate();
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const status = usePatchyStatus();
+  const status = usePatchyStatus(environmentId);
   const signedIn = usePatchySession((session) => session.state === "signedIn");
   // Done once signed in with building ready: until then the row stays, with its view and its line.
   const viewOpen = usePatchySignInView((state) => state.view !== null);
   const patchyDone =
     status?.connected === true &&
-    signedIn &&
-    !viewOpen &&
+    (props.remote || (signedIn && !viewOpen)) &&
     (status.building.state === "ready" || status.building.state === "off");
   const clientSettings = useClientSettings((current) => current);
   const settings = mergeEnvironmentSettings(
     serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
     clientSettings,
   );
-  const { assistants, refresh } = useAssistants();
+  const { assistants, refresh } = useAssistants(environmentId);
   const create = useAtomCommand(createAssistant, { reportFailure: false });
   const [name, setName] = useState("");
   const [starting, setStarting] = useState(false);
@@ -147,6 +161,7 @@ function Steps(props: {
             <div className="flex items-center gap-2 text-lg">
               <PatchyGlyph className="size-[22px]" />
               <b className="font-extrabold tracking-tight">Patchy</b>
+              <ComputerHint environmentId={environmentId} />
             </div>
             <ol className="flex flex-col">
               <Step n={1} state={ready.length > 0 ? "done" : "now"}>
@@ -176,7 +191,9 @@ function Steps(props: {
                 )}
               </Step>
               <Step n={2} state={patchyDone ? "done" : "now"}>
-                {patchyDone && status !== null ? (
+                {props.remote ? (
+                  <PatchyRemoteAccount environmentId={environmentId} />
+                ) : patchyDone && status !== null ? (
                   <>
                     <b className="font-semibold">
                       {status.person ?? gt`You`} at {status.company ?? gt`your company`}
@@ -243,11 +260,20 @@ function Steps(props: {
                 )}
               </Step>
             </ol>
-            {named !== null || selection !== null ? (
-              <Button className="self-end" disabled={!canStart} onClick={() => void start()}>
-                {starting ? gt`Opening…` : gt`Open Today`}
-              </Button>
-            ) : null}
+            <div className="flex items-center justify-between gap-2">
+              {props.host === undefined ? (
+                <PairComputer onDone={props.onDone} />
+              ) : (
+                <Button variant="ghost" onClick={() => void props.onDone()}>
+                  <T>Cancel</T>
+                </Button>
+              )}
+              {named !== null || selection !== null ? (
+                <Button className="self-end" disabled={!canStart} onClick={() => void start()}>
+                  {starting ? gt`Opening…` : gt`Open Today`}
+                </Button>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>

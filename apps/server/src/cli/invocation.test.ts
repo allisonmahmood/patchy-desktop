@@ -265,6 +265,27 @@ it.layer(NodeServices.layer)("manual server installation ownership", (it) => {
         launcher,
         baseDir,
       });
+
+      // The host archive's launcher execs its own Node. Another Node running a script
+      // from that directory must not claim ownership of the installed launcher.
+      const resolveArchive = (node: string) =>
+        resolveServerInstallation.pipe(
+          Effect.provideService(HostProcess.ExecutablePath, node),
+          Effect.provideService(HostProcess.Arguments, [
+            node,
+            path.join(path.dirname(executable), "dist/bin.mjs"),
+          ]),
+          Effect.provideService(HostProcess.IsExecutable, false),
+          Effect.provideService(HostProcess.Environment, { PATH: path.join(root, "bin") }),
+          Effect.provideService(HostProcess.HomeDirectory, root),
+          Effect.provideService(HostProcess.Platform, "linux"),
+        );
+      expect(yield* resolveArchive(path.join(path.dirname(executable), "node"))).toEqual({
+        kind: "patchy-desktop-launcher",
+        launcher,
+        baseDir,
+      });
+      expect(yield* resolveArchive("/usr/bin/node")).toBeNull();
     }),
   );
 });

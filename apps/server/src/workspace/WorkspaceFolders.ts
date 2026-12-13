@@ -14,7 +14,7 @@ import { expandHomePath } from "@patchy-desktop/provider-core/server/pathExpansi
 import { splitsSurrogatePair } from "@patchy-desktop/shared/assistantCitations";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { fromLenientJson } from "@patchy-desktop/shared/schemaJson";
-import { PATCHY_DESKTOP_PROJECT_FILE_NAME } from "@patchy-desktop/contracts";
+import { readProjectConfiguration } from "../patchy/projectConfiguration.ts";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -359,7 +359,10 @@ export const discoverFolders = Effect.fn("WorkspaceFolders.discover")(function* 
   const root = path.resolve(expandHomePath(workspaceRoot.trim(), yield* HostProcess.HomeDirectory));
   const ignored = (
     parsePatchyDesktopProjectFile(
-      yield* readRegularFile(path.join(root, PATCHY_DESKTOP_PROJECT_FILE_NAME)).pipe(
+      yield* readProjectConfiguration(yield* FileSystem.FileSystem, (name) =>
+        path.join(root, name),
+      ).pipe(
+        Effect.map((file) => file?.contents ?? ""),
         Effect.orElseSucceed(() => ""),
       ),
     )?.ignoreRepositories ?? []

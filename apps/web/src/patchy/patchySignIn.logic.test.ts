@@ -1,6 +1,7 @@
 import type { PatchyStatus } from "@patchy-desktop/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { watchRemoteAttempt } from "./patchyRemoteSignIn";
 import {
   buildingLine,
   computerStepMayOpen,
@@ -50,6 +51,33 @@ const signedIn: PatchyWindow = {
 };
 const line = (status: PatchyStatus, window: Partial<PatchyWindow> = {}) =>
   patchyLine(status, { ...signedIn, ...window });
+
+describe("a paired host owns its sign-in", () => {
+  it("uses the host's account independently of any local browser session", () => {
+    expect(patchyLine(connected, null)).toEqual({
+      text: "Jordan Lee at Brightline",
+      action: null,
+      ok: true,
+    });
+    expect(patchyLine(base, null).action).toBe("signIn");
+    expect(patchyLine({ ...base, windowLogout: logout1 }, null)).toMatchObject({
+      text: "Open Patchy Desktop on this computer to finish signing out.",
+      action: null,
+    });
+  });
+
+  it("waits through an earlier status and closes a cancelled, completed or replaced callback", () => {
+    const ended = watchRemoteAttempt(3, base.generation);
+    expect(ended({ ...base, signInAttempt: 2 })).toBe(false);
+    expect(ended({ ...base, signingIn: true, signInAttempt: 3 })).toBe(false);
+    expect(ended({ ...base, signInAttempt: 0 })).toBe(true);
+    expect(ended({ ...base, signingIn: true, signInAttempt: 4 })).toBe(true);
+    expect(ended({ ...base, signInAttempt: 3 })).toBe(true);
+    expect(ended({ ...connected, signInAttempt: 3 })).toBe(true);
+    // The host can finish while the browser is still starting.
+    expect(watchRemoteAttempt(3, 0)({ ...base, signInAttempt: 3 })).toBe(true);
+  });
+});
 
 describe("the connection in one line", () => {
   it("names who the app acts as once its window is checked signed in", () => {

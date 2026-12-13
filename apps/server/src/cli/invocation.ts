@@ -14,6 +14,7 @@ import {
   readPosixLauncherTarget,
   resolveLauncherPath,
 } from "../cloud/pinnedRuntime.ts";
+import { hostLauncher } from "../patchy/patchyHost.ts";
 
 const PINNED_RUNTIME_ENTRY = /^(.*)\/runtime\/versions\/[^/]+\/patchy-desktop$/;
 
@@ -66,7 +67,7 @@ export const resolveEntryPath = Effect.gen(function* () {
     }
   }
   if (yield* HostProcess.IsExecutable) return yield* HostProcess.ExecutablePath;
-  return (yield* HostProcess.Arguments)[1] ?? "";
+  return (yield* hostLauncher) ?? (yield* HostProcess.Arguments)[1] ?? "";
 });
 
 export const resolveServerInstallation = Effect.gen(function* () {

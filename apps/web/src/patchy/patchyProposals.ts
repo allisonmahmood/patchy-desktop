@@ -8,7 +8,9 @@ import {
 import { type AssistantProposal, ThreadId, WS_METHODS } from "@patchy-desktop/contracts";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@patchy-desktop/contracts";
+import { computerRows } from "./patchyComputers";
 import { useEnvironmentQuery } from "~/state/query";
 
 import { changedOrFocus } from "./patchyAssistants";
@@ -30,9 +32,9 @@ const NONE: ReadonlyArray<AssistantProposal> = [];
 
 /** Every card of the conversation `threadId` (one of this app's own threads), oldest first. */
 export function useConversationProposals(
+  environmentId: EnvironmentId | null,
   threadId: string | null,
 ): ReadonlyArray<AssistantProposal> {
-  const environmentId = usePrimaryEnvironmentId();
   const developerMode = useDeveloperMode();
   return (
     useEnvironmentQuery(
@@ -43,14 +45,11 @@ export function useConversationProposals(
   );
 }
 
-/** Every card still waiting for the person, for Needs you and the sidebar's count. */
-export function useWaitingProposals(): ReadonlyArray<AssistantProposal> {
-  const environmentId = usePrimaryEnvironmentId();
-  return (
-    useEnvironmentQuery(
-      environmentId === null
-        ? null
-        : assistantProposalsQuery({ environmentId, input: { waiting: true } }),
-    ).data?.proposals ?? NONE
-  );
+const waiting = computerRows(
+  (environmentId) => assistantProposalsQuery({ environmentId, input: { waiting: true } }),
+  (data) => data.proposals,
+);
+
+export function useWaitingProposals() {
+  return useAtomValue(waiting);
 }

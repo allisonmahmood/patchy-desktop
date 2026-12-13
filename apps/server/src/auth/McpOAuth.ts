@@ -626,7 +626,7 @@ export const layerMcpClientAuthenticator = Layer.effect(
     const environmentId = yield* environment.getEnvironmentId;
     const hostedAppUrl = yield* hostedAppUrlConfig.pipe(
       Effect.catch((cause) =>
-        Effect.logWarning("Outside MCP clients get app.hosted.invalid thread links", {
+        Effect.logWarning("Outside MCP clients get desktop app links", {
           cause,
         }).pipe(Effect.as(DEFAULT_HOSTED_APP_URL)),
       ),

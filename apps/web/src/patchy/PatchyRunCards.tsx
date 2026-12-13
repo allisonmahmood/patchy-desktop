@@ -28,7 +28,7 @@ import type { ComposerBannerStackItem } from "~/components/chat/ComposerBannerSt
 import { ContextChipShell } from "~/components/contextChipParts";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+
 import { useEnvironmentQuery } from "~/state/query";
 
 import {
@@ -73,20 +73,12 @@ const NO_RUNS: ReadonlyArray<AssistantRun> = [];
 /** The assistant whose conversation `threadKey` is, outside developer mode, with its cards and runs. */
 function useConversationRuns(threadKey: string | null) {
   const developerMode = useDeveloperMode();
-  const environmentId = usePrimaryEnvironmentId();
-  const ref = threadKey === null ? null : parseScopedThreadKey(threadKey);
-  const own = ref !== null && environmentId !== null && ref.environmentId === environmentId;
-  // In developer mode, or on another computer's thread, nothing is asked for.
-  const assistants =
-    useEnvironmentQuery(
-      developerMode || !own || environmentId === null
-        ? null
-        : assistantsQuery({ environmentId, input: {} }),
-    ).data?.assistants ?? null;
-  const assistant =
-    !own || assistants === null
-      ? null
-      : (assistants.find((entry) => entry.threadId === ref.threadId) ?? null);
+  const ref = threadKey === null || developerMode ? null : parseScopedThreadKey(threadKey);
+  const environmentId = ref?.environmentId ?? null;
+  const assistants = useEnvironmentQuery(
+    environmentId === null ? null : assistantsQuery({ environmentId, input: {} }),
+  ).data?.assistants;
+  const assistant = assistants?.find((entry) => entry.threadId === ref?.threadId) ?? null;
   const input = assistant === null || environmentId === null ? null : { environmentId, assistant };
   const cards = useEnvironmentQuery(
     input === null
@@ -204,7 +196,7 @@ export function usePatchyTimelineRows(
   threadKey: string,
 ): MessagesTimelineRow[] {
   const { assistant, environmentId, cards, active } = useConversationRuns(threadKey);
-  const proposals = useConversationProposals(assistant?.threadId ?? null);
+  const proposals = useConversationProposals(environmentId, assistant?.threadId ?? null);
   const resets = useConversationResets(environmentId, assistant);
   if (assistant === null) return rows;
   const items = runItems(cards, active);
@@ -257,7 +249,7 @@ export function usePatchyTimelineRows(
 
 /** A run's row in the timeline. Hook: MessagesTimeline.tsx's row renderer. */
 export function PatchyRunRow(props: { readonly row: PatchyRunTimelineRow }) {
-  const environmentId = usePrimaryEnvironmentId();
+  const environmentId = parseScopedThreadKey(props.row.threadKey)?.environmentId ?? null;
   const { item, threadKey } = props.row;
   if (environmentId === null) return null;
   return (
@@ -265,11 +257,11 @@ export function PatchyRunRow(props: { readonly row: PatchyRunTimelineRow }) {
       {item.kind === "fresh" ? (
         <FreshStartDivider item={item} />
       ) : item.kind === "proposal" ? (
-        <ProposalCard proposal={item.proposal} />
+        <ProposalCard environmentId={environmentId} proposal={item.proposal} />
       ) : item.kind === "card" ? (
         <RunCard card={item.card} environmentId={environmentId} threadKey={threadKey} />
       ) : (
-        <WaitingRun run={item.run} />
+        <WaitingRun environmentId={environmentId} run={item.run} />
       )}
     </div>
   );
@@ -372,9 +364,12 @@ function RunSteps(props: { readonly runId: string; readonly environmentId: Envir
 }
 
 /** A run waiting on the person: Today's card for it, or until its request is read, a plain one. */
-function WaitingRun(props: { readonly run: AssistantRun }) {
+function WaitingRun(props: { readonly environmentId: EnvironmentId; readonly run: AssistantRun }) {
   const { run } = props;
-  const entry = useWaitingThreads().find((waiting) => waiting.shell.id === run.runThreadId);
+  const entry = useWaitingThreads().find(
+    (waiting) =>
+      waiting.shell.environmentId === props.environmentId && waiting.shell.id === run.runThreadId,
+  );
   const [cancelling, setCancelling] = useState(false);
   if (entry !== undefined) {
     return <WaitingCard entry={entry} assistant={null} run={run} title={run.scheduleTitle} />;
@@ -387,6 +382,7 @@ function WaitingRun(props: { readonly run: AssistantRun }) {
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <RunWaitControls
+          environmentId={props.environmentId}
           run={run}
           stopping={cancelling || run.status === "stopping"}
           onCancelling={setCancelling}

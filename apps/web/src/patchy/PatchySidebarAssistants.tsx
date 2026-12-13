@@ -3,7 +3,12 @@
 // another (askForAnotherAssistant.ts), archived ones under Archived with Restore, and the label over
 // Recent (the base's list without assistants' conversations or run threads, patchyAssistants.ts).
 import { T, useGT } from "gt-react";
-import type { Assistant } from "@patchy-desktop/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type Assistant,
+} from "@patchy-desktop/contracts";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { ChevronRightIcon, PlusIcon, SunIcon } from "lucide-react";
 import { useState } from "react";
@@ -20,31 +25,109 @@ import { cn } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useAskForAnotherAssistant } from "./askForAnotherAssistant";
-import { useOpenOwnThread } from "./openAssistant";
-import { restoreAssistant, useAssistants } from "./patchyAssistants";
+import { useOpenThread } from "./openAssistant";
+import {
+  restoreAssistant,
+  allAssistants,
+  sidebarAssistants,
+  assistantsQuery,
+} from "./patchyAssistants";
 import { AssistantMark } from "./PatchyMark";
 import { useNeedsYouCount } from "./patchyNeedsYou";
 import { SectionLabel } from "./PatchySidebarTools";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import {
+  useEnvironmentIdentities,
+  useEnvironmentMachines,
+  usePrimaryEnvironmentId,
+} from "~/state/environments";
+import { useEnvironmentsWithScope } from "~/state/session";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { EnvironmentMachineIcon } from "~/components/EnvironmentMachineIcon";
+import { Menu, MenuTrigger, MenuPopup, MenuItem } from "~/components/ui/menu";
+import { ComputerHint, useComputerChoices } from "./PatchyComputer";
+import { type Hosted, readableComputers } from "./patchyComputers";
+
+function AddAssistant() {
+  const gt = useGT();
+  const ask = useAskForAnotherAssistant();
+  const navigate = useNavigate();
+  const machines = useEnvironmentMachines();
+  const computers = useComputerChoices();
+  const online = useAtomValue(readableComputers);
+  const mayCreate = useEnvironmentsWithScope(computers, AuthOrchestrationOperateScope);
+  const assistants = useAtomValue(allAssistants);
+  const choose = (environmentId: EnvironmentId) => {
+    const first = assistants.find(
+      (entry) => entry.environmentId === environmentId && entry.isDefault,
+    );
+    if (first) ask(first);
+    else void navigate({ to: "/patchy", search: { computer: environmentId, setup: true } });
+  };
+  const button = (
+    <Button
+      size="icon-xs"
+      variant="ghost"
+      aria-label={gt`New assistant`}
+      title={gt`New assistant`}
+    />
+  );
+  if (computers.length === 1) {
+    const id = computers[0]!.environmentId;
+    return online.includes(id) && mayCreate.has(id) ? (
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={gt`New assistant`}
+        title={gt`New assistant`}
+        onClick={() => choose(id)}
+      >
+        <PlusIcon />
+      </Button>
+    ) : null;
+  }
+  return (
+    <Menu>
+      <MenuTrigger render={button}>
+        <PlusIcon />
+      </MenuTrigger>
+      <MenuPopup align="start">
+        {computers.map(({ environmentId, label }) => (
+          <MenuItem
+            key={environmentId}
+            disabled={!online.includes(environmentId) || !mayCreate.has(environmentId)}
+            onClick={() => choose(environmentId)}
+          >
+            <EnvironmentMachineIcon kind={machines.get(environmentId) ?? "server"} />
+            {label}
+            {!online.includes(environmentId) ? (
+              <span className="ms-auto text-xs text-muted-foreground">
+                <T>Offline</T>
+              </span>
+            ) : null}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}
 
 export function PatchySidebarAssistants() {
-  const gt = useGT();
   const navigate = useNavigate();
-  const openThread = useOpenOwnThread();
-  const { assistants, refresh } = useAssistants();
+  const openThread = useOpenThread();
+  const assistants = useAtomValue(sidebarAssistants);
+  const online = useAtomValue(readableComputers);
+  const computers = useEnvironmentIdentities();
+  const primary = usePrimaryEnvironmentId();
   const count = useNeedsYouCount();
-  const askForAnother = useAskForAnotherAssistant();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const profileOf = useLocation({
-    select: (location) =>
-      location.pathname === "/patchy"
-        ? (location.search as { assistant?: string }).assistant
-        : undefined,
+  const profile = useLocation({
+    select: (location) => (location.pathname === "/patchy" ? location.search : undefined),
   });
-  const routeThreadId = useParams({ strict: false, select: (params) => params.threadId });
-  const live = (assistants ?? []).filter((assistant) => assistant.archivedAt === null);
-  const archived = (assistants ?? []).filter((assistant) => assistant.archivedAt !== null);
-
+  const route = useParams({ strict: false });
+  const live = assistants.filter((assistant) => assistant.archivedAt === null);
+  const archived = assistants.filter(
+    (assistant) => assistant.archivedAt !== null && online.includes(assistant.environmentId),
+  );
   return (
     <SidebarGroup className="shrink-0">
       <SidebarMenu>
@@ -62,37 +145,27 @@ export function PatchySidebarAssistants() {
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-      {live.length > 0 || archived.length > 0 ? (
-        <SectionLabel
-          action={
-            askForAnother === null ? null : (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={gt`New assistant`}
-                title={gt`New assistant`}
-                onClick={askForAnother}
-              >
-                <PlusIcon />
-              </Button>
-            )
-          }
-        >
+      {computers.length > 1 || live.length > 0 || archived.length > 0 ? (
+        <SectionLabel action={<AddAssistant />}>
           <T>Assistants</T>
         </SectionLabel>
       ) : null}
       <SidebarMenu>
         {live.map((assistant) => (
-          <SidebarMenuItem key={assistant.id}>
+          <SidebarMenuItem key={`${assistant.environmentId}:${assistant.id}`}>
             <SidebarMenuButton
               className="h-9"
               isActive={
-                profileOf === assistant.id ||
-                (assistant.threadId !== null && routeThreadId === assistant.threadId)
+                (profile?.assistant === assistant.id &&
+                  (profile.computer ?? primary) === assistant.environmentId) ||
+                (assistant.threadId !== null &&
+                  route.environmentId === assistant.environmentId &&
+                  route.threadId === assistant.threadId)
               }
-              disabled={assistant.threadId === null}
+              disabled={assistant.threadId === null || !online.includes(assistant.environmentId)}
               onClick={() => {
-                if (assistant.threadId !== null) openThread(assistant.threadId);
+                if (assistant.threadId !== null)
+                  openThread(assistant.environmentId, assistant.threadId);
               }}
             >
               <AssistantMark
@@ -103,10 +176,11 @@ export function PatchySidebarAssistants() {
               <span className="min-w-0 flex-1 truncate text-sidebar-foreground">
                 {assistant.name}
               </span>
+              <ComputerHint environmentId={assistant.environmentId} />
             </SidebarMenuButton>
           </SidebarMenuItem>
         ))}
-        {archived.length > 0 ? <ArchivedAssistants archived={archived} onChange={refresh} /> : null}
+        {archived.length > 0 ? <ArchivedAssistants archived={archived} /> : null}
       </SidebarMenu>
       <SectionLabel>
         <T>Recent</T>
@@ -115,13 +189,10 @@ export function PatchySidebarAssistants() {
   );
 }
 
-function ArchivedAssistants(props: {
-  readonly archived: ReadonlyArray<Assistant>;
-  readonly onChange: () => void;
-}) {
+function ArchivedAssistants(props: { readonly archived: ReadonlyArray<Hosted<Assistant>> }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
-  const environmentId = usePrimaryEnvironmentId();
+
   const restore = useAtomCommand(restoreAssistant, { reportFailure: false });
   return (
     <>
@@ -140,7 +211,7 @@ function ArchivedAssistants(props: {
       </SidebarMenuItem>
       {open
         ? props.archived.map((assistant) => (
-            <SidebarMenuItem key={assistant.id}>
+            <SidebarMenuItem key={`${assistant.environmentId}:${assistant.id}`}>
               <div className="flex h-9 items-center gap-2 ps-2 pe-1 text-sm text-sidebar-muted-foreground">
                 <AssistantMark
                   name={assistant.name}
@@ -148,11 +219,12 @@ function ArchivedAssistants(props: {
                   isDefault={assistant.isDefault}
                 />
                 <span className="min-w-0 flex-1 truncate">{assistant.name}</span>
+                <ComputerHint environmentId={assistant.environmentId} />
                 <Button
                   size="xs"
                   variant="ghost"
                   onClick={async () => {
-                    if (environmentId === null) return;
+                    const { environmentId } = assistant;
                     const result = await restore({ environmentId, input: { id: assistant.id } });
                     if (result._tag === "Failure") {
                       toastManager.add({
@@ -160,7 +232,7 @@ function ArchivedAssistants(props: {
                         title: gt`Couldn't restore ${{ assistant: assistant.name }}`,
                       });
                     }
-                    props.onChange();
+                    appAtomRegistry.refresh(assistantsQuery({ environmentId, input: {} }));
                   }}
                 >
                   <T>Restore</T>

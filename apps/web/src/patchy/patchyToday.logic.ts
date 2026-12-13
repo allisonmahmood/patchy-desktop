@@ -114,9 +114,9 @@ export function keepWaiting<T extends { readonly shell: object; readonly waiting
  * Schedules that wait on the person: their newest run failed or gave up. One stops waiting once the
  * schedule runs again (Run again), whatever that run does.
  */
-export function failedSchedules(
-  schedules: ReadonlyArray<AssistantSchedule>,
-): ReadonlyArray<AssistantSchedule & { readonly lastRun: AssistantRun }> {
+export function failedSchedules<S extends AssistantSchedule>(
+  schedules: ReadonlyArray<S>,
+): ReadonlyArray<S & { readonly lastRun: AssistantRun }> {
   return schedules
     .flatMap((schedule) => {
       // Absent (an older server) is unknown: never counted as failed.
@@ -133,10 +133,10 @@ export function failedSchedules(
  * reading, and runs with nothing to say. Failures wait under Needs you instead; runs still going and
  * runs the person cancelled aren't shown.
  */
-export function morningRuns(
-  runs: ReadonlyArray<AssistantRun>,
+export function morningRuns<R extends AssistantRun>(
+  runs: ReadonlyArray<R>,
   since: Date,
-): { readonly reports: ReadonlyArray<AssistantRun>; readonly quiet: ReadonlyArray<AssistantRun> } {
+): { readonly reports: ReadonlyArray<R>; readonly quiet: ReadonlyArray<R> } {
   const ended = runs
     .filter((run) => run.finishedAt !== null && Date.parse(run.finishedAt) >= since.getTime())
     .toSorted(byFinishedDesc);

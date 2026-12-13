@@ -753,6 +753,7 @@
       "types": "./src/hostRequest.ts",
       "import": "./src/hostRequest.ts"
     },
+    "./patchyProjectCompatibility": "./src/patchyProjectCompatibility.ts",
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"

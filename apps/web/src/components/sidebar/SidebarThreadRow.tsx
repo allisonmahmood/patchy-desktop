@@ -819,7 +819,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Patchy: outside developer mode rows are slim, and a conversation in a patch's project names
   // the patch quietly after its title.
   const patchyDeveloperMode = useDeveloperMode();
-  const patchyProjectsFolder = usePatchyStatus()?.projectsFolder ?? null;
+  const patchyProjectsFolder = usePatchyStatus(props.thread.environmentId)?.projectsFolder ?? null;
   const patchName =
     !patchyDeveloperMode &&
     props.project &&

@@ -27,9 +27,7 @@ it.each([1])("blocks legacy launcher protocol %i with exact recovery steps", (la
   const reason = result.status === "blocked" ? result.reason : "";
   expect(reason).toMatch(new RegExp(`\\b${launcherProtocol}\\b`));
   expect(reason).toMatch(new RegExp(`\\b${SERVICE_LAUNCHER_PROTOCOL}\\b`));
-  expect(reason).toContain(
-    "curl -fsSL https://hosted.invalid/install.sh | PATCHY_DESKTOP_VERSION=9.8.7 sh",
-  );
+  expect(reason).toContain("https://github.com/allisonmahmood/patchy-desktop/releases/tag/v9.8.7");
   expect(reason).toContain("~/.local/bin/patchy-desktop service install");
   expect(reason).toContain("patchy-desktop --version");
   expect(reason).toContain("which -a patchy-desktop");

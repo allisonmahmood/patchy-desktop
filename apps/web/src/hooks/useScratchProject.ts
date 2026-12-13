@@ -11,6 +11,7 @@ import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/sh
 import type { EnvironmentId } from "@patchy-desktop/contracts";
 import type { AtomRegistry } from "effect/reactivity";
 import { msg } from "gt-react";
+import { useClientSettings } from "./useSettings";
 import { useContext } from "react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
@@ -39,6 +40,7 @@ type ScratchEnvironment = Pick<EnvironmentPresentation, "connection" | "serverCo
 
 export function createScratchProjectActions(input: {
   readonly environments: () => Iterable<ScratchEnvironment>;
+  readonly workComputer?: () => EnvironmentId | null;
   readonly primaryEnvironmentId: () => EnvironmentId | null;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly handleNewThread: NewThreadHandler;
@@ -51,8 +53,10 @@ export function createScratchProjectActions(input: {
     return availableScratchWorkspaceRoot(environment?.connection.phase, environment?.serverConfig);
   };
 
-  // The primary (local) environment wins; `fallback` only applies when it offers no scratch root.
+  // Patchy: an explicit work computer is binding, even when it is offline.
   const scratchEnvironmentId = (fallback: EnvironmentId | null): EnvironmentId | null => {
+    const preferred = input.workComputer?.();
+    if (preferred) return scratchWorkspaceRootFor(preferred) === null ? null : preferred;
     const primary = input.primaryEnvironmentId();
     if (primary !== null && scratchWorkspaceRootFor(primary) !== null) return primary;
     if (fallback !== null && scratchWorkspaceRootFor(fallback) !== null) return fallback;
@@ -97,11 +101,13 @@ export function createScratchProjectActions(input: {
 export function useScratchProject() {
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const workComputer = useClientSettings((s) => s.patchyWorkComputer ?? null);
   const registry = useContext(RegistryContext);
   const handleNewThread = useNewThreadHandler();
   return createScratchProjectActions({
     environments: () => environments,
     primaryEnvironmentId: () => primaryEnvironmentId,
+    workComputer: () => workComputer,
     registry,
     handleNewThread,
   });

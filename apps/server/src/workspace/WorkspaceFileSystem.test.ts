@@ -1,6 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- FileSystem cannot create a FIFO, and reads spy on native realpath.
 import * as NodeFSP from "node:fs/promises";
 
+import {
+  COMPAT_PROJECT_FILE_NAME,
+  projectConfigurationFile,
+} from "@patchy-desktop/shared/patchyProjectCompatibility";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -145,6 +149,48 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
   });
 
   describe("readFile", () => {
+    it.effect(
+      "looks up an existing project's settings in one request without aliasing ordinary reads",
+      () =>
+        Effect.gen(function* () {
+          const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const cwd = yield* makeTempDir;
+          const config = { cwd, ...projectConfigurationFile };
+          const legacy = '{"defaultThreadEnvMode":"worktree"}';
+          yield* writeTextFile(cwd, COMPAT_PROJECT_FILE_NAME, legacy);
+          expect(yield* files.readFile(config)).toMatchObject({
+            relativePath: COMPAT_PROJECT_FILE_NAME,
+            contents: legacy,
+          });
+          expect((yield* files.readFile({ ...config, projectConfigFallback: false })).exists).toBe(
+            false,
+          );
+          yield* writeTextFile(cwd, config.relativePath, "invalid");
+          expect(yield* files.readFile(config)).toMatchObject({
+            relativePath: config.relativePath,
+            contents: "invalid",
+          });
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "refuses a dangling project configuration instead of showing the fallback's scripts",
+      () =>
+        Effect.gen(function* () {
+          const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const cwd = yield* makeTempDir;
+          yield* writeTextFile(cwd, COMPAT_PROJECT_FILE_NAME, "{}");
+          yield* fs.symlink("missing.json", path.join(cwd, projectConfigurationFile.relativePath));
+          expect(
+            yield* Effect.flip(files.readFile({ cwd, ...projectConfigurationFile })),
+          ).toMatchObject({
+            operation: "realpath-target",
+          });
+        }),
+    );
+
     it.effect("reads UTF-8 files relative to the workspace root", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;

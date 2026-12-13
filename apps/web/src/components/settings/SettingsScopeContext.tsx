@@ -3,6 +3,7 @@ import {
   PATCHY_DESKTOP_PROJECT_FILE_NAME,
   type PatchyDesktopProjectFile,
 } from "@patchy-desktop/contracts";
+import { projectConfigurationFile } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -35,12 +36,18 @@ const memberProjectFilesAtom = Atom.family((membersKey: string) => {
     const files = new Map<string, PatchyDesktopProjectFile | null>();
     for (const [environmentId, workspaceRoot, physicalProjectKey] of members) {
       const result = get(
-        getProjectFileQueryAtom(environmentId, workspaceRoot, PATCHY_DESKTOP_PROJECT_FILE_NAME),
+        getProjectFileQueryAtom(environmentId, workspaceRoot, projectConfigurationFile),
       );
       if (result.waiting) continue;
+      const read = AsyncResult.getOrElse(result, () => null);
       const data =
-        get(optimisticFileAtom(environmentId, workspaceRoot, PATCHY_DESKTOP_PROJECT_FILE_NAME))
-          ?.data ?? AsyncResult.getOrElse(result, () => null);
+        get(
+          optimisticFileAtom(
+            environmentId,
+            workspaceRoot,
+            read?.relativePath ?? PATCHY_DESKTOP_PROJECT_FILE_NAME,
+          ),
+        )?.data ?? read;
       files.set(
         physicalProjectKey,
         data === null || data.exists === false || data.truncated

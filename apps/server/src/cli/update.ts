@@ -2,6 +2,7 @@ import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import {
   CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHANNELS,
+  CLI_RELEASE_REPOSITORY,
   cliReleaseIndexPageUrl,
   cliReleaseChannelOf,
   newestCliReleaseVersion,
@@ -45,6 +46,7 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
 } from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
+import { hostLauncher } from "../patchy/patchyHost.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -99,8 +101,7 @@ const buildAuthenticatedUpdateCommand = (input: {
   }
   if (input.allowDowngrade) parts.push("--allow-downgrade");
   if (input.assumeYes) parts.push("--yes");
-  parts.push("--github-token", "$(gh auth token)");
-  return parts.join(" ");
+  return `GH_TOKEN="$(gh auth token --hostname github.com)" ${parts.join(" ")}`;
 };
 
 export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(function* (
@@ -127,6 +128,13 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
           HttpClientError.isHttpClientError(error) && error.reason._tag === "StatusCodeError"
             ? error.reason.response.status
             : undefined;
+        if (status === 404 && githubToken === undefined) {
+          const command = retryCommand ?? buildAuthenticatedUpdateCommand({ channel });
+          return new CliUpdateError({
+            reason: `For a private release, sign in with GitHub CLI on this computer and run \`${command}\`.`,
+            cause: error,
+          });
+        }
         if (githubToken !== undefined && (status === 401 || status === 403)) {
           return new CliUpdateError({
             reason:
@@ -166,7 +174,7 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
       reason:
         githubToken === undefined
           ? `No published preview release was found. If it's behind auth, run \`${command}\`.`
-          : "No preview release was found. Make sure your GitHub token has access to example/patchy-desktop.",
+          : `No preview release was found. Make sure your GitHub token has access to ${CLI_RELEASE_REPOSITORY}.`,
     });
   }
   return yield* new CliUpdateError({ reason: `No published ${channel} release was found.` });
@@ -371,7 +379,7 @@ const updateFlags = {
   ),
   githubToken: Flag.String("github-token").pipe(
     Flag.withDescription(
-      "GitHub token for listing and downloading unlisted preview releases. Defaults to GH_TOKEN or GITHUB_TOKEN.",
+      "GitHub token for listing and downloading private releases. Defaults to GH_TOKEN or GITHUB_TOKEN.",
     ),
     Flag.optional,
   ),
@@ -689,13 +697,15 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       }
       return Effect.fail(
         new CliUpdateError({
-          reason: `No release archive was found for patchy-desktop@${targetVersion}. Make sure the release exists and your GitHub token has access to example/patchy-desktop.`,
+          reason: `No release archive was found for patchy-desktop@${targetVersion}. Make sure the release exists and your GitHub token has access to ${CLI_RELEASE_REPOSITORY}.`,
         }),
       );
     }),
   );
 
-  const launchedAs = (yield* HostProcess.IsExecutable) ? yield* resolveLauncherPath : undefined;
+  const launchedAs = (yield* HostProcess.IsExecutable)
+    ? yield* resolveLauncherPath
+    : yield* hostLauncher;
   const repointed = yield* repointLauncher({
     launchedAs,
     baseDir: input.baseDir,

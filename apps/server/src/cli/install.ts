@@ -1,3 +1,4 @@
+import { CLI_RELEASES_PAGE_URL } from "@patchy-desktop/shared/cliRelease";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { pathSetupCommand, resolveCommandPath } from "@patchy-desktop/shared/shell";
 import * as Console from "effect/Console";
@@ -19,6 +20,7 @@ import {
   recordPinnedRuntimeLauncher,
   writePosixLauncher,
 } from "../cloud/pinnedRuntime.ts";
+import { hostLauncher } from "../patchy/patchyHost.ts";
 import {
   detectCliRunner,
   hostShellWord,
@@ -38,8 +40,10 @@ export class CliInstallError extends Schema.TaggedError<CliInstallError>()("CliI
 /** `<Patchy home>/runtime/versions/<version>/patchy-desktop`: the layout the install scripts and npm launcher share. */
 const standaloneRuntime = Effect.gen(function* () {
   const path = yield* Path.Path;
-  if (!(yield* HostProcess.IsExecutable)) return Option.none();
-  const executable = yield* HostProcess.ExecutablePath;
+  const executable = (yield* HostProcess.IsExecutable)
+    ? yield* HostProcess.ExecutablePath
+    : yield* hostLauncher;
+  if (executable === undefined) return Option.none();
   const versionsDir = path.dirname(path.dirname(executable));
   const runtimeDir = path.dirname(versionsDir);
   if (path.basename(versionsDir) !== "versions" || path.basename(runtimeDir) !== "runtime") {
@@ -58,11 +62,8 @@ export const installCli = Effect.fn("cli.install.install")(function* () {
   const runtime = yield* standaloneRuntime;
   const windows = platform === "win32";
   if (Option.isNone(runtime)) {
-    const script = windows
-      ? "irm https://hosted.invalid/install.ps1 | iex"
-      : "curl -fsSL https://hosted.invalid/install.sh | sh";
     return yield* new CliInstallError({
-      reason: `Only the standalone patchy-desktop can install itself. Use \`${script}\`, or Settings in the desktop app.`,
+      reason: `Only a standalone runtime can install itself. Download patchy-host.sh from ${CLI_RELEASES_PAGE_URL} on Linux or macOS and run \`sh patchy-host.sh install\`, or use Settings in the desktop app.`,
     });
   }
   const { executable, versionsDir, runtimeDir } = runtime.value;

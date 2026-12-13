@@ -5,6 +5,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   PortSchema,
 } from "@patchy-desktop/contracts";
+import { CLI_RELEASES_PAGE_URL } from "@patchy-desktop/shared/cliRelease";
 import { resolveWorktreePatchyDesktopHome } from "@patchy-desktop/shared/devHome";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@patchy-desktop/shared/hostClassification";
@@ -26,12 +27,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag } from "effect/cli";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { hostLauncher } from "../patchy/patchyHost.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
@@ -67,7 +70,7 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
     checkedStatePaths: Schema.Array(Schema.String),
     inLinkedWorktree: Schema.Boolean,
     serveCommand: Schema.String,
-    connectCommand: Schema.String,
+    upCommand: Schema.String,
   },
 ) {
   override get message(): string {
@@ -77,7 +80,7 @@ export class NoRunningServerError extends Schema.TaggedError<NoRunningServerErro
       ...(this.inLinkedWorktree
         ? ["In a linked worktree, pass --base-dir to pair with a server outside it."]
         : []),
-      `Start one with \`${this.serveCommand}\`, or connect this machine with Remote access: \`${this.connectCommand}\`.`,
+      `Start one with \`${this.serveCommand}\`, or set up the background service with \`${this.upCommand}\` on a trusted network.`,
     ].join("\n");
   }
 }
@@ -93,7 +96,7 @@ export class IncompatibleServerProtocolError extends Schema.TaggedError<Incompat
   override get message(): string {
     return [
       `The running Patchy server (${this.serverVersion}) speaks orchestration protocol ${String(this.serverProtocolVersion)}, but this CLI speaks protocol ${String(ORCHESTRATION_PROTOCOL_VERSION)}.`,
-      `Pair with the matching CLI instead: \`${this.pairCommand}\`.`,
+      `Download patchy-host.sh from ${CLI_RELEASES_PAGE_URL}/tag/v${this.serverVersion} and run \`${this.pairCommand}\`.`,
     ].join("\n");
   }
 }
@@ -329,7 +332,7 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
     checkedStatePaths,
     inLinkedWorktree,
     serveCommand: (yield* resolveHostCliCommand("serve", baseDirArgs)).command,
-    connectCommand: (yield* resolveHostCliCommand("connect", baseDirArgs)).command,
+    upCommand: (yield* resolveHostCliCommand("up", [...baseDirArgs, "--lan"])).command,
   });
 });
 
@@ -547,7 +550,18 @@ export const pairCommand = Command.make("pair", {
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
-      const target = yield* discoverPairTarget(explicitBaseDir);
+      // Service managers return before the new host has written its runtime state. A packaged
+      // host can be paired immediately after installation, but never retry a refused pairing.
+      const discover = discoverPairTarget(explicitBaseDir);
+      const target = yield* (yield* hostLauncher) === undefined
+        ? discover
+        : discover.pipe(
+            Effect.retry({
+              while: (error) => error._tag === "NoRunningServerError",
+              schedule: Schedule.exponential("150 millis"),
+              times: 6,
+            }),
+          );
       // Each protocol keeps auth in its own database, so a token minted here
       // for another protocol's server would never be accepted by it. Refuse
       // before any local layer opens (and migrates) that database.
@@ -561,7 +575,7 @@ export const pairCommand = Command.make("pair", {
         return yield* new IncompatibleServerProtocolError({
           serverVersion: target.descriptor.serverVersion,
           serverProtocolVersion,
-          pairCommand: `npx patchy-desktop@${target.descriptor.serverVersion} pair${baseDirArgs}`,
+          pairCommand: `sh patchy-host.sh pair${baseDirArgs}`,
         });
       }
 
@@ -590,7 +604,7 @@ export const pairCommand = Command.make("pair", {
           );
         } else if (target.state.privateNetworkOnly) {
           notes.push(
-            "This URL works only from this machine's local network. From elsewhere, re-run with --tailscale or use Remote access.",
+            "This URL works only from this machine's local network. From elsewhere, re-run with --tailscale.",
           );
         }
         if (target.variant === "dev" && target.state.devUrl === undefined) {

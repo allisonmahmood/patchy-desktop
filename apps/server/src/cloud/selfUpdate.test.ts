@@ -413,7 +413,7 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
   });
 
   const pruneOnStart = Effect.fn("test.prune_on_start")(function* (input: {
-    readonly executable: "own runtime" | "elsewhere";
+    readonly executable: "own runtime" | "host archive" | "elsewhere";
     readonly managed?: boolean;
     readonly symlinkedHome?: boolean;
     readonly servicePlistStarts?: string;
@@ -456,15 +456,20 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
       );
     }
     // Like `process.execPath`, the running runtime is reported by its real path.
+    const dir = yield* fs.realPath(path.join(versionsDir, packageJson.version));
     const executablePath =
-      input.executable === "own runtime"
-        ? yield* fs.realPath(path.join(versionsDir, packageJson.version, "patchy-desktop"))
-        : "/usr/local/bin/node";
+      input.executable === "elsewhere"
+        ? "/usr/local/bin/node"
+        : path.join(dir, input.executable === "host archive" ? "node" : "patchy-desktop");
     const removed = yield* ServerSelfUpdate.pruneRuntimesOnStart({
       baseDir,
       managed: input.managed ?? false,
     }).pipe(
       Effect.provideService(HostProcess.ExecutablePath, executablePath),
+      Effect.provideService(HostProcess.Arguments, [
+        executablePath,
+        path.join(dir, "dist/bin.mjs"),
+      ]),
       Effect.provideService(HostProcess.Platform, "darwin"),
       Effect.provideService(HostProcess.Environment, {}),
       Effect.provideService(HostProcess.HomeDirectory, userHome),
@@ -474,12 +479,14 @@ it.layer(NodeServices.layer)("pruning runtimes on start", (it) => {
   });
 
   // The SSH launcher runs `patchy-desktop serve` straight from the pinned runtime, with no boot service.
-  it.effect("prunes for a server started from its home's pinned runtime", () =>
-    Effect.gen(function* () {
-      const { removed, remaining } = yield* pruneOnStart({ executable: "own runtime" });
-      expect(removed).toEqual([staleVersion]);
-      expect(remaining).toEqual([packageJson.version]);
-    }),
+  it.effect.each(["own runtime", "host archive"] as const)(
+    "prunes for a server started from its %s",
+    (executable) =>
+      Effect.gen(function* () {
+        const { removed, remaining } = yield* pruneOnStart({ executable });
+        expect(removed).toEqual([staleVersion]);
+        expect(remaining).toEqual([packageJson.version]);
+      }),
   );
 
   it.effect("prunes for a boot-service server wherever it runs from", () =>

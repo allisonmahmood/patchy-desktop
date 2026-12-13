@@ -407,8 +407,12 @@ describe("patchy-desktop pair", () => {
           typeof error === "object" && error !== null && "cause" in error ? error.cause : error,
         );
         assert.include(rendered, "No running Patchy server found.");
-        for (const subcommand of ["serve", "connect"]) {
-          const { command } = yield* resolveHostCliCommand(subcommand, ["--base-dir", baseDir]);
+        for (const [subcommand, ...args] of [["serve"], ["up", "--lan"]] as const) {
+          const { command } = yield* resolveHostCliCommand(subcommand, [
+            "--base-dir",
+            baseDir,
+            ...args,
+          ]);
           assert.include(rendered, `\`${command}\``);
         }
       }),
@@ -487,7 +491,7 @@ describe("patchy-desktop pair", () => {
           if (Exit.isFailure(exit)) {
             assert.include(
               String(Cause.squash(exit.cause)),
-              `patchy-desktop@0.0.45 pair --base-dir ${baseDir}`,
+              `/releases/tag/v0.0.45 and run \`sh patchy-host.sh pair --base-dir ${baseDir}`,
             );
           }
         }),

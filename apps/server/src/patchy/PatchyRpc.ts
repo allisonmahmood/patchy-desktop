@@ -177,12 +177,12 @@ export const patchyRpcHandlers = {
       (account) => account.listPatches(input.refresh === true),
       Effect.succeed({ patches: [], error: null, generation: 0 }),
     ),
-  [M.patchySignIn]: (_input: {}) =>
+  [M.patchySignIn]: (input: { readonly remote?: boolean }) =>
     withAccount(
       (account) =>
-        account.signIn.pipe(
-          Effect.mapError((failed) => new PatchySignInError({ message: failed.message })),
-        ),
+        account
+          .signIn(input.remote === true)
+          .pipe(Effect.mapError((failed) => new PatchySignInError({ message: failed.message }))),
       Effect.fail(new PatchySignInError({ message: "Sign-in to Patchy isn't available here." })),
     ),
   [M.patchyCancelSignIn]: (input: { readonly attempt: number }) =>

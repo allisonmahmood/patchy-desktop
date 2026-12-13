@@ -1932,26 +1932,36 @@ export const make = Effect.gen(function* () {
       }),
     });
 
+  // Profile writes from a second controller don't necessarily change a thread. Wake other
+  // clients through the same host-local subscription as schedule and proposal changes.
+  const announce = withSchedules((service) => service.announce);
+  const announcing =
+    <I, A, E>(write: (input: I) => Effect.Effect<A, E>) =>
+    (input: I) =>
+      Effect.tap(write(input), () => announce);
+
   return Assistants.of({
     followConnection: followConnectionOf,
     list: Effect.flatMap(rows, (all) => Effect.forEach(all, present)),
     get,
-    create,
+    create: announcing(create),
     proposalFacts,
     launchFor,
     createProposed,
-    update,
-    archive,
-    restore,
-    remove,
+    update: announcing(update),
+    archive: announcing(archive),
+    restore: announcing(restore),
+    remove: announcing(remove),
     readFile,
-    writeFile,
+    writeFile: announcing(writeFile),
     listSkills,
     getReach,
-    setReach,
-    startFresh: Effect.fn("Assistants.startFresh")((id: string) => setFreshStart(id, true)),
+    setReach: announcing(setReach),
+    startFresh: Effect.fn("Assistants.startFresh")((id: string) =>
+      Effect.tap(setFreshStart(id, true), () => announce),
+    ),
     cancelFreshStart: Effect.fn("Assistants.cancelFreshStart")((id: string) =>
-      setFreshStart(id, false),
+      Effect.tap(setFreshStart(id, false), () => announce),
     ),
     listResets,
     repair,

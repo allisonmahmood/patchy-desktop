@@ -457,7 +457,7 @@ export function SettingsRow({
     : source === "project"
       ? { state: "overridden", summary: gt`Overridden for this project` }
       : source === "patchy-desktop.json"
-        ? { state: "inherited", summary: gt`Inherited from the repository's patchy-desktop.json` }
+        ? { state: "inherited", summary: gt`Inherited from the repository's project file` }
         : source === "environment" && scopedKeys.length > 0
           ? {
               state: "inherited",

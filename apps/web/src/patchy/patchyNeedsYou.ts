@@ -9,7 +9,8 @@ import { Atom } from "effect/reactivity";
 
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 
-import { useAllSchedules, useAssistants } from "./patchyAssistants";
+import { readableComputers } from "./patchyComputers";
+import { useAllSchedules, useAllAssistants } from "./patchyAssistants";
 import { useWaitingProposals } from "./patchyProposals";
 import {
   type Answerable,
@@ -34,8 +35,9 @@ export interface WaitingThread {
 const waitingThreadsAtom = (() => {
   let previous: ReadonlyArray<WaitingThread> = [];
   return Atom.make((get) => {
+    const online = get(readableComputers);
     const next = get(environmentThreadShells.quietThreadShellsAtom)
-      .filter(mayWait)
+      .filter((shell) => mayWait(shell) && online.includes(shell.environmentId))
       .flatMap((shell) => {
         const requests = get(
           environmentThreadDetails.pendingRequestsAtom(
@@ -57,14 +59,16 @@ export function useWaitingThreads(): ReadonlyArray<WaitingThread> {
 
 /** Schedules whose newest run failed, of assistants that aren't archived (archive stops them). */
 export function useFailedSchedules() {
-  const schedules = useAllSchedules().data?.schedules ?? [];
-  const { assistants } = useAssistants();
+  const schedules = useAllSchedules();
+  const assistants = useAllAssistants();
   const live = new Set(
-    (assistants ?? [])
+    assistants
       .filter((assistant) => assistant.archivedAt === null)
-      .map((assistant) => assistant.id),
+      .map((assistant) => `${assistant.environmentId}:${assistant.id}`),
   );
-  return failedSchedules(schedules).filter((schedule) => live.has(schedule.assistantId));
+  return failedSchedules(schedules).filter((schedule) =>
+    live.has(`${schedule.environmentId}:${schedule.assistantId}`),
+  );
 }
 
 export function useNeedsYouCount(): number {

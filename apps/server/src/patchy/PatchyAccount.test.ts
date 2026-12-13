@@ -7,10 +7,13 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import { beforeEach, vi } from "vite-plus/test";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   adminsOf,
   forwardThrough,
@@ -20,16 +23,21 @@ import {
   makePatchyDoor,
   PatchyAccount,
 } from "./PatchyAccount.ts";
-import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
+import {
+  makeCredentials,
+  secretPairStore,
+  setPatchyCredentialKey,
+  type StoredPair,
+} from "./PatchyCredentials.ts";
 
 describe("one sign-in attempt at a time", () => {
   it.effect("a newer start ends the older one, which can then neither commit nor clear it", () =>
     Effect.gen(function* () {
       const attempts = yield* makeAttempts;
-      const first = yield* attempts.reserve;
+      const first = yield* attempts.reserve();
       const waiting = yield* Effect.forkChild(Effect.never);
       assert.isTrue(yield* attempts.attach(first, waiting));
-      const second = yield* attempts.reserve;
+      const second = yield* attempts.reserve();
       // Starting again stopped the first one's listener fiber.
       assert.isTrue((yield* Fiber.await(waiting))._tag === "Failure");
       assert.isTrue(Option.isNone(yield* attempts.whileCurrent(first, Effect.succeed("first"))));
@@ -45,7 +53,7 @@ describe("one sign-in attempt at a time", () => {
   it.effect("a cancel during discovery leaves the start nothing to attach to", () =>
     Effect.gen(function* () {
       const attempts = yield* makeAttempts;
-      const id = yield* attempts.reserve;
+      const id = yield* attempts.reserve();
       // A sign-out (or Close) lands while discovery is still running.
       yield* attempts.cancel;
       const listener = yield* Effect.forkChild(Effect.never);
@@ -58,8 +66,8 @@ describe("one sign-in attempt at a time", () => {
   it.effect("closing an older attempt's view leaves the newer attempt running", () =>
     Effect.gen(function* () {
       const attempts = yield* makeAttempts;
-      const older = yield* attempts.reserve;
-      const newer = yield* attempts.reserve;
+      const older = yield* attempts.reserve();
+      const newer = yield* attempts.reserve();
       const listener = yield* Effect.forkChild(Effect.never);
       assert.isTrue(yield* attempts.attach(newer, listener));
       yield* attempts.cancelIf(older);
@@ -73,7 +81,7 @@ describe("one sign-in attempt at a time", () => {
   it.effect("a commit in progress finishes before a cancel takes effect, never half-way", () =>
     Effect.gen(function* () {
       const attempts = yield* makeAttempts;
-      const id = yield* attempts.reserve;
+      const id = yield* attempts.reserve();
       const order: Array<string> = [];
       const commit = yield* Effect.forkChild(
         attempts.whileCurrent(
@@ -263,5 +271,124 @@ describe("the status, pushed", () => {
       assert.deepStrictEqual(seen, [seen[0], seen[0]! + 1]);
       yield* Fiber.interrupt(watching);
     }).pipe(Effect.provide(accountLayer.pipe(Layer.provide(services)))),
+  );
+});
+
+describe("signing in a standalone host from another computer", () => {
+  const instance = "https://office.example";
+  const client = "https://app.example/client.json";
+  const handoff = instance + "/window";
+  beforeEach(() => {
+    vi.stubEnv("PATCHY_DESKTOP_INSTANCE", instance);
+    vi.stubEnv("PATCHY_DESKTOP_CLIENT_ID", client);
+    vi.stubEnv("PATCHY_DESKTOP_CONNECTION", "");
+    return () => vi.unstubAllEnvs();
+  });
+
+  const fakeCloud = HttpClient.make((request) =>
+    Effect.sync(() => {
+      const reply = (value: unknown) => HttpClientResponse.fromWeb(request, Response.json(value));
+      switch (request.url) {
+        case instance + "/.well-known/oauth-protected-resource/mcp":
+          return reply({ resource: instance + "/mcp", authorization_servers: [instance] });
+        case instance + "/.well-known/oauth-authorization-server":
+          return reply({
+            issuer: instance,
+            authorization_endpoint: instance + "/oauth/authorize",
+            token_endpoint: instance + "/oauth/token",
+            patchy_browser_sign_in_client_id: client,
+          });
+        case instance + "/oauth/token":
+          return reply({
+            access_token: "test-access",
+            refresh_token: "test-refresh",
+            expires_in: 3600,
+            patchy_browser_sign_in: handoff,
+          });
+        default:
+          return HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }));
+      }
+    }),
+  );
+  const services = Layer.mergeAll(
+    Layer.succeed(HttpClient.HttpClient, fakeCloud),
+    NodeCrypto.layer,
+    NodeServices.layer,
+    ServerConfig.layerTest(process.cwd(), { prefix: "patchy-remote-account-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+  );
+
+  it.effect("cannot replace or erase the desktop app's sealed login while running standalone", () =>
+    Effect.gen(function* () {
+      const store = yield* secretPairStore.pipe(Effect.provide(ServerSecretStore.layer));
+      const key = Buffer.alloc(32, 7).toString("base64");
+      const saved = {
+        instanceUrl: instance,
+        clientId: client,
+        issuer: instance,
+        tokenEndpoint: instance + "/oauth/token",
+        resource: instance + "/mcp",
+        accessToken: "test-access",
+        refreshToken: "test-refresh",
+        expiresAt: 3600000,
+        person: "Jordan Lee",
+        company: "Brightline",
+      };
+      setPatchyCredentialKey(key);
+      assert.isTrue(yield* store.save(saved));
+      setPatchyCredentialKey(undefined);
+      yield* Effect.gen(function* () {
+        const account = yield* PatchyAccount;
+        const status = yield* account.status;
+        assert.strictEqual(status.state, "unavailable");
+        assert.isTrue(status.requiresDesktop);
+        assert.strictEqual((yield* Effect.flip(account.signIn(true))).reason, "unavailable");
+        assert.isFalse(yield* account.signOut);
+      }).pipe(Effect.provide(accountLayer));
+      setPatchyCredentialKey(key);
+      assert.deepStrictEqual((yield* store.load).pair, Option.some(saved));
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => setPatchyCredentialKey(undefined))),
+      Effect.provide(services),
+    ),
+  );
+
+  it.live(
+    "keeps the window hand-off local and lets a headless host sign in again after logout",
+    () =>
+      Effect.gen(function* () {
+        const account = yield* PatchyAccount;
+        for (const remote of [true, false]) {
+          const started = yield* account.signIn(remote);
+          const authorizing = new URL(started.authorizeUrl);
+          const callback = new URL(started.callbackUrl);
+          assert.strictEqual(callback.hostname, "127.0.0.1");
+          assert.strictEqual(authorizing.searchParams.get("redirect_uri"), started.callbackUrl);
+          assert.strictEqual((yield* account.status).signInAttempt, started.attempt);
+          callback.searchParams.set("state", authorizing.searchParams.get("state")!);
+          callback.searchParams.set("iss", instance);
+          callback.searchParams.set("code", "test-code");
+          const response = yield* HttpClient.get(callback.href).pipe(
+            Effect.flatMap((answer) => answer.text),
+            Effect.provide(FetchHttpClient.layer),
+          );
+          assert.include(response, "Signed in.");
+          const settled = yield* account.statusChanges.pipe(
+            Stream.filter((status) => !status.signingIn),
+            Stream.runHead,
+          );
+          assert.isTrue(Option.getOrThrow(settled).connected);
+          assert.strictEqual((yield* Effect.flip(account.signIn(true))).reason, "cancelled");
+          assert.strictEqual((yield* account.status).signInAttempt, started.attempt);
+          assert.strictEqual(
+            yield* account.takeWindowSignIn(started.attempt),
+            remote ? null : handoff,
+          );
+          assert.isNull(yield* account.takeWindowSignIn(started.attempt));
+          assert.isTrue(yield* account.signOut);
+          assert.isNull((yield* account.status).windowLogout);
+        }
+      }).pipe(Effect.provide(accountLayer.pipe(Layer.provide(services)))),
   );
 });

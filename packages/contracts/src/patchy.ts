@@ -119,6 +119,10 @@ export const PatchyStatus = Schema.Struct({
   state: PatchyConnectionState,
   /** True while a sign-in waits for the person to finish it, in the Patchy view or their browser. */
   signingIn: Schema.Boolean,
+  /** The latest attempt, even after it ends, so its client can close its temporary callback tunnel. */
+  signInAttempt: Schema.optionalKey(Schema.Number),
+  /** A standalone host cannot replace a sign-in protected by the desktop app's OS key. */
+  requiresDesktop: Schema.optionalKey(Schema.Literal(true)),
   /**
    * Whether this instance hands this app's window a sign-in at the code exchange, so Sign in goes
    * through the person's own browser (known from the last discovery; false while unknown).
@@ -217,7 +221,8 @@ export const WsPatchyListPatchesRpc = Rpc.make(PATCHY_WS_METHODS.patchyListPatch
 });
 
 export const WsPatchySignInRpc = Rpc.make(PATCHY_WS_METHODS.patchySignIn, {
-  payload: Schema.Struct({}),
+  /** A controller is signing in another host, without a window to sign in on that host. */
+  payload: Schema.Struct({ remote: Schema.optionalKey(Schema.Boolean) }),
   success: PatchySignInStarted,
   error: Schema.Union([PatchySignInError, EnvironmentAuthorizationError]),
 });

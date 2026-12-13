@@ -136,6 +136,8 @@ export type WindowLogout = typeof WindowLogout.Type;
 
 /** What the one record holds: a pair, or, signed out, the window's logout still to finish. */
 export interface Saved {
+  /** Another runtime cannot open the desktop app's encrypted record. */
+  readonly sealedUnavailable?: true;
   readonly pair: Option.Option<StoredPair>;
   readonly windowLogout: WindowLogout | undefined;
 }
@@ -153,6 +155,7 @@ export interface PairStore {
 }
 
 export interface Credentials {
+  readonly sealedUnavailable: boolean;
   readonly held: Effect.Effect<Held>;
   /**
    * A token to call Patchy with now, for a caller bound to generation `bound`: refused before
@@ -320,6 +323,7 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
   });
 
   return {
+    sealedUnavailable: saved.sealedUnavailable === true,
     held: Ref.get(state),
     access,
     refreshAfter: refreshFrom,
@@ -544,13 +548,13 @@ export const secretPairStore = Effect.map(
         return { pair: Option.none(), windowLogout: record.windowLogout };
       }
       if ("plain" in record) return { pair: Option.some(record.plain), windowLogout: undefined };
-      return {
-        pair:
-          sealingKey === undefined
-            ? Option.none()
-            : Option.flatMap(Option.fromNullishOr(unseal(sealingKey, record.sealed)), decodePair),
-        windowLogout: undefined,
-      } satisfies Saved;
+      const pair =
+        sealingKey === undefined
+          ? Option.none()
+          : Option.flatMap(Option.fromNullishOr(unseal(sealingKey, record.sealed)), decodePair);
+      return Option.isNone(pair)
+        ? { ...none, sealedUnavailable: true as const }
+        : { pair, windowLogout: undefined };
     }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Patchy's stored sign-in couldn't be read", { reason: error._tag }).pipe(

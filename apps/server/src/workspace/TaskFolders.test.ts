@@ -1,3 +1,7 @@
+import {
+  COMPAT_PROJECT_FILE_NAME,
+  compatLayoutKeys,
+} from "@patchy-desktop/shared/patchyProjectCompatibility";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
@@ -357,6 +361,35 @@ it.live("puts a clone the project ignores inside the project's worktree", () =>
       assert.equal(yield* run(taskFolder.root, "status", "--porcelain"), "");
     }),
   ),
+);
+
+it.live(
+  "requires approval for an existing layout and passes the project's own variable names",
+  () =>
+    withState((state) =>
+      Effect.gen(function* () {
+        const { fileSystem, path, tmp, repository } = yield* fixture;
+        const shop = path.join(tmp, "shop");
+        const api = yield* repository("shop/api");
+        const vars = compatLayoutKeys;
+        const command = `mkdir -p "$${vars.projectPath}" && git -C "$${vars.projectRoot}/api" worktree add -q -b "$${vars.branch}" "$${vars.projectPath}/api" "$${vars.base}"`;
+        yield* fileSystem.writeFileString(
+          path.join(shop, COMPAT_PROJECT_FILE_NAME),
+          JSON.stringify({ worktreeLayout: { create: command } }),
+        );
+        state.workspaceRoot = shop;
+        state.trackedFolders = tracked(api);
+        const refusal = yield* create("feature", undefined, "main").pipe(Effect.flip);
+        assert.match(refusal.message, /approved/);
+        yield* approveLayoutCommands;
+        const { taskFolder } = yield* create("feature", undefined, "main");
+        assert.equal(taskFolder.repositories[0]?.repositoryPath, api);
+        yield* fileSystem.writeFileString(path.join(shop, "patchy-desktop.json"), "{");
+        assert.isFalse(
+          (yield* (yield* TaskFolders.TaskFolders).plan({ projectId }))!.laysOutFolder,
+        );
+      }),
+    ),
 );
 
 it.live("adopts the checkouts a project's own layout command makes, and runs its teardown", () =>

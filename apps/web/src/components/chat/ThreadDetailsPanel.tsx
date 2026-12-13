@@ -241,6 +241,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 displayMode="panel"
                 scripts={props.activeProjectScripts}
                 fileScripts={patchyDesktopFile.scripts}
+                fileName={patchyDesktopFile.fileName}
                 onActionsMenuOpen={patchyDesktopFile.refresh}
                 preferredScriptId={props.preferredScriptId}
                 onRunScript={props.onRunProjectScript}

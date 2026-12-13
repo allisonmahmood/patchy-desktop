@@ -13,15 +13,16 @@ import {
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { PatchMark } from "./PatchyMark";
 import { requestNewPatch } from "./PatchyNewPatchDialog";
-import { usePatchyPatches, usePatchyStatus } from "./patchyState";
+import { usePatchyPatches, usePatchyStatus, useToolComputer } from "./patchyState";
 import { useStartPatchyChat } from "./startPatchyChat";
 
 const PATCHY_PALETTE_GROUP = "patchy";
 
 export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null {
   const gt = useGT();
-  const status = usePatchyStatus();
-  const patches = usePatchyPatches().data?.patches ?? [];
+  const computer = useToolComputer();
+  const status = usePatchyStatus(computer);
+  const patches = usePatchyPatches(computer).data?.patches ?? [];
   const openPage = useOpenPatchyPage();
   const startChat = useStartPatchyChat();
   if (status?.connected !== true) return null;
@@ -61,7 +62,7 @@ export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null
       run: async () => requestNewPatch(),
     },
     ...patches.filter((patch) => patch.tier >= 2).map(patchItem),
-    ...(status.homeUrl
+    ...(status?.homeUrl
       ? [
           {
             kind: "action" as const,

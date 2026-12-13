@@ -9,11 +9,12 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import type { EnvironmentId } from "@patchy-desktop/contracts";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useOpenOwnThread } from "./openAssistant";
-import { usePatchyClock, useAssistants } from "./patchyAssistants";
+import { useOpenThread } from "./openAssistant";
+import { useEnvironmentQueryData } from "~/state/query";
+import { usePatchyClock, useAssistants, assistantSchedulesQuery } from "./patchyAssistants";
 import { scheduleWhen } from "./patchyProfile.logic";
 import { answerAssistantProposal } from "./patchyProposals";
 import { proposalOutcome } from "./patchyProposals.logic";
@@ -22,17 +23,21 @@ import { type Clock, timeOfDay } from "./patchyToday.logic";
 
 /** A proposal's card. `onOpen` adds Open, for Today: the conversation it was proposed in. */
 export function ProposalCard(props: {
+  readonly environmentId: EnvironmentId;
   readonly proposal: AssistantProposal;
   readonly onOpen?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const { proposal } = props;
-  const environmentId = usePrimaryEnvironmentId();
+  const { proposal, environmentId } = props;
+  const timeZone = useEnvironmentQueryData(
+    assistantSchedulesQuery({ environmentId, input: {} }),
+  )?.timeZone;
+  const clock = { ...usePatchyClock(), timeZone };
   const answer = useAtomCommand(answerAssistantProposal, { reportFailure: false });
   const [answering, setAnswering] = useState<"create" | "decline" | null>(null);
   const waiting = proposal.state === "waiting";
   const act = async (create: boolean) => {
-    if (environmentId === null || answering !== null) return;
+    if (answering !== null) return;
     setAnswering(create ? "create" : "decline");
     const result = await answer({ environmentId, input: { id: proposal.id, create } });
     setAnswering(null);
@@ -50,10 +55,15 @@ export function ProposalCard(props: {
       )}
     >
       {card.kind === "assistant" ? (
-        <AssistantRows card={card} id={proposal.assistantId ?? proposal.id} />
+        <AssistantRows clock={clock} card={card} id={proposal.assistantId ?? proposal.id} />
       ) : (
-        <ScheduleRows card={card} />
+        <ScheduleRows clock={clock} card={card} />
       )}
+      {timeZone &&
+      (card.kind === "schedules" || card.runs.length > 0) &&
+      timeZone !== new Intl.DateTimeFormat().resolvedOptions().timeZone ? (
+        <span className="text-xs text-muted-foreground">{gt`Schedule times in ${{ timeZone }}`}</span>
+      ) : null}
       {waiting ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={answering !== null} onClick={() => void act(true)}>
@@ -80,18 +90,19 @@ export function ProposalCard(props: {
           ) : null}
         </div>
       ) : (
-        <Outcome proposal={proposal} />
+        <Outcome environmentId={environmentId} proposal={proposal} />
       )}
     </div>
   );
 }
 
 function AssistantRows(props: {
+  readonly clock: Clock;
   readonly card: Extract<AssistantProposalCard, { kind: "assistant" }>;
   readonly id: string;
 }) {
-  const { card } = props;
-  const clock = usePatchyClock();
+  const { card, clock } = props;
+
   const rows: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
     ["Its job", [card.job]],
     ["It never", [card.never]],
@@ -131,10 +142,11 @@ function AssistantRows(props: {
 }
 
 function ScheduleRows(props: {
+  readonly clock: Clock;
   readonly card: Extract<AssistantProposalCard, { kind: "schedules" }>;
 }) {
-  const { card } = props;
-  const clock = usePatchyClock();
+  const { card, clock } = props;
+
   const gt = useGT();
   return (
     <>
@@ -173,10 +185,13 @@ function firstRun(iso: string, clock: Clock): string {
 }
 
 /** What became of the card, in one line; a made assistant's has Open while it still exists. */
-function Outcome(props: { readonly proposal: AssistantProposal }) {
+function Outcome(props: {
+  readonly environmentId: EnvironmentId;
+  readonly proposal: AssistantProposal;
+}) {
   const { proposal } = props;
-  const openThread = useOpenOwnThread();
-  const { assistants } = useAssistants();
+  const openThread = useOpenThread();
+  const { assistants } = useAssistants(props.environmentId);
   const made =
     proposal.state === "created" && proposal.card.kind === "assistant"
       ? (assistants?.find((assistant) => assistant.id === proposal.assistantId) ?? null)
@@ -198,7 +213,7 @@ function Outcome(props: { readonly proposal: AssistantProposal }) {
           size="xs"
           variant="outline"
           onClick={() => {
-            if (made.threadId !== null) openThread(made.threadId);
+            if (made.threadId !== null) openThread(props.environmentId, made.threadId);
           }}
         >
           <T>Open</T>

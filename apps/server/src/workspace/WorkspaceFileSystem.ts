@@ -11,6 +11,8 @@ import type {
   ProjectWriteFileInput,
   ProjectWriteFileResult,
 } from "@patchy-desktop/contracts";
+import { PATCHY_DESKTOP_PROJECT_FILE_NAME } from "@patchy-desktop/contracts";
+import { COMPAT_PROJECT_FILE_NAME } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import { expandHomePath } from "@patchy-desktop/provider-core/server/pathExpansion";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { isNetworkPath } from "@patchy-desktop/shared/path";
@@ -417,6 +419,14 @@ export const make = Effect.gen(function* () {
     "WorkspaceFileSystem.readFile",
   )(function* (input) {
     const target = yield* resolveReadTarget(input);
+    // Patchy configuration only. Keep all normal target checks for the alternate path.
+    if (
+      target.realTargetPath === null &&
+      input.projectConfigFallback &&
+      input.relativePath === PATCHY_DESKTOP_PROJECT_FILE_NAME
+    ) {
+      return yield* readFile({ ...input, relativePath: COMPAT_PROJECT_FILE_NAME });
+    }
     const absentResult = {
       relativePath: target.relativePath,
       contents: "",

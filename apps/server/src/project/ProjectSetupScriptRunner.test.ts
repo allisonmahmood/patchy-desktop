@@ -9,6 +9,7 @@ import {
   type TerminalSessionSnapshot,
 } from "@patchy-desktop/contracts";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
+import { compatScriptKeys } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -160,6 +161,18 @@ const setup = Effect.fn(function* (
 });
 
 describe("ProjectSetupScriptRunner", () => {
+  it.effect("exposes the same project and checkout paths to imported and native scripts", () =>
+    Effect.gen(function* () {
+      const { opens } = yield* setup();
+      expect(opens[0]?.env).toMatchObject({
+        PATCHY_DESKTOP_PROJECT_ROOT: "/repo",
+        [compatScriptKeys.projectRoot]: "/repo",
+        PATCHY_DESKTOP_WORKTREE_PATH: "/repo/.patchy-desktop/worktrees/feature",
+        [compatScriptKeys.worktreePath]: "/repo/.patchy-desktop/worktrees/feature",
+      });
+    }),
+  );
+
   it.effect("writes immediately when the spawned fallback is PowerShell", () =>
     Effect.gen(function* () {
       const { writes } = yield* setup({

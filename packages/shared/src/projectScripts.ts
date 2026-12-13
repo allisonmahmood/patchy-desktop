@@ -1,5 +1,7 @@
 import type { ProjectId, ProjectScript, ServerSettings } from "@patchy-desktop/contracts";
 
+import { compatScriptKeys } from "./patchyProjectCompatibility.ts";
+
 type ProjectScriptSettings = Pick<
   ServerSettings,
   | "defaultProjectScripts"
@@ -42,9 +44,11 @@ export function projectScriptRuntimeEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {
     PATCHY_DESKTOP_PROJECT_ROOT: input.project.cwd,
+    [compatScriptKeys.projectRoot]: input.project.cwd,
   };
   if (input.worktreePath) {
     env.PATCHY_DESKTOP_WORKTREE_PATH = input.worktreePath;
+    env[compatScriptKeys.worktreePath] = input.worktreePath;
   }
   if (input.extraEnv) {
     return { ...env, ...input.extraEnv };

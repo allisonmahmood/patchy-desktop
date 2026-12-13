@@ -17,7 +17,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { useThreadShell } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import type { Hosted } from "./patchyComputers";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -79,26 +79,22 @@ const failureText = (result: Parameters<typeof squashAtomCommandFailure>[0]) => 
  * The conversation header's menu: Start fresh while the conversation can (it has had a turn and
  * nothing runs or waits on the person) and isn't already set to, and the profile.
  */
-export function AssistantConversationMenu(props: { readonly assistant: Assistant }) {
+export function AssistantConversationMenu(props: { readonly assistant: Hosted<Assistant> }) {
   const gt = useGT();
   const { assistant } = props;
-  const environmentId = usePrimaryEnvironmentId();
-  const { refresh } = useAssistants();
+  const { environmentId } = assistant;
+  const { refresh } = useAssistants(environmentId);
   const openProfile = useOpenProfile();
   const start = useAtomCommand(startAssistantFresh, { reportFailure: false });
   const shell = useThreadShell(
-    environmentId === null || assistant.threadId === null
-      ? null
-      : scopeThreadRef(environmentId, assistant.threadId),
+    assistant.threadId === null ? null : scopeThreadRef(environmentId, assistant.threadId),
   );
   const offered =
-    environmentId !== null &&
     shell !== null &&
     assistant.archivedAt === null &&
     !assistant.freshStartArmed &&
     canStartFresh(shell.source);
   const startFresh = async () => {
-    if (environmentId === null) return;
     const result = await start({ environmentId, input: { id: assistant.id } });
     refresh();
     if (result._tag === "Failure") {
@@ -123,7 +119,7 @@ export function AssistantConversationMenu(props: { readonly assistant: Assistant
             <T>Start fresh</T>
           </MenuItem>
         ) : null}
-        <MenuItem onClick={() => openProfile(assistant.id)}>
+        <MenuItem onClick={() => openProfile(environmentId, assistant.id)}>
           <T>Profile</T>
         </MenuItem>
       </MenuPopup>
@@ -138,8 +134,9 @@ export function AssistantConversationMenu(props: { readonly assistant: Assistant
  */
 export function useFreshStartBanner(threadKey: string | null): ComposerBannerStackItem | null {
   const gt = useGT();
-  const environmentId = usePrimaryEnvironmentId();
-  const { assistants, refresh } = useAssistants();
+  const environmentId =
+    threadKey === null ? null : (parseScopedThreadKey(threadKey)?.environmentId ?? null);
+  const { assistants, refresh } = useAssistants(environmentId);
   const cancel = useAtomCommand(cancelAssistantFreshStart, { reportFailure: false });
   const ref = threadKey === null ? null : parseScopedThreadKey(threadKey);
   const assistant =

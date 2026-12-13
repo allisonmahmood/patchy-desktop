@@ -104,6 +104,8 @@ import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { PatchyWelcomeSection } from "~/patchy/PatchyWelcomeSection";
+import { PairComputer } from "~/patchy/PatchyComputer";
+import { PatchyRemoteAccount } from "~/patchy/PatchyRemoteAccount";
 import { PatchyFirstOpen } from "~/patchy/PatchyFirstOpen";
 import { useDeveloperMode } from "~/patchy/patchyState";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
@@ -346,7 +348,11 @@ export function WelcomePage({
             {patchyDeveloperMode && projectsOpen && showPhone ? (
               <PhoneSection environmentId={environmentId} />
             ) : null}
-            <PatchyWelcomeSection />
+            {isPrimary ? (
+              <PatchyWelcomeSection />
+            ) : (
+              <PatchyRemoteAccount environmentId={environmentId} />
+            )}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {/* Patchy: no projects hint outside developer mode. */}
               {projectsOpen || !patchyDeveloperMode ? (
@@ -357,6 +363,7 @@ export function WelcomePage({
                 </span>
               )}
               <div className="flex items-center gap-3">
+                {isPrimary && !patchyDeveloperMode ? <PairComputer onDone={finish} /> : null}
                 {agentReady ? null : (
                   <InlineButton tone="muted" disabled={isImporting} onClick={start}>
                     <T>Start without an agent</T>

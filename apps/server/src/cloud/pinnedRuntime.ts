@@ -27,6 +27,7 @@ import {
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as HttpObservability from "@patchy-desktop/shared/httpObservability";
 
+import { hostLauncher } from "../patchy/patchyHost.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath } from "@patchy-desktop/shared/windowsSystem";
 import {
@@ -757,6 +758,8 @@ export const pointServicePathAtRuntime = Effect.fn("pinnedRuntime.pointServicePa
 
 /** Node preserves argv0's spelling; resolve bare names on PATH to find the launcher symlink. */
 export const resolveLauncherPath = Effect.gen(function* () {
+  const host = yield* hostLauncher;
+  if (host !== undefined) return host;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const invokedAs = yield* HostProcess.InvokedAs;

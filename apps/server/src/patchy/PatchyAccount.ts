@@ -137,18 +137,20 @@ export const makeAttempts = Effect.gen(function* () {
   const stop = (held: { readonly fiber?: Fiber.Fiber<unknown, unknown> } | undefined) =>
     held?.fiber === undefined ? Effect.void : Fiber.interrupt(held.fiber).pipe(Effect.asVoid);
   return {
-    /** Starts a new attempt and ends any before it: the new attempt's id. */
-    reserve: committing
-      .withPermits(1)(
-        Effect.flatMap(
-          Effect.sync(() => ++nextId),
-          (id) => Effect.map(Ref.getAndSet(current, { id }), (old) => ({ id, old })),
+    /** Recheck under the commit lock so a stale controller cannot replace a new sign-in. */
+    reserve: (allowed: () => boolean = () => true) =>
+      committing
+        .withPermits(1)(
+          Effect.gen(function* () {
+            if (!allowed()) return yield* new SignInFailed({ reason: "cancelled" });
+            const id = ++nextId;
+            return { id, old: yield* Ref.getAndSet(current, { id }) };
+          }),
+        )
+        .pipe(
+          Effect.tap(({ old }) => stop(old)),
+          Effect.map(({ id }) => id),
         ),
-      )
-      .pipe(
-        Effect.tap(({ old }) => stop(old)),
-        Effect.map(({ id }) => id),
-      ),
     isCurrent: (id: number) => Effect.map(Ref.get(current), (held) => held?.id === id),
     /** Gives the attempt its running fiber; false, and the fiber stopped, if it ended meanwhile. */
     attach: (id: number, fiber: Fiber.Fiber<unknown, unknown>) =>
@@ -180,6 +182,10 @@ export const makeAttempts = Effect.gen(function* () {
         )
         .pipe(Effect.flatMap(stop)),
     active: Effect.map(Ref.get(current), (held) => held !== undefined),
+    status: Effect.map(Ref.get(current), (held) => ({
+      signingIn: held !== undefined,
+      signInAttempt: held?.id ?? nextId,
+    })),
   };
 });
 
@@ -200,7 +206,7 @@ export class PatchyAccount extends Context.Service<
      * client's embedded view), where it answers, and the attempt's id. Refused while a sign-out's
      * cleanup or its window logout hasn't finished.
      */
-    readonly signIn: Effect.Effect<PatchySignInStarted, SignInFailed>;
+    readonly signIn: (remote: boolean) => Effect.Effect<PatchySignInStarted, SignInFailed>;
     /** Stops attempt `attempt`, if it is still the current one. */
     readonly cancelSignIn: (attempt: number) => Effect.Effect<void>;
     /**
@@ -651,6 +657,9 @@ const make = Effect.gen(function* () {
       notify();
     },
   });
+  // Desktop and the standalone host can take turns owning a home. A headless runtime has
+  // no OS key, so it must not replace the app's encrypted sign-in with a different login.
+  const requiresDesktop = config?.mode !== "desktop" && credentials.sealedUnavailable;
   if (file !== undefined) yield* credentials.connect({ kind: "file", accessToken: file.mcp.token });
   heldNow = yield* credentials.held;
   mirror();
@@ -728,8 +737,8 @@ const make = Effect.gen(function* () {
       return held?.attempt === attempt && now < held.until ? held.url : null;
     });
 
-  const signIn = Effect.gen(function* () {
-    if (file !== undefined || instance === undefined) {
+  const signIn = Effect.fn("PatchyAccount.signIn")(function* (remote: boolean) {
+    if (requiresDesktop || file !== undefined || instance === undefined) {
       return yield* new SignInFailed({ reason: "unavailable" });
     }
     // A sign-out finishes first, its cleanup and its window's logout: a new sign-in never starts
@@ -741,14 +750,19 @@ const make = Effect.gen(function* () {
       return yield* new SignInFailed({ reason: "windowLogoutPending" });
     }
     // Reserved before discovery, so a cancel, a sign-out or a newer start always has it to end.
-    const id = yield* touched(attempts.reserve);
+    const id = yield* touched(attempts.reserve(() => !remote || heldNow.kind !== "pair"));
     handed = undefined;
     yield* setProblem(null);
     /** Sets a problem only while this attempt is the current one. */
     const report = (next: PatchyProblem | null) => attempts.whileCurrent(id, setProblem(next));
     const begun = yield* Effect.gen(function* () {
-      const endpoints = yield* discover(instance);
-      const secrets = yield* freshSecrets;
+      const endpoints = yield* discover(instance).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      const secrets = yield* freshSecrets.pipe(
+        Effect.provideService(SecureRandom.SecureRandom, random),
+        Effect.provideService(Digest.Digest, digest),
+      );
       if (!(yield* attempts.isCurrent(id))) return yield* new SignInFailed({ reason: "cancelled" });
       const scope = yield* Scope.make();
       const listener = yield* listen({ state: secrets.state, issuer: endpoints.issuer }).pipe(
@@ -793,7 +807,7 @@ const make = Effect.gen(function* () {
       }
       // The window's sign-in, read from the answer now; nothing else of the answer is kept.
       const handoff: Handoff =
-        route === "browser" ? handoffOf(answer.value.body, instance) : { kind: "none" };
+        !remote && route === "browser" ? handoffOf(answer.value.body, instance) : { kind: "none" };
       // Committed only while this attempt is current: a cancel or sign-out since leaves it unused.
       const committed = yield* attempts.whileCurrent(
         id,
@@ -805,7 +819,10 @@ const make = Effect.gen(function* () {
         reply({ kind: "page", text: replyText.failed });
         return;
       }
-      if (route === "browser") {
+      if (remote) {
+        // The controller needs no sign-in for its own window. Never retain or send a hand-off.
+        reply({ kind: "page", text: replyText.signedIn });
+      } else if (route === "browser") {
         // The person's browser says to go back; the client takes the address and opens it unseen.
         if (handoff.kind === "address") {
           handed = {
@@ -856,13 +873,10 @@ const make = Effect.gen(function* () {
       callbackUrl: listener.redirectUri,
       attempt: id,
     } satisfies PatchySignInStarted;
-  }).pipe(
-    Effect.provideService(HttpClient.HttpClient, http),
-    Effect.provideService(SecureRandom.SecureRandom, random),
-    Effect.provideService(Digest.Digest, digest),
-  );
+  });
 
   const signOut = Effect.gen(function* () {
+    if (requiresDesktop) return false;
     yield* attempts.cancel;
     handed = undefined;
     const held = yield* credentials.held;
@@ -876,7 +890,9 @@ const make = Effect.gen(function* () {
     // Local calls stop at once; the result says whether the saved pair can still load. A cleanup
     // the disk refused shows in the status however the pair was dropped (cleanupPending). The
     // window's logout is noted for the Patchy origin it belongs to.
-    const origin = connectionOf(held)?.instanceUrl ?? instance;
+    // Standalone hosts have no Electron window to acknowledge a pending logout.
+    const origin =
+      config?.mode === "desktop" ? (connectionOf(held)?.instanceUrl ?? instance) : undefined;
     const cleaned = yield* credentials.signOut(origin);
     // This computer's login ends too, even when the connection already had; the line says if it
     // stayed on this computer, or Patchy didn't confirm it.
@@ -933,7 +949,7 @@ const make = Effect.gen(function* () {
     }
     const held = yield* credentials.held;
     const link = connectionOf(held, building?.cli());
-    const available = file !== undefined || instance !== undefined;
+    const available = !requiresDesktop && (file !== undefined || instance !== undefined);
     const state =
       held.kind === "pair" || held.kind === "file"
         ? "connected"
@@ -946,7 +962,8 @@ const make = Effect.gen(function* () {
     return {
       connected: state === "connected",
       state,
-      signingIn: yield* attempts.active,
+      ...(yield* attempts.status),
+      ...(requiresDesktop ? { requiresDesktop: true as const } : {}),
       browserSignIn: state === "connected" && browserOffered === true,
       // A dropped pair the disk wouldn't forget could load again at the next start: say so first.
       problem: (yield* credentials.cleanupPending)
