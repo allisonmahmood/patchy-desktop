@@ -1746,7 +1746,8 @@ Installer updates
 
 - `packages/shared/package.json` exports the release links. The menu, About and recovery paths
   use them in `DesktopApplicationMenu.ts`, `SettingsPanels.tsx`, `DesktopStartupRecovery.ts`,
-  `branding.ts` and `bootError.ts`.
+  `branding.ts` and `bootError.ts`. The isolated startup fixture in
+  `apps/web/src/bundledDev.test.ts` resolves that same module outside the workspace.
 - `apps/desktop/src/updates/DesktopUpdates.ts` and `packages/contracts/src/ipc.ts` offer the
   release page for unmanaged standalone installs without enabling background or remote updates.
 - `apps/web/src/components/settings/useAvailableSettingsSearchItems.ts` keeps the unavailable

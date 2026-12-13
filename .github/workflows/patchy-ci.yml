@@ -32,6 +32,10 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Format, lint and type check
         run: pnpm check
+      - name: Install Linux test headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev
       - name: Test affected files
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
