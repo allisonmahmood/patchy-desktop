@@ -400,7 +400,7 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge && !manualReleasePage ? (
+      {hasDesktopBridge && !updateState?.manualReleasePage ? (
         <SettingsRow
           {...setting("update-track")}
           description={

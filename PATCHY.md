@@ -702,8 +702,9 @@ native ONNX binding on Intel Macs.
 
 Run [Patchy installers](https://github.com/allisonmahmood/patchy-desktop/actions/workflows/patchy-release.yml)
 on `main`. The workflow assigns `0.2.<run number>` to the app, client and server. Pull requests
-that change packaging exercise the builds and leave five-day artifacts. Only a manual run on
-`main` publishes. Once all three installers pass verification, the workflow checks that the
+that change packaging exercise the builds and leave five-day artifacts. Those runs use numbers
+too, so published versions can skip numbers. Only a manual run on `main` publishes.
+Once all three installers pass verification, the workflow checks that the
 commit is still current, tags it and publishes the installers and `SHA256SUMS` together.
 If `main` moved, start a new run. Earlier releases keep their files at their versioned tags.
 
@@ -1748,6 +1749,8 @@ Installer updates
   `branding.ts` and `bootError.ts`.
 - `apps/desktop/src/updates/DesktopUpdates.ts` and `packages/contracts/src/ipc.ts` offer the
   release page for unmanaged standalone installs without enabling background or remote updates.
+- `apps/web/src/components/settings/useAvailableSettingsSearchItems.ts` keeps the unavailable
+  update track out of Settings search and the command palette.
 
 Connection (stage 2)
 

@@ -7,6 +7,15 @@ on:
       - .github/workflows/patchy-release.yml
       - scripts/patchy-dist*.ts
       - scripts/lib/*external-packages.ts
+      - scripts/lib/tagged-source-version.ts
+      - package.json
+      - apps/desktop/package.json
+      - apps/server/package.json
+      - apps/web/package.json
+      - .pnpmfile.cjs
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - patches/**
   workflow_dispatch:
 
 permissions:
@@ -63,18 +72,34 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-  publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+  verify-downloads:
+    if: github.event_name == 'pull_request'
     needs: package
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - &download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: Patchy-*
           merge-multiple: true
           skip-decompress: true
+          # Raw artifacts make the upload digest the digest of the installer itself.
+          digest-mismatch: error
+      - &checksums
+        name: Check the complete set and write checksums
+        run: sha256sum Patchy-arm64.dmg Patchy-x64.dmg Patchy-x86_64.AppImage > SHA256SUMS
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - *download
+      - *checksums
       - name: Publish the complete set from the current main
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,14 +110,12 @@ jobs:
             echo "::error::main has moved. Start a new release from main."
             exit 1
           fi
-          files=(Patchy-arm64.dmg Patchy-x64.dmg Patchy-x86_64.AppImage)
-          sha256sum "${files[@]}" > SHA256SUMS
           cat > notes.md <<'NOTES'
           Quit Patchy before replacing the app. Your conversations and assistants stay on this computer.
 
           - **Mac** — Download Patchy-arm64.dmg for Apple silicon or Patchy-x64.dmg for Intel. Drag Patchy into Applications and choose Replace. These builds are signed locally and aren't notarized.
           - **Linux** — Replace your AppImage with Patchy-x86_64.AppImage and mark it executable.
           NOTES
-          gh release create "v$PATCHY_RELEASE_VERSION" "${files[@]}" SHA256SUMS \
+          gh release create "v$PATCHY_RELEASE_VERSION" Patchy-arm64.dmg Patchy-x64.dmg Patchy-x86_64.AppImage SHA256SUMS \
             --target "$GITHUB_SHA" --latest --title "Patchy $PATCHY_RELEASE_VERSION" \
             --notes-file notes.md --generate-notes

@@ -277,31 +277,30 @@ export function stageLockfile(
 
 /** Exercise the installed backend with the installer's own runtime, without opening a window. */
 function verifyPackagedVersion(executable: string, resources: string, version: string) {
-  const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "patchy-version-"));
-  try {
-    const result = NodeChildProcess.execFileSync(
-      executable,
-      [NodePath.join(resources, "app.asar/apps/server/dist/bin.mjs"), "--version"],
-      {
-        cwd: home,
-        encoding: "utf8",
-        timeout: 30_000,
-        env: {
-          ...buildEnv,
-          HOME: home,
-          PATCHY_DESKTOP_HOME: home,
-          PATCHY_DESKTOP_INSTANCE: "none",
-          ELECTRON_RUN_AS_NODE: "1",
-        },
+  using temporaryHome = NodeFS.mkdtempDisposableSync(
+    NodePath.join(NodeOS.tmpdir(), "patchy-version-"),
+  );
+  const home = temporaryHome.path;
+  const result = NodeChildProcess.execFileSync(
+    executable,
+    [NodePath.join(resources, "app.asar/apps/server/dist/bin.mjs"), "--version"],
+    {
+      cwd: home,
+      encoding: "utf8",
+      timeout: 30_000,
+      env: {
+        ...buildEnv,
+        HOME: home,
+        PATCHY_DESKTOP_HOME: home,
+        PATCHY_DESKTOP_INSTANCE: "none",
+        ELECTRON_RUN_AS_NODE: "1",
       },
-    ).trim();
-    if (result !== `patchy-desktop v${version}`) {
-      throw new Error(`Packaged server reported ${result}, expected v${version}`);
-    }
-    console.log(`[patchy-dist] verified ${result}`);
-  } finally {
-    NodeFS.rmSync(home, { recursive: true, force: true });
+    },
+  ).trim();
+  if (result !== `patchy-desktop v${version}`) {
+    throw new Error(`Packaged server reported ${result}, expected v${version}`);
   }
+  console.log(`[patchy-dist] verified ${result}`);
 }
 
 /** Mach-O's first four bytes as they sit on disk: thin 64- and 32-bit, and fat (universal). */
@@ -562,7 +561,8 @@ async function main() {
   // The finished file carries the base's notice verbatim, and a Mac's opens, or it isn't a build. It
   // is checked where the packager left it and reaches release/ only once it passes, so a refused
   // build is never there to pick up and never replaces the last good one.
-  const check = NodeFS.mkdtempSync(NodePath.join(release, "check-"));
+  using directory = NodeFS.mkdtempDisposableSync(NodePath.join(release, "check-"));
+  const check = directory.path;
   let problems: ReadonlyArray<string>;
   if (mac) {
     run("hdiutil", [
@@ -616,7 +616,6 @@ async function main() {
         ? []
         : [`it doesn't carry ${NOTICE} verbatim`];
   }
-  NodeFS.rmSync(check, { recursive: true, force: true });
   if (problems.length > 0) {
     throw new Error(`${name} was refused:\n- ${problems.join("\n- ")}`);
   }
