@@ -130,11 +130,16 @@ export function useToolComputer() {
   const primary = usePrimaryEnvironmentId();
   const local = usePatchyStatus(primary);
   const preferred = useWorkComputer();
-  const work = usePatchyStatus(preferred);
   const connected = useConnectedEnvironmentIds();
-  return !local?.connected && preferred && connected.includes(preferred) && work?.connected
-    ? preferred
-    : primary;
+  const fallback =
+    !local?.connected &&
+    preferred !== null &&
+    preferred !== primary &&
+    connected.includes(preferred)
+      ? preferred
+      : null;
+  const work = usePatchyStatus(fallback);
+  return work?.connected ? fallback : primary;
 }
 
 /** Asks the server for the tool list again. */

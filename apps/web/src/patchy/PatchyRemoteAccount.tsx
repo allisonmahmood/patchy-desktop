@@ -171,9 +171,8 @@ export function PatchyRemoteAccount({
             type: "error",
             title: error instanceof Error ? error.message : gt`Patchy didn't respond.`,
           });
-        } finally {
-          setBusy(false);
         }
+        setBusy(false);
       }}
     >
       {label}
