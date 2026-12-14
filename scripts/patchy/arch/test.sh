@@ -46,10 +46,11 @@ pm -Fl patchy-desktop | grep 'usr/share/applications/patchy-desktop.desktop$'
 
 # No mirrors in the build container. Skip runtime dependencies, but require signatures.
 mv "$pkg.sig" original.sig
-if pm -Sdd patchy-desktop; then
+if pm -Sdd patchy-desktop >missing-package.log 2>&1; then
   echo 'Installed a package with no signature' >&2
   exit 1
 fi
+grep -F "$pkg.sig" missing-package.log
 mv original.sig "$pkg.sig"
 pm -U previous.pkg.tar
 test -e root/old-launcher
@@ -57,6 +58,7 @@ pm -Syu --nodeps --nodeps
 test ! -e root/old-launcher
 [[ $(pm -Q patchy-desktop) == "patchy-desktop $version-1" ]]
 [[ $(readlink root/usr/bin/patchy-desktop-gui) == /opt/patchy-desktop/patchy-desktop ]]
+cmp /patchy.png root/usr/share/icons/hicolor/512x512/apps/patchy-desktop.png
 test -x root/opt/patchy-desktop/patchy-desktop
 test -f root/opt/patchy-desktop/resources/app.asar
 test -f root/opt/patchy-desktop/resources/third-party-licenses/upstream-MIT-LICENSE.txt
@@ -64,7 +66,8 @@ test -z "$(find root/opt/patchy-desktop -perm /6022 -print -quit)"
 pm -R patchy-desktop
 test ! -e root/opt/patchy-desktop
 mv patchy.db.sig original.db.sig
-if pm -Syy; then
+if pm -Syy >missing-database.log 2>&1; then
   echo 'Accepted an unsigned repository' >&2
   exit 1
 fi
+grep -F 'patchy.db.sig' missing-database.log

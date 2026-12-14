@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-time setup on Arch Linux. Future updates come through the normal system upgrade.
 set -euo pipefail
-key=A7C39C4C8F06F283FDB499FF1362D8194DCEF976
+key=0E7AC9F38E37520ED1D9BDDF1389475353F0F42D
 server=https://github.com/allisonmahmood/patchy-desktop/releases/latest/download
 if [[ $(uname -m) != x86_64 ]] || ! command -v pacman-conf >/dev/null; then
   echo "Patchy's pacman repository requires x86-64 Arch Linux." >&2

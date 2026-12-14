@@ -27,7 +27,7 @@ package() {
   local app="${pkgdir:?}/opt/$pkgname"
   cd squashfs-root || return 1
 
-  install -Dm644 patchy-desktop.png "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/$pkgname.png"
+  install -Dm644 /patchy.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$pkgname.png"
   install -Dm644 patchy-desktop.desktop "$pkgdir/usr/share/applications/$pkgname.desktop"
   # The host CLI already owns patchy-desktop. Its --version probe must never start Electron.
   sed -i -e 's|^Exec=.*|Exec=/usr/bin/patchy-desktop-gui %U|' -e '/^X-AppImage-/d' \

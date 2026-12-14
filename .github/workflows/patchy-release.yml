@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/patchy-release.yml
       - scripts/patchy/arch/**
+      - assets/prod/patchy-desktop-black-web-icon-512x512.png
+      - docs/user/patchy-arch.md
       - scripts/patchy-dist*.ts
       - scripts/patchy-mac-*
       - apps/desktop/src/patchy/patchyMac*
@@ -88,10 +90,15 @@ jobs:
       - name: Package and test the signed pacman repository with a disposable key
         if: matrix.host == 'linux-x64'
         run: |
+          setup=scripts/patchy/arch/install.sh
+          grep -Fq "$(sha256sum "$setup" | cut -d' ' -f1)  patchy-arch.sh" docs/user/patchy-arch.md
+          grep -Fq "$(sed -n 's/^key=//p' "$setup")" docs/user/patchy-arch.md
+          digest=$(sha256sum release/Patchy-x86_64.AppImage | cut -d' ' -f1)
           docker run --rm --network none \
+            -v "$PWD/assets/prod/patchy-desktop-black-web-icon-512x512.png:/patchy.png:ro" \
             -v "$PWD/scripts/patchy/arch:/arch:ro" -v "$PWD/release:/release" \
             archlinux@sha256:4ae23828f35c51930f5c86bb48832100e371907cd9762bd1a1ff5dcee6dae062 \
-            bash -ec 'bash /arch/build.sh "$1" && bash /arch/test.sh "$1"' -- "$PATCHY_RELEASE_VERSION"
+            bash -ec 'bash /arch/build.sh "$1" "$2" && bash /arch/test.sh "$1"' -- "$PATCHY_RELEASE_VERSION" "$digest"
       - name: Build and verify matching host
         run: node scripts/patchy-host.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -194,10 +201,10 @@ jobs:
           cat > notes.md <<'NOTES'
           Quit Patchy before replacing it manually. Your conversations and assistants stay on this computer.
 
-          - **Mac** — Download Patchy-arm64.dmg for Apple silicon or Patchy-x64.dmg for Intel. Drag Patchy into Applications. For private releases, sign in with GitHub CLI on that Mac. Patchy downloads future updates in the background and waits for you to restart. These builds are signed locally and aren't notarized. macOS may ask for approval again.
+          - **Mac** — Download Patchy-arm64.dmg for Apple silicon or Patchy-x64.dmg for Intel. Drag Patchy into Applications. Patchy downloads future updates in the background and waits for you to restart. These builds are signed locally and aren't notarized. macOS may ask for approval again.
           - **Arch Linux and Omarchy** — [Set up pacman](https://github.com/allisonmahmood/patchy-desktop/blob/main/docs/user/patchy-arch.md) once. Future versions install with your normal system upgrade.
           - **Other Linux** — Replace your AppImage with Patchy-x86_64.AppImage and mark it executable.
-          - **Always-on host** (Linux x64 with systemd and libatomic1, or a signed-in Mac) — Download patchy-host.sh on that computer. For private releases, sign in with GitHub CLI there first. Run `sh patchy-host.sh install`, then `~/.local/bin/patchy-desktop up --lan` on a trusted network and `~/.local/bin/patchy-desktop pair` to pair another device.
+          - **Always-on host** (Linux x64 with systemd and libatomic1, or a signed-in Mac) — Download patchy-host.sh on that computer. Run `sh patchy-host.sh install`, then `~/.local/bin/patchy-desktop up --lan` on a trusted network and `~/.local/bin/patchy-desktop pair` to pair another device.
           NOTES
           gh release create "v$PATCHY_RELEASE_VERSION" Patchy-arm64.dmg Patchy-x64.dmg Patchy-x86_64.AppImage SHA256SUMS \
             patchy-host.sh patchy-desktop-"$PATCHY_RELEASE_VERSION"-{linux-x64,darwin-arm64,darwin-x64}.tar.gz \

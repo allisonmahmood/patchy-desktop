@@ -693,10 +693,9 @@ from the app menu. Quit it before `sudo pacman -Syu` and reopen it afterward.
 
 For other systems, open [the latest release](https://github.com/allisonmahmood/patchy-desktop/releases/latest).
 
-**Mac**. Drag Patchy into Applications or your own `~/Applications` folder. While the
-repository is private, sign in with `gh auth login` on that Mac using a GitHub account
-with read access. Public releases need no GitHub login. The app checks at startup,
-hourly and on wake, then downloads a new stable release for your chip in the background.
+**Mac**. Drag Patchy into Applications or your own `~/Applications` folder. The app checks
+at startup, hourly and on wake, then downloads a new stable release for your chip in the
+background. No GitHub login is needed.
 Choose Install when you're ready to restart. Patchy checks and prepares the app before
 quitting, which can take a minute. Running local tasks will be interrupted.
 **Check for Updates** in the app menu or Settings › About checks immediately.
@@ -736,6 +735,11 @@ The Linux job packages the same Electron bundle for Arch. The publish job needs 
 restricted to the `main` branch. Its fingerprint must match the one pinned in
 [setup](scripts/patchy/arch/install.sh). Losing the key requires enrolling a new one on each
 computer. Pull requests test with disposable keys.
+
+Keep the repository public and never mark a hand-created release as latest. Every latest release
+must include the signed pacman database or system upgrades can fail on every enrolled machine.
+When changing the setup script, update its SHA-256 checksum in the [Arch guide](docs/user/patchy-arch.md).
+
 If `main` moved, start a new run. Earlier releases keep their files at their versioned tags.
 The Mac updater trusts this repository's latest stable release and the SHA-256 digest GitHub
 reports for each DMG. An ad hoc signature checks the bundle's integrity but cannot identify its

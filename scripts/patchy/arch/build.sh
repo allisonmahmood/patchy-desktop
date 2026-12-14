@@ -11,7 +11,7 @@ cp "$dir/PKGBUILD" .
 install -m755 /release/Patchy-x86_64.AppImage .
 chown nobody .
 runuser -u nobody -- env PACKAGER="Patchy Desktop" HOME="$work" PATCHY_RELEASE_VERSION="$version" \
-  PATCHY_APPIMAGE_SHA256="$(sha256sum Patchy-x86_64.AppImage | cut -d' ' -f1)" \
+  PATCHY_APPIMAGE_SHA256="$2" \
   makepkg --nodeps --noconfirm
 pkg="patchy-desktop-$version-1-x86_64.pkg.tar.zst"
 repo-add patchy.db.tar.gz "$pkg"
