@@ -1,0 +1,41 @@
+# The release job supplies the verified AppImage. Install its Electron bundle directly,
+# so launching and updating the app never needs a FUSE mount or a second download.
+pkgname=patchy-desktop
+pkgver="$PATCHY_RELEASE_VERSION"
+pkgrel=1
+pkgdesc="Patchy Desktop for assistants and company tools"
+arch=(x86_64)
+url="https://github.com/allisonmahmood/patchy-desktop"
+license=('LicenseRef-Patchy-Desktop')
+depends=(alsa-lib at-spi2-core cairo dbus desktop-file-utils expat glib2 glibc gtk3
+         hicolor-icon-theme libatomic libcups libnotify libsecret libx11 libxcb
+         libxcomposite libxdamage libxext libxfixes libxkbcommon libxrandr libxss
+         libxtst mesa nspr nss pango systemd-libs xdg-utils)
+optdepends=('gnome-keyring: secure storage on desktops without a keyring'
+            'openssh: connect to hosts over SSH')
+options=(!strip !debug !lto)
+source=(Patchy-x86_64.AppImage)
+noextract=(Patchy-x86_64.AppImage)
+sha256sums=("$PATCHY_APPIMAGE_SHA256")
+
+prepare() {
+  ./Patchy-x86_64.AppImage --appimage-extract >/dev/null
+  grep -Fxq "X-AppImage-Version=$pkgver" squashfs-root/patchy-desktop.desktop
+}
+
+package() {
+  local app="${pkgdir:?}/opt/$pkgname"
+  cd squashfs-root || return 1
+
+  install -Dm644 /patchy.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/$pkgname.png"
+  install -Dm644 patchy-desktop.desktop "$pkgdir/usr/share/applications/$pkgname.desktop"
+  # The host CLI already owns patchy-desktop. Its --version probe must never start Electron.
+  sed -i -e 's|^Exec=.*|Exec=/usr/bin/patchy-desktop-gui %U|' -e '/^X-AppImage-/d' \
+    "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -d "$pkgdir/usr/bin" "$app"
+  ln -s "/opt/$pkgname/patchy-desktop" "$pkgdir/usr/bin/patchy-desktop-gui"
+  rm -rf AppRun .DirIcon usr patchy-desktop.desktop patchy-desktop.png
+  cp -a . "$app/"
+  # The AppImage is read-only at runtime, but several of its files carry mode 0666 or 0777.
+  chmod -R u=rwX,go=rX "$app"
+}
