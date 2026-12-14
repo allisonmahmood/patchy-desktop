@@ -688,8 +688,10 @@ person installed, its login, `~/.patchy` or `~/.local/bin`; Patchy's public `ins
 
 ## The downloadable build
 
-Open [the latest release](https://github.com/allisonmahmood/patchy-desktop/releases/latest)
-in a browser signed in to GitHub. While the repository is private you need access to it.
+**Arch Linux and Omarchy**. [Set up pacman once](docs/user/patchy-arch.md) and open Patchy
+from the app menu. Quit it before `sudo pacman -Syu` and reopen it afterward.
+
+For other systems, open [the latest release](https://github.com/allisonmahmood/patchy-desktop/releases/latest).
 
 **Mac**. Drag Patchy into Applications or your own `~/Applications` folder. While the
 repository is private, sign in with `gh auth login` on that Mac using a GitHub account
@@ -705,7 +707,7 @@ You can still confirm a Mac update from a paired computer. Only do that when you
 get back to the Mac if needed. macOS may ask you to approve the new build or grant
 keychain access again. A standalone host installed with `patchy-host.sh` updates separately.
 
-**Linux and manual installs**. Check for Updates opens the release page. Compare its
+**AppImage and manual installs**. Check for Updates opens the release page. Compare its
 version with the one in About. Quit Patchy before replacing the app. Conversations,
 assistants and settings stay in place.
 
@@ -728,7 +730,12 @@ too, so published versions can skip numbers. Only a manual run on `main` publish
 On each platform the workflow builds the matching standalone host from the installer stage,
 installs it in a temporary home and pairs with it on loopback. After verifying the downloads and
 checking that the commit is still current, it tags the commit and publishes all three installers,
-the three host archives, `patchy-host.sh` and `SHA256SUMS` together.
+the three host archives, `patchy-host.sh`, the signed pacman repository and `SHA256SUMS` together.
+The Linux job packages the same Electron bundle for Arch. The publish job needs the
+`PATCHY_ARCH_SIGNING_KEY` secret (an armored OpenPGP signing key) in the `pacman` environment,
+restricted to the `main` branch. Its fingerprint must match the one pinned in
+[setup](scripts/patchy/arch/install.sh). Losing the key requires enrolling a new one on each
+computer. Pull requests test with disposable keys.
 If `main` moved, start a new run. Earlier releases keep their files at their versioned tags.
 The Mac updater trusts this repository's latest stable release and the SHA-256 digest GitHub
 reports for each DMG. An ad hoc signature checks the bundle's integrity but cannot identify its
