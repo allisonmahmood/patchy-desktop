@@ -5,7 +5,7 @@
 // disk (installed frozen to the workspace lockfile), brings a pinned pnpm, and packs an unsigned app
 // with the base's packager, on an Electron checked against the checksum Electron's own package pins,
 // into release/. On Linux an AppImage for x64; on a Mac a dmg for Apple silicon (`--x64`: Intel),
-// signed ad hoc so it opens at all. No Developer ID, no notarising, no publishing, no update feed.
+// signed ad hoc so it opens at all. No Developer ID, no notarising, no publishing.
 //
 //   pnpm patchy:dist [--allow-dirty] [--x64]
 //     --allow-dirty  builds a checkout with uncommitted changes
@@ -16,6 +16,7 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { CLI_RELEASE_REPOSITORY } from "@patchy-desktop/shared/cliRelease";
 
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
@@ -83,6 +84,7 @@ const buildEnv: NodeJS.ProcessEnv = Object.fromEntries(
     TERM: process.env.TERM,
     TMPDIR: process.env.TMPDIR,
     CSC_IDENTITY_AUTO_DISCOVERY: "false",
+    PATCHY_DESKTOP_DESKTOP_UPDATE_REPOSITORY: CLI_RELEASE_REPOSITORY,
   }).filter(([, value]) => value !== undefined),
 );
 
@@ -333,9 +335,13 @@ const macAppProblems = (app: string, arch: "arm64" | "x86_64"): ReadonlyArray<st
   const sealed = quiet("codesign", ["--verify", "--deep", "--strict", app]);
   if (sealed.status !== 0) problems.push(`the bundle's signature: ${sealed.stderr.trim()}`);
   const binaries = findMachO(app);
-  // What a terminal and a patch build run: a sealed app that left one out would still verify.
-  for (const helper of ["pnpm", "spawn-helper", "pty.node"]) {
-    const file = binaries.find((binary) => NodePath.basename(binary) === helper);
+  // A sealed app that left out a runtime helper would still verify.
+  for (const helper of ["pnpm", "spawn-helper", "pty.node", "patchy-mac-installer"]) {
+    const file = binaries.find((binary) =>
+      helper === "patchy-mac-installer"
+        ? binary === NodePath.join(app, "Contents/Resources", helper)
+        : NodePath.basename(binary) === helper,
+    );
     if (file === undefined) problems.push(`${helper} is missing`);
     else if (helper !== "pty.node" && (NodeFS.statSync(file).mode & 0o111) === 0) {
       problems.push(`${helper} isn't executable`);
@@ -436,6 +442,20 @@ async function main() {
 
   const electron = await stageElectron(desktop.dependencies.electron, target);
   const otherPrebuilds = NODE_PTY_PREBUILDS.filter((folder) => folder !== target);
+  if (mac) {
+    const helper = NodePath.join(stage, "build/patchy-mac-installer");
+    run("xcrun", [
+      "swiftc",
+      "-O",
+      "-target",
+      // Match Electron's deployment target. New arm64 toolchains lack Intel Swift 5.6 backports.
+      `${arch === "x64" ? "x86_64" : arch}-apple-macosx13.0`,
+      NodePath.join(repo, "apps/desktop/src/patchy/patchyMacInstaller.swift"),
+      "-o",
+      helper,
+    ]);
+    run("codesign", ["--force", "--sign", "-", helper]);
+  }
   const platform = mac
     ? {
         mac: {
@@ -521,6 +541,7 @@ async function main() {
       ],
       asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{so,so.*,dylib}"],
       extraResources: [
+        ...(mac ? [{ from: "build/patchy-mac-installer", to: "patchy-mac-installer" }] : []),
         { from: "pnpm", to: "pnpm" },
         { from: "third-party-licenses", to: "third-party-licenses" },
         // Cursor's SDK walks up from the server's entry to `node_modules/@cursor/sdk-<platform>`.

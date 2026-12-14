@@ -2,7 +2,7 @@ name: Desktop CI
 
 on:
   pull_request:
-    branches: [main, "feat/internal-releases"]
+    branches: [main, "feat/internal-releases", "feat/connected-computers"]
 
 permissions:
   contents: read
