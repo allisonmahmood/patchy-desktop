@@ -12,7 +12,6 @@ import {
   type Project as ProjectRecord,
   type RunId,
   type ServerProvider,
-  PATCHY_DESKTOP_PROJECT_FILE_NAME,
 } from "@patchy-desktop/contracts";
 import type { Tool } from "effect/ai";
 import * as Digest from "effect/crypto/Digest";
@@ -45,6 +44,7 @@ import {
   resolveProjectSettings,
 } from "@patchy-desktop/shared/projectSettings";
 import { resolveProjectScripts } from "@patchy-desktop/shared/projectScripts";
+import { readProjectConfiguration } from "../../../patchy/projectConfiguration.ts";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 import {
   providerOptionDescriptors,
@@ -143,13 +143,14 @@ const projectFileThreadEnvMode = Effect.fn("mcp.projectFileThreadEnvMode")(funct
   workspaceRoot: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const contents = yield* fileSystem
-    .readFileString(`${workspaceRoot}/${PATCHY_DESKTOP_PROJECT_FILE_NAME}`)
-    .pipe(Effect.orElseSucceed(() => null));
+  const file = yield* readProjectConfiguration(
+    fileSystem,
+    (name) => `${workspaceRoot}/${name}`,
+  ).pipe(Effect.orElseSucceed(() => null));
   return resolveProjectFileBackedSetting(
     "defaultThreadEnvMode",
     null,
-    contents === null ? null : parsePatchyDesktopProjectFile(contents),
+    file === null ? null : parsePatchyDesktopProjectFile(file.contents),
   ).value;
 });
 

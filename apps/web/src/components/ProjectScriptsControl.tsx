@@ -69,6 +69,7 @@ interface ProjectScriptsControlProps {
   onRequestMenuClose?: () => void;
   environmentId: EnvironmentId;
   scripts: ReadonlyArray<ProjectScript>;
+  fileName?: string;
   fileScripts?: ReadonlyArray<PatchyDesktopProjectFileScript>;
   onActionsMenuOpen?: () => void;
   preferredScriptId?: string | null;
@@ -91,6 +92,7 @@ export default function ProjectScriptsControl({
   onRequestMenuClose,
   environmentId,
   scripts,
+  fileName = "patchy-desktop.json",
   fileScripts = NO_FILE_SCRIPTS,
   onActionsMenuOpen,
   preferredScriptId = null,
@@ -192,7 +194,7 @@ export default function ProjectScriptsControl({
       <MenuGroup>
         <MenuGroupLabel>
           <T>
-            From <Var>patchy-desktop.json</Var>
+            From <Var>{fileName}</Var>
           </T>
         </MenuGroupLabel>
         {importableScripts.map((fileScript) => (

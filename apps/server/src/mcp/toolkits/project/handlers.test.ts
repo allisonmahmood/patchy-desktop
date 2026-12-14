@@ -17,6 +17,7 @@ import {
 } from "@patchy-desktop/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { COMPAT_PROJECT_FILE_NAME } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -827,7 +828,7 @@ it.effect("a launch into a new worktree creates nothing when its base ref has no
 it.effect("a launch that omits its workspace follows the new-threads-in-a-worktree default", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    for (const source of ["setting", "patchy-desktop.json"] as const) {
+    for (const source of ["setting", "patchy-desktop.json", COMPAT_PROJECT_FILE_NAME] as const) {
       const repo = yield* fileSystem.makeTempDirectoryScoped({
         prefix: "patchy-desktop-launch-env-mode-",
       });
@@ -845,9 +846,9 @@ it.effect("a launch that omits its workspace follows the new-threads-in-a-worktr
       ]) {
         yield* git.execute({ operation: "test.setupRepo", cwd: repo, args });
       }
-      if (source === "patchy-desktop.json")
+      if (source !== "setting")
         yield* fileSystem.writeFileString(
-          `${repo}/patchy-desktop.json`,
+          `${repo}/${source}`,
           JSON.stringify({ defaultThreadEnvMode: "worktree" }),
         );
       const toolkit = yield* ProjectToolkit.pipe(

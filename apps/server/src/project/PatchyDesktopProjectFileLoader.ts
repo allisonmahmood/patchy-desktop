@@ -1,3 +1,4 @@
+import { readProjectConfiguration } from "../patchy/projectConfiguration.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -24,7 +25,7 @@ export class PatchyDesktopProjectFileLoadError extends Schema.TaggedError<Patchy
   },
 ) {
   override get message(): string {
-    return `Failed to ${this.operation} ${PATCHY_DESKTOP_PROJECT_FILE_NAME} at ${this.filePath}.`;
+    return `Failed to ${this.operation} the project configuration at ${this.filePath}.`;
   }
 }
 
@@ -56,27 +57,30 @@ export const make = Effect.gen(function* () {
   const load: PatchyDesktopProjectFileLoader["Service"]["load"] = Effect.fn(
     "PatchyDesktopProjectFileLoader.load",
   )(function* (workspaceRoot) {
-    const filePath = path.join(workspaceRoot, PATCHY_DESKTOP_PROJECT_FILE_NAME);
-    const raw = yield* fileSystem.readFileString(filePath).pipe(
-      Effect.asSome,
+    const raw = yield* readProjectConfiguration(fileSystem, (name) =>
+      path.join(workspaceRoot, name),
+    ).pipe(
       Effect.catchTags({
         PlatformError: (error) =>
           error.reason._tag === "NotFound"
-            ? Effect.succeed(Option.none<string>())
+            ? Effect.succeed(null)
             : logPatchyDesktopProjectFileLoadError(
                 new PatchyDesktopProjectFileLoadError({
                   operation: "read",
                   workspaceRoot,
-                  filePath,
+                  filePath:
+                    ("pathOrDescriptor" in error.reason &&
+                      error.reason.pathOrDescriptor?.toString()) ||
+                    path.join(workspaceRoot, PATCHY_DESKTOP_PROJECT_FILE_NAME),
                   cause: error,
                 }),
-              ).pipe(Effect.as(Option.none<string>())),
+              ).pipe(Effect.as(null)),
       }),
     );
-    if (Option.isNone(raw)) {
+    if (raw === null) {
       return Option.none<PatchyDesktopProjectFile>();
     }
-    return yield* decodePatchyDesktopProjectFileJson(raw.value).pipe(
+    return yield* decodePatchyDesktopProjectFileJson(raw.contents).pipe(
       Effect.asSome,
       Effect.catchTags({
         SchemaError: (error) =>
@@ -84,7 +88,7 @@ export const make = Effect.gen(function* () {
             new PatchyDesktopProjectFileLoadError({
               operation: "decode",
               workspaceRoot,
-              filePath,
+              filePath: raw.filePath,
               cause: error,
             }),
           ).pipe(Effect.as(Option.none<PatchyDesktopProjectFile>())),

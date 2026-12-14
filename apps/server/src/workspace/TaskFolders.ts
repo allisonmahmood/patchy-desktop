@@ -18,13 +18,14 @@ import {
   type VcsCreateWorktreeResult,
   type WorkspaceLayoutCommandsResult,
   type WorktreeLayoutCommandKind,
-  PATCHY_DESKTOP_PROJECT_FILE_NAME,
 } from "@patchy-desktop/contracts";
 import {
   isNetworkPath,
   isSameOrInsideProjectPath,
   isWslSharePath,
 } from "@patchy-desktop/shared/path";
+import { readProjectConfiguration } from "../patchy/projectConfiguration.ts";
+import { compatLayoutKeys } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";
 import {
   flattenTemporaryWorktreeBranchName,
@@ -348,7 +349,7 @@ interface ClearedLayoutCommand {
 }
 
 const layoutRefusedDetail = (refusal: string) =>
-  `This project lays out its worktrees with its own command (worktreeLayout in ${PATCHY_DESKTOP_PROJECT_FILE_NAME}), ${refusal}`;
+  `This project lays out its worktrees with its own command (worktreeLayout in its project file), ${refusal}`;
 
 /**
  * The bindings whose path is `worktreePath` or inside it, as written or once both sides are
@@ -501,8 +502,8 @@ const make = Effect.gen(function* () {
 
   // A project that lays its own thread folder out says so in its `patchy-desktop.json`.
   const projectFile = (projectRoot: string) =>
-    fileSystem.readFileString(path.join(projectRoot, PATCHY_DESKTOP_PROJECT_FILE_NAME)).pipe(
-      Effect.map(parsePatchyDesktopProjectFile),
+    readProjectConfiguration(fileSystem, (name) => path.join(projectRoot, name)).pipe(
+      Effect.map((file) => file && parsePatchyDesktopProjectFile(file.contents)),
       Effect.orElseSucceed(() => null),
     );
   const worktreeLayout = (projectRoot: string) =>
@@ -611,6 +612,12 @@ const make = Effect.gen(function* () {
               PATCHY_DESKTOP_WORKTREE_BRANCH: branch,
               PATCHY_DESKTOP_WORKTREE_BASE: baseBranch ?? "",
               PATCHY_DESKTOP_WORKTREE_REPOSITORIES: repositories.join("\n"),
+              [compatLayoutKeys.projectRoot]: taskFolder.projectRoot,
+              [compatLayoutKeys.root]: taskFolder.root,
+              [compatLayoutKeys.projectPath]: taskFolder.projectPath,
+              [compatLayoutKeys.branch]: branch,
+              [compatLayoutKeys.base]: baseBranch ?? "",
+              [compatLayoutKeys.repositories]: repositories.join("\n"),
             },
             timeoutMs: LAYOUT_COMMAND_TIMEOUT_MS,
           })

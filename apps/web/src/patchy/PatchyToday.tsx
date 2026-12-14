@@ -16,6 +16,7 @@ import {
   type AssistantMissedRuns,
   type AssistantRun,
   type AssistantSchedule,
+  type EnvironmentId,
 } from "@patchy-desktop/contracts";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, PlayIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -33,17 +34,20 @@ import { useTheme } from "~/hooks/useTheme";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { cn } from "~/lib/utils";
 import { questionAttachmentDraftId, usePendingUserInputAnswers } from "~/questionAttachments";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "~/state/environments";
+import type { Hosted } from "./patchyComputers";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useOpenOwnThread, useOpenThread } from "./openAssistant";
+import { useOpenThread } from "./openAssistant";
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { PatchyFirstOpen } from "./PatchyFirstOpen";
 import {
-  assistantRunsQuery,
+  assistantSchedulesQuery,
+  useActiveRuns,
+  useAllAssistants,
   cancelAssistantRun,
   runAssistantScheduleNow,
   useAllSchedules,
@@ -58,7 +62,7 @@ import { useWaitingProposals } from "./patchyProposals";
 import { givesUpAt } from "./patchyRunCards.logic";
 import { useRunThreadList } from "./patchyRunThreads";
 import { Count } from "./PatchySidebarAssistants";
-import { usePatchyPatches } from "./patchyState";
+import { usePatchyPatches, useToolComputer } from "./patchyState";
 import {
   approvalShown,
   missedLine,
@@ -99,9 +103,15 @@ function useToday(): Date {
 
 export function PatchyToday() {
   const now = useToday();
-  const { assistants } = useAssistants();
+  const primary = usePrimaryEnvironmentId();
+  const { assistants } = useAssistants(primary);
+  const computers = useEnvironmentIdentities();
   // A home that finished setup without naming its assistant (before Today, or without an agent).
-  if (assistants !== null && !assistants.some((assistant) => assistant.isDefault)) {
+  if (
+    computers.length === 1 &&
+    assistants !== null &&
+    !assistants.some((assistant) => assistant.isDefault)
+  ) {
     return <PatchyFirstOpen onDone={async () => true} />;
   }
   const today = now.toLocaleDateString(undefined, {
@@ -148,26 +158,20 @@ function Section(props: {
 
 /** Who a thread belongs to: an assistant (its conversation or a run thread), else the chat itself. */
 function useWho() {
-  const { assistants } = useAssistants();
+  const assistants = useAllAssistants();
   const runThreads = useRunThreadList();
-  return (threadId: string): Assistant | null => {
-    const assistantId =
-      runThreads.find((entry) => entry.threadId === threadId)?.assistantId ??
-      assistants?.find((assistant) => assistant.threadId === threadId)?.id;
-    return assistants?.find((assistant) => assistant.id === assistantId) ?? null;
+  return (environmentId: EnvironmentId, threadId: string) => {
+    const run = runThreads.find(
+      (entry) => entry.environmentId === environmentId && entry.threadId === threadId,
+    );
+    return (
+      assistants.find(
+        (entry) =>
+          entry.environmentId === environmentId &&
+          (run ? entry.id === run.assistantId : entry.threadId === threadId),
+      ) ?? null
+    );
   };
-}
-
-/** Every scheduled run still going, any assistant's: a waiting one's card can cancel it. */
-function useActiveRuns(): ReadonlyArray<AssistantRun> {
-  const environmentId = usePrimaryEnvironmentId();
-  return (
-    useEnvironmentQuery(
-      environmentId === null
-        ? null
-        : assistantRunsQuery({ environmentId, input: { active: true } }),
-    ).data?.runs ?? []
-  );
 }
 
 function NeedsYou() {
@@ -177,7 +181,7 @@ function NeedsYou() {
   const proposals = useWaitingProposals();
   const who = useWho();
   const active = useActiveRuns();
-  const openOwnThread = useOpenOwnThread();
+  const openOwnThread = useOpenThread();
   const count = threads.length + failed.length + proposals.length;
   return (
     <Section title={gt`Needs you`} count={count}>
@@ -190,13 +194,20 @@ function NeedsYou() {
         <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-2.5">
           {proposals.map((proposal) => (
             // A proposal reads whole before its button, so it takes the row.
-            <div key={proposal.id} className="col-span-full flex min-w-0 flex-col gap-2">
+            <div
+              key={`${proposal.environmentId}:${proposal.id}`}
+              className="col-span-full flex min-w-0 flex-col gap-2"
+            >
               <CardHead
-                assistant={who(proposal.threadId)}
-                title={who(proposal.threadId)?.name ?? ""}
+                assistant={who(proposal.environmentId, proposal.threadId)}
+                title={who(proposal.environmentId, proposal.threadId)?.name ?? ""}
                 at={proposal.createdAt}
               />
-              <ProposalCard proposal={proposal} onOpen={() => openOwnThread(proposal.threadId)} />
+              <ProposalCard
+                environmentId={proposal.environmentId}
+                proposal={proposal}
+                onOpen={() => openOwnThread(proposal.environmentId, proposal.threadId)}
+              />
             </div>
           ))}
           {threads.map((entry) => (
@@ -204,16 +215,22 @@ function NeedsYou() {
             <WaitingCard
               key={`${entry.shell.environmentId}:${entry.shell.id}:${entry.key}`}
               entry={entry}
-              assistant={who(entry.shell.id)}
-              run={active.find((run) => run.runThreadId === entry.shell.id) ?? null}
+              assistant={who(entry.shell.environmentId, entry.shell.id)}
+              run={
+                active.find(
+                  (run) =>
+                    run.environmentId === entry.shell.environmentId &&
+                    run.runThreadId === entry.shell.id,
+                ) ?? null
+              }
             />
           ))}
           {failed.map((schedule) => (
             <FailedRun
-              key={schedule.lastRun.id}
+              key={`${schedule.environmentId}:${schedule.lastRun.id}`}
               schedule={schedule}
               run={schedule.lastRun}
-              assistant={who(schedule.lastRun.runThreadId)}
+              assistant={who(schedule.environmentId, schedule.lastRun.runThreadId)}
             />
           ))}
         </div>
@@ -308,10 +325,11 @@ interface RunStop {
 }
 
 /** A waiting run's time limit, and Cancel, which stops it as the person's own choice. */
-export function RunWaitControls(props: { readonly run: AssistantRun } & RunStop) {
+export function RunWaitControls(
+  props: { readonly environmentId: EnvironmentId; readonly run: AssistantRun } & RunStop,
+) {
   const gt = useGT();
-  const { run, stopping } = props;
-  const environmentId = usePrimaryEnvironmentId();
+  const { run, stopping, environmentId } = props;
   const clock = usePatchyClock();
   const cancel = useAtomCommand(cancelAssistantRun, { reportFailure: false });
   const limit = givesUpAt(run);
@@ -325,9 +343,8 @@ export function RunWaitControls(props: { readonly run: AssistantRun } & RunStop)
       <Button
         size="xs"
         variant="ghost"
-        disabled={stopping || environmentId === null}
+        disabled={stopping}
         onClick={async () => {
-          if (environmentId === null) return;
           props.onCancelling(true);
           const result = await cancel({ environmentId, input: { id: run.id } });
           if (result._tag === "Failure") {
@@ -412,6 +429,7 @@ function WaitingApproval(
         </Button>
         {props.run === null ? null : (
           <RunWaitControls
+            environmentId={shell.environmentId}
             run={props.run}
             stopping={props.stopping}
             onCancelling={props.onCancelling}
@@ -515,6 +533,7 @@ function WaitingQuestion(
         </Button>
         {props.run === null ? null : (
           <RunWaitControls
+            environmentId={shell.environmentId}
             run={props.run}
             stopping={props.stopping}
             onCancelling={props.onCancelling}
@@ -530,16 +549,14 @@ function WaitingQuestion(
  * card that went stale is refused rather than starting a run nobody meant. Schedules are asked again
  * either way.
  */
-function useRunNow() {
+function useRunNow(environmentId: EnvironmentId) {
   const gt = useGT();
-  const environmentId = usePrimaryEnvironmentId();
   const run = useAtomCommand(runAssistantScheduleNow, { reportFailure: false });
-  const schedules = useAllSchedules();
+  const schedules = useEnvironmentQuery(assistantSchedulesQuery({ environmentId, input: {} }));
   return async (
     scheduleId: string,
     seen: { readonly ifLastRun: string } | { readonly ifMissed: AssistantMissedRuns },
   ) => {
-    if (environmentId === null) return false;
     const result = await run({ environmentId, input: { id: scheduleId, ...seen } });
     schedules.refresh();
     if (result._tag === "Success") return true;
@@ -554,14 +571,14 @@ function useRunNow() {
 }
 
 function FailedRun(props: {
-  readonly schedule: AssistantSchedule;
+  readonly schedule: Hosted<AssistantSchedule>;
   readonly run: AssistantRun;
   readonly assistant: Assistant | null;
 }) {
   const gt = useGT();
   const { run } = props;
-  const runNow = useRunNow();
-  const openThread = useOpenOwnThread();
+  const runNow = useRunNow(props.schedule.environmentId);
+  const openThread = useOpenThread();
   const [starting, setStarting] = useState(false);
   const why =
     run.error ??
@@ -591,7 +608,11 @@ function FailedRun(props: {
           <PlayIcon className="size-3" />
           {starting ? gt`Running` : gt`Run again`}
         </Button>
-        <Button size="xs" variant="ghost" onClick={() => openThread(run.runThreadId)}>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => openThread(props.schedule.environmentId, run.runThreadId)}
+        >
           <T>Open</T>
         </Button>
       </div>
@@ -601,28 +622,35 @@ function FailedRun(props: {
 
 function ThisMorning(props: { readonly since: Date }) {
   const gt = useGT();
-  const runs = useRunsSince(props.since.toISOString()).data?.runs ?? [];
-  const schedules = useAllSchedules().data?.schedules ?? [];
+  const runs = useRunsSince(props.since.toISOString());
+  const schedules = useAllSchedules();
   const who = useWho();
-  const { assistants } = useAssistants();
+  const assistants = useAllAssistants();
   const [quietOpen, setQuietOpen] = useState(false);
-  const openThread = useOpenOwnThread();
+  const openThread = useOpenThread();
   const clock = usePatchyClock();
   const { reports, quiet } = morningRuns(runs, props.since);
   // An archived assistant's schedules are paused and can't run: their misses aren't offered.
   const archived = new Set(
-    (assistants ?? []).filter((entry) => entry.archivedAt !== null).map((entry) => entry.id),
+    assistants
+      .filter((entry) => entry.archivedAt !== null)
+      .map((entry) => `${entry.environmentId}:${entry.id}`),
   );
   const missed = schedules.filter(
-    (schedule) => schedule.missed !== null && !archived.has(schedule.assistantId),
+    (schedule) =>
+      schedule.missed !== null &&
+      !archived.has(`${schedule.environmentId}:${schedule.assistantId}`),
   );
   if (reports.length === 0 && quiet.length === 0 && missed.length === 0) return null;
   return (
     <Section title={gt`This morning`}>
       {reports.map((run) => (
-        <Card key={run.id} className="border-l-3 border-l-(--patchy-attention)">
+        <Card
+          key={`${run.environmentId}:${run.id}`}
+          className="border-l-3 border-l-(--patchy-attention)"
+        >
           <CardHead
-            assistant={who(run.runThreadId)}
+            assistant={who(run.environmentId, run.runThreadId)}
             title={run.scheduleTitle}
             at={run.finishedAt}
           />
@@ -630,7 +658,11 @@ function ThisMorning(props: { readonly since: Date }) {
             {run.status === "unreported" ? gt`Finished without a report.` : run.summary}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button size="xs" variant="ghost" onClick={() => openThread(run.runThreadId)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => openThread(run.environmentId, run.runThreadId)}
+            >
               <T>View run</T>
             </Button>
           </div>
@@ -660,9 +692,9 @@ function ThisMorning(props: { readonly since: Date }) {
           {quietOpen ? (
             <div className="flex flex-col gap-1.5 px-3.5 pb-3 ps-9 text-xs text-muted-foreground">
               {quiet.map((run) => {
-                const assistant = who(run.runThreadId);
+                const assistant = who(run.environmentId, run.runThreadId);
                 return (
-                  <span key={run.id} className="flex items-center gap-2">
+                  <span key={`${run.environmentId}:${run.id}`} className="flex items-center gap-2">
                     {assistant ? (
                       <AssistantMark
                         name={assistant.name}
@@ -685,7 +717,7 @@ function ThisMorning(props: { readonly since: Date }) {
           ) : null}
           {missed.map((schedule) => (
             <MissedRow
-              key={`${schedule.id}:${schedule.missed!.runId}`}
+              key={`${schedule.environmentId}:${schedule.id}:${schedule.missed!.runId}`}
               schedule={schedule}
               missed={schedule.missed!}
             />
@@ -697,12 +729,12 @@ function ThisMorning(props: { readonly since: Date }) {
 }
 
 function MissedRow(props: {
-  readonly schedule: AssistantSchedule;
+  readonly schedule: Hosted<AssistantSchedule>;
   readonly missed: NonNullable<AssistantSchedule["missed"]>;
 }) {
   const gt = useGT();
   const clock = usePatchyClock();
-  const runNow = useRunNow();
+  const runNow = useRunNow(props.schedule.environmentId);
   const [starting, setStarting] = useState(false);
   return (
     <div className="flex min-h-11 items-center gap-2.5 border-t border-border px-3.5 py-2 first:border-t-0">
@@ -732,7 +764,7 @@ function MissedRow(props: {
 
 function ToolTiles() {
   const gt = useGT();
-  const patches = usePatchyPatches().data?.patches ?? [];
+  const patches = usePatchyPatches(useToolComputer()).data?.patches ?? [];
   const openPage = useOpenPatchyPage();
   const tools = patches.filter((patch) => patch.tier >= 2);
   if (tools.length === 0) return null;

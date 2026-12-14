@@ -148,7 +148,7 @@ export function useComposerMenuItems({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
-  const patchyMentions = usePatchyMentionItems(composerTrigger, activeThreadId); // Patchy
+  const patchyMentions = usePatchyMentionItems(environmentId, composerTrigger, activeThreadId); // Patchy
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,

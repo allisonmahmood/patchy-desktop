@@ -273,10 +273,10 @@ export function PreviewView({
   const navStatus = previewNavStatus(snapshot, desktopOverlay);
   const url = navStatus._tag === "Idle" ? "" : navStatus.url;
   // Patchy: Patchy pages get a reduced header instead of the browser toolbar.
-  const patchyTitle = usePatchyPageTitle(url);
+  const patchyTitle = usePatchyPageTitle(url, threadRef.environmentId);
   // A published Patchy page (not a local dev preview) can switch to the full-window view.
   const openPatchyPage = useOpenPatchyPage();
-  const patchyFullViewUrl = usePatchyAddress(url);
+  const patchyFullViewUrl = usePatchyAddress(url, threadRef.environmentId);
   const loading = desktopOverlay?.loading ?? navStatus._tag === "Loading";
   const canGoBack = desktopOverlay?.canGoBack ?? snapshot?.canGoBack ?? false;
   const canGoForward = desktopOverlay?.canGoForward ?? snapshot?.canGoForward ?? false;

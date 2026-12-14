@@ -55,8 +55,8 @@ it.effect("authenticates each release page until the requested channel is found"
     const pages: string[] = [];
     const httpClient = HttpClient.make((request) => {
       const url = new URL(request.url);
-      assert.equal(url.origin, "https://releases.invalid");
-      assert.equal(url.pathname, "/repos/patchy-desktop/releases");
+      assert.equal(url.origin, "https://api.github.com");
+      assert.equal(url.pathname, "/repos/allisonmahmood/patchy-desktop/releases");
       assert.equal(request.headers.accept, "application/vnd.github+json");
       assert.equal(request.headers.authorization, "Bearer gh-token");
       const page = url.searchParams.get("page") ?? "";
@@ -70,6 +70,23 @@ it.effect("authenticates each release page until the requested channel is found"
     );
     assert.equal(version, "1.2.3");
     assert.deepStrictEqual(pages, ["1", "2"]);
+  }),
+);
+
+it.effect("explains how to retry a private release when the public index is unavailable", () =>
+  Effect.gen(function* () {
+    const error = yield* resolveNewestVersion("stable").pipe(
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status: 404 }))),
+        ),
+      ),
+      Effect.flip,
+    );
+    assert.include(error.message, "For a private release");
+    assert.include(error.message, "patchy-desktop update --channel stable");
   }),
 );
 

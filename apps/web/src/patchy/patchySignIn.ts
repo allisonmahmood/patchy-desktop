@@ -12,7 +12,7 @@ import {
 import { useEffect } from "react";
 import { create } from "zustand";
 
-import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
+import { DEFAULT_BROWSER_PROFILE_ID, type EnvironmentId } from "@patchy-desktop/contracts";
 
 import { previewBridge } from "~/components/preview/previewBridge";
 import { toastManager } from "~/components/ui/toast";
@@ -280,13 +280,15 @@ export async function closePatchySignIn() {
  * Sets building up (Finish setting up, Reconnect, Try again); adding this computer shows `where`
  * once Patchy gives its code.
  */
-export async function setUpBuilding(where: "inline" | "page") {
-  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+export async function setUpBuilding(where: "inline" | "page", host?: EnvironmentId | null) {
+  const primary = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  const environmentId = host === undefined ? primary : host;
   if (environmentId === null) return;
-  usePatchySignInView.setState({ computerWhere: isElectron ? where : null });
+  if (environmentId === primary)
+    usePatchySignInView.setState({ computerWhere: isElectron ? where : null });
   const result = await run(patchySetUpBuilding, { environmentId, input: {} });
   if (result._tag === "Failure") {
-    usePatchySignInView.setState({ computerWhere: null });
+    if (environmentId === primary) usePatchySignInView.setState({ computerWhere: null });
     toastManager.add({ type: "error", title: m(msg("Building couldn't start setting up.")) });
   }
 }
@@ -390,8 +392,8 @@ export async function finishWindowLogoutHere() {
 }
 
 /** Whether this computer's login still works, asked of Patchy: building then, or null if unknown. */
-export async function recheckBuilding() {
-  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+export async function recheckBuilding(host?: EnvironmentId | null) {
+  const environmentId = host === undefined ? appAtomRegistry.get(primaryEnvironmentIdAtom) : host;
   if (environmentId === null) return null;
   const result = await run(patchyRecheckBuilding, { environmentId, input: {} });
   return result._tag === "Success" ? result.value : null;

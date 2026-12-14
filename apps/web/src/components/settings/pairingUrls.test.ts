@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { resolveRemotePairingTarget } from "@patchy-desktop/shared/remote";
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 
 describe("settings pairing URL helpers", () => {
@@ -12,6 +13,20 @@ describe("settings pairing URL helpers", () => {
     expect(resolveDesktopPairingUrl("http://192.168.1.44:4773", "PAIRCODE")).toBe(
       "http://192.168.1.44:4773/pair#token=PAIRCODE",
     );
+  });
+
+  it("pairs directly with a tailnet HTTPS endpoint in standalone builds", () => {
+    vi.stubEnv("VITE_HOSTED_APP_URL", "");
+    const endpoint = "https://host.tailnet.example.ts.net:8443";
+    const pairingUrl =
+      resolveHostedPairingUrl(endpoint, "PAIR+CODE") ??
+      resolveDesktopPairingUrl(endpoint, "PAIR+CODE");
+    expect(pairingUrl).toBe(endpoint + "/pair#token=PAIR%2BCODE");
+    expect(resolveRemotePairingTarget({ pairingUrl })).toEqual({
+      credential: "PAIR+CODE",
+      httpBaseUrl: endpoint + "/",
+      wsBaseUrl: "wss://host.tailnet.example.ts.net:8443/",
+    });
   });
 
   it("uses hosted pairing URLs for HTTPS endpoints", () => {

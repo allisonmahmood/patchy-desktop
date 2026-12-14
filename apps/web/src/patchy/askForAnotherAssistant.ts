@@ -8,28 +8,25 @@ import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { newMessageId } from "~/lib/utils";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import type { Assistant } from "@patchy-desktop/contracts";
 import { readThreadShell } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 
-import { useOpenOwnThread } from "./openAssistant";
-import { useAssistants } from "./patchyAssistants";
+import { useOpenThread } from "./openAssistant";
+import type { Hosted } from "./patchyComputers";
 
 /** What the "+" says for the person, in the first assistant's conversation. */
 const ANOTHER_ASSISTANT_REQUEST = "I'd like another assistant.";
 
-/** Returns the "+"'s action, or null while there is no first assistant to ask. */
-export function useAskForAnotherAssistant(): (() => void) | null {
-  const environmentId = usePrimaryEnvironmentId();
-  const { assistants } = useAssistants();
-  const openThread = useOpenOwnThread();
+/** Never send the request to another host if this one's assistant is missing. */
+export function useAskForAnotherAssistant() {
+  const openThread = useOpenThread();
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
-  const first = assistants?.find((assistant) => assistant.isDefault) ?? null;
-  if (environmentId === null || first === null || first.threadId === null) return null;
-  const threadId = first.threadId;
-  return () => {
-    openThread(threadId);
+  return (first: Hosted<Assistant>) => {
+    const { environmentId, threadId } = first;
+    if (threadId === null) return;
+    openThread(environmentId, threadId);
     const ref = scopeThreadRef(environmentId, threadId);
     const shell = readThreadShell(ref);
     if (shell === null) return;

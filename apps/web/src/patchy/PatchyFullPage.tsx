@@ -21,6 +21,7 @@ import {
   recheckPatchyWindow,
   usePatchyCameFrom,
   usePatchyPageTitle,
+  useToolComputer,
   usePatchySession,
   usePatchyStatus,
 } from "./patchyState";
@@ -64,7 +65,7 @@ export function PatchyFullPage(props: { readonly url: string }) {
     (session) => session.state === "checking" && !session.checked,
   );
   const signingIn = firstCheck && signIn === null;
-  const pageTitle = usePatchyPageTitle(props.url) ?? "Patchy";
+  const pageTitle = usePatchyPageTitle(props.url, useToolComputer()) ?? "Patchy";
   const title =
     signIn?.computer !== undefined
       ? computerTitle(signIn.computer, "page")

@@ -1,9 +1,9 @@
 import {
-  PATCHY_DESKTOP_PROJECT_FILE_NAME,
   type EnvironmentId,
   type PatchyDesktopProjectFile,
   type PatchyDesktopProjectFileScript,
 } from "@patchy-desktop/contracts";
+import { projectConfigurationFile } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
@@ -11,6 +11,7 @@ import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";
 const NO_SCRIPTS: ReadonlyArray<PatchyDesktopProjectFileScript> = [];
 
 export interface PatchyDesktopProjectFileState {
+  fileName: string;
   status: "loading" | "missing" | "invalid" | "valid";
   file: PatchyDesktopProjectFile | null;
   scripts: ReadonlyArray<PatchyDesktopProjectFileScript>;
@@ -24,14 +25,18 @@ export function usePatchyDesktopProjectFileState(
   const query = useProjectFileQuery(
     environmentId,
     cwd ?? "",
-    PATCHY_DESKTOP_PROJECT_FILE_NAME,
+    projectConfigurationFile.relativePath,
     cwd !== null,
+    undefined,
+    "configuration",
   );
+  const fileName = query.data?.relativePath ?? projectConfigurationFile.relativePath;
   const contents = query.data && !query.data.truncated ? query.data.contents : null;
   const isPending = query.isPending;
   const refresh = query.refresh;
   if (contents === null) {
     return {
+      fileName,
       status: isPending ? "loading" : "missing",
       file: null,
       scripts: NO_SCRIPTS,
@@ -40,7 +45,7 @@ export function usePatchyDesktopProjectFileState(
   }
   const file = parsePatchyDesktopProjectFile(contents);
   if (file === null) {
-    return { status: "invalid", file: null, scripts: NO_SCRIPTS, refresh } as const;
+    return { fileName, status: "invalid", file: null, scripts: NO_SCRIPTS, refresh } as const;
   }
-  return { status: "valid", file, scripts: file.scripts ?? NO_SCRIPTS, refresh } as const;
+  return { fileName, status: "valid", file, scripts: file.scripts ?? NO_SCRIPTS, refresh } as const;
 }

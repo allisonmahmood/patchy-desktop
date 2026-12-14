@@ -58,6 +58,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         ([environmentId, presentation]) => ({ ...presentation, environmentId }),
       ),
     primaryEnvironmentId: () => appAtomRegistry.get(primaryEnvironmentIdAtom),
+    workComputer: () => getClientSettings().patchyWorkComputer ?? null,
     registry: appAtomRegistry,
     handleNewThread,
   });
@@ -139,21 +140,32 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       if (environmentId && canOperatePreview(environmentId)) dispatchPreviewAction(action);
     };
 
+  const newWithoutProject: CommandHandler = (event) => {
+    const environmentId = scratch.scratchEnvironmentId(readRouteEnvironmentId());
+    if (environmentId === null) {
+      if (getClientSettings().patchyWorkComputer) {
+        claim(event);
+        toastManager.add({
+          type: "error",
+          title: m(msg("This computer isn’t available for new chats.")),
+          description: m(msg("Choose another computer in Settings → General → Patchy.")),
+        });
+      }
+      return;
+    }
+    claim(event);
+    void scratch.startScratchThread(environmentId);
+  };
+
   return registerCommands(
     {
       "chat.newLocal": startNewLocal,
-      "chat.newWithoutProject": (event) => {
-        const { activeThread, activeDraftThread } = readThreadContext();
-        const environmentId = scratch.scratchEnvironmentId(
-          activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,
-        );
-        if (environmentId === null) return;
-        claim(event);
-        void scratch.startScratchThread(environmentId);
-      },
+      "chat.newWithoutProject": newWithoutProject,
       "chat.new": (event) => {
-        const groups = readProjectGroups();
         const settings = getClientSettings();
+        if (!settings.patchyDeveloperMode && settings.patchyWorkComputer)
+          return newWithoutProject(event);
+        const groups = readProjectGroups();
         const scopeKeys = resolveSidebarProjectScopeKeys({
           groups,
           keys: useUiStateStore.getState().sidebarProjectScopeKeys,

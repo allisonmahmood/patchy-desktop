@@ -31,6 +31,7 @@ describe("a file's editor, outside its page", () => {
       line: "Jordan prefers short answers",
     });
     expect(readFileEditor(instructions)).toMatchObject({ editor: { mode: "edit" }, line: "" });
+    expect(readFileEditor(fileEditorKey("other-host", "assistant-b", "MEMORY.md")).line).toBe("");
     expect(readFileEditor(fileEditorKey("env", "assistant-c", "MEMORY.md")).editor.mode).toBe(
       "view",
     );

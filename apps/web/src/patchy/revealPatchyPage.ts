@@ -15,7 +15,7 @@ export function revealPatchyPageBeside(
   threadRef: ScopedThreadRef,
   session: PreviewSessionSnapshot,
 ): boolean {
-  const status = readPatchyStatus();
+  const status = readPatchyStatus(threadRef.environmentId);
   if (status?.connected !== true) return false;
   const url = session.navStatus._tag === "Idle" ? "" : session.navStatus.url;
   if (isDeveloperMode() && !isPatchyAddress(url, status.instanceUrl)) return false;

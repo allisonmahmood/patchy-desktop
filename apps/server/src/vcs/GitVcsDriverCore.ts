@@ -31,7 +31,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   GitCommandError,
   type GitCommandFailureReason,
-  PATCHY_DESKTOP_PROJECT_FILE_NAME,
   type ReviewBranchCommitsInput,
   type ReviewDiffChangeType,
   type ReviewDiffFileContentsInput,
@@ -49,6 +48,7 @@ import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
 import { compactTraceAttributes } from "@patchy-desktop/shared/observability";
 import { decodeJsonResult } from "@patchy-desktop/shared/schemaJson";
 import { resolveSpawnCommand, runsGitWithoutConsole } from "@patchy-desktop/shared/shell";
+import { readGitProjectConfiguration } from "../patchy/projectConfiguration.ts";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 import { resolveProjectFileBackedSetting } from "@patchy-desktop/shared/projectSettings";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
@@ -8476,26 +8476,30 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     },
   );
 
-  // A new worktree has no files yet, so patchy-desktop.json and its pattern file come from the ref itself.
+  // Patchy reads the project's settings and sparse patterns from the selected ref itself.
+  const readProjectFile = (cwd: string, ref: string) =>
+    readGitProjectConfiguration(ref, (args) =>
+      executeGit("GitVcsDriver.createWorktree.readProjectFile", cwd, args, {
+        allowNonZeroExit: true,
+      }),
+    );
+
   const readWorktreeSparsePatterns = Effect.fn("readWorktreeSparsePatterns")(function* (
     cwd: string,
     refName: string,
   ) {
-    // `git show` does not read a lone - as the previous checkout either.
     const ref = refName === "-" ? "@{-1}" : refName;
-    const projectFile = yield* executeGit(
-      "GitVcsDriver.createWorktree.readProjectFile",
-      cwd,
-      ["show", `${ref}:${PATCHY_DESKTOP_PROJECT_FILE_NAME}`],
-      { allowNonZeroExit: true },
-    );
-    if (projectFile.exitCode !== 0) return null;
-    const file = parsePatchyDesktopProjectFile(projectFile.stdout);
+    const projectFile = yield* readProjectFile(cwd, ref);
+    if (projectFile === null) return null;
+    const file = parsePatchyDesktopProjectFile(projectFile.contents);
     if (file === null) {
-      yield* Effect.logWarning("patchy-desktop.json is invalid; checking out the full worktree", {
-        cwd,
-        ref,
-      });
+      yield* Effect.logWarning(
+        `${projectFile.fileName} is invalid; checking out the full worktree`,
+        {
+          cwd,
+          ref,
+        },
+      );
       return null;
     }
     if (file.worktreeSparsePatternsPath === undefined) return null;
@@ -8514,7 +8518,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         operation: "GitVcsDriver.createWorktree",
         command: "git worktree add",
         cwd,
-        detail: `patchy-desktop.json names the sparse-checkout pattern file "${file.worktreeSparsePatternsPath}", which is not a file in ${refName}.`,
+        detail: `${projectFile.fileName} names the sparse-checkout pattern file "${file.worktreeSparsePatternsPath}", which is not a file in ${refName}.`,
       });
     }
     return patterns.stdout;
@@ -8678,18 +8682,13 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           options?.submodules != null
             ? null
             : // Read HEAD for the same reason: sparse patterns can leave patchy-desktop.json out too.
-              yield* executeGit(
-                "GitVcsDriver.createWorktree.readProjectFile",
-                worktreePath,
-                ["show", `HEAD:${PATCHY_DESKTOP_PROJECT_FILE_NAME}`],
-                { allowNonZeroExit: true },
-              ).pipe(
+              yield* readProjectFile(worktreePath, "HEAD").pipe(
                 Effect.flatMap((result) => {
-                  if (result.exitCode !== 0) return Effect.succeed(null);
-                  const file = parsePatchyDesktopProjectFile(result.stdout);
+                  if (result === null) return Effect.succeed(null);
+                  const file = parsePatchyDesktopProjectFile(result.contents);
                   return file === null
                     ? Effect.logWarning(
-                        "patchy-desktop.json is invalid; initializing submodules recursively",
+                        `${result.fileName} is invalid; initializing submodules recursively`,
                         {
                           worktreePath,
                         },

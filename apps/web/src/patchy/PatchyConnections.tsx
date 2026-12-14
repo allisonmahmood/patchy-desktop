@@ -3,7 +3,7 @@
 // SettingsSidebarNav.tsx (nav, search), SettingsBreadcrumb.tsx, ToolsSettingsPanel.tsx,
 // McpServerDialog.tsx.
 import { useGT } from "gt-react";
-import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts";
+import { type EnvironmentId, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts";
 
 import { SettingsRow } from "~/components/settings/settingsLayout";
 
@@ -47,9 +47,9 @@ export function usePatchyWord(): <Base>(base: Base, plain: string) => Base | str
  * app's own connection, not one of the screen's servers, so it has no Edit or Remove; signing in and
  * out is Settings › General › Patchy.
  */
-export function PatchyConnectionRow() {
+export function PatchyConnectionRow({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const status = usePatchyStatus();
+  const status = usePatchyStatus(environmentId);
   if (status === null) return null;
   const who =
     status.person === null

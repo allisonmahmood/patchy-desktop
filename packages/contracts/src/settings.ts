@@ -432,6 +432,7 @@ export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination
 
 export const ClientSettingsSchema = Schema.Struct({
   // Patchy prototype: off shows the plain Patchy shell; on shows everything the base app shows.
+  patchyWorkComputer: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
   patchyDeveloperMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -2475,6 +2476,7 @@ export function requiredScopesForProjectMutation(
 }
 
 export const ClientSettingsPatch = Schema.Struct({
+  patchyWorkComputer: Schema.optionalKey(Schema.NullOr(EnvironmentId)),
   patchyDeveloperMode: Schema.optionalKey(Schema.Boolean),
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),

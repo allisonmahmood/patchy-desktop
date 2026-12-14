@@ -1,5 +1,5 @@
 import { requestNewPatch } from "~/patchy/PatchyNewPatchDialog";
-import { useDeveloperMode, usePatchyStatus } from "~/patchy/patchyState";
+import { useDeveloperMode, usePatchyStatus, useWorkComputer } from "~/patchy/patchyState";
 import { useStartPatchyChat } from "~/patchy/startPatchyChat";
 import { useGT } from "gt-react";
 import { HistoryIcon, SearchIcon, SquarePenIcon, SquarePlusIcon, XIcon } from "lucide-react";
@@ -58,7 +58,10 @@ export function SidebarThreadHeader({
   // Patchy: outside developer mode, New chat starts a no-project conversation at once.
   const patchyDeveloperMode = useDeveloperMode();
   const startPatchyChat = useStartPatchyChat();
-  const patchyConnected = usePatchyStatus()?.connected === true;
+  const workComputer = useWorkComputer();
+  const localConnected = usePatchyStatus()?.connected === true;
+  const workConnected = usePatchyStatus(workComputer)?.connected === true;
+  const patchyConnected = localConnected || workConnected;
   const resultsVisible = isSearching && searchResultCount > 0;
   // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
   const activeResultExists = resultsVisible && activeSearchResultIndex < searchResultCount;

@@ -227,7 +227,10 @@ export function buildNewThreadLink(input: {
   }
   if (input.provider) url.searchParams.set("provider", input.provider);
   if (input.provider && input.model) url.searchParams.set("model", input.model);
-  return url.toString();
+  // Patchy ships a native app link handler, no hosted client is required.
+  return url.origin === DEFAULT_HOSTED_APP_URL
+    ? promptLinkDeepLink(url.pathname + url.search)
+    : url.toString();
 }
 
 const APP_SCHEME = /^patchy-desktop(?:-[a-z]+)?:$/;

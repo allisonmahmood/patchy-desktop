@@ -123,7 +123,11 @@ describe("link round trips", () => {
       model: "opus",
     });
     const path = promptLinkAppPath(link);
-    expect(path).toBe(new URL(link).pathname + new URL(link).search);
+    expect(link).toMatch(/^patchy-desktop:\/\/new\?/);
+    expect(path).toBe("/new" + new URL(link).search);
+    expect(buildNewThreadLink({ prompt: "go", origin: "https://preview.example.com" })).toBe(
+      "https://preview.example.com/new?prompt=go",
+    );
     expect(new URL(link).searchParams.get("repo")).toBe(
       "https://bitbucket.org/example/patchy-desktop",
     );

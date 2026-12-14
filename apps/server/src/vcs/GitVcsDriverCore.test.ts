@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { COMPAT_PROJECT_FILE_NAME } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
@@ -7773,6 +7774,18 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           inner: false,
           nested: false,
         });
+        // The ref alone has the older configuration. Nothing from the working tree overrides it.
+        yield* git(cwd, ["mv", "patchy-desktop.json", COMPAT_PROJECT_FILE_NAME]);
+        yield* git(cwd, ["commit", "-m", "existing project"]);
+        yield* writeTextFile(cwd, "patchy-desktop.json", '{ "worktreeSubmodules": "recursive" }');
+        const target = pathService.join(worktreesDir, "existing");
+        yield* driver.createWorktree({
+          cwd,
+          path: target,
+          refName: initialBranch,
+          newRefName: "existing",
+        });
+        assert.isFalse(yield* fileSystem.exists(pathService.join(target, "inner", "INNER.md")));
       }).pipe(withGitFileProtocol),
     );
 

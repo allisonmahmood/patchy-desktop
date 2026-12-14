@@ -1,5 +1,5 @@
 // Patchy prototype: assistants, their files, reach, fresh starts, schedules, runs and cards, for the
-// screens outside developer mode, from the primary environment's server (patchyAssistants.ts,
+// screens outside developer mode, from the computer that owns each assistant (patchyAssistants.ts,
 // patchySchedules.ts in contracts). Each is asked again on a pushed change (a thread added, a run
 // starting or ending, the server's activity), on focus or on a screen's refresh; never on a timer.
 import {
@@ -8,13 +8,20 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
-import { type Assistant, type EnvironmentId, WS_METHODS } from "@patchy-desktop/contracts";
+import { persistQuery } from "@patchy-desktop/client-runtime/state/query-persistence";
+import {
+  type Assistant,
+  AssistantList,
+  type EnvironmentId,
+  WS_METHODS,
+} from "@patchy-desktop/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { usePrimarySettings } from "~/hooks/useSettings";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useAtomValue } from "@effect/atom-react";
+import { computerRows, type Hosted } from "./patchyComputers";
 import { useEnvironmentQuery } from "~/state/query";
 import { environmentThreadShells } from "~/state/threads";
 
@@ -22,24 +29,28 @@ import { useDeveloperMode } from "./patchyState";
 import { useWithoutRunThreads } from "./patchyRunThreads";
 import { type Clock, mayWait } from "./patchyToday.logic";
 
-// Making an assistant makes its conversation, so the list is asked again when a thread is added.
-const threadCount = Atom.make((get) => get(environmentThreadShells.threadShellsAtom).length);
-
-// A run starting, ending or stopping to ask changes what Today shows, so runs are asked again then.
-const runActivity = Atom.make((get) => {
-  const shells = get(environmentThreadShells.threadShellsAtom);
-  return shells.filter((shell) => isThreadWorking(shell) || mayWait(shell)).length;
-});
-
-// A message that started fresh uses the person's ask once its run starts, and a run that ends
-// before starting gives it back, so the list (with `freshStartArmed`) is asked again then too.
-const threadsOrRuns = Atom.make((get) => `${get(threadCount)}:${get(runActivity)}`);
+// Streaming ticks and activity on other computers must not invalidate this computer's data.
+const runActivity = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const refs = get(environmentThreadShells.environmentThreadRefsAtom(environmentId));
+    return refs.filter((ref) => {
+      const shell = get(environmentThreadShells.quietThreadShellAtom(ref));
+      return shell !== null && (isThreadWorking(shell) || mayWait(shell));
+    }).length;
+  }),
+);
 
 export const assistantsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistants",
   tag: WS_METHODS.listAssistants,
+  // Keep the index alongside cached thread shells. Files, permissions and memory stay on the host.
+  persistence: persistQuery(AssistantList),
   staleTimeMs: 5_000,
-  refreshTrigger: () => threadsOrRuns,
+  refreshTrigger: ({ environmentId }) =>
+    Atom.make(
+      (get) =>
+        `${get(environmentThreadShells.environmentThreadRefsAtom(environmentId)).length}:${get(runActivity(environmentId))}:${get(changedOrFocus(environmentId))}`,
+    ),
 });
 
 /** Where an assistant's conversation started fresh; a reset is listed once its run starts. */
@@ -47,7 +58,7 @@ export const assistantResetsQuery = createEnvironmentRpcQueryAtomFamily(connecti
   label: "environment-data:patchy:assistant-resets",
   tag: WS_METHODS.listAssistantResets,
   staleTimeMs: 5_000,
-  refreshTrigger: () => runActivity,
+  refreshTrigger: ({ environmentId }) => runActivity(environmentId),
 });
 
 // The window regaining focus counts too: a schedule may have fired while it was away.
@@ -65,14 +76,15 @@ const activitySubscription = createEnvironmentRpcSubscriptionAtomFamily(connecti
 });
 
 /** Asks again when the server says something changed (`patchy.subscribeActivity`) or on focus. */
-export const changedOrFocus = (environmentId: EnvironmentId) =>
+export const changedOrFocus = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
     const activity = AsyncResult.getOrElse(
       get(activitySubscription({ environmentId, input: {} })),
       () => -1,
     );
     return `${activity}:${get(windowFocus)}`;
-  });
+  }),
+);
 
 export const assistantRunsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistant-runs",
@@ -105,6 +117,7 @@ export const assistantRunStepsQuery = createEnvironmentRpcQueryAtomFamily(connec
 export const assistantFileQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistant-file",
   tag: WS_METHODS.readAssistantFile,
+  refreshTrigger: ({ environmentId }) => changedOrFocus(environmentId),
   staleTimeMs: 2_000,
 });
 
@@ -118,7 +131,8 @@ export const assistantReachQuery = createEnvironmentRpcQueryAtomFamily(connectio
   label: "environment-data:patchy:assistant-reach",
   tag: WS_METHODS.getAssistantReach,
   staleTimeMs: 2_000,
-  refreshTrigger: () => runActivity,
+  refreshTrigger: ({ environmentId }) =>
+    Atom.make((get) => `${get(runActivity(environmentId))}:${get(changedOrFocus(environmentId))}`),
 });
 
 export const createAssistant = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -186,36 +200,59 @@ export const cancelAssistantRun = createEnvironmentRpcCommand(connectionAtomRunt
   tag: WS_METHODS.cancelAssistantRun,
 });
 
-/** The assistants list and its refresh; `assistants` is null until it first loads. */
-export function useAssistants() {
-  const environmentId = usePrimaryEnvironmentId();
+/** A host-specific query for mutations and drafts. An unavailable target never falls back to local. */
+export function useAssistants(environmentId: EnvironmentId | null) {
   const query = useEnvironmentQuery(
     environmentId === null ? null : assistantsQuery({ environmentId, input: {} }),
   );
-  return { assistants: query.data?.assistants ?? null, refresh: query.refresh };
+  return { assistants: query.data?.assistants ?? null, refresh: query.refresh, error: query.error };
 }
 
-/** Every assistant's schedules, each with its newest run and its missed occurrences. */
+export const allAssistants = computerRows(
+  (environmentId) => assistantsQuery({ environmentId, input: {} }),
+  (data) => data.assistants,
+);
+export const sidebarAssistants = computerRows(
+  (environmentId) => assistantsQuery({ environmentId, input: {} }),
+  (data) => data.assistants,
+  { keepOffline: true },
+);
+const schedules = computerRows(
+  (environmentId) => assistantSchedulesQuery({ environmentId, input: {} }),
+  (data) => data.schedules,
+);
+const runsSince = Atom.family((since: string) =>
+  computerRows(
+    (environmentId) => assistantRunsQuery({ environmentId, input: { since } }),
+    (data) => data.runs,
+  ),
+);
+const activeRuns = computerRows(
+  (environmentId) => assistantRunsQuery({ environmentId, input: { active: true } }),
+  (data) => data.runs,
+);
+
+export function useAllAssistants() {
+  return useAtomValue(allAssistants);
+}
 export function useAllSchedules() {
-  const environmentId = usePrimaryEnvironmentId();
-  return useEnvironmentQuery(
-    environmentId === null ? null : assistantSchedulesQuery({ environmentId, input: {} }),
-  );
+  return useAtomValue(schedules);
 }
-
-/** Every assistant's runs that started or ended since `since` (an ISO time), newest first. */
 export function useRunsSince(since: string) {
-  const environmentId = usePrimaryEnvironmentId();
-  return useEnvironmentQuery(
-    environmentId === null ? null : assistantRunsQuery({ environmentId, input: { since } }),
-  );
+  return useAtomValue(runsSince(since));
+}
+export function useActiveRuns() {
+  return useAtomValue(activeRuns);
 }
 
-/** The assistant whose conversation this thread is, if any; never one of its run threads. */
-export function useConversationAssistant(threadId: string | null): Assistant | null {
-  const { assistants } = useAssistants();
-  if (threadId === null) return null;
-  return assistants?.find((assistant) => assistant.threadId === threadId) ?? null;
+export function useConversationAssistant(
+  environmentId: EnvironmentId,
+  threadId: string | null,
+): Hosted<Assistant> | null {
+  const { assistants } = useAssistants(threadId === null ? null : environmentId);
+  const assistant =
+    threadId === null ? undefined : assistants?.find((entry) => entry.threadId === threadId);
+  return assistant ? { ...assistant, environmentId } : null;
 }
 
 /**
@@ -226,11 +263,13 @@ export function useRecentThreads<T extends { readonly environmentId: string; rea
   threads: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
   const developerMode = useDeveloperMode();
-  const { assistants } = useAssistants();
+  const assistants = useAtomValue(sidebarAssistants);
   const withoutRuns = useWithoutRunThreads(threads);
-  if (developerMode || assistants === null || assistants.length === 0) return withoutRuns;
-  const conversations = new Set<string | null>(assistants.map((assistant) => assistant.threadId));
-  return withoutRuns.filter((thread) => !conversations.has(thread.id));
+  if (developerMode || assistants.length === 0) return withoutRuns;
+  const conversations = new Set(
+    assistants.map((assistant) => `${assistant.environmentId}:${assistant.threadId}`),
+  );
+  return withoutRuns.filter((thread) => !conversations.has(`${thread.environmentId}:${thread.id}`));
 }
 
 /** How the screens write times: as the app's timestamp setting says (12-hour, 24-hour or the locale's). */

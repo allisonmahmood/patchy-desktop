@@ -468,6 +468,7 @@ export const upCommand = Command.make("up", {
       "Allow access through Remote access with your Patchy account. Turn off with --no-connect.",
     ),
     Flag.optional,
+    (flag) => (hasCloudPublicConfig ? flag : Flag.withHidden(flag)),
   ),
   lan: Flag.Boolean("lan").pipe(
     Flag.withDescription(
@@ -477,11 +478,13 @@ export const upCommand = Command.make("up", {
   ),
   yes: Flag.Boolean("yes").pipe(
     Flag.withDescription(
-      "Ask nothing. Keep the access settings; a new machine gets Remote access. A restart stops running agent turns.",
+      hasCloudPublicConfig
+        ? "Ask nothing. Keep the access settings. A new machine gets Remote access. A restart stops running agent turns."
+        : "Keep the access settings without asking. On a new machine, pass --lan to allow connections. A restart stops running agent turns.",
     ),
     Flag.withDefault(false),
   ),
-  headless: headlessFlag,
+  headless: hasCloudPublicConfig ? headlessFlag : Flag.withHidden(headlessFlag),
 }).pipe(
   Command.withShortDescription("Set up remote access and the Patchy background service."),
   Command.withDescription(
@@ -489,10 +492,14 @@ export const upCommand = Command.make("up", {
   ),
   Command.withExamples([
     { command: "patchy-desktop up", description: "Choose remote access." },
-    {
-      command: "patchy-desktop up --connect",
-      description: "Turn on Remote access. Keep other settings.",
-    },
+    ...(hasCloudPublicConfig
+      ? [
+          {
+            command: "patchy-desktop up --connect",
+            description: "Turn on Remote access. Keep other settings.",
+          },
+        ]
+      : []),
     { command: "patchy-desktop up --lan", description: "Allow LAN access with pairing codes." },
     { command: "patchy-desktop up --no-lan", description: "Stop LAN access." },
     { command: "patchy-desktop up --yes", description: "Take the defaults with no questions." },

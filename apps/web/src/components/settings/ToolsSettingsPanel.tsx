@@ -146,7 +146,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           ) : null
         }
       >
-        <PatchyConnectionRow />
+        <PatchyConnectionRow environmentId={environmentId} />
         <McpServerRows
           environmentId={environmentId}
           configs={configs}

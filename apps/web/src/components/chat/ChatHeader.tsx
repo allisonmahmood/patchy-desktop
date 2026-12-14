@@ -100,8 +100,11 @@ export const ChatHeader = memo(function ChatHeader({
   // Patchy: outside developer mode the breadcrumb is the conversation's title, after its patch's
   // name when it belongs to one; an assistant's conversation gets the assistant's own header.
   const patchyDeveloperMode = useDeveloperMode();
-  const patchyProjectsFolder = usePatchyStatus()?.projectsFolder ?? null;
-  const patchyAssistant = useConversationAssistant(patchyDeveloperMode ? null : activeThreadId);
+  const patchyProjectsFolder = usePatchyStatus(activeThreadEnvironmentId)?.projectsFolder ?? null;
+  const patchyAssistant = useConversationAssistant(
+    activeThreadEnvironmentId,
+    patchyDeveloperMode ? null : activeThreadId,
+  );
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject

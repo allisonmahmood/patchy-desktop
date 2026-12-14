@@ -177,7 +177,7 @@ describe("ssh tunnel scripts", () => {
         // A host the release archive cannot run on, so only reuse can succeed.
         NodeFS.writeFileSync(
           NodePath.join(bin, "uname"),
-          `#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo x86_64 ;; esac\n`,
+          `#!/bin/sh\ncase "$1" in -s) echo FreeBSD ;; -m) echo x86_64 ;; esac\n`,
           { mode: 0o755 },
         );
         NodeFS.writeFileSync(

@@ -1,6 +1,9 @@
 // Patchy prototype: New patch (requestNewPatch, from the sidebar and the palette). Makes the patch's
 // project, an empty folder through the base's projects.createNew, and opens a conversation in it.
 // Until building is ready (asked of Patchy as it opens), it says so in one line instead.
+import type { EnvironmentId } from "@patchy-desktop/contracts";
+import { ComputerHint } from "./PatchyComputer";
+import { PatchyRemoteAccount } from "./PatchyRemoteAccount";
 import { T, useGT } from "gt-react";
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import {
@@ -23,7 +26,7 @@ import { Input } from "~/components/ui/input";
 import { toastManager } from "~/components/ui/toast";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import { waitForProject } from "~/state/entities";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "~/state/environments";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -35,7 +38,7 @@ import {
   newPatchView,
   type PatchyAction,
 } from "./patchySignIn.logic";
-import { readPatchyStatus, usePatchyStatus } from "./patchyState";
+import { readPatchyStatus, usePatchyStatus, useWorkComputer } from "./patchyState";
 
 const useNewPatchRequest = create<{ readonly open: boolean }>(() => ({ open: false }));
 
@@ -50,13 +53,28 @@ const nameIsUsable = (name: string) => name.replace(/[^a-z0-9]/gi, "").length >=
 
 export function PatchyNewPatchDialogHost() {
   const open = useNewPatchRequest((state) => state.open);
-  return open ? <PatchyNewPatchDialog /> : null;
+  const selected = useWorkComputer();
+  return open ? <NewPatchRequest selected={selected} /> : null;
+}
+
+// A settings change or disconnect during verification must not redirect a create.
+function NewPatchRequest({ selected }: { readonly selected: EnvironmentId | null }) {
+  const gt = useGT();
+  const [host] = useState(selected);
+  const connected = useConnectedEnvironmentIds();
+  return host && connected.includes(host) ? (
+    <PatchyNewPatchDialog environmentId={host} />
+  ) : (
+    <NotYet
+      text={gt`Your computer for new patches is offline. Choose another in Settings → General → Patchy.`}
+    />
+  );
 }
 
 /** Asks Patchy whether building still works, and hands over its answer with the pushed state then. */
-function askPatchy(done: (check: NewPatchCheck) => void) {
-  void recheckBuilding().then((building) =>
-    done({ building, beside: readPatchyStatus()?.building.state }),
+function askPatchy(environmentId: EnvironmentId, done: (check: NewPatchCheck) => void) {
+  void recheckBuilding(environmentId).then((building) =>
+    done({ building, beside: readPatchyStatus(environmentId)?.building.state }),
   );
 }
 
@@ -64,28 +82,31 @@ function askPatchy(done: (check: NewPatchCheck) => void) {
  * A login Patchy ended since launch still says ready, so opening asks Patchy once (`newPatchView`),
  * with a line while it does. The form shows only once building is ready.
  */
-function PatchyNewPatchDialog() {
+function PatchyNewPatchDialog({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const status = usePatchyStatus();
+  const primary = usePrimaryEnvironmentId();
+  const status = usePatchyStatus(environmentId);
   const [check, setCheck] = useState<NewPatchCheck | undefined>(undefined);
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- whether the login still works is Patchy's answer
-  useEffect(() => askPatchy(setCheck), []);
+  useEffect(() => askPatchy(environmentId, setCheck), [environmentId]);
   const view = newPatchView(check, status?.building ?? null);
-  if (view === "form") return <NewPatchForm />;
+  if (view === "form") return <NewPatchForm environmentId={environmentId} />;
   if (view === "checking") return <NotYet text={gt`Checking this computer can build…`} />;
   if (view === "failed") {
     const again = () => {
       setCheck(undefined);
-      askPatchy(setCheck);
+      askPatchy(environmentId, setCheck);
     };
     return <NotYet text={gt`Couldn't check this computer can build.`} again={again} />;
   }
+  if (environmentId !== primary) return <NotYet text={undefined} remote={environmentId} />;
   const line = status === null ? null : buildingLine({ ...status, building: view });
   return <NotYet text={line?.text} action={line?.action === "signOut" ? null : line?.action} />;
 }
 
 /** Building isn't ready, or is being checked: one line, and its way out when it has one. */
 function NotYet(props: {
+  readonly remote?: EnvironmentId;
   readonly text: string | undefined;
   readonly action?: PatchyAction | null | undefined;
   readonly again?: () => void;
@@ -101,9 +122,13 @@ function NotYet(props: {
           </DialogTitle>
         </DialogHeader>
         <DialogPanel>
-          <p className="text-sm text-muted-foreground">
-            {props.text ?? gt`Building patches from the app isn't set up yet.`}
-          </p>
+          {props.remote ? (
+            <PatchyRemoteAccount environmentId={props.remote} />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {props.text ?? gt`Building patches from the app isn't set up yet.`}
+            </p>
+          )}
         </DialogPanel>
         <DialogFooter>
           {props.again === undefined ? null : (
@@ -132,14 +157,13 @@ function NotYet(props: {
   );
 }
 
-function NewPatchForm() {
+function NewPatchForm({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
-  const environmentId = usePrimaryEnvironmentId();
   const createNew = useAtomCommand(projectEnvironment.createNew, { reportFailure: false });
   const { handleNewThread } = useHandleNewThread();
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
-  const canCreate = environmentId !== null && nameIsUsable(name) && !creating;
+  const canCreate = nameIsUsable(name) && !creating;
 
   const create = async () => {
     if (!canCreate) return;
@@ -181,7 +205,7 @@ function NewPatchForm() {
         >
           <DialogHeader>
             <DialogTitle>
-              <T>New patch</T>
+              <T>New patch</T> <ComputerHint environmentId={environmentId} />
             </DialogTitle>
           </DialogHeader>
           <DialogPanel>

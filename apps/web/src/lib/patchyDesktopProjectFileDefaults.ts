@@ -4,6 +4,7 @@ import {
   type ProjectReadFileResult,
   type PatchyDesktopProjectFile,
 } from "@patchy-desktop/contracts";
+import { projectConfigurationFile } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 import { executeAtomQuery } from "@patchy-desktop/client-runtime/state/runtime";
 import * as Option from "effect/Option";
@@ -23,7 +24,7 @@ function toPatchyDesktopProjectFile(
   const data = resolveProjectFileQueryData(
     environmentId,
     workspaceRoot,
-    PATCHY_DESKTOP_PROJECT_FILE_NAME,
+    result?.relativePath ?? PATCHY_DESKTOP_PROJECT_FILE_NAME,
     result,
   );
   if (data === null || data.exists === false || data.truncated) return null;
@@ -38,11 +39,7 @@ export async function readPatchyDesktopProjectFile(
   workspaceRoot: string,
   signal?: AbortSignal,
 ): Promise<PatchyDesktopProjectFile | null> {
-  const query = getProjectFileQueryAtom(
-    environmentId,
-    workspaceRoot,
-    PATCHY_DESKTOP_PROJECT_FILE_NAME,
-  );
+  const query = getProjectFileQueryAtom(environmentId, workspaceRoot, projectConfigurationFile);
   // A refresh that fails, or stalls on a reconnecting host, keeps the last file read.
   const lastRead = Option.getOrNull(AsyncResult.value(appAtomRegistry.get(query)));
   const refreshWait = AbortSignal.timeout(REFRESH_WAIT_MS);
@@ -65,7 +62,7 @@ export function peekPatchyDesktopProjectFile(
   workspaceRoot: string,
 ): PatchyDesktopProjectFile | null | undefined {
   const result = appAtomRegistry.get(
-    getProjectFileQueryAtom(environmentId, workspaceRoot, PATCHY_DESKTOP_PROJECT_FILE_NAME),
+    getProjectFileQueryAtom(environmentId, workspaceRoot, projectConfigurationFile),
   );
   return AsyncResult.isSuccess(result) && !result.waiting
     ? toPatchyDesktopProjectFile(environmentId, workspaceRoot, result.value)

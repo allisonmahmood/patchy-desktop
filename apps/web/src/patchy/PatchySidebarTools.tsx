@@ -3,7 +3,7 @@
 // connected, it is one Sign in (or Reconnect) row; anything else to know is one line under it
 // (patchySignIn.logic.ts). Rows match Recent's, so the sidebar reads as one list.
 import { T, useGT } from "gt-react";
-import type { PatchyPatch } from "@patchy-desktop/contracts";
+import type { EnvironmentId, PatchyPatch } from "@patchy-desktop/contracts";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { useLocation } from "@tanstack/react-router";
 import { ChevronRightIcon, LayoutGridIcon, LogInIcon, RotateCwIcon } from "lucide-react";
@@ -17,6 +17,7 @@ import {
   SidebarMenuItem,
 } from "~/components/ui/sidebar";
 import { cn } from "~/lib/utils";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useVisibleThreadShells } from "~/state/entities";
 
 import { useOpenPatchyPage } from "./openPatchyPage";
@@ -28,7 +29,13 @@ import {
   patchyLine,
   signOutUnfinished,
 } from "./patchySignIn.logic";
-import { notePatchyList, usePatchyPatches, usePatchySeen, usePatchyStatus } from "./patchyState";
+import {
+  notePatchyList,
+  usePatchyPatches,
+  usePatchySeen,
+  usePatchyStatus,
+  useToolComputer,
+} from "./patchyState";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
 /** One quiet line under the section, with its way out (and a second one) when it has them. */
@@ -94,8 +101,10 @@ function PatchRow(props: {
 }
 
 /** Refreshes the list when the window regains focus and when an agent turn settles. */
-function useRefreshPatchesOnActivity(refresh: () => void) {
-  const working = useVisibleThreadShells().filter(isThreadWorking).length;
+function useRefreshPatchesOnActivity(computer: EnvironmentId | null, refresh: () => void) {
+  const working = useVisibleThreadShells().filter(
+    (shell) => shell.environmentId === computer && isThreadWorking(shell),
+  ).length;
   const previousWorking = useRef(working);
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- a settled turn may have published a patch on the server
   useEffect(() => {
@@ -111,8 +120,10 @@ function useRefreshPatchesOnActivity(refresh: () => void) {
 
 export function PatchySidebarTools() {
   const gt = useGT();
-  const status = usePatchyStatus();
-  const patchesQuery = usePatchyPatches();
+  const computer = useToolComputer();
+  const local = computer === usePrimaryEnvironmentId();
+  const status = usePatchyStatus(computer);
+  const patchesQuery = usePatchyPatches(computer);
   const openPage = useOpenPatchyPage();
   // The address open full-window, if any.
   const openUrl = useLocation({
@@ -123,13 +134,13 @@ export function PatchySidebarTools() {
   const unopened = usePatchySeen((state) => state.unopened);
   const patchyWindow = usePatchyWindow(status?.person ?? null);
   const patchList = patchesQuery.data;
-  useRefreshPatchesOnActivity(patchesQuery.refresh);
+  useRefreshPatchesOnActivity(computer, patchesQuery.refresh);
   // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- records the list in local storage for the new dots
   useEffect(() => {
     if (patchList && patchList.error === null) notePatchyList(patchList.patches);
   }, [patchList]);
   if (status === null) return null;
-  const line = patchyLine(status, patchyWindow);
+  const line = patchyLine(status, local ? patchyWindow : null);
   // Patchy's pages open full-window from here: a sign-in's consent page, or the window's sign-in.
   const act = (action: PatchyAction) =>
     void runPatchyAction(action, "page").then((url) => {
@@ -270,7 +281,7 @@ export function PatchySidebarTools() {
             ))
           : null}
       </SidebarMenu>
-      {!line.ok && patchyWindow.signIn !== "checking" ? (
+      {local && !line.ok && patchyWindow.signIn !== "checking" ? (
         <StateLine
           text={line.text}
           action={line.action}

@@ -1,3 +1,4 @@
+import { CLI_RELEASES_PAGE_URL } from "@patchy-desktop/shared/cliRelease";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -51,7 +52,7 @@ export function runServicePreflight(input: {
       // reinstall itself and report success, so name the exact install and the path check.
       reason: [
         `The installed service launcher speaks protocol ${launcherProtocol}, but patchy-desktop@${version} requires protocol ${SERVICE_LAUNCHER_PROTOCOL}.`,
-        `On the server machine, install this exact CLI: \`curl -fsSL https://hosted.invalid/install.sh | PATCHY_DESKTOP_VERSION=${version} sh\`.`,
+        `On the server machine, download patchy-host.sh from ${CLI_RELEASES_PAGE_URL}/tag/v${version} and run \`sh patchy-host.sh install\`.`,
         `Check that \`patchy-desktop --version\` prints ${version} and that \`which -a patchy-desktop\` lists no older patchy-desktop (such as an npm or nvm install) first, then run \`~/.local/bin/patchy-desktop service install\` (the installer's default path).`,
         "Updating the desktop app does not update this CLI, and `patchy-desktop service update` only repairs the service with whichever CLI runs it.",
       ].join(" "),

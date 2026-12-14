@@ -9,7 +9,7 @@ import type { Assistant } from "@patchy-desktop/contracts";
 import { GuestShareIndicator } from "~/components/chat/GuestShareControls";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import type { Hosted } from "./patchyComputers";
 
 import { useOpenProfile } from "./openAssistant";
 import { AssistantConversationMenu } from "./PatchyFreshStart";
@@ -19,14 +19,12 @@ import { AssistantMark } from "./PatchyMark";
 export { useConversationAssistant };
 
 export function PatchyAssistantHeader(props: {
-  readonly assistant: Assistant;
+  readonly assistant: Hosted<Assistant>;
   readonly rightPanelOpen: boolean;
 }) {
   const gt = useGT();
   const openProfile = useOpenProfile();
-  // An assistant's conversation is always on this app's own server.
-  const environmentId = usePrimaryEnvironmentId();
-  const { threadId } = props.assistant;
+  const { threadId, environmentId } = props.assistant;
   return (
     <div
       className={cn(
@@ -38,7 +36,7 @@ export function PatchyAssistantHeader(props: {
         render={
           <button
             type="button"
-            onClick={() => openProfile(props.assistant.id)}
+            onClick={() => openProfile(environmentId, props.assistant.id)}
             className="inline-flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-lg ps-1 pe-2.5 hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           />
         }
@@ -55,7 +53,7 @@ export function PatchyAssistantHeader(props: {
         </span>
       </SharedTooltipTrigger>
       <span className="flex-1" />
-      {environmentId !== null && threadId !== null ? (
+      {threadId !== null ? (
         <GuestShareIndicator threadRef={scopeThreadRef(environmentId, threadId)} />
       ) : null}
       <AssistantConversationMenu assistant={props.assistant} />

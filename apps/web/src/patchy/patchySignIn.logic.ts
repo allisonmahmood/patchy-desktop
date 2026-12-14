@@ -149,13 +149,13 @@ export const signOutUnfinished = (status: PatchyStatus, window: PatchyWindow) =>
 /** "A and B" as "A or B", for asking one of them. */
 const either = (names: string) => names.replace(/ and ([^,]+)$/, " or $1");
 
-export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLine {
+export function patchyLine(status: PatchyStatus, window: PatchyWindow | null): PatchyLine {
   const who =
     status.person !== null && status.company !== null
       ? `${status.person} at ${status.company}`
       : (status.person ?? "Signed in to Patchy");
   if (status.signingIn) {
-    return window.browserWait
+    return window?.browserWait
       ? {
           text: m(msg("Sign-in continues in your browser.")),
           action: "openBrowserAgain",
@@ -173,14 +173,21 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
       ok: false,
     };
   }
+  if (window === null && status.windowLogout !== null) {
+    return {
+      text: m(msg("Open Patchy Desktop on this computer to finish signing out.")),
+      action: null,
+      ok: false,
+    };
+  }
   // The window's logout runs, or resumes after a quit, until Patchy confirms it.
   if (
     !status.connected &&
-    (window.logout === "pending" || (status.windowLogout !== null && window.logout !== "failed"))
+    (window?.logout === "pending" || (status.windowLogout !== null && window?.logout !== "failed"))
   ) {
     return { text: m(msg("Signing out…")), action: null, ok: false };
   }
-  if (!status.connected && window.logout === "failed") {
+  if (!status.connected && window?.logout === "failed") {
     // Never only Try again: finishing it here (Patchy's cookies cleared in the app) always works.
     return {
       text: m(msg("This window couldn't sign out of Patchy.")),
@@ -192,7 +199,9 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
   switch (status.state) {
     case "unavailable":
       return {
-        text: m(msg("Sign-in to Patchy isn't available here yet.")),
+        text: status.requiresDesktop
+          ? m(msg("Open Patchy Desktop on this computer to use its saved sign-in."))
+          : m(msg("Sign-in to Patchy isn't available here yet.")),
         action: null,
         ok: false,
       };
@@ -235,7 +244,7 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
           };
         default:
           // No answer about the window either: Sign in stays in the sidebar; this asks again.
-          return window.signIn === "unknown"
+          return window?.signIn === "unknown"
             ? {
                 text: m(msg("Couldn't check this window's Patchy sign-in.")),
                 action: "retryWindowCheck",
@@ -262,6 +271,8 @@ export function patchyLine(status: PatchyStatus, window: PatchyWindow): PatchyLi
       if (status.problem?.kind === "offline") {
         return { text: m(msg("Can't reach Patchy right now.")), action: "retry", ok: false };
       }
+      // A paired host has an agent account of its own, independent of this window.
+      if (window === null) return { text: who, action: null, ok: true };
       if (window.signIn === "signedOut") {
         // Connected, but the browser sign-in didn't sign the window in: one more, in the app.
         if (window.handoff === "failed") {

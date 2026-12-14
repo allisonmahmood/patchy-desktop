@@ -442,11 +442,18 @@ way out (Signing in to Patchy, below), and "Signed in" once the app is connected
 checked signed in as the connection's person. Sign in opens Patchy's consent page in the person's
 own browser where Patchy offers it (the row then says sign-in continues there, with Open again and
 Cancel), else in an embedded Patchy view right in the row, which folds once that is true. The
-machine-name line
-("Setting up <host>") shows only in developer mode. Outside developer mode, on the primary computer
-once its own agent is ready, the welcome page is Patchy's own card instead (`PatchyFirstOpen.tsx`,
-below); before that, and for a linked computer, it is the base page above, where an agent is set up. Outside developer mode the patch folders listed from the
-projects folder don't count as signs the home was used before; only conversations do.
+machine-name line ("Setting up <host>") shows only in developer mode. Outside developer mode a
+person can pair a host and finish setup without a local agent. Once a local agent is ready, the
+welcome page is Patchy's own card (`PatchyFirstOpen.tsx`). A linked computer can use the same
+card to create its first assistant. Only conversations count as signs the home was used before.
+
+**Connected computers.** See [Run agents on another computer](docs/user/patchy-host.md) for pairing,
+services, schedules and agent links. Each assistant, draft, run and proposal is identified by its
+own computer and local ID. Today combines live results. Only navigation retains disconnected
+assistants and run thread IDs. A preferred host that goes offline or is removed never silently
+redirects new work to another computer. The window uses its own company account for tools when
+connected, otherwise the selected host's catalog. The host keeps its own Patchy connection. Desktop
+forwards the browser callback to the host without transferring a browser session.
 
 ## Signing in to Patchy
 
@@ -704,8 +711,10 @@ Run [Patchy installers](https://github.com/allisonmahmood/patchy-desktop/actions
 on `main`. The workflow assigns `0.2.<run number>` to the app, client and server. Pull requests
 that change packaging exercise the builds and leave five-day artifacts. Those runs use numbers
 too, so published versions can skip numbers. Only a manual run on `main` publishes.
-Once all three installers pass verification, the workflow checks that the
-commit is still current, tags it and publishes the installers and `SHA256SUMS` together.
+On each platform the workflow builds the matching standalone host from the installer stage,
+installs it in a temporary home and pairs with it on loopback. After verifying the downloads and
+checking that the commit is still current, it tags the commit and publishes all three installers,
+the three host archives, `patchy-host.sh` and `SHA256SUMS` together.
 If `main` moved, start a new run. Earlier releases keep their files at their versioned tags.
 
 ### Build locally
@@ -899,13 +908,14 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   server makes the default only when there is none (a second window naming one gets the first), on
   an agent the card showed as ready: the person's default model when its agent is ready, else the
   first ready agent's own default. It then finishes setup. A home that finished setup without one
-  (before these screens, or through the base page's Start without an agent) gets the same card as
+  (before these screens, or through the base page's Start without an agent) with no other computer gets the same card as
   its Today; with no agent ready it offers no naming, only Set up an agent (the base welcome's agent
   setup, `/welcome#agents:<environment>`).
 - **Sidebar** (`PatchySidebarAssistants.tsx`, in `Sidebar.tsx`): Today with a count of what waits;
   Assistants, each opening its one conversation, no status tags, archived ones folded under Archived
-  with Restore, and a "+" beside the label (`askForAnotherAssistant.ts`): no form, it opens the
-  first assistant's conversation and sends "I'd like another assistant." as the person's message
+  with Restore. With several computers, the icon names the host on hover and "+" asks which host
+  to use. It offers setup on an empty host. Otherwise `askForAnotherAssistant.ts` opens that host's
+  first assistant and sends "I'd like another assistant." as the person's message
   (queued behind a turn still going, with the model picked in that composer, if any), and the
   bundled skill asks its few questions; Recent, the base's list without assistants' conversations or run threads
   (`useRecentThreads`); Tools. Every row of ours has the height and type of the base's Recent rows.
@@ -1656,7 +1666,8 @@ yet), and 1 with one line per violation when:
   exempt, hand edits included. It prints the totals and the ten largest hooks. Raising the budget
   is a decision, not a fix;
 - upstream naming (its names, hosts, home folder, URL schemes and ports) appears in a line or a
-  file name we added, outside `third-party-licenses/`. The root editor manifest’s filename alone is exempt. The guard
+  file name we added, outside `third-party-licenses/`. Exceptions are the root editor manifest's
+  filename and the exact manifest name and eight shell variables in the project compatibility adapter. The guard
   compares salted digests of every token and every pair of neighbouring tokens; `--digest <token>`
   makes a new entry. Every git listing is read NUL-separated, so tabs, newlines and quoted paths
   come through whole. A line that also appears in the file's base version is the base's, and a new
@@ -2021,6 +2032,28 @@ Connections (stage 2)
   name, and plain words outside developer mode (`usePatchyWord`)
 - `apps/web/src/components/settings/McpServerDialog.tsx` the dialog's title and button words
 
+Connected computers (including adjacent tests)
+
+- `packages/shared/src/cliRelease.ts`, `packages/ssh/src/tunnel.ts`, server `cli/{install,invocation,pair,up,update}.ts`
+  and `cloud/{pinnedRuntime,selfUpdate,servicePreflight}.ts` support versioned host archives.
+  `components/InstallPatchyDesktopCommands.tsx` uses the matching GitHub tag.
+- `packages/shared/src/{threadLinks,promptLinks}.ts`, `packages/client-runtime/src/threadReference.test.ts`,
+  server `auth/McpOAuth.ts`, web `components/settings/pairingUrls.ts` and `hooks/useCopyToClipboard.test.ts`
+  cover direct pairing and app links when there is no hosted client.
+- `packages/contracts/src/project.ts`, `packages/shared/package.json` and `src/projectScripts.ts` support the
+  original project manifest and shell names. On the server this reaches `mcp/toolkits/project/handlers.ts`,
+  `peer/handoff/HandoffGit.ts`, `project/PatchyDesktopProjectFileLoader.ts`, the project setup runner test,
+  `vcs/GitVcsDriverCore.ts` and `workspace/{TaskFolders,WorkspaceFileSystem,WorkspaceFolders}.ts`.
+  Web consumers are `hooks/usePatchyDesktopProjectFileScripts.ts`, `lib/patchyDesktopProjectFileDefaults.ts`,
+  `components/files/projectFilesQueryState.ts`, `ProjectScriptsControl`, `WorktreeLayoutApprovalDialogHost`,
+  `chat/ThreadDetailsPanel` and settings' `ProjectActionsSettings`, `ProjectWorktreeLayoutSettings`,
+  `SettingInheritance`, `SettingsScopeContext` and `settingsLayout`. A preferred file, including an invalid
+  one, always wins. The fallback uses the same approval checks.
+- `packages/contracts/src/settings.ts`, web `hooks/useScratchProject.ts`, `shortcuts/chatRouteCommands.ts`,
+  `components/onboarding/WelcomePage.tsx`, settings' `AddEnvironmentDialog` and `ToolsSettingsPanel`,
+  `sidebar/{SidebarThreadHeader,SidebarThreadRow}`, `chat/{ChatHeader,DraftHeroHeadline,useComposerMenuItems}`
+  and `preview/PreviewView` keep new work, existing conversations and account actions on their chosen hosts.
+
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
 ## Rough or faked
@@ -2084,8 +2117,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   - The Patchy row sits above the server table's column headings, not in the table.
   - Only Claude and Codex were tried.
 
-- **Sign-in.** Nobody has signed in to production yet: the flow is proven against local and
-  throwaway instances only. The browser route was run against a dev instance (2026-12-07), where the
+- **Sign-in.** The automated coverage uses local and throwaway instances. The browser route was run against a dev instance (2026-12-07), where the
   window's address is Patchy's own `/dev/browser-sign-in`; production's passes through its sign-in
   provider's page on another origin, which no run has seen, nor Google sign-in in a real browser. The
   embedded route, still the fallback and the route where Patchy doesn't offer the browser one, keeps

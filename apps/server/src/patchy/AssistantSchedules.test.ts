@@ -627,6 +627,21 @@ const daily = (hour: number, minute: number) => ({
 const runsOf = (services: Services, scheduleId: string) =>
   Effect.map(services.schedules.listRuns({ scheduleId, limit: 50 }), (listed) => listed.runs);
 
+it.effect("tells connected clients about profile changes even when no thread changes", () =>
+  withServer(({ assistants, schedules }) =>
+    Effect.gen(function* () {
+      const assistant = yield* assistants.create({ name: "Wren" });
+      const changes = Stream.runHead(schedules.changes);
+      const before = yield* changes;
+      yield* assistants.update({ id: assistant.id, idleResetMinutes: 45 });
+      assert.notDeepEqual(yield* changes, before);
+      const after = yield* changes;
+      yield* assistants.list;
+      assert.deepEqual(yield* changes, after);
+    }),
+  ),
+);
+
 describe("a scheduled run", () => {
   it.effect("is the assistant, on its own thread, and a quiet report leaves no card", () =>
     withServer((services, world) =>

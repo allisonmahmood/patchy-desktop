@@ -78,6 +78,7 @@ const sshHostSuggestionValue = (target: DesktopDiscoveredSshHost) =>
 
 export function AddEnvironmentDialog({
   open,
+  triggerLabel,
   prefill = null,
   routeTarget,
   error,
@@ -85,6 +86,7 @@ export function AddEnvironmentDialog({
   onOpenChange,
   onErrorChange,
 }: {
+  readonly triggerLabel?: string;
   readonly open: boolean;
   /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
   readonly prefill?: AddEnvironmentPrefill | null;
@@ -445,7 +447,11 @@ export function AddEnvironmentDialog({
           </span>
           <Input
             value={savedBackendPairingCode}
-            onChange={(event) => setSavedBackendPairingCode(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (parsePairingUrlFields(value)) handleSavedBackendHostChange(value);
+              else setSavedBackendPairingCode(value);
+            }}
             placeholder={gt`PAIRCODE`}
             disabled={isAddingSavedBackend}
             spellCheck={false}
@@ -664,20 +670,18 @@ export function AddEnvironmentDialog({
         render={
           <DialogTrigger
             render={
-              <Button size="xs" variant="ghost-muted" aria-label={gt`Add environment`}>
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                aria-label={triggerLabel ?? gt`Add environment`}
+              >
                 <PlusIcon className="size-3" />
-                <span>
-                  <T>Add environment</T>
-                </span>
+                <span>{triggerLabel ?? <T>Add environment</T>}</span>
               </Button>
             }
           />
         }
-        label={
-          <>
-            <T>Add environment</T>
-          </>
-        }
+        label={<>{triggerLabel ?? <T>Add environment</T>}</>}
       />
       <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
         <DialogHeader>

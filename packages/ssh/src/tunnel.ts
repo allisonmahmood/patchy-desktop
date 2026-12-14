@@ -32,6 +32,7 @@ import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as SshAuth from "./auth.ts";
+import { patchyHostDownload } from "./patchyHostDownload.ts";
 import {
   baseSshArgs,
   buildSshHostSpecEffect,
@@ -69,13 +70,13 @@ const REMOTE_LAUNCH_BASE_TIMEOUT_MS = 90_000;
 // Matches the node-script launch command's ssh run without the launch lock wait.
 const SSH_TUNNEL_CONNECT_TIMEOUT_MS = REMOTE_LAUNCH_BASE_TIMEOUT_MS;
 const SSH_TUNNEL_FORWARD_PROBE_INTERVAL_MS = 100;
-// Cold archive launches download and extract ~70 MB and may wait on an install lock.
+// Cold archive launches download and extract ~230 MB and may wait on an install lock.
 // Lock waits must outlast both downloads and extraction; SSH must outlast install or wait plus readiness.
 // Leave slack for verification and extraction, which have no timeout.
 const REMOTE_ARCHIVE_CHECKSUMS_SECONDS = 30;
-const REMOTE_ARCHIVE_DOWNLOAD_SECONDS = 240;
-const REMOTE_ARCHIVE_LOCK_WAIT_SECONDS = 360;
-const REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS = 900_000;
+const REMOTE_ARCHIVE_DOWNLOAD_SECONDS = 600;
+const REMOTE_ARCHIVE_LOCK_WAIT_SECONDS = REMOTE_ARCHIVE_DOWNLOAD_SECONDS + 120;
+const REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS = (2 * REMOTE_ARCHIVE_LOCK_WAIT_SECONDS + 180) * 1000;
 const REMOTE_REUSE_READY_TIMEOUT_MS = 2_000;
 const REMOTE_PID_EXIT_WAIT_MS = 2_000;
 // The server answers HTTP before it writes server-runtime.json, which is how
@@ -498,7 +499,7 @@ if [ -z "$PATCHY_DESKTOP_ARCHIVE_VERSION" ]; then
   exit 1
 fi
 PATCHY_DESKTOP_SYSTEM_EXECUTABLE="$(command -v patchy-desktop 2>/dev/null || true)"
-if [ -n "$PATCHY_DESKTOP_SYSTEM_EXECUTABLE" ] && PATCHY_DESKTOP_SYSTEM_VERSION="$("$PATCHY_DESKTOP_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && [ "$PATCHY_DESKTOP_SYSTEM_VERSION" = "patchy-desktop v$PATCHY_DESKTOP_ARCHIVE_VERSION" ]; then
+if [ "\${1:-}" != install ] && [ -n "$PATCHY_DESKTOP_SYSTEM_EXECUTABLE" ] && PATCHY_DESKTOP_SYSTEM_VERSION="$("$PATCHY_DESKTOP_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && [ "$PATCHY_DESKTOP_SYSTEM_VERSION" = "patchy-desktop v$PATCHY_DESKTOP_ARCHIVE_VERSION" ]; then
   # A matching host-provided runtime supports platforms such as musl Linux,
   # where the portable release archive cannot run.
   exec "$PATCHY_DESKTOP_SYSTEM_EXECUTABLE" "$@"
@@ -546,6 +547,7 @@ if ! pd_runtime_ready; then
   # Keep aligned with CLI_ARCHIVE_PLATFORM_KEYS in packages/shared/src/cliRelease.ts.
   case "$(uname -s) $(uname -m)" in
     "Darwin arm64") PATCHY_DESKTOP_PLATFORM_KEY="darwin-arm64" ;;
+    "Darwin x86_64") PATCHY_DESKTOP_PLATFORM_KEY="darwin-x64" ;;
     "Linux arm64" | "Linux aarch64") PATCHY_DESKTOP_PLATFORM_KEY="linux-arm64" ;;
     "Linux x86_64" | "Linux amd64") PATCHY_DESKTOP_PLATFORM_KEY="linux-x64" ;;
     *) printf 'Remote host %s has no patchy-desktop release archive.\\n' "$(uname -s) $(uname -m)" >&2; exit 1 ;;
@@ -557,24 +559,20 @@ if ! pd_runtime_ready; then
   fi
   PATCHY_DESKTOP_STAGING="$(mktemp -d "$HOME/.patchy-desktop/runtime/versions/.staging-XXXXXX")"
   trap 'rm -rf "$PATCHY_DESKTOP_STAGING" "$PATCHY_DESKTOP_LOCK"' EXIT
-  pd_fetch() {
-    if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time "$3" "$1" -o "$2"
-    elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 "$1" -O "$2"
-    else printf 'Remote host needs curl or wget to download %s.\\n' "$PATCHY_DESKTOP_ARCHIVE" >&2; exit 1
-    fi || {
-      printf 'Could not download patchy-desktop %s from %s. If this host cannot reach it, install patchy-desktop %s on it with https://hosted.invalid/install.sh (PATCHY_DESKTOP_VERSION=%s; PATCHY_DESKTOP_RELEASE_BASE_URL selects a mirror).\\n' "$PATCHY_DESKTOP_ARCHIVE_VERSION" "$PATCHY_DESKTOP_RELEASE_BASE_URL_SHOWN" "$PATCHY_DESKTOP_ARCHIVE_VERSION" "$PATCHY_DESKTOP_ARCHIVE_VERSION" >&2
-      exit 1
-    }
-  }
+${patchyHostDownload}
   pd_fetch "$PATCHY_DESKTOP_RELEASE_BASE_URL/v$PATCHY_DESKTOP_ARCHIVE_VERSION/SHA256SUMS" "$PATCHY_DESKTOP_STAGING/SHA256SUMS" @@PATCHY_DESKTOP_ARCHIVE_CHECKSUMS_SECONDS@@
-  pd_fetch "$PATCHY_DESKTOP_RELEASE_BASE_URL/v$PATCHY_DESKTOP_ARCHIVE_VERSION/$PATCHY_DESKTOP_ARCHIVE" "$PATCHY_DESKTOP_STAGING/$PATCHY_DESKTOP_ARCHIVE" @@PATCHY_DESKTOP_ARCHIVE_DOWNLOAD_SECONDS@@
   PATCHY_DESKTOP_EXPECTED="$(grep " \\*\\{0,1\\}$PATCHY_DESKTOP_ARCHIVE$" "$PATCHY_DESKTOP_STAGING/SHA256SUMS" | cut -d' ' -f1)"
+  if [ -z "$PATCHY_DESKTOP_EXPECTED" ]; then
+    printf 'Release %s has no host build for %s.\\n' "$PATCHY_DESKTOP_ARCHIVE_VERSION" "$PATCHY_DESKTOP_PLATFORM_KEY" >&2
+    exit 1
+  fi
+  pd_fetch "$PATCHY_DESKTOP_RELEASE_BASE_URL/v$PATCHY_DESKTOP_ARCHIVE_VERSION/$PATCHY_DESKTOP_ARCHIVE" "$PATCHY_DESKTOP_STAGING/$PATCHY_DESKTOP_ARCHIVE" @@PATCHY_DESKTOP_ARCHIVE_DOWNLOAD_SECONDS@@
   if command -v sha256sum >/dev/null 2>&1; then
     PATCHY_DESKTOP_ACTUAL="$(sha256sum < "$PATCHY_DESKTOP_STAGING/$PATCHY_DESKTOP_ARCHIVE" | cut -d' ' -f1)"
   else
     PATCHY_DESKTOP_ACTUAL="$(shasum -a 256 < "$PATCHY_DESKTOP_STAGING/$PATCHY_DESKTOP_ARCHIVE" | cut -d' ' -f1)"
   fi
-  if [ -z "$PATCHY_DESKTOP_EXPECTED" ] || [ "$PATCHY_DESKTOP_ACTUAL" != "$PATCHY_DESKTOP_EXPECTED" ]; then
+  if [ "$PATCHY_DESKTOP_ACTUAL" != "$PATCHY_DESKTOP_EXPECTED" ]; then
     printf 'Checksum mismatch for %s.\\n' "$PATCHY_DESKTOP_ARCHIVE" >&2; exit 1
   fi
   if ! PATCHY_DESKTOP_TAR_ERROR="$(tar -xzf "$PATCHY_DESKTOP_STAGING/$PATCHY_DESKTOP_ARCHIVE" -C "$PATCHY_DESKTOP_STAGING" --strip-components=1 2>&1)"; then
@@ -587,7 +585,7 @@ if ! pd_runtime_ready; then
   rm -f "$PATCHY_DESKTOP_STAGING/$PATCHY_DESKTOP_ARCHIVE" "$PATCHY_DESKTOP_STAGING/SHA256SUMS"
   # Prove the binary runs here (libc, arch) before marking it ready, or every
   # later launch would exec a broken install instead of retrying.
-  if ! "$PATCHY_DESKTOP_STAGING/patchy-desktop" --version >/dev/null 2>&1; then
+  if ! PD_VERSION="$(NO_COLOR=1 "$PATCHY_DESKTOP_STAGING/patchy-desktop" --version)" || [ "$PD_VERSION" != "patchy-desktop v$PATCHY_DESKTOP_ARCHIVE_VERSION" ]; then
     printf 'The patchy-desktop %s executable does not run on this host.\\n' "$PATCHY_DESKTOP_ARCHIVE_VERSION" >&2; exit 1
   fi
   printf '%s\\n' "$PATCHY_DESKTOP_ARCHIVE_VERSION" > "$PATCHY_DESKTOP_STAGING/.install-complete"

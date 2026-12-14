@@ -22,6 +22,7 @@ import {
   patchForAddress,
   usePatchyCameFrom,
   usePatchyPatches,
+  useToolComputer,
 } from "./patchyState";
 
 /** Tabs this shell opened, by conversation and address, so a second click reuses the tab. */
@@ -36,7 +37,7 @@ export function useOpenPatchyPage(): (
   const router = useRouter();
   const navigate = useNavigate();
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  const patches = usePatchyPatches().data?.patches ?? [];
+  const patches = usePatchyPatches(useToolComputer()).data?.patches ?? [];
   return (url, options) => {
     const patch = patchForAddress(patches, url);
     if (patch) notePatchyOpened(patch.id);

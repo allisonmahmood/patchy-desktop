@@ -1,5 +1,5 @@
 // Patchy prototype: the connection status, the company's patches and developer mode, for the shell,
-// from the primary environment's server. The server pushes the status whenever it changes, so a
+// from each computer. The server pushes the status whenever it changes, so a
 // sign-in, a sign-out or an ended connection reaches every screen live and nothing ticks while the
 // app sits idle; the patches follow its generation.
 import { msg } from "gt-react";
@@ -11,6 +11,7 @@ import {
 } from "@patchy-desktop/client-runtime/state/runtime";
 import {
   isPatchyAddress,
+  type EnvironmentId,
   type PatchyPatch,
   type PatchyStatus,
   type ScopedThreadRef,
@@ -24,15 +25,18 @@ import type { WindowCheck } from "./patchySignIn.logic";
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { useEnvironmentQuery } from "~/state/query";
 
 /** The status the server pushes: now, then whenever it changes. */
-const patchyStatusSubscription = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
-  label: "environment-data:patchy:status",
-  tag: WS_METHODS.patchySubscribeStatus,
-});
+export const patchyStatusSubscription = createEnvironmentRpcSubscriptionAtomFamily(
+  connectionAtomRuntime,
+  {
+    label: "environment-data:patchy:status",
+    tag: WS_METHODS.patchySubscribeStatus,
+  },
+);
 
 /**
  * Asked again on every connection generation and every reconnection, never on a timer; the sidebar
@@ -105,11 +109,37 @@ export function isDeveloperMode(): boolean {
   return getClientSettings().patchyDeveloperMode;
 }
 
-export function usePatchyStatus(): PatchyStatus | null {
-  const environmentId = usePrimaryEnvironmentId();
+/** New chats and projects use the chosen host. Existing work keeps its own computer. */
+export function useWorkComputer() {
+  const preferred = useClientSettings((settings) => settings.patchyWorkComputer);
+  const primary = usePrimaryEnvironmentId();
+  return preferred ?? primary;
+}
+
+export function usePatchyStatus(host?: EnvironmentId | null): PatchyStatus | null {
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = host === undefined ? primary : host;
   return useEnvironmentQuery(
     environmentId === null ? null : patchyStatusSubscription({ environmentId, input: {} }),
   ).data;
+}
+
+// Keep the window's own signed-in company. A controller without an account can browse the
+// selected host's catalog. The host never supplies the window's browser login.
+export function useToolComputer() {
+  const primary = usePrimaryEnvironmentId();
+  const local = usePatchyStatus(primary);
+  const preferred = useWorkComputer();
+  const connected = useConnectedEnvironmentIds();
+  const fallback =
+    !local?.connected &&
+    preferred !== null &&
+    preferred !== primary &&
+    connected.includes(preferred)
+      ? preferred
+      : null;
+  const work = usePatchyStatus(fallback);
+  return work?.connected ? fallback : primary;
 }
 
 /** Asks the server for the tool list again. */
@@ -123,9 +153,10 @@ export function refreshPatchyPatches() {
  * The company's patches, only while they were read as the connection the status has now: a list
  * from before a sign-in, sign-out or ending is never shown, here or on any screen that reads it.
  */
-export function usePatchyPatches() {
-  const environmentId = usePrimaryEnvironmentId();
-  const status = usePatchyStatus();
+export function usePatchyPatches(host?: EnvironmentId | null) {
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = host === undefined ? primary : host;
+  const status = usePatchyStatus(environmentId);
   const query = useEnvironmentQuery(
     environmentId === null ? null : patchyPatchesQuery({ environmentId, input: {} }),
   );
@@ -137,9 +168,10 @@ export function usePatchyPatches() {
   return { ...query, data: current ? query.data : null };
 }
 
-/** The status already loaded for the primary environment, for code outside React. */
-export function readPatchyStatus(): PatchyStatus | null {
-  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+/** The status already loaded for this computer, for code outside React. */
+export function readPatchyStatus(
+  environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom),
+): PatchyStatus | null {
   if (environmentId === null) return null;
   return AsyncResult.getOrElse(
     appAtomRegistry.get(patchyStatusSubscription({ environmentId, input: {} })),
@@ -220,15 +252,18 @@ function isLoopbackAddress(url: string): boolean {
 }
 
 /** The address when it is a page on the connected Patchy instance, else null. */
-export function usePatchyAddress(url: string): string | null {
-  const status = usePatchyStatus();
+export function usePatchyAddress(url: string, environmentId: EnvironmentId): string | null {
+  const status = usePatchyStatus(environmentId);
   return url && status?.connected === true && isPatchyAddress(url, status.instanceUrl) ? url : null;
 }
 
 /** A readable title for a Patchy address beside a chat, or null when it is not a Patchy page. */
-export function usePatchyPageTitle(url: string): string | null {
-  const status = usePatchyStatus();
-  const patches = usePatchyPatches().data?.patches ?? [];
+export function usePatchyPageTitle(
+  url: string,
+  environmentId: EnvironmentId | null,
+): string | null {
+  const status = usePatchyStatus(environmentId);
+  const patches = usePatchyPatches(environmentId).data?.patches ?? [];
   const developerMode = useDeveloperMode();
   if (url && status?.connected === true && !developerMode && isLoopbackAddress(url)) {
     return m(msg("Preview"));

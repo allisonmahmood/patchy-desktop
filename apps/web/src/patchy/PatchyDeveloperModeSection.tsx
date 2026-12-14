@@ -2,7 +2,9 @@
 // or Sign in), how long a finished chat stays in Recent, the developer mode switch, and the settings
 // pages and heading it hides while off.
 import { msg, useGT } from "gt-react";
+import { Fragment } from "react";
 import { m } from "~/i18n/messages";
+import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "~/state/environments";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import {
   useScopedSettings,
@@ -19,6 +21,8 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { updateClientSettings } from "~/hooks/useSettings";
 
+import { useComputerChoices } from "./PatchyComputer";
+import { PatchyRemoteAccount } from "./PatchyRemoteAccount";
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { usePatchyWindow } from "./patchySignIn";
 import {
@@ -28,7 +32,7 @@ import {
   patchyLine,
   windowHasSession,
 } from "./patchySignIn.logic";
-import { useDeveloperMode, usePatchyStatus } from "./patchyState";
+import { useDeveloperMode, usePatchyStatus, useWorkComputer } from "./patchyState";
 import { choiceFromKey, choiceKey, recentWindowChoices } from "./patchyUpkeep.logic";
 import { runPatchyAction } from "./PatchyWelcomeSection";
 
@@ -155,13 +159,62 @@ function PatchyRecentRow() {
   );
 }
 
+function WorkComputerRow() {
+  const gt = useGT();
+  const computers = useComputerChoices();
+  const selected = useWorkComputer();
+  const primary = usePrimaryEnvironmentId();
+  const current = computers.find((c) => c.environmentId === selected);
+  if (computers.length < 2 && current) return null;
+  const title = gt`New chats and patches run on`;
+  return (
+    <SettingsRow
+      title={title}
+      control={
+        <Select
+          value={current?.environmentId ?? null}
+          onValueChange={(id) => {
+            const chosen = computers.find((c) => c.environmentId === id);
+            if (chosen)
+              void updateClientSettings({
+                patchyWorkComputer: chosen.environmentId === primary ? null : chosen.environmentId,
+              });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={title}>
+            <SelectValue placeholder={gt`Choose a computer`}>{current?.label}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {computers.map((c) => (
+              <SelectItem key={c.environmentId} value={c.environmentId}>
+                {c.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 export function PatchyDeveloperModeSection() {
   const gt = useGT();
   const developerMode = useDeveloperMode();
+  const primary = usePrimaryEnvironmentId();
+  const environments = useEnvironmentIdentities();
   return (
     <SettingsSection id="patchy" title="Patchy">
-      <PatchyAccountRow />
-      <PatchyBuildingRow />
+      {environments.map(({ environmentId }) =>
+        environmentId === primary ? (
+          <Fragment key={environmentId}>
+            <PatchyAccountRow />
+            <PatchyBuildingRow />
+          </Fragment>
+        ) : (
+          <PatchyRemoteAccount allowSignOut key={environmentId} environmentId={environmentId} />
+        ),
+      )}
+      <WorkComputerRow />
       <PatchyRecentRow />
       <SettingsRow
         title={gt`Developer mode`}

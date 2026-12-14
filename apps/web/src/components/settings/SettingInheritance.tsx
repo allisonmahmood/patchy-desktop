@@ -217,7 +217,7 @@ export function settingInheritanceLayers(
   if (fileBacked && target.projectId !== null) {
     layers.push({
       key: "patchy-desktop.json",
-      label: "patchy-desktop.json",
+      label: resolve(msg("Project file")),
       value:
         source === "patchy-desktop.json"
           ? formatValue(key, pick(target.settings[key]), resolve)
