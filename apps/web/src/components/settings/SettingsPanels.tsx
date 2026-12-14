@@ -145,6 +145,8 @@ import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
 import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
+import { showDesktopUpdateDownloadedToast } from "../desktopUpdate.toast";
+import { macReleaseAction } from "../../patchy/macReleaseAction";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
@@ -293,6 +295,10 @@ function AboutVersionSection() {
         updateState?.githubMacUpdate ? (updateState.downloadedVersion ?? undefined) : undefined,
       )
         .then((result) => {
+          if (!result.accepted && result.state.githubMacUpdate && result.state.downloadedVersion) {
+            showDesktopUpdateDownloadedToast(bridge, result.state);
+            return;
+          }
           const actionError = getDesktopUpdateActionError(result);
           if (!actionError) return;
           toastManager.add(
@@ -329,6 +335,7 @@ function AboutVersionSection() {
             stackedThreadToast({
               type: "error",
               title: gt`Could not check for updates`,
+              ...macReleaseAction(bridge, result.state),
               description:
                 updatesDenial ??
                 result.state.message ??

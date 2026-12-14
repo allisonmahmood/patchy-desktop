@@ -695,10 +695,15 @@ in a browser signed in to GitHub. While the repository is private you need acces
 repository is private, sign in with `gh auth login` on that Mac using a GitHub account
 with read access. Public releases need no GitHub login. The app checks at startup,
 hourly and on wake, then downloads a new stable release for your chip in the background.
-Choose Install when you're ready to restart. Running local tasks will be interrupted.
+Choose Install when you're ready to restart. Patchy checks and prepares the app before
+quitting, which can take a minute. Running local tasks will be interrupted.
 **Check for Updates** in the app menu or Settings › About checks immediately.
-If the app can't update, use **Open releases** in the app menu's error dialog and
-replace it manually. macOS can ask you to approve a new build or grant keychain access again.
+If the app can't update, choose **Open GitHub** in the notification or **Open releases**
+in the app menu's error dialog and replace it manually.
+
+You can still confirm a Mac update from a paired computer. Only do that when you can
+get back to the Mac if needed. macOS may ask you to approve the new build or grant
+keychain access again. A standalone host installed with `patchy-host.sh` updates separately.
 
 **Linux and manual installs**. Check for Updates opens the release page. Compare its
 version with the one in About. Quit Patchy before replacing the app. Conversations,
@@ -729,7 +734,8 @@ The Mac updater trusts this repository's latest stable release and the SHA-256 d
 reports for each DMG. An ad hoc signature checks the bundle's integrity but cannot identify its
 publisher. Keep release access restricted and ship fixes as new versions. The installer checks
 the image again and verifies the staged app before stopping work. It keeps the old app until
-macOS accepts the launch, and attempts to restore it if the launch is refused.
+macOS accepts the launch and attempts to restore it if the launch is refused. A crash
+after macOS accepts the launch requires manual recovery from a known good release.
 
 ### Build locally
 

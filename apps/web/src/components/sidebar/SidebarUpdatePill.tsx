@@ -14,6 +14,7 @@ import { m } from "../../i18n/messages";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
+import { macReleaseAction } from "../../patchy/macReleaseAction";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -183,7 +184,8 @@ export async function installLocalUpdate(
   try {
     const result = await installDesktopUpdate(bridge, expectedVersion);
     if (!result.accepted) {
-      if (result.state.downloadedVersion) showDesktopUpdateDownloadedToast(bridge, result.state);
+      if (!result.state.githubMacUpdate || result.state.downloadedVersion)
+        showDesktopUpdateDownloadedToast(bridge, result.state);
       return false;
     }
     const actionError = shouldToastDesktopUpdateActionResult(result)
@@ -371,6 +373,7 @@ function SidebarUpdateControl() {
           stackedThreadToast({
             type: "error",
             title: gt`Could not check for updates`,
+            ...macReleaseAction(bridge, result.state),
             description:
               updatesDenial ??
               result.state.message ??

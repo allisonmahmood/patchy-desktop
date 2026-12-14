@@ -131,7 +131,7 @@ export async function latestMacRelease(
   const endpoint = `${releases}/latest`;
   const accept = "application/vnd.github+json";
   const response = await request(`https://api.github.com/${endpoint}`, accept, deadline);
-  const viaGh = [401, 403, 404, 429].includes(response.status);
+  const viaGh = response.status === 401 || response.status === 404;
   if (viaGh) await response.body?.cancel();
   const source = viaGh ? ghRequest(endpoint, accept, deadline) : responseBytes(response);
   const chunks: Uint8Array[] = [];

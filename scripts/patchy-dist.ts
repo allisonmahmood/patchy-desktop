@@ -16,6 +16,7 @@ import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { CLI_RELEASE_REPOSITORY } from "@patchy-desktop/shared/cliRelease";
 
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
@@ -83,7 +84,7 @@ const buildEnv: NodeJS.ProcessEnv = Object.fromEntries(
     TERM: process.env.TERM,
     TMPDIR: process.env.TMPDIR,
     CSC_IDENTITY_AUTO_DISCOVERY: "false",
-    PATCHY_DESKTOP_DESKTOP_UPDATE_REPOSITORY: "allisonmahmood/patchy-desktop",
+    PATCHY_DESKTOP_DESKTOP_UPDATE_REPOSITORY: CLI_RELEASE_REPOSITORY,
   }).filter(([, value]) => value !== undefined),
 );
 
@@ -447,7 +448,8 @@ async function main() {
       "swiftc",
       "-O",
       "-target",
-      `${arch === "x64" ? "x86_64" : arch}-apple-macosx12.0`,
+      // Match Electron's deployment target. New arm64 toolchains lack Intel Swift 5.6 backports.
+      `${arch === "x64" ? "x86_64" : arch}-apple-macosx13.0`,
       NodePath.join(repo, "apps/desktop/src/patchy/patchyMacInstaller.swift"),
       "-o",
       helper,

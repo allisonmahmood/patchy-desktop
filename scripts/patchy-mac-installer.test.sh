@@ -11,7 +11,7 @@ esac
 lab=$(mktemp -d "${TMPDIR:-/tmp}/Patchy test.XXXXXXXX")
 trap 'rm -rf -- "$lab"' EXIT
 source_file=apps/desktop/src/patchy/patchyMacInstaller.swift
-swift=(xcrun swiftc -O -target "$cpu-apple-macosx12.0")
+swift=(xcrun swiftc -O -target "$cpu-apple-macosx13.0")
 "${swift[@]}" "$source_file" -o "$lab/installer"
 
 # The parent must be the installed bundle's executable. It forwards the helper's diagnostic
@@ -27,7 +27,8 @@ child.executableURL = app.appendingPathComponent("Contents/Resources/patchy-mac-
 child.arguments = Array(args.dropFirst(2))
 child.standardInput = input
 child.standardOutput = output
-child.standardError = FileHandle.standardOutput
+// File descriptor 1 is redirected to the readiness pipe during spawn.
+child.standardError = FileHandle(fileDescriptor: dup(STDOUT_FILENO), closeOnDealloc: true)
 try child.run()
 let ready = output.fileHandleForReading.readData(ofLength: 6)
 if args[1] == "refuse" {
@@ -128,12 +129,34 @@ output=$("$parent" install "$dmg" "$digest" 2.0.0 "$arch")
 codesign --verify --deep --strict "$app"
 [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == 2.0.0 ]]
 
-# Exercise the exact image headed for GitHub. Stop after staging so the real app never starts.
+# Swap in the exact release, starting its packaged server in version-only mode. The full
+# GUI must never launch against a real profile, even when running this outside CI.
 if [[ $# -eq 2 ]]; then
+  cp "$source_file" "$lab/apply.swift"
+  cat >> "$lab/apply.swift" <<'SWIFT'
+do {
+  try install { app in
+    try run(app.appendingPathComponent("Contents/MacOS/Patchy").path, [
+      app.appendingPathComponent("Contents/Resources/app.asar/apps/server/dist/bin.mjs").path,
+      "--version",
+    ])
+    FileHandle.standardError.write(Data("started packaged server".utf8))
+  }
+} catch {
+  FileHandle.standardError.write(Data("failed: \(error)".utf8))
+  exit(1)
+}
+SWIFT
+  "${swift[@]}" -D PATCHY_INSTALLER_TEST "$lab/apply.swift" -o "$lab/apply"
   rm -rf -- "$app"
-  make_app "$app" 0.0.0 "$lab/installer"
-  "$parent" cancel "$1" "$(shasum -a 256 "$1" | cut -d ' ' -f1)" "$2" "$arch"
-  [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == 0.0.0 ]]
+  make_app "$app" 0.0.0 "$lab/apply"
+  mkdir "$lab/home"
+  output=$(HOME="$lab/home" PATCHY_DESKTOP_HOME="$lab/home" PATCHY_DESKTOP_INSTANCE=none ELECTRON_RUN_AS_NODE=1 \
+    "$parent" install "$1" "$(shasum -a 256 "$1" | cut -d ' ' -f1)" "$2" "$arch")
+  [[ $output == "started packaged server" ]] || { echo "$output" >&2; exit 1; }
+  codesign --verify --deep --strict "$app"
+  [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == "$2" ]]
+  echo "Replaced the fixture with Patchy $2 and started the packaged server."
 fi
 [[ -z $(find "$lab/Applications" -name '.patchy-update-*' -print) ]]
 echo "Verified Mac update, cancellation, refusal and rollback on $cpu."

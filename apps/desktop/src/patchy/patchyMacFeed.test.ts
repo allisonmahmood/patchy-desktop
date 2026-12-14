@@ -63,6 +63,13 @@ describe("Mac release discovery", () => {
     );
   });
 
+  it("does not mistake GitHub rate limits for a missing login", async () => {
+    responses(new Response(null, { status: 429 }));
+    await expect(latestMacRelease("0.2.9", "arm64", signal)).rejects.toThrow(
+      "fetch the Patchy release",
+    );
+  });
+
   it.each([
     { tag_name: "v0.2.8" },
     { tag_name: "v0.2.9" },

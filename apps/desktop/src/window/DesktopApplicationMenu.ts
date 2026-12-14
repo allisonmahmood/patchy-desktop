@@ -150,8 +150,16 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       cancelId: 1,
     });
     if (response !== 0) return;
-    if (updateState.githubMacUpdate && version) yield* updates.installPrepared(version);
-    else yield* updates.install;
+    if (updateState.githubMacUpdate && version) {
+      const result = yield* updates.installPrepared(version);
+      if (!result.accepted && result.state.downloadedVersion) {
+        yield* electronDialog.showMessageBox({
+          type: "info",
+          title: m(msg("Update ready")),
+          message: "The update changed. Check for Updates again to restart with the new download.",
+        });
+      }
+    } else yield* updates.install;
   } else if (updateState.status === "error" && !updateState.githubMacUpdate) {
     yield* electronDialog.showMessageBox({
       type: "warning",

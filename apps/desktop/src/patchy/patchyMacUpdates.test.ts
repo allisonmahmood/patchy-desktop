@@ -179,8 +179,8 @@ mv "$1.tmp" "$1"
         harness.feed.latest = () => Promise.resolve({ ...release, digest: "b".repeat(64), id: 3 });
         const changed = yield* updates.install;
         assert.isFalse(changed.accepted);
-        assert.isNull(changed.state.downloadedVersion);
-        assert.isTrue((yield* updates.download).completed);
+        assert.equal(changed.state.downloadedVersion, release.version);
+        assert.equal(changed.state.status, "downloaded");
         assert.include(harness.events, "download 3");
         harness.feed.latest = () => Promise.resolve(null);
         assert.isFalse((yield* updates.install).accepted);

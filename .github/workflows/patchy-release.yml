@@ -79,7 +79,7 @@ jobs:
             pnpm patchy:dist
           fi
           mv "release/Patchy-$PATCHY_RELEASE_VERSION-$SUFFIX" "release/Patchy-$SUFFIX"
-      - name: Stage this Mac release and test replacement and rollback with disposable apps
+      - name: Install this Mac release and test rollback with disposable apps
         if: runner.os == 'macOS'
         env:
           SUFFIX: ${{ matrix.suffix }}

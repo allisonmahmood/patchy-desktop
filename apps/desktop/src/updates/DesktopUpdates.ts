@@ -1196,7 +1196,14 @@ export const make = Effect.gen(function* () {
       const refreshed = yield* Ref.get(updateStateRef);
       if (mac) {
         // A replaced asset needs a fresh verified download and a new restart confirmation.
-        return { accepted: false, completed: false, failed: false, state: refreshed };
+        const download = yield* downloadAvailableUpdate(false);
+        const failed = download.accepted && !download.completed;
+        return {
+          accepted: failed,
+          completed: false,
+          failed,
+          state: yield* Ref.get(updateStateRef),
+        };
       }
       // electron-updater compares a stale feed with the running build, not the retained download.
       if (
