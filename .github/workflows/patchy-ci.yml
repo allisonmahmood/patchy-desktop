@@ -14,7 +14,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A package.json change makes Vitest select the entire suite, which can take an hour.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -31,6 +32,10 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Format, lint and type check
         run: pnpm check
+      - name: Install Linux test headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev
       - name: Test affected files
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

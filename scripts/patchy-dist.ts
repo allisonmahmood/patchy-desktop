@@ -19,6 +19,7 @@ import * as NodePath from "node:path";
 
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
+import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
 
 const repo = NodePath.resolve(import.meta.dirname, "..");
 const release = NodePath.join(repo, "release");
@@ -98,6 +99,27 @@ const run = (command: string, args: ReadonlyArray<string>, cwd = repo) => {
 };
 
 const readJson = (file: string) => JSON.parse(NodeFS.readFileSync(file, "utf8"));
+
+/** The same version goes into both Vite builds, Electron and the installer filename. */
+export function releaseVersion(version: string): string {
+  if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)) {
+    throw new Error(`Expected a release version like 0.2.1, got ${JSON.stringify(version)}`);
+  }
+  return version;
+}
+
+/** ONNX ships every platform together. An Intel Mac can't load its Apple silicon binding. */
+export function pruneOnnxBindings(stage: string, target: Target) {
+  const bin = NodePath.join(stage, "node_modules/onnxruntime-node/bin/napi-v6");
+  for (const system of NodeFS.readdirSync(bin)) {
+    const dir = NodePath.join(bin, system);
+    for (const cpu of NodeFS.readdirSync(dir)) {
+      if (`${system}-${cpu}` !== target) {
+        NodeFS.rmSync(NodePath.join(dir, cpu), { recursive: true });
+      }
+    }
+  }
+}
 
 const sha = (algorithm: "sha256" | "sha512", bytes: Uint8Array) =>
   NodeCrypto.createHash(algorithm).update(bytes).digest();
@@ -253,6 +275,34 @@ export function stageLockfile(
   };
 }
 
+/** Exercise the installed backend with the installer's own runtime, without opening a window. */
+function verifyPackagedVersion(executable: string, resources: string, version: string) {
+  using temporaryHome = NodeFS.mkdtempDisposableSync(
+    NodePath.join(NodeOS.tmpdir(), "patchy-version-"),
+  );
+  const home = temporaryHome.path;
+  const result = NodeChildProcess.execFileSync(
+    executable,
+    [NodePath.join(resources, "app.asar/apps/server/dist/bin.mjs"), "--version"],
+    {
+      cwd: home,
+      encoding: "utf8",
+      timeout: 30_000,
+      env: {
+        ...buildEnv,
+        HOME: home,
+        PATCHY_DESKTOP_HOME: home,
+        PATCHY_DESKTOP_INSTANCE: "none",
+        ELECTRON_RUN_AS_NODE: "1",
+      },
+    },
+  ).trim();
+  if (result !== `patchy-desktop v${version}`) {
+    throw new Error(`Packaged server reported ${result}, expected v${version}`);
+  }
+  console.log(`[patchy-dist] verified ${result}`);
+}
+
 /** Mach-O's first four bytes as they sit on disk: thin 64- and 32-bit, and fat (universal). */
 const MACH_O_MAGIC = new Set(["cffaedfe", "cefaedfe", "cafebabe", "cafebabf"]);
 
@@ -311,12 +361,16 @@ async function main() {
   const arch = target === "darwin-arm64" ? "arm64" : "x64";
   const stage = NodePath.join(release, `${target}-stage`);
   refuseLocalState(process.argv.includes("--allow-dirty"));
+  const server = readJson(NodePath.join(repo, "apps/server/package.json"));
+  const version = releaseVersion(
+    process.env.PATCHY_RELEASE_VERSION ?? resolveTaggedSourceVersion(repo, server.version),
+  );
+  buildEnv.APP_VERSION = version;
   // Fresh production bundles: the desktop's main process, and the server with the web client in it.
   for (const output of ["apps/desktop/dist-electron", "apps/server/dist", "apps/web/dist"]) {
     NodeFS.rmSync(NodePath.join(repo, output), { recursive: true, force: true });
   }
   run("pnpm", ["run", "build:desktop:bundle"]);
-  run("pnpm", ["exec", "vp", "run", "--filter", "patchy-desktop", "build"]);
   for (const built of [
     "apps/desktop/dist-electron/boot.cjs",
     "apps/server/dist/bin.mjs",
@@ -345,7 +399,6 @@ async function main() {
   // Only what the bundles load from disk (the base's own lists of runtime externals), with the
   // specifiers their packages declare, installed frozen to the workspace lockfile: the stage takes
   // the workspace's settings, catalogs, overrides, patches and pnpmfile, without its package list.
-  const server = readJson(NodePath.join(repo, "apps/server/package.json"));
   const desktop = readJson(NodePath.join(repo, "apps/desktop/package.json"));
   const staged = stageLockfile(
     NodeFS.readFileSync(NodePath.join(repo, "pnpm-lock.yaml"), "utf8"),
@@ -423,7 +476,7 @@ async function main() {
   const manifest = {
     name: "patchy-desktop",
     productName: "Patchy",
-    version: server.version,
+    version,
     private: true,
     description: "Patchy: your company's tools, and an assistant that builds them.",
     author: "Patchy",
@@ -483,6 +536,7 @@ async function main() {
   );
 
   run("pnpm", ["install", "--frozen-lockfile", "--prod"], stage);
+  pruneOnnxBindings(stage, target);
   // The target's helper of the pinned SDK, copied out of the store with real files.
   NodeFS.cpSync(
     NodeFS.realpathSync(NodePath.join(stage, `node_modules/@cursor/sdk-${target}`)),
@@ -501,15 +555,14 @@ async function main() {
     "never",
   ]);
 
-  const name = mac
-    ? `Patchy-${server.version}-${arch}.dmg`
-    : `Patchy-${server.version}-x86_64.AppImage`;
+  const name = mac ? `Patchy-${version}-${arch}.dmg` : `Patchy-${version}-x86_64.AppImage`;
   const packaged = NodePath.join(stage, "dist", name);
   const built = NodePath.join(release, name);
   // The finished file carries the base's notice verbatim, and a Mac's opens, or it isn't a build. It
   // is checked where the packager left it and reaches release/ only once it passes, so a refused
   // build is never there to pick up and never replaces the last good one.
-  const check = NodeFS.mkdtempSync(NodePath.join(release, "check-"));
+  using directory = NodeFS.mkdtempDisposableSync(NodePath.join(release, "check-"));
+  const check = directory.path;
   let problems: ReadonlyArray<string>;
   if (mac) {
     run("hdiutil", [
@@ -531,6 +584,15 @@ async function main() {
           : [`it doesn't carry ${NOTICE} verbatim`]),
         ...macAppProblems(app, arch === "arm64" ? "arm64" : "x86_64"),
       ];
+      // Local builds can cross-package the other Mac architecture. CI builds each natively.
+      // oxlint-disable-next-line patchy-desktop/no-global-process-runtime -- This build script runs outside Effect.
+      if (problems.length === 0 && arch === NodeOS.arch()) {
+        verifyPackagedVersion(
+          NodePath.join(app, "Contents/MacOS/Patchy"),
+          NodePath.join(app, "Contents/Resources"),
+          version,
+        );
+      }
     } finally {
       // A busy image is forced off, so a failed check never leaves it mounted.
       try {
@@ -541,7 +603,12 @@ async function main() {
     }
   } else {
     NodeFS.chmodSync(packaged, 0o755);
-    run(packaged, ["--appimage-extract", `resources/${NOTICE}`], check);
+    run(packaged, ["--appimage-extract"], check);
+    verifyPackagedVersion(
+      NodePath.join(check, "squashfs-root/patchy-desktop"),
+      NodePath.join(check, "squashfs-root/resources"),
+      version,
+    );
     const shipped = NodePath.join(check, "squashfs-root/resources", NOTICE);
     problems =
       NodeFS.existsSync(shipped) &&
@@ -549,7 +616,6 @@ async function main() {
         ? []
         : [`it doesn't carry ${NOTICE} verbatim`];
   }
-  NodeFS.rmSync(check, { recursive: true, force: true });
   if (problems.length > 0) {
     throw new Error(`${name} was refused:\n- ${problems.join("\n- ")}`);
   }

@@ -50,7 +50,13 @@ export const startup = Promise.resolve().then(() => globalThis.onStarted(Shared(
       publicDir: NodeURL.fileURLToPath(new URL("../public", import.meta.url)),
       logLevel: "silent",
       resolve: {
-        alias: { react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))) },
+        alias: {
+          react: NodePath.dirname(NodeURL.fileURLToPath(import.meta.resolve("react"))),
+          // Patchy: the standalone fixture needs the same recovery link as bootError.
+          "@patchy-desktop/shared/patchyReleases": NodeURL.fileURLToPath(
+            import.meta.resolve("@patchy-desktop/shared/patchyReleases"),
+          ),
+        },
       },
       experimental: { bundledDev: true },
       plugins: [

@@ -1,7 +1,7 @@
 import type { DesktopBridge, DesktopUpdateState } from "@patchy-desktop/contracts";
+import { PATCHY_LATEST_RELEASE_URL } from "@patchy-desktop/shared/patchyReleases";
 
 const FALLBACK_TRIAGE_COMMAND = "npx patchy-desktop triage";
-const DOWNLOAD_URL = "https://hosted.invalid/download";
 const ISSUE_URL = "https://source.invalid/patchy-desktop/issues/new";
 const LAST_FAILURE_KEY = "patchy-desktop:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
@@ -360,20 +360,10 @@ export function showBootError(error: unknown) {
   issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
   const link = (href: string, textContent: string) =>
     element("a", { href, textContent, target: "_blank", rel: "noreferrer" });
-  const nightly = environment.channel === "nightly";
 
   const more = element("details", { open: isRepeatFailure(Date.now()) }, [
     element("summary", { textContent: "More options if it keeps failing" }),
-    ...(bridge
-      ? [
-          link(
-            nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
-            nightly
-              ? "Download and reinstall the latest nightly build"
-              : "Download and reinstall Patchy",
-          ),
-        ]
-      : []),
+    ...(bridge ? [link(PATCHY_LATEST_RELEASE_URL, "Download and reinstall Patchy")] : []),
     element("div", {}, [
       element("p", {
         textContent:

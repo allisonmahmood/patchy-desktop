@@ -899,9 +899,19 @@ export const make = Effect.gen(function* () {
     );
 
   const baseUpdateState = (channel: DesktopUpdateChannel, disabledReason: Option.Option<string>) =>
-    Ref.get(notAppliedVersionRef).pipe(
-      Effect.map((notAppliedVersion) => ({
+    Effect.all([Ref.get(notAppliedVersionRef), hasUpdateFeedConfig]).pipe(
+      Effect.map(([notAppliedVersion, hasFeed]) => ({
         ...createBaseUpdateState(channel, disabledReason, environment),
+        // Patchy ships standalone installers. Never redirect managed or opted-out installs.
+        ...(!hasFeed &&
+        environment.isPackaged &&
+        !environment.isDevelopment &&
+        !config.disableAutoUpdate &&
+        policy.mode !== "off" &&
+        policy.message === null &&
+        (environment.platform === "darwin" || (environment.platform === "linux" && !isDebPackage))
+          ? { manualReleasePage: true as const }
+          : {}),
         // Callers fall back to the channel's reason only when nothing else turns updates off.
         ...(Option.isSome(disabledReason) &&
         disabledReason.value === Option.getOrUndefined(channelBlockedReason(channel))
