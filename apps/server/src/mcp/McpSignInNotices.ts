@@ -9,7 +9,7 @@ import * as Predicate from "effect/Predicate";
 import * as ServerSettings from "../serverSettings.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { signInOffered } from "../patchy/PatchyConnections.ts";
+import { signInOffered } from "@patchy-desktop/provider-core/server/patchy";
 
 export class McpSignInNotices extends Context.Service<
   McpSignInNotices,

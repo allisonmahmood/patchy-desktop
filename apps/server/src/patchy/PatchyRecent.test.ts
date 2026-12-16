@@ -211,21 +211,18 @@ const sweep = (
     ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
     yield* Effect.scoped(
       Effect.gen(function* () {
-        const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+        const service = yield* ThreadSettlementService.make;
         yield* service.start();
         yield* Queue.take(read);
         yield* service.drain;
       }).pipe(
         Effect.provide(
-          Layer.effect(
-            ThreadSettlementService.ThreadSettlementServiceV2,
-            ThreadSettlementService.make,
-          ).pipe(
-            Layer.provideMerge(
-              reads === "server" ? PatchyRecentReads.layer : reads === "none" ? Layer.empty : reads,
-            ),
-            Layer.provide(dependencies),
-          ),
+          (reads === "server"
+            ? PatchyRecentReads.layer
+            : reads === "none"
+              ? Layer.empty
+              : reads
+          ).pipe(Layer.provideMerge(dependencies)),
         ),
       ),
     );

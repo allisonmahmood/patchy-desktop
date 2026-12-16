@@ -22,7 +22,7 @@ import * as Shared from "../mcp/resolveAgentTools.ts";
 import * as SettingsService from "../serverSettings.ts";
 import { assistantForTools, overridesWithReach, type ThreadInFamily } from "./AssistantRegistry.ts";
 import { type PatchyConnection, readPatchyConnection } from "./PatchyConnection.ts";
-import type { ThreadServers } from "./PatchyConnections.ts";
+import type { ThreadServers } from "@patchy-desktop/provider-core/server/patchy";
 import {
   agentReach,
   checkInStep,

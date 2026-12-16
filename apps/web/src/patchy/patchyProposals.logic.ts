@@ -1,6 +1,5 @@
 // Patchy prototype: how a proposal's card words what became of it, as a plain function.
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, msg } from "gt-react";
 import type { AssistantProposal } from "@patchy-desktop/contracts";
 
 /** What became of a card that no longer waits, in one line. */

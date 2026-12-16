@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
-import { m } from "~/i18n/messages";
+
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { scopedSettingsTargetMember } from "./scopedSettings";
 import { AuthSettingsWriteScope } from "@patchy-desktop/contracts";
@@ -10,9 +10,10 @@ import {
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@patchy-desktop/shared/keybindings";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
-import { T, useGT, Var } from "gt-react";
+import { Var, useMessages, T, useGT } from "gt-react";
 import { useState } from "react";
 import { usePatchyDesktopProjectFileState } from "../../hooks/usePatchyDesktopProjectFileScripts";
+import { textDirection } from "../../textDirection";
 import { useEnvironments } from "../../state/environments";
 import {
   EMPTY_PROJECT_SCRIPT_INPUT,
@@ -45,6 +46,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 const ACTION_SETTING_KEYS = ["defaultProjectScripts"] as const;
 
 export function ProjectActionsSettings() {
+  const m = useMessages();
   const gt = useGT();
   const { scope, targets, target } = useSettingsScope();
   const { environments } = useEnvironments();
@@ -163,7 +165,12 @@ export function ProjectActionsSettings() {
             >
               <ScriptIcon icon={fileScript.icon ?? "play"} className="size-4 shrink-0" />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{fileScript.name}</div>
+                <div
+                  dir={textDirection(fileScript.name)}
+                  className="w-fit max-w-full truncate font-medium"
+                >
+                  {fileScript.name}
+                </div>
                 <div className="truncate font-mono text-muted-foreground">{fileScript.command}</div>
               </div>
             </MenuItem>

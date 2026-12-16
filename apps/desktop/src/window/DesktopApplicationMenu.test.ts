@@ -46,7 +46,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   systemLocale: Effect.succeed("en-US"),
   preferredSystemLanguages: Effect.succeed(["en-US"]),
   whenReady: Effect.void,
-  requestSingleInstanceLock: Effect.succeed(true),
+  requestSingleInstanceLock: () => Effect.succeed(true),
   quit: Effect.void,
   exit: () => Effect.void,
   relaunch: () => Effect.void,
@@ -65,25 +65,28 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 } satisfies ElectronApp.ElectronApp["Service"]);
 
 interface MenuServices {
+  readonly stageFailure?: DesktopUpdateState;
   readonly checkResult?: DesktopUpdateCheckResult;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
 }
 
-const layerElectronDialog = ({ shownMessageBox }: MenuServices) =>
+const layerElectronDialog = ({ shownMessageBox, stageFailure }: MenuServices) =>
   Layer.succeed(ElectronDialog.ElectronDialog, {
     pickFolder: () => Effect.succeedNone,
     pickFiles: () => Effect.succeed([]),
     showMessageBox: (options) =>
-      (shownMessageBox ? Deferred.succeed(shownMessageBox, options) : Effect.void).pipe(
-        Effect.as({ response: options.cancelId ?? 0, checkboxChecked: false }),
-      ),
+      stageFailure && options.title === "Update ready"
+        ? Effect.succeed({ response: 0, checkboxChecked: false })
+        : (shownMessageBox ? Deferred.succeed(shownMessageBox, options) : Effect.void).pipe(
+            Effect.as({ response: options.cancelId ?? 0, checkboxChecked: false }),
+          ),
     showMessageBoxSync: (options) => Effect.succeed(options.cancelId ?? 0),
     showErrorBox: () => Effect.void,
   } satisfies ElectronDialog.ElectronDialog["Service"]);
 
-const layerDesktopUpdates = ({ checkResult }: MenuServices) =>
+const layerDesktopUpdates = ({ checkResult, stageFailure }: MenuServices) =>
   Layer.succeed(DesktopUpdates.DesktopUpdates, {
-    getState: Effect.die("unexpected getState"),
+    getState: stageFailure ? Effect.succeed(stageFailure) : Effect.die("unexpected getState"),
     isActionActive: Effect.succeed(false),
     isInstallActive: Effect.succeed(false),
     subscribe: Effect.die("unexpected subscribe"),
@@ -94,7 +97,10 @@ const layerDesktopUpdates = ({ checkResult }: MenuServices) =>
     check: () => (checkResult ? Effect.succeed(checkResult) : Effect.die("unexpected check")),
     download: Effect.die("unexpected download"),
     install: Effect.die("unexpected install"),
-    installPrepared: () => Effect.die("unexpected installPrepared"),
+    installPrepared: () =>
+      stageFailure
+        ? Effect.succeed({ state: stageFailure, accepted: true, completed: false, failed: true })
+        : Effect.die("unexpected installPrepared"),
   } satisfies DesktopUpdates.DesktopUpdates["Service"]);
 
 const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
@@ -181,7 +187,10 @@ const configureMenu = (
     ),
   );
 
-const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
+const checkForUpdatesFromMacMenu = (
+  state: Partial<DesktopUpdateState>,
+  stageFailure?: DesktopUpdateState,
+) =>
   Effect.gen(function* () {
     const applicationMenuTemplate =
       yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
@@ -203,6 +212,7 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
             ...state,
           },
         },
+        ...(stageFailure ? { stageFailure } : {}),
         shownMessageBox,
       },
     );
@@ -393,6 +403,63 @@ describe("DesktopApplicationMenu", () => {
       }
     }),
   );
+  it.effect("never binds Ctrl+M to minimizing the window off macOS", () =>
+    Effect.gen(function* () {
+      for (const platform of ["linux", "win32"] as const) {
+        const applicationMenuTemplate =
+          yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(yield* Deferred.make<string>(), applicationMenuTemplate, {
+          platform,
+        });
+
+        const items: Electron.MenuItemConstructorOptions[] = [];
+        const collect = (template: readonly Electron.MenuItemConstructorOptions[]) => {
+          for (const item of template) {
+            items.push(item);
+            if (Array.isArray(item.submenu)) collect(item.submenu);
+          }
+        };
+        collect(yield* Deferred.await(applicationMenuTemplate));
+
+        // Electron's minimize role registers CmdOrCtrl+M unless told not to.
+        assert.isUndefined(
+          items.find((item) => item.role === "minimize" && item.registerAccelerator !== false),
+          platform,
+        );
+        assert.isUndefined(
+          items.find((item) => item.accelerator?.toLowerCase().endsWith("+m")),
+          platform,
+        );
+      }
+    }),
+  );
+
+  it.effect("offers Patchy releases when staging the Mac download failed", () =>
+    Effect.gen(function* () {
+      const dialog = yield* checkForUpdatesFromMacMenu(
+        {
+          status: "downloaded",
+          downloadedVersion: "0.1.7",
+          githubMacUpdate: true,
+        },
+        {
+          ...createInitialDesktopUpdateState(
+            "0.1.5",
+            { hostArch: "arm64", appArch: "arm64", runningUnderArm64Translation: false },
+            "latest",
+          ),
+          status: "available",
+          availableVersion: "0.1.7",
+          githubMacUpdate: true,
+          errorContext: "install",
+          message: "Failed to prepare the update",
+        },
+      );
+      assert.equal(dialog.message, "Failed to prepare the update");
+      assert.equal(dialog.buttons?.[0], "Open releases");
+    }),
+  );
+
   it.effect("tells the user which update the menu check found", () =>
     Effect.gen(function* () {
       const dialog = yield* checkForUpdatesFromMacMenu({

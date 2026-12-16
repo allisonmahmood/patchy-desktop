@@ -6,10 +6,8 @@ import type {
   PullRequestRef,
 } from "@patchy-desktop/contracts";
 import { SendIcon } from "lucide-react";
-import { msg, T, useGT, select } from "gt-react";
+import { getMessages, msg, T, useGT, select } from "gt-react";
 import { useEffect, useState, type RefObject } from "react";
-
-import { m } from "~/i18n/messages";
 
 import {
   TextFieldDictationCover,
@@ -116,7 +114,10 @@ export function PullRequestCommentForm({
     });
     if (result._tag === "Failure") {
       setSubmitting(null);
-      toastManager.add({ type: "error", title: m(msg("Could not post the comment")) });
+      toastManager.add({
+        type: "error",
+        title: (await getMessages())(msg("Could not post the comment")),
+      });
       return;
     }
     clearCommentBody(reviewKey, text);

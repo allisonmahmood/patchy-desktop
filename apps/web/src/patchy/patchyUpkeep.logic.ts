@@ -1,8 +1,7 @@
 // Patchy prototype: conversations look after themselves. Where an assistant's conversation started
 // fresh and how the line says why (PatchyFreshStart.tsx), how long before it does, and how long a
 // finished chat stays in Recent (PatchyDeveloperModeSection.tsx).
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, msg } from "gt-react";
 import type { AssistantReset, OrchestrationV2ThreadShell } from "@patchy-desktop/contracts";
 
 /** A divider in an assistant's conversation, just before the message that started fresh. */

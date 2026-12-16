@@ -156,6 +156,9 @@ SWIFT
   [[ $output == "started packaged server" ]] || { echo "$output" >&2; exit 1; }
   codesign --verify --deep --strict "$app"
   [[ $(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist") == "$2" ]]
+  for key in NSAudioCaptureUsageDescription NSScreenCaptureUsageDescription; do
+    [[ -n $(plutil -extract "$key" raw "$app/Contents/Info.plist") ]]
+  done
   echo "Replaced the fixture with Patchy $2 and started the packaged server."
 fi
 [[ -z $(find "$lab/Applications" -name '.patchy-update-*' -print) ]]

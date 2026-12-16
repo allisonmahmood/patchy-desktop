@@ -124,6 +124,7 @@ export function renderAppImageUrlHandler(input: {
   readonly appImagePath: string;
   readonly executablePath: string;
   readonly pid: number;
+  readonly patchyDesktopHome: Option.Option<string>;
 }): string {
   return [
     "#!/bin/sh",
@@ -131,6 +132,11 @@ export function renderAppImageUrlHandler(input: {
     `app=${shellWord(input.appImagePath)}`,
     `exe=${shellWord(input.executablePath)}`,
     `pid=${input.pid}`,
+    ...(Option.isSome(input.patchyDesktopHome)
+      ? [
+          `[ -n "$PATCHY_DESKTOP_HOME" ] || export PATCHY_DESKTOP_HOME=${shellWord(input.patchyDesktopHome.value)}`,
+        ]
+      : []),
     'if [ -O "/proc/$pid" ] && [ "$(readlink "/proc/$pid/exe")" = "$exe" ]; then',
     '  mount="/proc/$pid/root${exe%/*}"',
     '  APPDIR="$mount" APPIMAGE="$app" "$mount/AppRun" "$@"',
@@ -223,6 +229,10 @@ export const make = Effect.gen(function* () {
         appImagePath,
         executablePath: process.execPath,
         pid: process.pid,
+        patchyDesktopHome: Option.map(
+          environment.configuredPatchyDesktopHome,
+          environment.path.resolve,
+        ),
       });
       const currentScript = yield* fileSystem
         .readFileString(appImageHandlerPath)

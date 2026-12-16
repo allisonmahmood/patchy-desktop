@@ -1,7 +1,6 @@
 // Patchy prototype: how an assistant's profile words its schedules and runs, and how a line the
 // person adds lands in its MEMORY.md, as plain functions.
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, msg } from "gt-react";
 import {
   type AssistantRun,
   type AssistantScheduleWhen,

@@ -5,7 +5,6 @@ import {
 } from "@patchy-desktop/contracts";
 import { splitsSurrogatePair } from "@patchy-desktop/shared/assistantCitations";
 import { markdownDestinationHostPath } from "@patchy-desktop/shared/markdownLinks";
-import { chatMarkdownImageSources } from "@patchy-desktop/shared/markdownPipeline";
 import { isAbsolutePath, isNetworkPath } from "@patchy-desktop/shared/path";
 
 /** A file from a guest's message request, saved by the multipart parser to a temporary path. */
@@ -77,8 +76,7 @@ export function guestHostImageType(path: string): string | null {
 export function repliesShowImage<Reply extends { readonly text: string }>(
   path: string,
   replies: ReadonlyArray<Reply>,
-  imageSources: (reply: Reply) => ReadonlyArray<string> = (reply) =>
-    chatMarkdownImageSources(reply.text),
+  imageSources: (reply: Reply) => ReadonlyArray<string>,
 ) {
   // Parsing is the slow part; a reply with no image syntax shows no image.
   return replies.some(

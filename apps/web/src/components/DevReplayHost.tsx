@@ -1,4 +1,3 @@
-import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
@@ -6,7 +5,7 @@ import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/r
 import { ProviderInstanceId, type ThreadId } from "@patchy-desktop/contracts";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
-import { T, useGT, Var } from "gt-react";
+import { useMessages, T, useGT, Var } from "gt-react";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { useProjects, useThreadShell } from "../state/entities";
@@ -27,6 +26,7 @@ const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
  * opens a picker, and `window.pddev.replay(scenario)` does the same from the console.
  */
 export function DevReplayHost() {
+  const m = useMessages();
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();

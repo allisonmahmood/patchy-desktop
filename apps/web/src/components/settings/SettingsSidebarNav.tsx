@@ -9,6 +9,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  CircleAlertIcon,
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
@@ -35,13 +36,15 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { patchySearchItems, patchySettingsLabel } from "~/patchy/PatchyConnections";
+import { patchySettingsLabel } from "~/patchy/PatchyConnections";
 import { patchySettingsNavGroups } from "~/patchy/PatchyDeveloperModeSection";
 import { useDeveloperMode } from "~/patchy/patchyState";
 import { resolveEventKeys } from "@patchy-desktop/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import { T, useGT, useMessages, part, plural } from "gt-react";
 
+import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -158,9 +161,10 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const isNarrow = useMediaQuery("(width < 48rem)");
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
+  const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
   // Patchy: code settings pages show only in developer mode; outside it, Tools is Connections.
   const developerMode = useDeveloperMode();
-  const searchableItems = patchySearchItems(useAvailableSettingsSearchItems(), developerMode);
+  const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = patchySettingsNavGroups(
     settingsNavGroups(useHasSecretProvidersEnvironment(), useHasMcpGatewayEnvironment()),
     developerMode,
@@ -461,6 +465,65 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </SidebarMenu>
                 )}
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
+                  {mcpIssues.map(({ environmentId, label, failures }) => {
+                    const count = new Set(
+                      failures.map(({ definedBy, projectId, name }) =>
+                        JSON.stringify([definedBy, projectId, name]),
+                      ),
+                    ).size;
+                    const message = !developerMode
+                      ? gt`${plural(
+                          { count },
+                          {
+                            one: part`${{ count }} connection needs attention`,
+                            other: part`${{ count }} connections need attention`,
+                          },
+                        )}`
+                      : gt`${plural(
+                          { count },
+                          {
+                            one: part`${{ count }} MCP server needs attention`,
+                            other: part`${{ count }} MCP servers need attention`,
+                          },
+                        )}`;
+                    return (
+                      <SidebarMenu key={environmentId}>
+                        <SidebarMenuItem>
+                          <SidebarMenuButton
+                            size="lg"
+                            aria-label={mcpIssues.length > 1 ? `${message} (${label})` : message}
+                            onClick={() => {
+                              setCompactSearchOpen(false);
+                              void navigate({
+                                to: "/settings/tools",
+                                search: { machine: environmentId },
+                                replace: true,
+                              });
+                            }}
+                          >
+                            <span className="shrink-0 text-warning">
+                              <CircleAlertIcon className="size-4" />
+                            </span>
+                            <span
+                              className={cn(
+                                "min-w-0 text-xs",
+                                !compactSearchOpen && "max-md:sr-only",
+                              )}
+                            >
+                              <span className="block whitespace-normal leading-tight">
+                                {message}
+                              </span>
+                              {mcpIssues.length > 1 ? (
+                                <span className="block truncate text-muted-foreground">
+                                  {label}
+                                </span>
+                              ) : null}
+                            </span>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      </SidebarMenu>
+                    );
+                  })}
                   {navGroups.map((group, index) => (
                     <div
                       key={group.heading}

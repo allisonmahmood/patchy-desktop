@@ -1,4 +1,3 @@
-import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import {
   AuthOrchestrationOperateScope,
@@ -6,7 +5,7 @@ import {
   type EnvironmentId,
 } from "@patchy-desktop/contracts";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import { T, useGT, Var } from "gt-react";
+import { useMessages, T, useGT, Var } from "gt-react";
 
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { useEnvironmentScope } from "../state/session";
@@ -24,6 +23,7 @@ export function KeybindingsConfigWarning({
   configPath: string | null;
   availableEditors: readonly EditorId[];
 }) {
+  const m = useMessages();
   const gt = useGT();
   const canOpenEditor = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useOpenInPreferredEditor(environmentId, availableEditors);

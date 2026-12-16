@@ -2,11 +2,12 @@
 import * as DateTime from "effect/DateTime";
 import {
   DEFAULT_SNOOZE_PRESETS,
+  INDEFINITE_SNOOZE_UNTIL,
   type SnoozePresetSetting,
 } from "@patchy-desktop/contracts/settings";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
-import { mFallback, msg, plural, part } from "gt-i18n";
+import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 interface SettlementRunLike {
@@ -212,9 +213,6 @@ const WEEKDAY_INDEX = {
   saturday: 6,
 } as const;
 
-/** A wake so far out it never comes; the thread stays snoozed until woken by hand. */
-const INDEFINITE_SNOOZE_UNTIL = "9999-12-31T23:59:59.000Z";
-
 export function isIndefiniteSnooze(snoozedUntil: string): boolean {
   return Date.parse(snoozedUntil) >= Date.parse(INDEFINITE_SNOOZE_UNTIL);
 }
@@ -339,7 +337,7 @@ export function resolveSnoozePreset(
   setting: SnoozePresetSetting,
   now: Date,
   formatTime: (date: Date) => string = snoozeTimeOfDayLabel,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   locale?: string,
 ): SnoozePreset | null {
   let wake: Date;
@@ -372,7 +370,7 @@ export function resolveSnoozePreset(
 export function resolveSnoozePresets(
   now: Date,
   options: SnoozePresetOptions = {},
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ReadonlyArray<SnoozePreset> {
   // By minute, so a duration (which keeps the clock's seconds) and a set time in the same
   // minute tie, and the stable sort keeps whichever comes first in settings.
@@ -429,7 +427,7 @@ export function pickSnoozePreset(input: {
 export function snoozeWakeLabel(
   snoozedUntil: string,
   options: { readonly now: string },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string {
   if (isIndefiniteSnooze(snoozedUntil)) return "∞";
   const wakeMs = Date.parse(snoozedUntil);

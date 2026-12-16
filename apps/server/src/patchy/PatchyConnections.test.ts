@@ -1,16 +1,18 @@
 // The app's own Patchy connection owns the name `patchy`: a person's own server called that is never
 // offered for import or saved, and a conversation offers a sign-in only to a server it gets.
-import { ProjectId } from "@patchy-desktop/contracts";
+import { offersSignIn, setThreadServersLookup } from "@patchy-desktop/provider-core/server/patchy";
+import * as Sessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
+import {
+  ProjectId,
+  ThreadId,
+  ProviderInstanceId,
+  ProviderThreadId,
+} from "@patchy-desktop/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
-import {
-  offersSignIn,
-  refuseOwnPatchyServer,
-  serversDefinedBy,
-  withoutOwnPatchy,
-} from "./PatchyConnections.ts";
+import { refuseOwnPatchyServer, serversDefinedBy, withoutOwnPatchy } from "./PatchyConnections.ts";
 
 describe("the import list", () => {
   it("leaves out a server called patchy, however it is spelt, and keeps the rest", () => {
@@ -70,3 +72,23 @@ describe("sign-in cards", () => {
     assert.isFalse(offersSignIn("notes", servers));
   });
 });
+
+it.effect("only offers startup sign-in for third-party servers this assistant can use", () =>
+  Effect.gen(function* () {
+    const sessions = yield* Sessions.McpProviderSessions;
+    const threadId = ThreadId.make("assistant");
+    const instance = ProviderInstanceId.make("claude");
+    const signIn = { threadId, providerThreadId: ProviderThreadId.make("provider") };
+    setThreadServersLookup(() =>
+      Effect.succeed({ configured: ["notes", "docs"], resolved: ["docs"] }),
+    );
+    yield* Effect.addFinalizer(() => Effect.sync(() => setThreadServersLookup(undefined)));
+    for (const name of ["Patchy ", "notes", "docs", "agent-only"]) {
+      yield* sessions.reportStartup(threadId, instance, name, { canDisable: true, signIn });
+    }
+    assert.deepEqual(
+      (yield* sessions.startupFailures).map((entry) => entry.name),
+      ["docs", "agent-only"],
+    );
+  }).pipe(Effect.provide(Sessions.layer)),
+);

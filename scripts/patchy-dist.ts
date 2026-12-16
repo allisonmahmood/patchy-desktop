@@ -474,6 +474,10 @@ async function main() {
             // asks for the camera or microphone without saying why.
             NSCameraUsageDescription: "Commands your assistant runs may use the camera.",
             NSMicrophoneUsageDescription: "Commands your assistant runs may use the microphone.",
+            NSScreenCaptureUsageDescription:
+              "Patchy uses screen access for window snapshots and to start chat minimap audio sync. Sync stops video immediately.",
+            NSAudioCaptureUsageDescription:
+              "The chat minimap reacts to system audio, including calls and alerts. Audio stays on this Mac and is never saved.",
             NSLocalNetworkUsageDescription:
               "Commands your assistant runs may reach devices on your local network.",
             NSAppleEventsUsageDescription: "Commands your assistant runs may control other apps.",

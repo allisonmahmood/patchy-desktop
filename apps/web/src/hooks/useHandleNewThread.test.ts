@@ -181,10 +181,6 @@ vi.mock("@patchy-desktop/client-runtime/environment", () => ({
   scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
 }));
-vi.mock("@patchy-desktop/contracts", () => ({
-  DEFAULT_RUNTIME_MODE: "default",
-  DEFAULT_SERVER_SETTINGS: {},
-}));
 vi.mock("@patchy-desktop/shared/projectSettings", () => ({
   resolveProjectSettings: (
     settings: Record<string, unknown>,

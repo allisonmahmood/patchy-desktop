@@ -534,75 +534,76 @@ const unseal = (key: Uint8Array, value: string): string | undefined => {
  * atomically), sealed with the desktop's key when there is one. A sealed pair this run can't open
  * (another key, or no key) reads as signed out and is left where it is.
  */
-export const secretPairStore = Effect.map(
-  ServerSecretStore.ServerSecretStore,
-  (secrets): PairStore => ({
-    load: Effect.gen(function* () {
-      const none: Saved = { pair: Option.none(), windowLogout: undefined };
-      const saved = yield* secrets.get(SECRET_NAME);
-      if (Option.isNone(saved)) return none;
-      const envelope = decodeEnvelope(new TextDecoder().decode(saved.value));
-      if (Option.isNone(envelope)) return none;
-      const record = envelope.value;
-      if ("signedOut" in record) {
-        return { pair: Option.none(), windowLogout: record.windowLogout };
-      }
-      if ("plain" in record) return { pair: Option.some(record.plain), windowLogout: undefined };
-      const pair =
-        sealingKey === undefined
-          ? Option.none()
-          : Option.flatMap(Option.fromNullishOr(unseal(sealingKey, record.sealed)), decodePair);
-      return Option.isNone(pair)
-        ? { ...none, sealedUnavailable: true as const }
-        : { pair, windowLogout: undefined };
-    }).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Patchy's stored sign-in couldn't be read", { reason: error._tag }).pipe(
-          Effect.as<Saved>({ pair: Option.none(), windowLogout: undefined }),
-        ),
+export const makeSecretPairStore = (
+  secrets: Pick<ServerSecretStore.ServerSecretStore["Service"], "get" | "set" | "remove">,
+): PairStore => ({
+  load: Effect.gen(function* () {
+    const none: Saved = { pair: Option.none(), windowLogout: undefined };
+    const saved = yield* secrets.get(SECRET_NAME);
+    if (Option.isNone(saved)) return none;
+    const envelope = decodeEnvelope(new TextDecoder().decode(saved.value));
+    if (Option.isNone(envelope)) return none;
+    const record = envelope.value;
+    if ("signedOut" in record) {
+      return { pair: Option.none(), windowLogout: record.windowLogout };
+    }
+    if ("plain" in record) return { pair: Option.some(record.plain), windowLogout: undefined };
+    const pair =
+      sealingKey === undefined
+        ? Option.none()
+        : Option.flatMap(Option.fromNullishOr(unseal(sealingKey, record.sealed)), decodePair);
+    return Option.isNone(pair)
+      ? { ...none, sealedUnavailable: true as const }
+      : { pair, windowLogout: undefined };
+  }).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning("Patchy's stored sign-in couldn't be read", { reason: error._tag }).pipe(
+        Effect.as<Saved>({ pair: Option.none(), windowLogout: undefined }),
       ),
     ),
-    save: (pair) => {
-      const text = JSON.stringify(pair);
-      const envelope =
-        sealingKey === undefined ? { v: 1, plain: pair } : { v: 1, sealed: seal(sealingKey, text) };
-      return secrets.set(SECRET_NAME, new TextEncoder().encode(JSON.stringify(envelope))).pipe(
-        Effect.as(true),
-        // The new pair is the only valid one now (the old refresh token is spent), so it stays in
-        // memory even when the disk refuses it; a restart before the next save means Reconnect.
-        Effect.catch((error) =>
-          Effect.logWarning("Patchy's sign-in couldn't be saved", { reason: error._tag }).pipe(
-            Effect.as(false),
-          ),
+  ),
+  save: (pair) => {
+    const text = JSON.stringify(pair);
+    const envelope =
+      sealingKey === undefined ? { v: 1, plain: pair } : { v: 1, sealed: seal(sealingKey, text) };
+    return secrets.set(SECRET_NAME, new TextEncoder().encode(JSON.stringify(envelope))).pipe(
+      Effect.as(true),
+      // The new pair is the only valid one now (the old refresh token is spent), so it stays in
+      // memory even when the disk refuses it; a restart before the next save means Reconnect.
+      Effect.catch((error) =>
+        Effect.logWarning("Patchy's sign-in couldn't be saved", { reason: error._tag }).pipe(
+          Effect.as(false),
         ),
-      );
-    },
-    // "Signed out" replaces the record; if that can't be written, no record keeps the pair from
-    // loading (but can't carry the window's pending logout past a restart).
-    forget: (windowLogout) =>
-      secrets
-        .set(
-          SECRET_NAME,
-          new TextEncoder().encode(
-            JSON.stringify({
-              v: 1,
-              signedOut: true,
-              ...(windowLogout === undefined ? {} : { windowLogout }),
-            }),
-          ),
-        )
-        .pipe(
-          Effect.as(true),
-          Effect.catch((error) =>
-            secrets.remove(SECRET_NAME).pipe(
-              Effect.as(true),
-              Effect.catch(() =>
-                Effect.logWarning("Patchy's stored sign-in couldn't be forgotten", {
-                  reason: error._tag,
-                }).pipe(Effect.as(false)),
-              ),
+      ),
+    );
+  },
+  // "Signed out" replaces the record; if that can't be written, no record keeps the pair from
+  // loading (but can't carry the window's pending logout past a restart).
+  forget: (windowLogout) =>
+    secrets
+      .set(
+        SECRET_NAME,
+        new TextEncoder().encode(
+          JSON.stringify({
+            v: 1,
+            signedOut: true,
+            ...(windowLogout === undefined ? {} : { windowLogout }),
+          }),
+        ),
+      )
+      .pipe(
+        Effect.as(true),
+        Effect.catch((error) =>
+          secrets.remove(SECRET_NAME).pipe(
+            Effect.as(true),
+            Effect.catch(() =>
+              Effect.logWarning("Patchy's stored sign-in couldn't be forgotten", {
+                reason: error._tag,
+              }).pipe(Effect.as(false)),
             ),
           ),
         ),
-  }),
-);
+      ),
+});
+
+export const secretPairStore = Effect.map(ServerSecretStore.ServerSecretStore, makeSecretPairStore);

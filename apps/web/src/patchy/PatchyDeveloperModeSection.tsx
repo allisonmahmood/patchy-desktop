@@ -1,9 +1,8 @@
 // Patchy prototype: Settings › General › Patchy: the account (who the app is signed in as, Sign out
 // or Sign in), how long a finished chat stays in Recent, the developer mode switch, and the settings
 // pages and heading it hides while off.
-import { msg, useGT } from "gt-react";
+import { mSource as m, msg, useGT } from "gt-react";
 import { Fragment } from "react";
-import { m } from "~/i18n/messages";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "~/state/environments";
 import { SettingsRow, SettingsSection } from "~/components/settings/settingsLayout";
 import {
@@ -21,6 +20,7 @@ import {
 import { Switch } from "~/components/ui/switch";
 import { updateClientSettings } from "~/hooks/useSettings";
 
+import { DEVELOPER_SETTINGS_PATHS } from "./PatchyConnections";
 import { useComputerChoices } from "./PatchyComputer";
 import { PatchyRemoteAccount } from "./PatchyRemoteAccount";
 import { useOpenPatchyPage } from "./openPatchyPage";
@@ -232,13 +232,6 @@ export function PatchyDeveloperModeSection() {
     </SettingsSection>
   );
 }
-
-const DEVELOPER_SETTINGS_PATHS: ReadonlySet<string> = new Set([
-  "/settings/diffs",
-  "/settings/projects",
-  "/settings/source-control",
-  "/settings/worktrees",
-]);
 
 /**
  * Outside developer mode, drops the code, source control, worktree and diff pages from the nav, and

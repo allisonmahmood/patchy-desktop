@@ -1,4 +1,5 @@
 import { Connection, type ConnectionTarget } from "@patchy-desktop/client-runtime/connection";
+import { ClientCapabilities } from "@patchy-desktop/client-runtime/platform";
 import type { ServerConfigSubscriptionOptions } from "@patchy-desktop/client-runtime/state/server";
 import { ShellSnapshotLoader } from "@patchy-desktop/client-runtime/state/shell";
 import {
@@ -42,6 +43,7 @@ const layerSnapshotLoader = Layer.mergeAll(
   ShellSnapshotLoader.layer,
   ThreadHistoryController.layer,
   PullRequestDiffLoader.layer,
+  Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
 );
 
 type ConnectionLayerSource =

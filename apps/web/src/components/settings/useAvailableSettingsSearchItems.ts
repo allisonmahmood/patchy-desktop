@@ -10,6 +10,8 @@ import { useDesktopUpdateState } from "~/state/desktopUpdate";
 import { desktopWslStateAtom } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { usePeerLinkHosts } from "~/state/peerLinks";
+import { patchySearchItems } from "~/patchy/PatchyConnections";
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
@@ -27,12 +29,10 @@ export function useHasSecretProvidersEnvironment() {
   );
 }
 
-/** Any environment with the Labs MCP gateway on; gates the Tools page, nav and search. */
+/** Patchy's built-in connection is available even when the optional MCP gateway is off. */
 export function useHasMcpGatewayEnvironment() {
   const { environments } = useEnvironments();
-  return environments.some(
-    (environment) => environment.serverConfig?.settings.mcpGatewayEnabled === true,
-  );
+  return environments.length > 0;
 }
 
 export function useAvailableSettingsSearchItems() {
@@ -106,7 +106,10 @@ export function useAvailableSettingsSearchItems() {
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,
   });
-  return updates?.manualReleasePage || updates?.githubMacUpdate
-    ? items.filter((item) => !item.releaseChannelOnly)
-    : items;
+  return patchySearchItems(
+    updates?.manualReleasePage || updates?.githubMacUpdate
+      ? items.filter((item) => !item.releaseChannelOnly)
+      : items,
+    useDeveloperMode(),
+  );
 }

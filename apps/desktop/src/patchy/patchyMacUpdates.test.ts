@@ -106,7 +106,10 @@ mv "$1.tmp" "$1"
   it.effect(
     "fetches the native build on startup, waits for confirmation and stages before shutdown",
     () => {
-      const harness = macHarness({ savedChannel: "nightly" });
+      const harness = macHarness({
+        savedChannel: "nightly",
+        prepareInstall: Effect.die("Unexpected native ZIP staging"),
+      });
       return Effect.scoped(
         Effect.gen(function* () {
           const updates = yield* DesktopUpdates;

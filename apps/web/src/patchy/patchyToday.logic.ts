@@ -1,8 +1,7 @@
 // Patchy prototype: what Today shows, as plain functions over the server's records, so the rules
 // read in one place: what waits on the person, what This morning folds, how missed runs read, and
 // when the day turns.
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, msg } from "gt-react";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
 import type {
   PendingThreadRequests,

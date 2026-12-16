@@ -22,13 +22,28 @@ export function usePatchySettingsLabel(path: string): string | undefined {
   return patchySettingsLabel(path, useDeveloperMode());
 }
 
+export const DEVELOPER_SETTINGS_PATHS: ReadonlySet<string> = new Set([
+  "/settings/diffs",
+  "/settings/projects",
+  "/settings/source-control",
+  "/settings/worktrees",
+]);
+
+const developerLabs = new Set([
+  "boring-sidebar",
+  "boring-sidebar-multiline",
+  "simlock-hosts",
+  "worktree-fast-checkout",
+]);
+
 /** Search finds the page by its Patchy name too, and shows it under that name. */
-export function patchySearchItems<Item extends { readonly to: string; readonly title: unknown }>(
-  items: ReadonlyArray<Item>,
-  developerMode: boolean,
-): ReadonlyArray<Item> {
+export function patchySearchItems<
+  Item extends { readonly id: string; readonly to: string; readonly title: unknown },
+>(items: ReadonlyArray<Item>, developerMode: boolean): ReadonlyArray<Item> {
   if (developerMode) return items;
-  return items.map((item) => (item.to === TOOLS_PATH ? { ...item, title: CONNECTIONS } : item));
+  return items
+    .filter((item) => !DEVELOPER_SETTINGS_PATHS.has(item.to) && !developerLabs.has(item.id))
+    .map((item) => (item.to === TOOLS_PATH ? { ...item, title: CONNECTIONS } : item));
 }
 
 /** The names a new server can't take: the screen's own, and `patchy`, the app's own connection's. */

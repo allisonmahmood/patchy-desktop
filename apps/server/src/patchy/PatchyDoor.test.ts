@@ -27,7 +27,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SettingsService from "../serverSettings.ts";
-import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { buildCodexTurnStartParams } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import {
   clearAssistants,
   clearRunThreads,

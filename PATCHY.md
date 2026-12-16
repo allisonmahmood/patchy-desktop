@@ -1607,7 +1607,8 @@ connection hub of Patchy's own; a Patchy-level one is later work.
   `patchy` an address, globally or in a project (removing one stays possible). No conversation shows
   a sign-in card or notice for a server called `patchy`, nor for one of the app's servers it doesn't
   get (an assistant switched it off): the rule is checked as the base stores an agent's sign-in
-  notice (`ProviderEventIngestor.ts`) and as the gateway announces one (`McpSignInNotices.ts`),
+  notice (`ProviderEventIngestor.ts`), as the gateway announces one (`McpSignInNotices.ts`), and
+  before reporting startup failures (`McpProviderSessions.ts`),
   against what the thread's next session would get, its assistant's record included. A server only
   the agent's own config names keeps the base's card, signed in by the agent.
 - **Per assistant**: each connection has its switch in the profile under What it can reach, beside
@@ -1805,16 +1806,20 @@ Connection (stage 2)
 - `apps/server/src/ws.ts` imports `listAgentTools` from there too and passes the thread's agent;
   terminal launches go through `patchyTerminalLaunch`
 - `packages/contracts/src/agentTools.ts` a `tools.list` entry can be `builtin`
-- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts` pre-approves `mcp__patchy__*` while
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts` pre-approves `mcp__patchy__*` while
   Patchy is on; denies the person's own `patchy` in the session settings while it is not, and keeps
   a server the launch arguments' `--settings` deny denied beside it; the CLI's variables in the
-  query's environment; the instructions' switch
-- `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts` records each app-server's environment;
+  query's environment; the instructions' switch. Automatic Chrome access requires an explicit
+  opt-in in the account configuration.
+- `apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts` records each app-server's environment;
   the CLI's variables as per-thread shell settings over it; the person's own `patchy` off in the
   per-thread config while ours isn't on; the instructions' switch, with the working folder, on a
   local beside the base's runtime info; re-exports `codexThreadRuntimeParams` for the switch's test
-- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts` and `CodexAdapterV2.test.ts`
+- `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` and `CodexAdapter.test.ts`
   expect that denial and that disabled entry in sessions that have no `patchy` of ours
+- `AntigravityAdapter.ts` lists both built-in servers eagerly when the thread has Patchy.
+  `AntigravityAcpSupport.ts` applies the base app's approval policy to the five Patchy calls
+  only on an active turn with its own native connection. Other servers keep their normal prompts.
 - Both adapters skip next-prompt suggestions on scheduled run threads. A person replies in the
   assistant's conversation, where the normal preference still applies.
 - `packages/provider-acp/src/server/adapter.ts` recognizes the local Patchy endpoint in the base
@@ -1871,7 +1876,7 @@ Projects, palette and refresh (stage 4)
 - `apps/server/src/project/ManagedProjectFolders.ts` named projects are empty patch folders in the
   projects folder while connected, decided when each is made
 - `apps/server/src/serverRuntimeStartup.ts` lists the projects folder's folders as projects
-- `apps/server/src/provider/CodexDeveloperInstructions.ts`, `CodexAdapterV2.ts` pass the working
+- `apps/server/src/provider/CodexDeveloperInstructions.ts`, `CodexAdapter.ts` pass the working
   folder to the instructions
 - `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the working folder
 - `apps/web/src/components/CommandPalette.tsx`, `CommandPalette.logic.ts` Patchy's group,
@@ -1944,7 +1949,7 @@ Base tests and test tooling
 
 - `oxlint-plugin-patchy-desktop/legacy-mock-soup-allowlist.json` lists the five existing Patchy
   suites using partial service fixtures. New suites use the base's in-memory layers or stories.
-- `apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts` checks the local server reaches the agent and stays out of warnings
+- `apps/server/src/orchestration-v2/Adapters/AcpAdapter.test.ts` checks the local server reaches the agent and stays out of warnings
 - `apps/web/test/browserSetup.ts` the web client's browser tests run in developer mode, where the
   base app is whole (Patchy's own browser tests set `patchyDeveloperMode: false` to see Patchy's)
 - `apps/web/src/cloud/publicConfig.test.ts` turns Remote access on for the base's checks of it
@@ -1960,8 +1965,8 @@ Assistants (stage 1A)
   is read and headed (`assistantPrompt`) and sent that way on both paths (with handoff context and
   without)
 - `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the thread id
-- the thread id passed to the instructions: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts`
-  (and to its query options), `CodexAdapterV2.ts` (the assistant block as context entries of its
+- the thread id passed to the instructions: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts`
+  (and to its query options), `CodexAdapter.ts` (the assistant block as context entries of its
   own, and since the apps door the thread in its runtime entry, so its Patchy wording follows the
   thread's route), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
   `packages/provider-opencode/src/server/v2/adapter.ts`, `packages/provider-cursor/src/server/adapter.ts`,
@@ -2060,7 +2065,18 @@ Connections (stage 2)
 - `apps/web/src/components/settings/SettingsSidebarNav.tsx` (already hooked) Tools reads Connections
   in the nav and in search results outside developer mode (`patchySettingsLabel`,
   `patchySearchItems`), and the base's Connections heading is hidden (`patchySettingsNavGroups`)
-- `apps/web/src/components/settings/SettingsBreadcrumb.tsx` the breadcrumb says Connections
+- `apps/web/src/components/settings/SettingsBreadcrumb.tsx` and `CommandPaletteSettingsItems.tsx`
+  name Connections consistently. `useAvailableSettingsSearchItems.ts` keeps Connections reachable
+  with the gateway off and hides developer settings from both searches.
+- `LabsSettingsPanel.tsx`, `settingsSearch.ts`, `CommandPalette.tsx` and `Sidebar.tsx` reserve
+  project folders, simulator hosts and fast worktree checkout for developer mode. Guest links
+  require Remote access. Thread groups start on once per home, like the gateway. Turning either
+  off in Labs persists across restarts. An older home stores no distinction between the previous
+  off default and an explicit off until this first upgrade.
+- `chat/minimapAudioSync.ts` keeps desktop system audio off until enabled on this device.
+  The packaged Mac app declares the screen and audio permissions in `scripts/patchy-dist.ts`.
+- `routes/welcome.tsx` and `onboarding/WelcomePage.tsx` keep an explicit agent setup open and
+  let Set up all finish before moving to the first assistant.
 - `apps/web/src/components/settings/ToolsSettingsPanel.tsx` the Patchy row, `patchy` taken as a
   name, and plain words outside developer mode (`usePatchyWord`)
 - `apps/web/src/components/settings/McpServerDialog.tsx` the dialog's title and button words
@@ -2095,7 +2111,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   Pull requests and Issues switches under General (the links they switch stay hidden), an MCP
   gateway row under Labs (on by default since Connections), and Read aloud under Voice, whose local
   models that need reference clips can't download (the scrub points those downloads nowhere). Prompt
-  suggestions are on by default for ordinary chats. Thread groups and pop-outs start off.
+  suggestions are on by default for ordinary chats. Thread groups start on and pop-outs start off.
   A chat whose folder
   disappeared shows the base's "Workspace folder missing" warning with project controls. A chat
   banner's Set up for an agent that the welcome page guides opens the base's welcome page, not
@@ -2144,11 +2160,10 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   - A home that had deliberately left the gateway off before is taken as never set and turned on
     once, like Auto.
   - Still in the base's words: the page's "Applying settings for All projects on <computer>" line, the
-    import list's description and column headings, the command palette's settings entries ("MCP
-    servers", "Tools"), and Labs' Linked environments line, whose link says Connections and opens
-    Environments.
+    import list's description and column headings.
   - The Patchy row sits above the server table's column headings, not in the table.
-  - Only Claude and Codex were tried.
+  - Antigravity 1.5.30 with Gemini 4 Neon read a sample deal through the built-in connection
+    on a local test instance. The third-party OAuth checks above cover Claude and Codex.
 
 - **Sign-in.** The automated coverage uses local and throwaway instances. The browser route was run against a dev instance (2026-12-07), where the
   window's address is Patchy's own `/dev/browser-sign-in`; production's passes through its sign-in

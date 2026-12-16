@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 // Patchy prototype: what a session gets from Patchy: its `patchy` server (withLocalPatchy) or else the
 // person's own switched off, the CLI where the app provides one, the instructions for its route
 // (`wording`), and an assistant's identity and memory. The server registers its session
@@ -399,3 +400,41 @@ export function acpRuntimeOptions<
   const env = withCliPath({ ...inherited, ...spawn.env, ...processEnvironment });
   return { ...options, spawn: { ...spawn, env, extendEnv } };
 }
+
+/** Whether a server name is the app's own Patchy connection's, however a config spells it. */
+export const isOwnPatchyName = (name: string) =>
+  name.trim().toLowerCase() === PATCHY_MCP_SERVER_NAME;
+
+/** A thread's servers as its next session would get them, and every one the app knows for it. */
+export interface ThreadServers {
+  readonly resolved: ReadonlyArray<string>;
+  readonly configured: ReadonlyArray<string>;
+}
+
+/**
+ * Whether a conversation may offer a sign-in to this server: never one called `patchy` (the app's
+ * own connection never asks, so such a card is a person's own server's), nor one of the app's
+ * servers the conversation doesn't get. A server only the agent's own config names stays the agent's
+ * to sign in, as the base has it.
+ */
+export const offersSignIn = (server: string, servers: ThreadServers | undefined) =>
+  !isOwnPatchyName(server) &&
+  (servers === undefined ||
+    servers.resolved.includes(server) ||
+    !servers.configured.includes(server));
+
+let lookup: ((threadId: string) => Effect.Effect<ThreadServers | undefined>) | undefined;
+
+/** Installed by the assistants service, which can read threads and settings; undefined clears it. */
+export function setThreadServersLookup(next: typeof lookup): void {
+  lookup = next;
+}
+
+/** `offersSignIn` for a thread, read now; a thread that can't be read keeps the base's card. */
+export const signInOffered = (threadId: string, server: string): Effect.Effect<boolean> =>
+  isOwnPatchyName(server) || lookup === undefined
+    ? Effect.succeed(!isOwnPatchyName(server))
+    : lookup(threadId).pipe(
+        Effect.map((servers) => offersSignIn(server, servers)),
+        Effect.orElseSucceed(() => true),
+      );

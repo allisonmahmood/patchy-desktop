@@ -1,15 +1,18 @@
 import {
   AcpRegistryDriver,
   type AcpRegistryDriverEnv,
-} from "@patchy-desktop/provider-acp-registry/server";
+} from "@patchy-desktop/provider-acp-registry/server/driver";
 import { AntigravityDriver, type AntigravityDriverEnv } from "./Drivers/AntigravityDriver.ts";
 import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@patchy-desktop/provider-cursor/server";
 import { FxDriver, type FxDriverEnv } from "@patchy-desktop/provider-fx/server";
-import { OpenCodeDriver, type OpenCodeDriverEnv } from "@patchy-desktop/provider-opencode/server";
-import { MuseDriver, type MuseDriverEnv } from "@patchy-desktop/provider-muse/server";
-import { PiDriver, type PiDriverEnv } from "@patchy-desktop/provider-pi/server";
+import {
+  OpenCodeDriver,
+  type OpenCodeDriverEnv,
+} from "@patchy-desktop/provider-opencode/server/driver";
+import { MuseDriver, type MuseDriverEnv } from "@patchy-desktop/provider-muse/server/driver";
+import { PiDriver, type PiDriverEnv } from "@patchy-desktop/provider-pi/server/driver";
 import type {
   AnyProviderDriver,
   ProviderUsageReaderEnv,
