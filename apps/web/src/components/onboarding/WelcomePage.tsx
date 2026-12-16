@@ -29,7 +29,7 @@ import {
   ThreadId,
   withProviderUsageAccess,
 } from "@patchy-desktop/contracts";
-import { Link, useBlocker } from "@tanstack/react-router";
+import { Link, useBlocker, useLocation, useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
   CheckIcon,
@@ -104,9 +104,10 @@ import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { PatchyWelcomeSection } from "~/patchy/PatchyWelcomeSection";
-import { PairComputer } from "~/patchy/PatchyComputer";
+import { PatchyComputerSetup } from "~/patchy/PatchyComputers";
 import { PatchyRemoteAccount } from "~/patchy/PatchyRemoteAccount";
 import { PatchyFirstOpen } from "~/patchy/PatchyFirstOpen";
+import { AssistantUnavailable } from "~/patchy/PatchyAssistantProfile";
 import { useDeveloperMode } from "~/patchy/patchyState";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -157,6 +158,8 @@ export function WelcomePage({
   readonly setupInstanceId?: ProviderInstanceId | undefined;
 }) {
   const patchyDeveloperMode = useDeveloperMode();
+  const navigate = useNavigate();
+  const newAssistantOn = useLocation({ select: (location) => location.state.newAssistantOn });
   const { environments } = useEnvironments();
   const gt = useGT();
   const label =
@@ -296,13 +299,23 @@ export function WelcomePage({
   const selected =
     patchyDeveloperMode && projectImport.canWrite && projectsOpen ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
-  const firstAssistant =
+  const [localSetup, setLocalSetup] = useState(false);
+  const firstRun =
     !patchyDeveloperMode &&
     isPrimary &&
-    agentReady &&
+    !reviewProjects &&
     !resumeAgents &&
     setupInstanceId === undefined;
+  const firstAssistant = firstRun && localSetup && agentReady;
   const start = () => {
+    if (resumeAgents && agentReady && newAssistantOn === environmentId) {
+      void navigate({
+        to: "/patchy",
+        search: { computer: environmentId, setup: true },
+        replace: true,
+      });
+      return;
+    }
     if (settingUpAll && firstAssistant) {
       setSettingUpAll(false);
       return;
@@ -332,10 +345,15 @@ export function WelcomePage({
     return () => window.removeEventListener("keydown", cancel);
   }, [cancelable]);
 
-  // Patchy: on the primary computer, once its agent is ready, first open is naming the assistant.
-  // Arriving to set up one agent (a chat banner's Set up) keeps the base's page, which sets it up.
+  if (resumeAgents && newAssistantOn && newAssistantOn !== environmentId) {
+    return <AssistantUnavailable offline error={null} />;
+  }
+  // Only an explicit local setup needs providers. A controller can go straight to Today.
+  if (firstRun && !localSetup) {
+    return <PatchyComputerSetup onLocal={() => setLocalSetup(true)} onDone={finish} />;
+  }
   if (firstAssistant && !settingUpAll) {
-    return <PatchyFirstOpen onDone={finish} />;
+    return <PatchyFirstOpen onBack={() => setLocalSetup(false)} onDone={finish} />;
   }
   return (
     <SidebarInset
@@ -379,7 +397,7 @@ export function WelcomePage({
             {patchyDeveloperMode && projectsOpen && showPhone ? (
               <PhoneSection environmentId={environmentId} />
             ) : null}
-            {isPrimary ? (
+            {localSetup ? null : isPrimary ? (
               <PatchyWelcomeSection />
             ) : (
               <PatchyRemoteAccount environmentId={environmentId} />
@@ -394,7 +412,11 @@ export function WelcomePage({
                 </span>
               )}
               <div className="flex items-center gap-3">
-                {isPrimary && !patchyDeveloperMode ? <PairComputer onDone={finish} /> : null}
+                {localSetup ? (
+                  <InlineButton tone="muted" onClick={() => setLocalSetup(false)}>
+                    <T>Back</T>
+                  </InlineButton>
+                ) : null}
                 {onCancel === undefined ? null : (
                   <InlineButton tone="muted" disabled={isImporting} onClick={onCancel}>
                     <T context="verb, leaves without importing">Back</T>

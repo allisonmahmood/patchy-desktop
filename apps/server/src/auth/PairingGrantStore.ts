@@ -4,6 +4,7 @@ import {
   type AuthClientMetadata,
   type AuthConnectDevice,
   type AuthEnvironmentScope,
+  type AuthGrantScopes,
   type AuthMcpClientAccess,
   type AuthPairingLink,
   mcpApprovalCode,
@@ -30,6 +31,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { makeDirectRequests, PATCHY_DIRECT_SUBJECT } from "./patchy/PatchyDirectRequests.ts";
 import * as ServerConfig from "../config.ts";
 import * as AuthConnectDevices from "../persistence/AuthConnectDevices.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
@@ -88,11 +90,11 @@ export class BootstrapCredentialScopeNotGrantedError extends Schema.TaggedError<
   }
 }
 
-/** The credential is valid but its Remote access device key still waits for approval. */
+/** Only relay requests need the client metadata from an exchange recorded in the database. */
 export class BootstrapCredentialConnectApprovalPendingError extends Schema.TaggedError<BootstrapCredentialConnectApprovalPendingError>()(
   "BootstrapCredentialConnectApprovalPendingError",
   {
-    pairingLinkId: Schema.String,
+    pairingLinkId: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {
@@ -268,6 +270,11 @@ export class PairingGrantStore extends Context.Service<
       pairingLinkId: string,
       client: AuthClientMetadata,
     ) => Effect.Effect<void, BootstrapCredentialInternalError>;
+    readonly clearDirectRequests: () => Effect.Effect<void>;
+    readonly approveDirectRequest: (
+      pairingLinkId: string,
+      scopes: AuthGrantScopes,
+    ) => Effect.Effect<boolean>;
     /** Trusts the device key behind a waiting request. False when it is gone or not a request. */
     readonly approveConnectRequest: (
       pairingLinkId: string,
@@ -401,6 +408,8 @@ const make = Effect.gen(function* () {
       id,
     }).pipe(Effect.asVoid);
 
+  const direct = makeDirectRequests(emitUpsert, emitRemoved);
+
   // Accept tokens derived from the rotating desktop secret; older desktops send only a token.
   const desktopBootstrapSecret = config.desktopBootstrapSecret;
   const mac = yield* Mac.Mac;
@@ -434,13 +443,18 @@ const make = Effect.gen(function* () {
       // An approved request only waits for its device to come back and spend it.
       return rows
         .filter((row) => !(row.requiresConnectApproval === 1 && row.connectApproved === 1))
-        .map(toPairingLink);
+        .map(toPairingLink)
+        .concat(direct.list(now));
     },
     Effect.mapError((cause) => new ActivePairingLinksLoadError({ cause })),
   );
 
   const revoke: PairingGrantStore["Service"]["revoke"] = Effect.fn("PairingGrantStore.revoke")(
     function* (id) {
+      if (direct.delete(id)) {
+        yield* emitRemoved(id);
+        return true;
+      }
       const revokedAt = yield* DateTime.now;
       const revoked = yield* pairingLinks
         .revoke({
@@ -485,6 +499,15 @@ const make = Effect.gen(function* () {
     const subject = mcpApproval
       ? `${AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX}${mcpApproval}`
       : (input?.subject ?? "one-time-token");
+    if (subject === PATCHY_DIRECT_SUBJECT) {
+      if (!input?.proofKeyThumbprint)
+        return yield* new PairingCredentialIssueError({
+          pairingLinkId: id,
+          subject,
+          cause: "Missing device key",
+        });
+      return yield* direct.issue(issued, input.proofKeyThumbprint, now);
+    }
     yield* pairingLinks
       .create({
         id,
@@ -533,6 +556,32 @@ const make = Effect.gen(function* () {
   const consume: PairingGrantStore["Service"]["consume"] = Effect.fn("PairingGrantStore.consume")(
     function* (credential, input) {
       const now = yield* DateTime.now;
+      if (credential.startsWith("patchy:")) {
+        const request = direct.find(credential, now);
+        if (
+          !request ||
+          request.key !== input?.proofKeyThumbprint ||
+          input.allowedSubject !== undefined
+        )
+          return yield* new UnknownBootstrapCredentialError({});
+        const { scopes, link } = request;
+        if (!scopes) return yield* new BootstrapCredentialConnectApprovalPendingError({});
+        const granted = new Set<AuthEnvironmentScope>(scopes);
+        if (
+          (input.requestedScopes && !input.requestedScopes.some((scope) => granted.has(scope))) ||
+          input.requiredScopes?.some((scope) => !granted.has(scope))
+        )
+          return yield* new BootstrapCredentialScopeNotGrantedError({});
+        direct.delete(link.id);
+        return {
+          method: "one-time-token",
+          subject: link.subject,
+          scopes,
+          proofKeyThumbprint: request.key,
+          expiresAt: link.expiresAt,
+          ...(link.label ? { label: link.label } : {}),
+        } satisfies BootstrapGrant;
+      }
       if (yield* consumeRotatingDesktopToken(credential, now.epochMilliseconds)) {
         return {
           method: "desktop-bootstrap",
@@ -831,6 +880,7 @@ const make = Effect.gen(function* () {
 
   const revokeConnectDevicesExcept: PairingGrantStore["Service"]["revokeConnectDevicesExcept"] =
     Effect.fn("PairingGrantStore.revokeConnectDevicesExcept")(function* (keepProofKeyThumbprint) {
+      yield* direct.clear();
       // "Revoke all others" promises every other way in is gone, so unspent codes go too.
       yield* revokeUnspentLinks({
         proofKeyThumbprint: null,
@@ -848,6 +898,8 @@ const make = Effect.gen(function* () {
     issueOneTimeToken,
     findPendingConnect,
     recordConnectRequestClient,
+    approveDirectRequest: direct.approve,
+    clearDirectRequests: direct.clear,
     approveConnectRequest,
     isConnectDeviceTrusted,
     trustConnectDevice,

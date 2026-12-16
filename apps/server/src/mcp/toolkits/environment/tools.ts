@@ -4,6 +4,7 @@ import {
   ExecutionEnvironmentDescriptor,
   HostPressureLevel,
   McpServerName,
+  NonNegativeInt,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProjectId,
@@ -59,6 +60,7 @@ const Machine = Schema.Struct({
     description:
       "Whether work here is stalling, by cause. `none` is fine even when busy; `elevated` slows agents; `severe` stalls or fails them.",
   }),
+  busyAgents: Schema.optionalKey(NonNegativeInt),
   cpuCount: Schema.Number,
   cpuUsedPercent: Schema.NullOr(Schema.Number),
   memoryAvailableGb: Schema.Number,
@@ -68,7 +70,7 @@ const Machine = Schema.Struct({
 const EnvironmentReadTool = Tool.make("pd_environment_read", {
   ...shared,
   description:
-    "Read this server's identity, preferences and current machine load. To pick the least loaded machine, read each linked environment and compare `machine`. Providers and models: `orchestrator_capabilities`.",
+    "Read this server's identity, preferences and current machine load. Use `pd_environment_links` with `bestFit` to compare linked machines. Providers and models: `orchestrator_capabilities`.",
   parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
   success: Schema.Struct({
     environmentId: ExecutionEnvironmentDescriptor.fields.environmentId,

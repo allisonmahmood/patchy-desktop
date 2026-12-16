@@ -1,7 +1,5 @@
-// Patchy prototype: first open outside developer mode once an agent is ready (WelcomePage.tsx), and
-// Today for a home with no assistant: the agent, Patchy, then the name. Naming makes the default on
-// an agent the card showed as ready, at most one (`asDefault`, decided on the server); with no agent
-// ready there is no naming, only the way to the base's agent setup.
+// Create the first assistant on a chosen computer. Its host default is independent of
+// the account's main assistant, which requires an explicit choice to share.
 import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProviderInstanceDisplayName } from "@patchy-desktop/client-runtime/state/provider-instance-display";
@@ -17,6 +15,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 
+import { Checkbox } from "~/components/ui/checkbox";
 import { Button } from "~/components/ui/button";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
@@ -30,7 +29,8 @@ import {
   resolveEffectiveDefaultModelSelection,
 } from "~/modelSelection";
 import { welcomeAgentState } from "~/onboarding/welcomePage.logic";
-import { PairComputer, ComputerHint } from "./PatchyComputer";
+import { useComputerChoices } from "./PatchyComputer";
+import { usePatchyDirectory } from "./patchyDirectory";
 import { PatchyRemoteAccount } from "./PatchyRemoteAccount";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { serverEnvironment } from "~/state/server";
@@ -38,9 +38,15 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { createAssistant, useAssistants } from "./patchyAssistants";
 import { PatchyGlyph } from "./PatchyMark";
-import { usePatchySession, usePatchyStatus } from "./patchyState";
+import { readPatchyStatus, usePatchySession, usePatchyStatus } from "./patchyState";
 import { usePatchySignInView } from "./patchySignIn";
 import { PatchyWelcomeSection } from "./PatchyWelcomeSection";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    newAssistantOn?: EnvironmentId;
+  }
+}
 
 const SUGGESTIONS = ["Juno", "Max", "Ada", "Pip"] as const;
 
@@ -71,6 +77,7 @@ function readyAgentSelection(
 /** `onDone` finishes setup; it says whether it did, so a failed finish can be tried again. */
 export function PatchyFirstOpen(props: {
   readonly host?: EnvironmentId;
+  readonly onBack?: () => void;
   readonly onDone: () => Promise<boolean>;
 }) {
   const primary = usePrimaryEnvironmentId();
@@ -88,22 +95,27 @@ export function PatchyFirstOpen(props: {
 function Steps(props: {
   readonly environmentId: EnvironmentId;
   readonly remote: boolean;
-  readonly host?: EnvironmentId;
+  readonly onBack?: () => void;
   readonly onDone: () => Promise<boolean>;
 }) {
   const gt = useGT();
   const { environmentId } = props;
   const navigate = useNavigate();
+  const computer = useComputerChoices().find((c) => c.environmentId === environmentId);
+  const { directory, state, local, publish, setPrimary } = usePatchyDirectory();
+
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const status = usePatchyStatus(environmentId);
+  const canClaim =
+    status?.connected &&
+    state === "ready" &&
+    directory?.primary === null &&
+    local?.environmentId === environmentId;
+  const [shareGeneration, setShareGeneration] = useState<number | null>(null);
   const signedIn = usePatchySession((session) => session.state === "signedIn");
-  // Done once signed in with building ready: until then the row stays, with its view and its line.
   const viewOpen = usePatchySignInView((state) => state.view !== null);
-  const patchyDone =
-    status?.connected === true &&
-    (props.remote || (signedIn && !viewOpen)) &&
-    (status.building.state === "ready" || status.building.state === "off");
+  const patchyDone = status?.connected === true && (props.remote || (signedIn && !viewOpen));
   const clientSettings = useClientSettings((current) => current);
   const settings = mergeEnvironmentSettings(
     serverConfig?.settings ?? DEFAULT_SERVER_SETTINGS,
@@ -128,6 +140,7 @@ function Steps(props: {
   const start = async () => {
     if (!canStart) return;
     setStarting(true);
+    let assistant = named;
     if (named === null && selection !== null) {
       const result = await create({
         environmentId,
@@ -140,6 +153,25 @@ function Steps(props: {
           type: "error",
           title: gt`Couldn't make your assistant`,
           ...(failure instanceof Error ? { description: failure.message } : {}),
+        });
+        setStarting(false);
+        return;
+      }
+      assistant = result.value;
+    }
+    if (assistant && canClaim && shareGeneration === status.generation) {
+      try {
+        if (shareGeneration !== readPatchyStatus(environmentId)?.generation) {
+          throw new Error(gt`The account changed. Check your sign-in and try again.`);
+        }
+        await publish(true);
+        // Only claim an empty slot. Another computer may have picked a main while we published.
+        await setPrimary({ environmentId, assistantId: assistant.id }, null);
+      } catch (error) {
+        toastManager.add({
+          type: "error",
+          title: gt`Couldn't set your main assistant`,
+          description: error instanceof Error ? error.message : String(error),
         });
         setStarting(false);
         return;
@@ -160,8 +192,9 @@ function Steps(props: {
           <div className="flex w-full max-w-[520px] flex-col gap-5.5 rounded-2xl border border-border bg-card p-7.5 shadow-sm">
             <div className="flex items-center gap-2 text-lg">
               <PatchyGlyph className="size-[22px]" />
-              <b className="font-extrabold tracking-tight">Patchy</b>
-              <ComputerHint environmentId={environmentId} />
+              <b className="truncate font-extrabold tracking-tight">
+                {gt`New assistant on ${{ computer: computer?.label ?? gt`this computer` }}`}
+              </b>
             </div>
             <ol className="flex flex-col">
               <Step n={1} state={ready.length > 0 ? "done" : "now"}>
@@ -182,7 +215,11 @@ function Steps(props: {
                     <Button
                       size="sm"
                       onClick={() =>
-                        void navigate({ to: "/welcome", hash: `agents:${environmentId}` })
+                        void navigate({
+                          to: "/welcome",
+                          hash: `agents:${environmentId}`,
+                          state: { newAssistantOn: environmentId },
+                        })
                       }
                     >
                       <T>Set up an agent</T>
@@ -190,25 +227,30 @@ function Steps(props: {
                   </div>
                 )}
               </Step>
-              <Step n={2} state={patchyDone ? "done" : "now"}>
-                {props.remote ? (
-                  <PatchyRemoteAccount environmentId={environmentId} />
-                ) : patchyDone && status !== null ? (
-                  <>
-                    <b className="font-semibold">
-                      {status.person ?? gt`You`} at {status.company ?? gt`your company`}
-                    </b>
-                    <span className="text-sm text-muted-foreground">
-                      <T>Signed in to Patchy</T>
-                    </span>
-                  </>
-                ) : (
-                  <div className="min-w-0 [&_section]:border-b-0 [&_section]:py-0">
-                    <PatchyWelcomeSection />
-                  </div>
-                )}
-              </Step>
-              <Step n={3} state={named === null ? (selection === null ? "later" : "now") : "done"}>
+              {props.onBack ? null : (
+                <Step n={2} state={patchyDone ? "done" : "now"}>
+                  {props.remote ? (
+                    <PatchyRemoteAccount environmentId={environmentId} />
+                  ) : patchyDone && status !== null ? (
+                    <>
+                      <b className="font-semibold">
+                        {status.person ?? gt`You`} at {status.company ?? gt`your company`}
+                      </b>
+                      <span className="text-sm text-muted-foreground">
+                        <T>Signed in to Patchy</T>
+                      </span>
+                    </>
+                  ) : (
+                    <div className="min-w-0 [&_section]:border-b-0 [&_section]:py-0">
+                      <PatchyWelcomeSection signInOnly />
+                    </div>
+                  )}
+                </Step>
+              )}
+              <Step
+                n={props.onBack ? 2 : 3}
+                state={named === null ? (selection === null ? "later" : "now") : "done"}
+              >
                 {named !== null ? (
                   <b className="font-semibold">{named.name}</b>
                 ) : selection === null ? (
@@ -260,11 +302,25 @@ function Steps(props: {
                 )}
               </Step>
             </ol>
+            {canClaim && (named || selection) ? (
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={shareGeneration === status.generation}
+                  disabled={starting}
+                  onCheckedChange={(checked) =>
+                    setShareGeneration(checked ? status.generation : null)
+                  }
+                />
+                <T>Share this computer and make this my main assistant</T>
+              </label>
+            ) : null}
             <div className="flex items-center justify-between gap-2">
-              {props.host === undefined ? (
-                <PairComputer onDone={props.onDone} />
+              {props.onBack ? (
+                <Button variant="ghost" disabled={starting} onClick={props.onBack}>
+                  <T>Back</T>
+                </Button>
               ) : (
-                <Button variant="ghost" onClick={() => void props.onDone()}>
+                <Button variant="ghost" disabled={starting} onClick={() => void props.onDone()}>
                   <T>Cancel</T>
                 </Button>
               )}

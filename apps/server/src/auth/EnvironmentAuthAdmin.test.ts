@@ -61,6 +61,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
 
         const error = yield* environmentAuth.issuePairingCredential().pipe(Effect.flip);
         const startup = yield* environmentAuth.issueStartupPairingCredential();
+        const blocked = yield* environmentAuth
+          .requestDirectDevice({
+            label: "MacBook Air",
+            proofKeyThumbprint: "key",
+            verify: Effect.die("Policy must be checked first"),
+          })
+          .pipe(Effect.flip);
+        expect(blocked._tag).toBe("ManagedPolicyRefusedError");
 
         assert.equal(
           error.message,

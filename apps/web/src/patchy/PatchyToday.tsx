@@ -34,7 +34,6 @@ import { useTheme } from "~/hooks/useTheme";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { cn } from "~/lib/utils";
 import { questionAttachmentDraftId, usePendingUserInputAnswers } from "~/questionAttachments";
-import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "~/state/environments";
 import type { Hosted } from "./patchyComputers";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
@@ -43,7 +42,6 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useOpenThread } from "./openAssistant";
 import { useOpenPatchyPage } from "./openPatchyPage";
-import { PatchyFirstOpen } from "./PatchyFirstOpen";
 import {
   assistantSchedulesQuery,
   useActiveRuns,
@@ -51,7 +49,6 @@ import {
   cancelAssistantRun,
   runAssistantScheduleNow,
   useAllSchedules,
-  useAssistants,
   usePatchyClock,
   useRunsSince,
 } from "./patchyAssistants";
@@ -103,17 +100,6 @@ function useToday(): Date {
 
 export function PatchyToday() {
   const now = useToday();
-  const primary = usePrimaryEnvironmentId();
-  const { assistants } = useAssistants(primary);
-  const computers = useEnvironmentIdentities();
-  // A home that finished setup without naming its assistant (before Today, or without an agent).
-  if (
-    computers.length === 1 &&
-    assistants !== null &&
-    !assistants.some((assistant) => assistant.isDefault)
-  ) {
-    return <PatchyFirstOpen onDone={async () => true} />;
-  }
   const today = now.toLocaleDateString(undefined, {
     weekday: "long",
     day: "numeric",

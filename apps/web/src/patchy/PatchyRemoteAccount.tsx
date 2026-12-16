@@ -3,7 +3,8 @@ import {
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import {
-  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  AuthProvidersManageScope,
   AuthTerminalOperateScope,
   type EnvironmentId,
   type PatchyStatus,
@@ -140,7 +141,8 @@ export function PatchyRemoteAccount({
   const host = useEnvironment(environmentId);
   const label = useComputerChoices().find((entry) => entry.environmentId === environmentId)?.label;
   const status = usePatchyStatus(environmentId);
-  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const canTunnel = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const active = usePending((pending) => pending.get(environmentId));
   const [busy, setBusy] = useState(false);
@@ -186,7 +188,7 @@ export function PatchyRemoteAccount({
   const remoteAttempt = status.signingIn ? status.signInAttempt : undefined;
   const description = waiting
     ? gt`Sign-in continues in your browser.`
-    : needsSignIn && canOperate && !canSignIn
+    : needsSignIn && canManage && !canSignIn
       ? gt`Sign in using Patchy Desktop with port forwarding enabled.`
       : line.text;
   const finishBuilding = async () => {
@@ -202,39 +204,42 @@ export function PatchyRemoteAccount({
         title={label ?? host.label}
         description={description}
         control={
-          canOperate && (
-            <div className="flex gap-2">
-              {waiting ? (
-                <>
-                  {button(actionLabel.openBrowserAgain, active.open)}
-                  {button(actionLabel.cancelSignIn, active.cancel)}
-                </>
-              ) : remoteAttempt !== undefined ? (
-                button(actionLabel.cancelSignIn, () =>
-                  runAtomCommand(appAtomRegistry, patchyCancelSignIn, {
-                    environmentId,
-                    input: { attempt: remoteAttempt },
-                  }),
-                )
-              ) : null}
-              {needsSignIn &&
-                canSignIn &&
-                line.action &&
-                button(actionLabel[line.action], () => start(environmentId, status))}
-              {line.action === "retrySignOut" && button(actionLabel.retrySignOut, signOut)}
-              {line.action === "retry" &&
-                button(actionLabel.retry, () =>
-                  runAtomCommand(appAtomRegistry, patchyListPatchesNow, {
-                    environmentId,
-                    input: { refresh: true },
-                  }),
-                )}
-              {allowSignOut &&
-                status.connected &&
-                !status.signingIn &&
-                button(actionLabel.signOut, signOut)}
-            </div>
-          )
+          <div className="flex gap-2">
+            {canRead &&
+              line.action === "retry" &&
+              button(actionLabel.retry, () =>
+                runAtomCommand(appAtomRegistry, patchyListPatchesNow, {
+                  environmentId,
+                  input: { refresh: true },
+                }),
+              )}
+            {canManage && (
+              <>
+                {waiting ? (
+                  <>
+                    {button(actionLabel.openBrowserAgain, active.open)}
+                    {button(actionLabel.cancelSignIn, active.cancel)}
+                  </>
+                ) : remoteAttempt !== undefined ? (
+                  button(actionLabel.cancelSignIn, () =>
+                    runAtomCommand(appAtomRegistry, patchyCancelSignIn, {
+                      environmentId,
+                      input: { attempt: remoteAttempt },
+                    }),
+                  )
+                ) : null}
+                {needsSignIn &&
+                  canSignIn &&
+                  line.action &&
+                  button(actionLabel[line.action], () => start(environmentId, status))}
+                {line.action === "retrySignOut" && button(actionLabel.retrySignOut, signOut)}
+                {allowSignOut &&
+                  status.connected &&
+                  !status.signingIn &&
+                  button(actionLabel.signOut, signOut)}
+              </>
+            )}
+          </div>
         }
       />
       {building && !building.ok && !status.signingIn ? (
@@ -242,7 +247,7 @@ export function PatchyRemoteAccount({
           title={gt`Building`}
           description={building.text}
           control={
-            canOperate &&
+            canManage &&
             building.action &&
             building.action !== "signOut" &&
             button(actionLabel[building.action], finishBuilding)

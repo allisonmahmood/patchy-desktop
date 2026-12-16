@@ -12,12 +12,14 @@ import { beforeEach, vi } from "vite-plus/test";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { layerTestAuth } from "../auth/PatchyAuth.testkit.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   adminsOf,
   forwardThrough,
-  layer as accountLayer,
+  layer as productionAccountLayer,
   makeAttempts,
   makeCatalogue,
   makePatchyDoor,
@@ -29,6 +31,8 @@ import {
   setPatchyCredentialKey,
   type StoredPair,
 } from "./PatchyCredentials.ts";
+
+const accountLayer = productionAccountLayer.pipe(Layer.provideMerge(layerTestAuth));
 
 describe("one sign-in attempt at a time", () => {
   it.effect("a newer start ends the older one, which can then neither commit nor clear it", () =>
@@ -297,13 +301,18 @@ describe("signing in a standalone host from another computer", () => {
             authorization_endpoint: instance + "/oauth/authorize",
             token_endpoint: instance + "/oauth/token",
             patchy_browser_sign_in_client_id: client,
+            patchy_desktop_directory_supported: true,
           });
+        case instance + "/api/desktop/directory":
+          assert.strictEqual(request.headers.authorization, "Bearer test-access");
+          return reply({ userId: "jordan", companyId: "brightline", hosts: [], primary: null });
         case instance + "/oauth/token":
           return reply({
             access_token: "test-access",
             refresh_token: "test-refresh",
             expires_in: 3600,
             patchy_browser_sign_in: handoff,
+            patchy_desktop_directory: true,
           });
         default:
           return HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }));
@@ -363,6 +372,7 @@ describe("signing in a standalone host from another computer", () => {
           const started = yield* account.signIn(remote);
           const authorizing = new URL(started.authorizeUrl);
           const callback = new URL(started.callbackUrl);
+          assert.strictEqual(authorizing.searchParams.get("patchy_desktop_directory"), "1");
           assert.strictEqual(callback.hostname, "127.0.0.1");
           assert.strictEqual(authorizing.searchParams.get("redirect_uri"), started.callbackUrl);
           assert.strictEqual((yield* account.status).signInAttempt, started.attempt);
@@ -378,7 +388,13 @@ describe("signing in a standalone host from another computer", () => {
             Stream.filter((status) => !status.signingIn),
             Stream.runHead,
           );
-          assert.isTrue(Option.getOrThrow(settled).connected);
+          const status = Option.getOrThrow(settled);
+          assert.isTrue(status.connected);
+          assert.isString(status.directorySession);
+          assert.strictEqual(
+            (yield* account.updateDirectory(status.generation, { action: "read" }))._tag,
+            "ready",
+          );
           assert.strictEqual((yield* Effect.flip(account.signIn(true))).reason, "cancelled");
           assert.strictEqual((yield* account.status).signInAttempt, started.attempt);
           assert.strictEqual(
@@ -386,7 +402,14 @@ describe("signing in a standalone host from another computer", () => {
             remote ? null : handoff,
           );
           assert.isNull(yield* account.takeWindowSignIn(started.attempt));
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const access = yield* auth.requestDirectDevice({
+            label: "Laptop",
+            proofKeyThumbprint: "a".repeat(43),
+            verify: Effect.succeed(true),
+          });
           assert.isTrue(yield* account.signOut);
+          assert.isFalse(yield* auth.approveConnectDevice(access.id, ["orchestration:read"]));
           assert.isNull((yield* account.status).windowLogout);
         }
       }).pipe(Effect.provide(accountLayer.pipe(Layer.provide(services)))),

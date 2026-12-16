@@ -2,6 +2,8 @@ import { OrchestratorMcpFailure } from "@patchy-desktop/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
+import { rankPeers } from "../../../patchy/PeerPlacement.ts";
+import { EnvironmentToolkit } from "../environment/tools.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -280,11 +282,18 @@ const handlers = {
         };
       }),
   ),
-  pd_environment_links: McpToolAccess.reads(() =>
+  pd_environment_links: McpToolAccess.reads(({ bestFit }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const forwarding = yield* PeerForwarding.PeerForwarding;
-      return yield* forwarding.links(scope);
+      const listed = yield* forwarding.links(scope);
+      if (bestFit === undefined) return listed;
+      return yield* rankPeers(
+        listed,
+        bestFit,
+        (id) => forwarding.call(scope, EnvironmentToolkit.tools.pd_environment_read, id, {}),
+        (id) => forwarding.call(scope, OrchestratorToolkit.tools.orchestrator_capabilities, id, {}),
+      );
     }),
   ),
   // A link lets every agent here reach the other environment, so it is an

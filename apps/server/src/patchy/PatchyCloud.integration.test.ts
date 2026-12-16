@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { beforeEach, vi } from "vite-plus/test";
 
+import { layerTestAuth } from "../auth/PatchyAuth.testkit.ts";
 import * as ServerConfig from "../config.ts";
 import { layer, PatchyAccount } from "./PatchyAccount.ts";
 import { readConnectionFile } from "./PatchyConnection.ts";
@@ -74,5 +75,5 @@ it.effect.skipIf(!connection)(
       assert.isFalse(result.isError);
       const page = yield* Schema.decodeUnknownEffect(deals)(result.structured);
       assert.isAbove(page.result.deals.length, 0);
-    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(services)))),
+    }).pipe(Effect.provide(layer.pipe(Layer.provide(layerTestAuth), Layer.provideMerge(services)))),
 );

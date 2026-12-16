@@ -1,4 +1,9 @@
-import { patchyDispatch, patchyRpcHandlers, patchyRpcServices } from "./patchy/PatchyRpc.ts";
+import {
+  patchyDirectoryHandlers,
+  patchyDispatch,
+  patchyRpcHandlers,
+  patchyRpcServices,
+} from "./patchy/PatchyRpc.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -3612,6 +3617,10 @@ const layerWsRpc = (
 
         const handlers = RemainingWsRpcGroup.of({
           ...patchyRpcHandlers,
+          ...patchyDirectoryHandlers(
+            currentSession.subject,
+            yield* ServerEnvironment.ServerEnvironment,
+          ),
           [WS_METHODS.issuesList]: (input) => issues.list(input),
           [WS_METHODS.issuesSummaries]: (input) => issues.summaries(input),
           [WS_METHODS.issuesDetail]: (input) => issues.detail(input),

@@ -21,6 +21,7 @@ import {
   transitionFirstRunGateState,
   type FirstRunGateState,
 } from "../../onboarding/firstRun.logic";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { environmentProjects } from "../../state/projects";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/server";
 import { allEnvironmentShellsBootstrappedAtom, environmentShell } from "../../state/shell";
@@ -60,6 +61,13 @@ const workspaceEvidenceLiveAtom = Atom.make((get) => {
 const threadCountAtom = Atom.make(
   (get) => get(environmentThreadShells.threadShellsAtom).length,
 ).pipe(Atom.withLabel("web-onboarding-thread-count"));
+
+// A newly paired computer can bring years of conversations into a brand new install.
+// Outside Developer mode only conversations on this computer count as prior use.
+const localThreadCountAtom = Atom.make((get) => {
+  const primary = get(primaryEnvironmentIdAtom);
+  return primary === null ? 0 : get(environmentThreadShells.environmentThreadsAtom(primary)).length;
+});
 
 const SETTLED_TRUE_ATOM = Atom.make(true);
 const SETTLED_ZERO_ATOM = Atom.make(0);
@@ -129,23 +137,25 @@ export function FirstRunGate({
   const wizardOwnsRoute = useLocation({
     select: (location) => !settled && location.pathname === "/",
   });
+  const developerMode = useDeveloperMode();
   const bootstrapped = useAtomValue(
-    settled ? SETTLED_TRUE_ATOM : allEnvironmentShellsBootstrappedAtom,
+    settled || !developerMode ? SETTLED_TRUE_ATOM : allEnvironmentShellsBootstrappedAtom,
   );
   const environmentCatalogReady = useAtomValue(
     settled ? SETTLED_TRUE_ATOM : environmentCatalogReadyAtom,
   );
-  const developerMode = useDeveloperMode();
   const projects = useAtomValue(
     settled || !developerMode ? SETTLED_PROJECTS_ATOM : environmentProjects.projectsAtom,
   );
-  const threadCount = useAtomValue(settled ? SETTLED_ZERO_ATOM : threadCountAtom);
-  const soleThread = useAtomValue(settled ? SETTLED_NULL_ATOM : soleThreadAtom);
+  const threadCount = useAtomValue(
+    settled ? SETTLED_ZERO_ATOM : developerMode ? threadCountAtom : localThreadCountAtom,
+  );
+  const soleThread = useAtomValue(settled || !developerMode ? SETTLED_NULL_ATOM : soleThreadAtom);
   const serverConfig = useAtomValue(settled ? SETTLED_NULL_ATOM : primaryServerConfigAtom);
   const serverWelcome = useAtomValue(settled ? SETTLED_NULL_ATOM : primaryServerWelcomeAtom);
   const primaryShellLive = useAtomValue(settled ? SETTLED_TRUE_ATOM : primaryShellLiveAtom);
   const workspaceEvidenceLive = useAtomValue(
-    settled ? SETTLED_TRUE_ATOM : workspaceEvidenceLiveAtom,
+    settled || !developerMode ? SETTLED_TRUE_ATOM : workspaceEvidenceLiveAtom,
   );
   const [gateState, setGateState] = useState<FirstRunGateState>(() => ({
     decision: settled ? "app" : "pending",
@@ -157,7 +167,7 @@ export function FirstRunGate({
   const serverCwd = serverConfig?.cwd ?? null;
   const primaryEnvironmentId = serverConfig?.environment.environmentId ?? null;
   const workspaceFresh =
-    threadCount <= 1 &&
+    threadCount <= (developerMode ? 1 : 0) &&
     isFreshFirstRunWorkspace({
       primaryEnvironmentId,
       serverCwd,

@@ -64,6 +64,7 @@ export type TokenSet = typeof TokenSet.Type;
 export const StoredPair = Schema.Struct({
   ...Grant.fields,
   ...TokenSet.fields,
+  directorySession: Schema.optionalKey(Schema.String),
   person: Schema.NullOr(Schema.String),
   company: Schema.NullOr(Schema.String),
 });
@@ -209,6 +210,7 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
   readonly store: PairStore;
   /** The instance and client this launch signs in to; undefined when sign-in isn't available. */
   readonly accepts: ((pair: StoredPair) => boolean) | undefined;
+  readonly onDisconnect?: Effect.Effect<void>;
   readonly changed?: ((held: Held) => void) | undefined;
 }) {
   const { endpoint, store } = input;
@@ -228,8 +230,13 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
   // One refresh at a time; a short commit lock orders every change against the store.
   const refreshing = yield* Semaphore.make(1);
   const committing = yield* Semaphore.make(1);
-  const set = (next: Held) =>
-    Ref.set(state, next).pipe(Effect.tap(() => Effect.sync(() => input.changed?.(next))));
+  const set = Effect.fn("PatchyCredentials.set")(function* (next: Held) {
+    const previous = yield* Ref.getAndSet(state, next);
+    input.changed?.(next);
+    if (previous.kind === "pair" && previous.generation !== next.generation && input.onDisconnect) {
+      yield* input.onDisconnect;
+    }
+  });
 
   const tokenOf = (held: Held): string | undefined =>
     held.kind === "pair"
@@ -338,6 +345,9 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
         Effect.gen(function* () {
           const held = yield* Ref.get(state);
           const generation = held.generation + 1;
+          // Revoke before replacing the saved sign-in. A crash between writes must not let
+          // a session from the old account restart under the new account.
+          if (held.kind === "pair") yield* set({ kind: "none", generation });
           if ("kind" in next) {
             yield* set({ kind: "file", generation, bearer: next });
           } else {
@@ -394,6 +404,7 @@ const TokenAnswer = Schema.Struct({
   access_token: Schema.String,
   refresh_token: Schema.String,
   expires_in: Schema.Number,
+  patchy_desktop_directory: Schema.optionalKey(Schema.Boolean),
 });
 const decodeTokenAnswer = Schema.decodeUnknownOption(TokenAnswer);
 const ErrorAnswer = Schema.Struct({ error: Schema.String });
@@ -454,7 +465,7 @@ export const tokenAnswer = Effect.fn("PatchyCredentials.tokenAnswer")(function* 
       refreshToken: answer.value.refresh_token,
       expiresAt: sentAt + answer.value.expires_in * 1000,
     } satisfies TokenSet;
-    return { tokens, body };
+    return { tokens, body, directoryConsent: answer.value.patchy_desktop_directory === true };
   }
   const error = decodeErrorAnswer(body);
   if (response.status === 400 && Option.isSome(error) && error.value.error === "invalid_grant") {

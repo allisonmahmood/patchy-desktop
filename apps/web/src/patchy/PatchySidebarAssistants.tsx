@@ -10,7 +10,7 @@ import {
   type Assistant,
 } from "@patchy-desktop/contracts";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
-import { ChevronRightIcon, PlusIcon, SunIcon } from "lucide-react";
+import { ChevronRightIcon, MonitorCogIcon, PlusIcon, SunIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -24,6 +24,8 @@ import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { sidebarRows } from "./computerSetup.logic";
+import { usePatchyDirectory } from "./patchyDirectory";
 import { useAskForAnotherAssistant } from "./askForAnotherAssistant";
 import { useOpenThread } from "./openAssistant";
 import {
@@ -112,6 +114,7 @@ function AddAssistant() {
 }
 
 export function PatchySidebarAssistants() {
+  const gt = useGT();
   const navigate = useNavigate();
   const openThread = useOpenThread();
   const assistants = useAtomValue(sidebarAssistants);
@@ -124,7 +127,10 @@ export function PatchySidebarAssistants() {
     select: (location) => (location.pathname === "/patchy" ? location.search : undefined),
   });
   const route = useParams({ strict: false });
-  const live = assistants.filter((assistant) => assistant.archivedAt === null);
+  const { directory, state } = usePatchyDirectory();
+  const live = sidebarRows(assistants, directory);
+  const main = directory?.primary;
+  const mainHost = directory?.hosts.find((host) => host.environmentId === main?.environmentId);
   const archived = assistants.filter(
     (assistant) => assistant.archivedAt !== null && online.includes(assistant.environmentId),
   );
@@ -145,8 +151,28 @@ export function PatchySidebarAssistants() {
           </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-      {computers.length > 1 || live.length > 0 || archived.length > 0 ? (
-        <SectionLabel action={<AddAssistant />}>
+      {computers.length > 0 || live.length > 0 ? (
+        <SectionLabel
+          action={
+            <div className="flex items-center">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt`Manage computers`}
+                title={gt`Manage computers`}
+                onClick={() =>
+                  void navigate({
+                    to: "/settings/general",
+                    hash: state === "signedOut" ? "patchy" : "computers",
+                  })
+                }
+              >
+                <MonitorCogIcon />
+              </Button>
+              <AddAssistant />
+            </div>
+          }
+        >
           <T>Assistants</T>
         </SectionLabel>
       ) : null}
@@ -171,12 +197,25 @@ export function PatchySidebarAssistants() {
               <AssistantMark
                 name={assistant.name}
                 id={assistant.id}
-                isDefault={assistant.isDefault}
+                isDefault={
+                  main
+                    ? main.environmentId === assistant.environmentId &&
+                      main.assistantId === assistant.id
+                    : assistant.isDefault
+                }
               />
               <span className="min-w-0 flex-1 truncate text-sidebar-foreground">
                 {assistant.name}
               </span>
-              <ComputerHint environmentId={assistant.environmentId} />
+              <ComputerHint
+                environmentId={assistant.environmentId}
+                discovered={
+                  mainHost?.environmentId === assistant.environmentId &&
+                  assistant.environmentId !== primary
+                    ? mainHost.label
+                    : undefined
+                }
+              />
             </SidebarMenuButton>
           </SidebarMenuItem>
         ))}

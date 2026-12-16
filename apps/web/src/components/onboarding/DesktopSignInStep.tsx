@@ -11,6 +11,7 @@ import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, useClientSettingsHydrationStatus } from "../../hooks/useSettings";
+import { useDeveloperMode } from "~/patchy/patchyState";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { resolveClerkSignInProps } from "../clerk/authRedirect";
@@ -85,6 +86,7 @@ export function DesktopSignInStep({
   readonly enabled: boolean;
   readonly children: ReactNode;
 }) {
+  const developerMode = useDeveloperMode();
   const hydrated = useClientSettingsHydrationStatus() === "ready";
   const onboardingDone = useClientSettings((settings) => settings.onboardingCompletedAt) !== null;
   const connectDenied = managedCapabilityDenial(usePrimaryManagedPolicy(), "connect") !== undefined;
@@ -92,6 +94,7 @@ export function DesktopSignInStep({
   // Skip works even when storage refuses the write; storing it only spares the next launch.
   const [skippedNow, setSkippedNow] = useState(false);
   if (
+    !developerMode ||
     !enabled ||
     !isElectron ||
     !hasCloudPublicConfig() ||

@@ -4,12 +4,14 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
+import { PatchyDirectoryInput, PatchyDirectoryResult } from "./patchyDirectory.ts";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { PATCHY_ASSISTANT_RPCS, PATCHY_ASSISTANT_WS_METHODS } from "./patchyAssistants.ts";
 import { PATCHY_PROPOSAL_RPCS, PATCHY_PROPOSAL_WS_METHODS } from "./patchyProposals.ts";
 import { PATCHY_SCHEDULE_RPCS, PATCHY_SCHEDULE_WS_METHODS } from "./patchySchedules.ts";
 
 export * from "./patchyAssistants.ts";
+export * from "./patchyDirectory.ts";
 export * from "./patchyProposals.ts";
 export * from "./patchySchedules.ts";
 
@@ -30,6 +32,7 @@ export const PATCHY_APPS_TOOLS = {
 } as const;
 
 export const PATCHY_WS_METHODS = {
+  patchyDirectory: "patchy.directory",
   patchySubscribeStatus: "patchy.subscribeStatus",
   patchyListPatches: "patchy.listPatches",
   patchySignIn: "patchy.signIn",
@@ -131,6 +134,8 @@ export const PatchyStatus = Schema.Struct({
   problem: Schema.NullOr(PatchyProblem),
   /** Moves on every sign-in, sign-out and ending, so a client can drop what it cached. */
   generation: Schema.Number,
+  /** Stable across restarts of this sign-in, replaced on account change. */
+  directorySession: Schema.optionalKey(Schema.String),
   /**
    * A sign-out's logout of the app's own window still to finish (kept with the server, so it
    * survives a quit): the Patchy origin it belongs to, where the client finishes it, and its id. A
@@ -291,6 +296,11 @@ export const WsPatchyRecheckBuildingRpc = Rpc.make(PATCHY_WS_METHODS.patchyReche
 
 /** Every Patchy call, for the base's RPC group. */
 export const PATCHY_RPCS = [
+  Rpc.make(PATCHY_WS_METHODS.patchyDirectory, {
+    payload: PatchyDirectoryInput,
+    success: PatchyDirectoryResult,
+    error: EnvironmentAuthorizationError,
+  }),
   WsPatchySubscribeStatusRpc,
   WsPatchyListPatchesRpc,
   WsPatchySignInRpc,

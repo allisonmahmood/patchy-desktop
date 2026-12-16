@@ -21,6 +21,7 @@ import { Switch } from "~/components/ui/switch";
 import { updateClientSettings } from "~/hooks/useSettings";
 
 import { DEVELOPER_SETTINGS_PATHS } from "./PatchyConnections";
+import { ComputerSettings } from "./PatchyComputers";
 import { useComputerChoices } from "./PatchyComputer";
 import { PatchyRemoteAccount } from "./PatchyRemoteAccount";
 import { useOpenPatchyPage } from "./openPatchyPage";
@@ -214,6 +215,7 @@ export function PatchyDeveloperModeSection() {
           <PatchyRemoteAccount allowSignOut key={environmentId} environmentId={environmentId} />
         ),
       )}
+      <ComputerSettings />
       <WorkComputerRow />
       <PatchyRecentRow />
       <SettingsRow

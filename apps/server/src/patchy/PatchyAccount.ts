@@ -17,6 +17,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -31,6 +32,8 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { makeDirectory } from "./PatchyDirectory.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import {
@@ -224,6 +227,8 @@ export class PatchyAccount extends Context.Service<
      * connection generation (the list says which); a walk a sign-in or sign-out overtook is dropped.
      */
     readonly listPatches: (refresh: boolean) => Effect.Effect<PatchyPatchList>;
+    readonly updateDirectory: ReturnType<typeof makeDirectory>["updateDirectory"];
+    readonly verifyDeviceProof: ReturnType<typeof makeDirectory>["verifyDeviceProof"];
     /** One request to Patchy's MCP door, only as connection generation `bound` (see forwardThrough). */
     readonly forward: (
       request: HttpClientRequest.HttpClientRequest,
@@ -349,6 +354,8 @@ const connectionOf = (held: Held, cli?: PatchyConnection["cli"]): PatchyConnecti
 export const forwardThrough = (input: {
   readonly credentials: Credentials;
   readonly http: HttpClient.HttpClient;
+  /** An older directory consent must not end a still-valid MCP connection. */
+  readonly keepOnRefusal?: boolean;
   /** Heard when Patchy couldn't be reached, with the generation the request was bound to. */
   readonly offline: (bound: number | undefined) => Effect.Effect<void>;
   /** Heard when Patchy answered, with the generation the request was bound to. */
@@ -414,6 +421,8 @@ export const forwardThrough = (input: {
       access = refreshed.success;
       attempt = yield* attemptWith(access);
       if (attempt._tag === "Success" && attempt.success.status === 401) {
+        if (input.keepOnRefusal)
+          return { kind: "answer", answer: attempt.success } satisfies Forwarded;
         yield* credentials.endAfter(access);
         return { kind: "ended" } satisfies Forwarded;
       }
@@ -640,7 +649,10 @@ const make = Effect.gen(function* () {
     });
   }
 
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const revokeDirect = auth.revokePatchyDirectAccess().pipe(Effect.orDie);
   const credentials: Credentials = yield* makeCredentials({
+    onDisconnect: revokeDirect,
     endpoint: yield* httpTokenEndpoint,
     store: yield* secretPairStore,
     // The test file wins; otherwise a pair stored for this instance and client.
@@ -662,6 +674,9 @@ const make = Effect.gen(function* () {
   const requiresDesktop = config?.mode !== "desktop" && credentials.sealedUnavailable;
   if (file !== undefined) yield* credentials.connect({ kind: "file", accessToken: file.mcp.token });
   heldNow = yield* credentials.held;
+  // A changed instance, a discarded pair or an interrupted logout can leave sessions on disk.
+  // Reconcile before accepting clients. Cloud reachability has no bearing on a stored sign-in.
+  if (heldNow.kind !== "pair" || !heldNow.pair.directorySession) yield* revokeDirect;
   mirror();
   // Signed in at launch: building checks what is there once.
   if (building !== undefined && heldNow.kind === "pair") {
@@ -684,6 +699,29 @@ const make = Effect.gen(function* () {
     http,
     offline: (bound) => forCurrent(bound, setProblem({ kind: "offline", message: null })),
     answered: (bound) => forCurrent(bound, clearTransient),
+  });
+
+  const directory = makeDirectory({
+    credentials,
+    forward: forwardThrough({
+      credentials,
+      http,
+      keepOnRefusal: true,
+      offline: () => Effect.void,
+      answered: () => Effect.void,
+    }),
+    supported:
+      instance === undefined
+        ? Effect.succeed(false)
+        : discover(instance).pipe(
+            Effect.provideService(HttpClient.HttpClient, http),
+            Effect.map(
+              (discovered) =>
+                discovered.directorySupported === true &&
+                discovered.browserSignInClient === clientId,
+            ),
+            Effect.orElseSucceed(() => undefined),
+          ),
   });
 
   const currentSecrets = () =>
@@ -809,10 +847,20 @@ const make = Effect.gen(function* () {
       const handoff: Handoff =
         !remote && route === "browser" ? handoffOf(answer.value.body, instance) : { kind: "none" };
       // Committed only while this attempt is current: a cancel or sign-out since leaves it unused.
+      const directorySession =
+        endpoints.directorySupported && route === "browser" && answer.value.directoryConsent
+          ? Base64Url.encode(yield* random.randomBytes(18))
+          : undefined;
       const committed = yield* attempts.whileCurrent(
         id,
         credentials
-          .connect({ ...grant, ...answer.value.tokens, person: null, company: null })
+          .connect({
+            ...grant,
+            ...answer.value.tokens,
+            person: null,
+            company: null,
+            ...(directorySession ? { directorySession } : {}),
+          })
           .pipe(Effect.andThen(setProblem(null))),
       );
       if (Option.isNone(committed)) {
@@ -852,8 +900,11 @@ const make = Effect.gen(function* () {
       }
       // Who it acts as comes from the connection itself.
       yield* listPatches(true).pipe(Effect.ignore, Effect.forkIn(layerScope));
-      // On to building: the CLI and this computer, in the same view.
-      if (building !== undefined) yield* building.setUp;
+      // A controller can use a remote assistant without installing a CLI or signing in a builder.
+      if (building !== undefined) {
+        if (directorySession && !remote) yield* building.start;
+        else yield* building.setUp;
+      }
     }).pipe(
       Effect.ensuring(Scope.close(scope, Exit.void)),
       Effect.ensuring(touched(attempts.finish(id))),
@@ -863,12 +914,18 @@ const make = Effect.gen(function* () {
       return yield* new SignInFailed({ reason: "cancelled" });
     }
     return {
-      authorizeUrl: authorizeUrl(endpoints, {
-        clientId,
-        redirectUri: listener.redirectUri,
-        challenge: secrets.challenge,
-        state: secrets.state,
-      }),
+      authorizeUrl: authorizeUrl(
+        {
+          ...endpoints,
+          directorySupported: route === "browser" && endpoints.directorySupported === true,
+        },
+        {
+          clientId,
+          redirectUri: listener.redirectUri,
+          challenge: secrets.challenge,
+          state: secrets.state,
+        },
+      ),
       route,
       callbackUrl: listener.redirectUri,
       attempt: id,
@@ -970,6 +1027,9 @@ const make = Effect.gen(function* () {
         ? { kind: "signOutIncomplete", message: null }
         : yield* Ref.get(problem),
       generation: held.generation,
+      ...(held.kind === "pair" && held.pair.directorySession
+        ? { directorySession: held.pair.directorySession }
+        : {}),
       windowLogout: (yield* credentials.windowLogout) ?? null,
       building:
         held.kind === "pair" && building !== undefined
@@ -1009,6 +1069,7 @@ const make = Effect.gen(function* () {
   );
 
   return PatchyAccount.of({
+    ...directory,
     setUpBuilding: building === undefined ? Effect.void : building.setUp,
     cancelBuildingSetup: building === undefined ? Effect.void : building.cancel,
     recheckBuilding: Effect.andThen(

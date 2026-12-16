@@ -19,6 +19,8 @@ import { useMessages, getMessages, msg, plural, part } from "gt-react";
 
 import { readLocalStorageValue, writeLocalStorageValue } from "../hooks/useLocalStorage";
 
+import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { DirectDeviceApproval } from "./settings/patchy/DirectDeviceApproval";
 import { authEnvironment } from "../state/auth";
 import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
 import { useEnvironments } from "../state/environments";
@@ -45,6 +47,7 @@ interface ManagedHost {
  */
 export function ConnectDeviceApprovalCoordinator() {
   const { environments } = useEnvironments();
+  const local = useAtomValue(localEnvironmentIdAtom);
   const connected = environments.flatMap((environment): ReadonlyArray<ManagedHost> =>
     environment.connection.phase === "connected" && environment.serverConfig
       ? [
@@ -60,6 +63,7 @@ export function ConnectDeviceApprovalCoordinator() {
   const hosts = connected.filter((host) => managed.has(host.environmentId));
   return (
     <>
+      {local && managed.has(local) ? <DirectDeviceApproval environmentId={local} /> : null}
       {hosts.map((host) =>
         host.approvalRequired ? (
           <ConnectDeviceRequestToasts

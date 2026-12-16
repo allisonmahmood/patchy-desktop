@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
+import { directSessionKey, PATCHY_DIRECT_SUBJECT } from "./patchy/PatchyDirectRequests.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
@@ -479,7 +480,7 @@ export class SessionStore extends Context.Service<
     readonly proofKeyThumbprintOf: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<Option.Option<string>, SessionCredentialInternalError>;
-    /** Revokes every session bound to this DPoP key, so a device it belongs to is cut off now. */
+    /** A single device key can hold independent relay and Patchy direct grants. */
     readonly revokeByProofKey: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
@@ -755,6 +756,10 @@ const make = Effect.gen(function* () {
 
       const token = yield* signClaims(claims);
       const client = input?.client ?? createDefaultClientMetadata();
+      const revocationKey =
+        claims.jkt && claims.sub === PATCHY_DIRECT_SUBJECT
+          ? directSessionKey(claims.jkt)
+          : claims.jkt;
       const sessionRecord = {
         sessionId,
         subject: claims.sub,
@@ -770,7 +775,7 @@ const make = Effect.gen(function* () {
         },
         issuedAt,
         expiresAt: sessionExpiresAt,
-        ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+        ...(revocationKey ? { proofKeyThumbprint: revocationKey } : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
@@ -783,7 +788,7 @@ const make = Effect.gen(function* () {
             })
           : authSessions.create(sessionRecord).pipe(Effect.as([] as ReadonlyArray<AuthSessionId>))
       ).pipe(Effect.mapError((cause) => new SessionCredentialIssueError({ sessionId, cause })));
-      if (claims.jkt) latestSessionByProofKey.set(claims.jkt, sessionId);
+      if (revocationKey) latestSessionByProofKey.set(revocationKey, sessionId);
       if (replacedSessionIds.length > 0) {
         yield* Ref.update(connectedSessionsRef, (current) => {
           const next = new Map(current);
@@ -1202,7 +1207,11 @@ const make = Effect.gen(function* () {
   const proofKeyThumbprintOf: SessionStore["Service"]["proofKeyThumbprintOf"] = (sessionId) =>
     authSessions
       .getProofKeyThumbprint({ sessionId })
-      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
+      // Direct sessions renew in place. Revoking one must never revoke relay trust.
+      .pipe(
+        Effect.map(Option.filter((key) => !key.startsWith(PATCHY_DIRECT_SUBJECT + ":"))),
+        Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })),
+      );
 
   const revokeByProofKey: SessionStore["Service"]["revokeByProofKey"] = Effect.fn(
     "SessionStore.revokeByProofKey",

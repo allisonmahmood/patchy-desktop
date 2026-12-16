@@ -28,6 +28,7 @@ import {
   AuthBrowserSessionRequest,
   AuthBrowserSessionResult,
   AuthCreatePairingCredentialInput,
+  AuthDirectDeviceRequest,
   AuthMcpApprovalDecisionRequest,
   AuthMcpApprovalDetails,
   AuthMcpApprovalError,
@@ -645,6 +646,14 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
     }),
   )
   .add(
+    HttpApiEndpoint.post("requestDirectDevice", "/api/auth/direct-device", {
+      headers: OptionalDpopProofHeaders,
+      payload: AuthDirectDeviceRequest,
+      success: AuthPairingCredentialResult,
+      error: [...EnvironmentSessionCreationErrors, EnvironmentHttpForbiddenError],
+    }),
+  )
+  .add(
     HttpApiEndpoint.post("token", "/oauth/token", {
       headers: OptionalDpopProofHeaders,
       payload: AuthTokenExchangeRequest,
@@ -696,7 +705,7 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
       headers: OptionalBearerHeaders,
       payload: AuthApproveConnectDeviceInput,
       success: AuthApproveConnectDeviceResult,
-      error: EnvironmentScopedOperationErrors,
+      error: EnvironmentPairingCredentialErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

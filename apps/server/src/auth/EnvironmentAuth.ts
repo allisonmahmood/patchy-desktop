@@ -13,6 +13,7 @@ import {
   type AuthCreatePairingCredentialInput,
   type AuthEnvironmentScope,
   type AuthPairingLink,
+  type AuthGrantScopes,
   type AuthPairingCredentialResult,
   type AuthSessionId,
   type AuthSessionState,
@@ -54,6 +55,7 @@ import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { directSessionKey, PATCHY_DIRECT_SUBJECT } from "./patchy/PatchyDirectRequests.ts";
 import {
   MCP_APPROVAL_SUBJECT_PREFIX,
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
@@ -577,8 +579,23 @@ export class EnvironmentAuth extends Context.Service<
       { readonly credential: string; readonly expiresAt: DateTime.Utc },
       ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
     >;
+    readonly requestDirectDevice: (input: {
+      readonly label: string;
+      readonly proofKeyThumbprint: string;
+      readonly verify: Effect.Effect<
+        boolean,
+        ServerAuthInvalidCredentialError | ServerAuthInternalError
+      >;
+    }) => Effect.Effect<
+      AuthPairingCredentialResult,
+      | ServerAuthInternalError
+      | ServerAuthInvalidCredentialError
+      | ManagedLimits.ManagedPolicyRefusedError
+    >;
+    readonly revokePatchyDirectAccess: () => Effect.Effect<void, ServerAuthInternalError>;
     readonly approveConnectDevice: (
       pairingLinkId: string,
+      directScopes?: AuthGrantScopes,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
     /** Pairing link ids of waiting devices that show this code; more than one is ambiguous. */
     readonly connectRequestsShowingCode: (
@@ -1199,14 +1216,22 @@ export const make = Effect.gen(function* () {
               if (grantedScopes.length === 0) {
                 return yield* new ServerAuthScopeNotGrantedError({});
               }
-              // Only plain pairing links renew. Remote access, CLI, desktop and peer sessions keep
+              // Direct and manual links renew. Remote access, CLI, desktop and peer sessions keep
               // their own lifetimes, so unlinking Connect or rotating a credential still cuts off.
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
-                grant.subject === PAIRING_LINK_SUBJECT;
+                (grant.subject === PAIRING_LINK_SUBJECT || grant.subject === PATCHY_DIRECT_SUBJECT);
               if (renewable && input?.consumeProof !== undefined) {
                 yield* input.consumeProof;
+              }
+              // A new approval replaces this device's previous direct grant, including live sockets.
+              if (grant.subject === PATCHY_DIRECT_SUBJECT && input?.proofKeyThumbprint) {
+                yield* sessions
+                  .revokeByProofKey(directSessionKey(input.proofKeyThumbprint))
+                  .pipe(
+                    Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
+                  );
               }
               const issue = sessions
                 .issue({
@@ -1321,8 +1346,11 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokePairingLink"),
     );
 
-  const recordConnectRequest = (pairingLinkId: string, client: AuthClientMetadata | undefined) =>
-    client === undefined
+  const recordConnectRequest = (
+    pairingLinkId: string | undefined,
+    client: AuthClientMetadata | undefined,
+  ) =>
+    pairingLinkId === undefined || client === undefined
       ? Effect.void
       : bootstrapCredentials
           .recordConnectRequestClient(pairingLinkId, client)
@@ -1365,10 +1393,55 @@ export const make = Effect.gen(function* () {
     return { credential: issued.credential, expiresAt: issued.expiresAt };
   });
 
+  // Check Cloud outside the lock. A sign-out during that round trip invalidates the result.
+  let directGeneration = 0;
+  const requestDirectDevice: EnvironmentAuth["Service"]["requestDirectDevice"] = Effect.fn(
+    "EnvironmentAuth.requestDirectDevice",
+  )(function* ({ label, proofKeyThumbprint, verify }) {
+    if (!ManagedLimits.allowsRemoteClients(managedPolicy)) {
+      return yield* ManagedLimits.refuseRemoteClients(
+        managedPolicy,
+        "so this server cannot pair devices",
+      );
+    }
+    const generation = directGeneration;
+    const revocations = yield* Ref.get(otherSessionRevocations);
+    if (!(yield* verify)) return yield* new ServerAuthInvalidCredentialError({});
+    return yield* issueUnlessOthersRevokedSince(
+      revocations,
+      Effect.gen(function* () {
+        if (generation !== directGeneration) return yield* new ServerAuthInvalidCredentialError({});
+        const issued = yield* createPairingLink({
+          subject: PATCHY_DIRECT_SUBJECT,
+          scopes: [],
+          label,
+          proofKeyThumbprint,
+          ttl: Duration.minutes(3),
+        });
+        return toPairingCredential(issued);
+      }),
+    );
+  });
+
+  const revokePatchyDirectAccess: EnvironmentAuth["Service"]["revokePatchyDirectAccess"] =
+    Effect.fn("EnvironmentAuth.revokePatchyDirectAccess")(function* () {
+      directGeneration++;
+      yield* bootstrapCredentials.clearDirectRequests();
+      for (const session of yield* listSessions()) {
+        if (session.subject === PATCHY_DIRECT_SUBJECT) yield* revokeSession(session.sessionId);
+      }
+    }, connectTrustLock.withPermits(1));
+
   const approveConnectDevice: EnvironmentAuth["Service"]["approveConnectDevice"] = (
     pairingLinkId,
+    directScopes,
   ) =>
-    bootstrapCredentials.approveConnectRequest(pairingLinkId).pipe(
+    (directScopes === undefined
+      ? bootstrapCredentials.approveConnectRequest(pairingLinkId)
+      : ManagedLimits.allowsRemoteClients(managedPolicy)
+        ? bootstrapCredentials.approveDirectRequest(pairingLinkId, directScopes)
+        : Effect.succeed(false)
+    ).pipe(
       connectTrustLock.withPermits(1),
       Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
       Effect.withSpan("EnvironmentAuth.approveConnectDevice"),
@@ -1816,6 +1889,8 @@ export const make = Effect.gen(function* () {
     renewAccessToken,
     createPairingLink,
     issueConnectCredential,
+    requestDirectDevice,
+    revokePatchyDirectAccess,
     approveConnectDevice,
     connectRequestsShowingCode,
     listConnectDevices,
@@ -1874,7 +1949,10 @@ const revokePairedClientsThePolicyDisallows = Effect.fn(
 ) {
   const remoteAllowed = ManagedLimits.allowsRemoteClients(policy);
   const disallowed = new Set<string>();
-  if (!remoteAllowed) disallowed.add(LINK_PAIRED_SUBJECTS.link);
+  if (!remoteAllowed) {
+    disallowed.add(LINK_PAIRED_SUBJECTS.link);
+    disallowed.add(PATCHY_DIRECT_SUBJECT);
+  }
   if (!ManagedLimits.allowsConnect(policy)) disallowed.add(LINK_PAIRED_SUBJECTS.connect);
   if (disallowed.size === 0) return;
   const sessions = (yield* stores.sessions.listActive()).filter(

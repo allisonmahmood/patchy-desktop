@@ -15,6 +15,7 @@ import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import { busyAgents } from "../../../patchy/PeerPlacement.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
@@ -305,7 +306,7 @@ const access = Effect.gen(function* () {
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
   pd_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
-      const { descriptor, settings } = yield* access;
+      const { descriptor, settings, threads } = yield* access;
       const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
       return {
         environmentId: descriptor.environmentId,
@@ -313,7 +314,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         serverVersion: descriptor.serverVersion,
         platform: descriptor.platform,
         preferences: preferences(current),
-        machine: yield* machine,
+        machine: { ...(yield* machine), ...(yield* busyAgents(threads)) },
       };
     }),
   ),
