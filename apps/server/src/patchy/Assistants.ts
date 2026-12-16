@@ -124,8 +124,13 @@ import * as PatchyFollow from "./PatchyFollow.ts";
 import type { Followed } from "./PatchyFollow.ts";
 import * as PatchyAppsTools from "./PatchyAppsTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
-import { setThreadServersLookup } from "./PatchyConnections.ts";
-import { setAutoModeOnce, setGatewayOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
+import { setThreadServersLookup } from "@patchy-desktop/provider-core/server/patchy";
+import {
+  setAutoModeOnce,
+  setGatewayOnce,
+  setRecentWindowOnce,
+  setThreadGroupsOnce,
+} from "./PatchyHomeDefaults.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
@@ -1852,6 +1857,9 @@ export const make = Effect.gen(function* () {
   );
   yield* setGatewayOnce().pipe(
     Effect.catchCause((cause) => Effect.logWarning("The MCP gateway was not turned on", cause)),
+  );
+  yield* setThreadGroupsOnce().pipe(
+    Effect.catchCause((cause) => Effect.logWarning("Thread groups were not turned on", cause)),
   );
   // After the orchestration activates: the repair and the appliers dispatch to it. A run that
   // settles, or a settings change, applies records that waited.

@@ -2,8 +2,7 @@
 // it offers, the same in the welcome row, the sidebar and Settings. Pure: from the server's status
 // (Patchy's callback and refusals) and the window's own sign-in. While a sign-in waits on the
 // person, Patchy's own page says what it needs, in the view or in their own browser.
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, msg } from "gt-react";
 import type { PatchyBuilding, PatchyStatus } from "@patchy-desktop/contracts";
 
 /** The one thing a line offers. */

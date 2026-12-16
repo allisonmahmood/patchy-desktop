@@ -1,6 +1,6 @@
 /**
  * Records a Kiro ACP replay transcript through the real orchestrator and
- * KiroAdapterV2, teeing only the protocol logger. Run from apps/server, signed in
+ * KiroAdapter, teeing only the protocol logger. Run from apps/server, signed in
  * with `kiro-cli login`, with `kiro-cli` on PATH (or PATCHY_DESKTOP_KIRO_BIN):
  *   node scripts/record-kiro-acp-replay-fixture.ts --scenario simple
  */
@@ -22,16 +22,16 @@ import * as Schema from "effect/Schema";
 import type * as EffectAcpProtocol from "effect-acp/protocol";
 
 import * as TestProviderHost from "@patchy-desktop/provider-testing/TestProviderHost";
-import { KIRO_PROVIDER, makeKiroAdapterV2 } from "@patchy-desktop/provider-kiro/testing";
+import { KIRO_PROVIDER, makeKiroAdapter } from "@patchy-desktop/provider-kiro/testing";
 import { ACP_PROTOCOL } from "@patchy-desktop/provider-acp/server/adapter";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
-import { provideDeterministicTestRuntime } from "../src/orchestration-v2/testkit/DeterministicRuntime.ts";
-import { ORCHESTRATOR_REPLAY_FIXTURES } from "../src/orchestration-v2/testkit/fixtures/index.ts";
-import { materializeFixtureInput } from "../src/orchestration-v2/testkit/fixtures/shared.ts";
-import { runOrchestratorV2Scenario } from "../src/orchestration-v2/testkit/OrchestratorScenario.ts";
-import * as ProviderReplayHarness from "../src/orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { provideDeterministicTestRuntime } from "../testkit/DeterministicRuntime.ts";
+import { ORCHESTRATOR_REPLAY_FIXTURES } from "../testkit/fixtures/index.ts";
+import { materializeFixtureInput } from "../testkit/fixtures/shared.ts";
+import { runOrchestratorV2Scenario } from "../testkit/OrchestratorScenario.ts";
+import * as ProviderReplayHarness from "../testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@patchy-desktop/provider-testing/replayWorkspace";
 import { makeKiroAcpRuntime } from "@patchy-desktop/provider-kiro/testing";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
@@ -461,7 +461,7 @@ const recordScenario = Effect.fn("recordKiroScenario")(function* (fixtureName: s
   const layerRegistry = ProviderAdapterRegistry.layerFromAdaptersEffect(
     Effect.gen(function* () {
       const environment = yield* HostProcess.Environment;
-      const adapter = yield* makeKiroAdapterV2({
+      const adapter = yield* makeKiroAdapter({
         instanceId: variant.modelSelection.instanceId,
         settings: KIRO_RECORDING_SETTINGS,
         environment,
@@ -485,7 +485,7 @@ const recordScenario = Effect.fn("recordKiroScenario")(function* (fixtureName: s
           ...adapter,
           openSession: (input) =>
             adapter.openSession(input).pipe(
-              Effect.map((session): ProviderAdapter.ProviderAdapterV2SessionRuntime => ({
+              Effect.map((session): ProviderAdapter.ProviderAdapterSessionRuntime => ({
                 ...session,
                 startTurn: (turnInput) => onWallClock(session.startTurn(turnInput)),
                 steerTurn: (turnInput) => onWallClock(session.steerTurn(turnInput)),

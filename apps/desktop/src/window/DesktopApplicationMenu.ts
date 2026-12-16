@@ -98,8 +98,39 @@ const openPatchyReleases = Effect.gen(function* () {
 const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
-  const result = yield* updates.check("menu");
-  const updateState = result.state;
+  let updateState = (yield* updates.check("menu")).state;
+  while (updateState.status === "downloaded") {
+    const version = updateState.downloadedVersion ?? updateState.availableVersion;
+    const { response } = yield* electronDialog.showMessageBox({
+      type: "info",
+      title: m(msg("Update ready")),
+      message:
+        version === null
+          ? m(msg("A new version of Patchy is ready to install."))
+          : m(msg`Patchy ${{ version }} is ready to install.`),
+      detail: m(msg("Patchy will restart to install it. Any running tasks will be interrupted.")),
+      buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response !== 0) return;
+    if (version === null) return yield* updates.install.pipe(Effect.asVoid);
+    const result = yield* updates.installPrepared(version);
+    if (result.accepted) {
+      if (!result.failed || !updateState.githubMacUpdate) return;
+      break;
+    }
+    if (result.state.downloadedVersion === version) {
+      if (result.state.githubMacUpdate)
+        yield* electronDialog.showMessageBox({
+          type: "info",
+          title: m(msg("Update ready")),
+          message: "The update changed. Check for Updates again to restart with the new download.",
+        });
+      return;
+    }
+    updateState = result.state;
+  }
 
   if (updateState.status === "up-to-date") {
     yield* electronDialog.showMessageBox({
@@ -110,6 +141,22 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       ),
       buttons: [m(msg("OK"))],
     });
+  } else if (updateState.status === "manual" && updateState.availableVersion) {
+    const { response } = yield* electronDialog.showMessageBox({
+      type: "info",
+      title: m(msg("Manual update required")),
+      message: m(msg`Patchy ${{ version: updateState.availableVersion }} is available.`),
+      detail: m(
+        msg("This copy can’t install updates. Get the latest AppImage from GitHub Releases."),
+      ),
+      buttons: [m(msg("Open downloads")), m(msg("Later"))],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) {
+      const shell = yield* ElectronShell.ElectronShell;
+      yield* shell.openExternal(PATCHY_LATEST_RELEASE_URL);
+    }
   } else if (updateState.status === "available") {
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
@@ -135,31 +182,6 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
           : m(msg`Patchy ${{ version: updateState.availableVersion }} is already downloading.`),
       buttons: [m(msg("OK"))],
     });
-  } else if (updateState.status === "downloaded") {
-    const version = updateState.downloadedVersion ?? updateState.availableVersion;
-    const { response } = yield* electronDialog.showMessageBox({
-      type: "info",
-      title: m(msg("Update ready")),
-      message:
-        version === null
-          ? m(msg("A new version of Patchy is ready to install."))
-          : m(msg`Patchy ${{ version }} is ready to install.`),
-      detail: m(msg("Patchy will restart to install it. Any running tasks will be interrupted.")),
-      buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response !== 0) return;
-    if (updateState.githubMacUpdate && version) {
-      const result = yield* updates.installPrepared(version);
-      if (!result.accepted && result.state.downloadedVersion) {
-        yield* electronDialog.showMessageBox({
-          type: "info",
-          title: m(msg("Update ready")),
-          message: "The update changed. Check for Updates again to restart with the new download.",
-        });
-      }
-    } else yield* updates.install;
   } else if (updateState.status === "error" && !updateState.githubMacUpdate) {
     yield* electronDialog.showMessageBox({
       type: "warning",
@@ -466,7 +488,13 @@ export const make = Effect.gen(function* () {
         role: "windowMenu",
         label: m(msg({ context: "menu bar title" })`Window`),
         submenu: [
-          { role: "minimize", label: m(msg({ context: "Window menu item" })`Minimize`) },
+          // The minimize role registers Ctrl+M off macOS, taking it from user keybindings.
+          environment.platform === "darwin"
+            ? { role: "minimize", label: m(msg({ context: "Window menu item" })`Minimize`) }
+            : {
+                label: m(msg({ context: "Window menu item" })`Minimize`),
+                click: (_item, window) => window?.minimize(),
+              },
           {
             role: "zoom",
             label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),

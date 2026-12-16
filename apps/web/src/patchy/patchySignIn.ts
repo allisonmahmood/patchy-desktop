@@ -2,8 +2,7 @@
 // the instance hands the window a sign-in at the code exchange, else in the embedded Patchy view
 // (inline, or full-window); the server takes the answer. Sign-out drops the connection, then ends
 // the window's session through Patchy's own logout (PatchySessionHost), clearing only its cookies.
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, msg } from "gt-react";
 import {
   type AtomCommandResult,
   runAtomCommand,

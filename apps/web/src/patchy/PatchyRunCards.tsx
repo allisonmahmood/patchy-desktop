@@ -2,8 +2,7 @@
 // waiting run answered in place, proposal cards, and the line where it started fresh. Hooks:
 // MessagesTimeline.tsx, ChatView.tsx (Replying and starts-fresh banners), useComposerSend.ts (the
 // card and @ mentions on the message), UserMessageContextChips.tsx (chips).
-import { T, msg, useGT } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, T, msg, useGT } from "gt-react";
 import { parseScopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import {
   ASSISTANT_CARD_REPLY_KIND,

@@ -32,7 +32,7 @@ import type {
   ThreadContextRecord,
   ThreadId,
 } from "@patchy-desktop/contracts";
-import { mFallback, msg, plural as gtPlural, part, select } from "gt-react";
+import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@patchy-desktop/shared/composerContextLegacy";
 import { graphemeCutIndex, trimCutPrefix } from "@patchy-desktop/shared/String";
 import { encodeComposerContextFragment } from "@patchy-desktop/shared/composerContextClipboard";
@@ -68,6 +68,7 @@ import {
 } from "./terminalContext";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import type { MessageResolver } from "~/i18n/messages";
+import { voiceMessageDuration } from "@patchy-desktop/shared/speech";
 import { changeRequestTermKind } from "~/components/pullRequest/changeRequestTerm";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
@@ -340,7 +341,7 @@ export function previewAnnotationContextLabel(
     return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}…`;
   }
   const fallback = msg("Preview annotation");
-  return annotation.pageTitle?.trim() || (resolve ?? mFallback)(fallback);
+  return annotation.pageTitle?.trim() || (resolve ?? mSource)(fallback);
 }
 
 export function terminalContextReference(context: TerminalContextDraft): ComposerContextReference {
@@ -568,7 +569,7 @@ export function fileContextReference(file: ComposerFileAttachment): ComposerCont
   return {
     kind: "file",
     contextId: toKindScopedComposerContextId("file", file.id),
-    label: file.name,
+    label: voiceMessageDuration(file) === null ? file.name : mSource(msg("Voice")),
   };
 }
 

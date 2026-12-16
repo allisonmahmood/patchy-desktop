@@ -18,11 +18,11 @@ import * as Effect from "effect/Effect";
 import {
   claudeMcpQueryOverrides,
   makeClaudeQueryOptions,
-} from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+} from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import {
   buildCodexTurnStartParams,
   codexThreadRuntimeParams,
-} from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+} from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import { testConnection } from "./Patchy.testkit.ts";
 import { resolveAgentTools } from "./PatchyAgentTools.ts";
 import { patchySession } from "./PatchyConnection.ts";

@@ -1,8 +1,14 @@
 import { sha256 } from "@noble/hashes/sha2";
+import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
+import { getMessages, setLocale } from "gt-react";
 import JSZip from "jszip";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { importOpenVsxThemeExtension, type OpenVsxThemeExtension } from "./openVsxThemes";
+import {
+  importOpenVsxThemeExtension,
+  searchOpenVsxThemes,
+  type OpenVsxThemeExtension,
+} from "./openVsxThemes";
 
 const ASSET_ROOT = "https://open-vsx.org/api/demo/theme/1.0.0/file";
 const EXTENSION: OpenVsxThemeExtension = {
@@ -83,4 +89,19 @@ describe("Open VSX themes", () => {
       string: { color: "#22ccff" },
     });
   });
+});
+
+it("falls back to English for a failed search after a locale switch", async () => {
+  await setLocale("en");
+  await using _english = { [Symbol.asyncDispose]: () => setLocale("en") };
+  using _fetch = vi.spyOn(window, "fetch").mockImplementation(async () => {
+    await setLocale("de");
+    return new Response(null, { status: 503 });
+  });
+
+  const failure = await searchOpenVsxThemes("dark").catch((cause: unknown) => cause);
+
+  expect(thrownErrorMessage(failure, await getMessages())).toBe(
+    "Open VSX search is unavailable right now.",
+  );
 });

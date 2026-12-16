@@ -3,7 +3,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import { msg } from "gt-react";
+import { type M, msg, useMessages } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -11,12 +11,11 @@ import {
   unlinkManagedRelayHostedChatCommand,
   useManagedRelayHostedChatLink,
 } from "../../cloud/managedRelayState";
-import { m } from "../../i18n/messages";
 import { readLocalApi } from "../../localApi";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
 
-function reportFailure(title: string, cause: unknown) {
+function reportFailure(title: string, cause: unknown, m: M) {
   const traceId = findErrorTraceId(cause);
   toastManager.add({
     type: "error",
@@ -35,6 +34,7 @@ function reportFailure(title: string, cause: unknown) {
 
 /** Starts and removes the Hosted Chat link that raises the Remote access tunnel cap. */
 export function useHostedChatLink() {
+  const m = useMessages();
   const linkState = useManagedRelayHostedChatLink();
   const createLinkRequest = useAtomCommand(createManagedRelayHostedChatLinkRequestCommand, {
     reportFailure: false,
@@ -57,7 +57,7 @@ export function useHostedChatLink() {
         ?.shell.openExternal(result.value)
         .catch(() => undefined);
     } else if (!isAtomCommandInterrupted(result)) {
-      reportFailure(m(msg("Could not start linking")), squashAtomCommandFailure(result));
+      reportFailure(m(msg("Could not start linking")), squashAtomCommandFailure(result), m);
     }
     setPending(null);
   };
@@ -71,7 +71,7 @@ export function useHostedChatLink() {
       setLinkUrl(null);
       linkState.refresh();
     } else if (!isAtomCommandInterrupted(result)) {
-      reportFailure(m(msg("Could not unlink Hosted Chat")), squashAtomCommandFailure(result));
+      reportFailure(m(msg("Could not unlink Hosted Chat")), squashAtomCommandFailure(result), m);
     }
     setPending(null);
   };

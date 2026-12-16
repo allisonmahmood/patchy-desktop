@@ -16,7 +16,12 @@ import * as Layer from "effect/Layer";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
-import { setAutoModeOnce, setGatewayOnce, setRecentWindowOnce } from "./PatchyHomeDefaults.ts";
+import {
+  setAutoModeOnce,
+  setGatewayOnce,
+  setRecentWindowOnce,
+  setThreadGroupsOnce,
+} from "./PatchyHomeDefaults.ts";
 
 /**
  * Runs `use` on a home with a real database and settings at the base's defaults; `start` opens the
@@ -43,7 +48,12 @@ const withHome = <A, E>(
             return settings.current;
           }),
       } as unknown as ServerSettings.ServerSettingsService["Service"];
-      const start = Effect.all([setRecentWindowOnce(), setAutoModeOnce(), setGatewayOnce()]).pipe(
+      const start = Effect.all([
+        setRecentWindowOnce(),
+        setAutoModeOnce(),
+        setGatewayOnce(),
+        setThreadGroupsOnce(),
+      ]).pipe(
         Effect.asVoid,
         Effect.provide(
           Layer.merge(
@@ -131,3 +141,15 @@ describe("The MCP gateway", () => {
     ),
   );
 });
+
+it.effect("assistants can group threads until the person turns groups off in Labs", () =>
+  withHome(({ settings, start }) =>
+    Effect.gen(function* () {
+      yield* start;
+      assert.isTrue(settings.current.threadGroupsEnabled);
+      settings.current = { ...settings.current, threadGroupsEnabled: false };
+      yield* start;
+      assert.isFalse(settings.current.threadGroupsEnabled);
+    }),
+  ),
+);

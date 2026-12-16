@@ -120,6 +120,7 @@ describe("DesktopPreReadyPlatform", () => {
               DesktopConfig.layerTest({
                 XDG_DATA_HOME: "/xdg",
                 APPIMAGE: "/Applications/current.AppImage",
+                PATCHY_DESKTOP_HOME: " /home/alice/.patchy-desktop-desktop ",
               }),
             ),
           ),
@@ -131,6 +132,10 @@ describe("DesktopPreReadyPlatform", () => {
           "Exec=/xdg/com.patchyhq.PatchyDesktop/open-url %U",
         );
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
+        assert.include(
+          identity.handler ?? "",
+          "PATCHY_DESKTOP_HOME='/home/alice/.patchy-desktop-desktop'",
+        );
         assert.include(identity.desktopEntry ?? "", "Name=Patchy (Beta)");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/patchy-desktop;");
         assert.include(

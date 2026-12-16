@@ -142,12 +142,17 @@ const SCAN_LIMIT_MESSAGE = msg(
 export function WelcomePage({
   environmentId,
   onDone,
+  onCancel,
   reviewProjects = false,
+  resumeAgents = false,
   setupInstanceId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
+  // Leaves without importing or finishing setup, such as back to Settings.
+  readonly onCancel?: (() => void) | undefined;
   readonly reviewProjects?: boolean;
+  readonly resumeAgents?: boolean;
   // An agent to start setting up on arrival, such as from a chat banner's Set up button.
   readonly setupInstanceId?: ProviderInstanceId | undefined;
 }) {
@@ -159,6 +164,8 @@ export function WelcomePage({
     gt`this computer`;
   const { readyCount } = useWelcomeAgents(environmentId);
   const agentReady = readyCount > 0;
+  // Patchy: keep a multi-agent setup mounted until Start, even after the first agent connects.
+  const [settingUpAll, setSettingUpAll] = useState(false);
   // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
   const projectsOpen = agentReady || reviewProjects;
   // The phone and `patchy-desktop` on PATH belong to the primary computer, so only it offers them.
@@ -289,7 +296,17 @@ export function WelcomePage({
   const selected =
     patchyDeveloperMode && projectImport.canWrite && projectsOpen ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
+  const firstAssistant =
+    !patchyDeveloperMode &&
+    isPrimary &&
+    agentReady &&
+    !resumeAgents &&
+    setupInstanceId === undefined;
   const start = () => {
+    if (settingUpAll && firstAssistant) {
+      setSettingUpAll(false);
+      return;
+    }
     keepChoicesRef.current =
       scans.some((scan) => scan.data === null) ||
       (!projectsOpen && projectImport.selected.length > 0);
@@ -301,10 +318,23 @@ export function WelcomePage({
     projectImport.setSelectedKeys(new Set(selected.map((candidate) => candidate.key)));
     void projectImport.runImport(selected);
   };
+  const cancelable = onCancel !== undefined;
+  const cancel = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    if (isImporting || holdPageRef.current) return;
+    onCancel?.();
+  });
+  // On window so popups and the sign-in terminal, which handle Escape on document, go first.
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- listens for Escape anywhere on the page, including with nothing focused
+  useEffect(() => {
+    if (!cancelable) return;
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [cancelable]);
 
   // Patchy: on the primary computer, once its agent is ready, first open is naming the assistant.
   // Arriving to set up one agent (a chat banner's Set up) keeps the base's page, which sets it up.
-  if (!patchyDeveloperMode && isPrimary && agentReady && setupInstanceId === undefined) {
+  if (firstAssistant && !settingUpAll) {
     return <PatchyFirstOpen onDone={finish} />;
   }
   return (
@@ -323,6 +353,7 @@ export function WelcomePage({
               label={label}
               isPrimary={isPrimary}
               setupInstanceId={setupInstanceId}
+              onSetUpAll={() => setSettingUpAll(true)}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
             {/* Patchy: import and phone sections only in developer mode, then Patchy's row. */}
@@ -364,6 +395,11 @@ export function WelcomePage({
               )}
               <div className="flex items-center gap-3">
                 {isPrimary && !patchyDeveloperMode ? <PairComputer onDone={finish} /> : null}
+                {onCancel === undefined ? null : (
+                  <InlineButton tone="muted" disabled={isImporting} onClick={onCancel}>
+                    <T context="verb, leaves without importing">Back</T>
+                  </InlineButton>
+                )}
                 {agentReady ? null : (
                   <InlineButton tone="muted" disabled={isImporting} onClick={start}>
                     <T>Start without an agent</T>
@@ -503,7 +539,9 @@ function AgentsSection({
   isPrimary,
   setupInstanceId,
   onImportSourceEnabled,
+  onSetUpAll,
 }: {
+  readonly onSetUpAll: () => void;
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly isPrimary: boolean;
@@ -731,7 +769,10 @@ function AgentsSection({
               disabled={
                 !canSetUp || toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
               }
-              onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
+              onClick={() => {
+                onSetUpAll();
+                setup.start(toSetUp.map((provider) => provider.instanceId));
+              }}
             >
               <T>Set up all</T>
             </Button>

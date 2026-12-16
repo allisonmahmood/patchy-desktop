@@ -9,14 +9,13 @@ import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { SecretStorePersistError, SecretStoreRemoveError } from "../auth/ServerSecretStore.ts";
 import {
   type Credentials,
   makeCredentials,
   RefreshRefused,
   type PairStore,
-  secretPairStore,
+  makeSecretPairStore,
   type StoredPair,
   type TokenEndpoint,
   tokenRequest,
@@ -101,7 +100,7 @@ const memoryStore = (initial: StoredPair | undefined, crashes = 0) => {
 const memorySecrets = (failing: { set?: number; remove?: number } = {}) => {
   const files = new Map<string, Uint8Array>();
   const left = { set: failing.set ?? 0, remove: failing.remove ?? 0 };
-  const service = ServerSecretStore.ServerSecretStore.of({
+  const service = makeSecretPairStore({
     get: (name) => Effect.sync(() => Option.fromNullishOr(files.get(name))),
     set: (name, value) =>
       Effect.suspend(() => {
@@ -112,8 +111,6 @@ const memorySecrets = (failing: { set?: number; remove?: number } = {}) => {
         files.set(name, value);
         return Effect.void;
       }),
-    create: () => Effect.die("unused"),
-    getOrCreateRandom: () => Effect.die("unused"),
     remove: (name) =>
       Effect.suspend(() => {
         if (left.remove > 0) {
@@ -127,9 +124,7 @@ const memorySecrets = (failing: { set?: number; remove?: number } = {}) => {
   return {
     files,
     left,
-    store: secretPairStore.pipe(
-      Effect.provideService(ServerSecretStore.ServerSecretStore, service),
-    ),
+    store: Effect.succeed(service),
   };
 };
 

@@ -8,14 +8,13 @@ import {
   type EnvironmentId,
   type PatchyStatus,
 } from "@patchy-desktop/contracts";
-import { msg, useGT } from "gt-react";
+import { mSource as m, msg, useGT } from "gt-react";
 import { useState } from "react";
 import { create } from "zustand";
 
 import { SettingsRow } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
-import { m } from "~/i18n/messages";
 import { ensureLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useEnvironment } from "~/state/environments";

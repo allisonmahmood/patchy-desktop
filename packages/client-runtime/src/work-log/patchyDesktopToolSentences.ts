@@ -1996,4 +1996,38 @@ const PATCHY_DESKTOP_TOOL_SENTENCES: ReadonlyMap<string, PatchyDesktopToolSenten
         )}`,
     },
   ],
+  [
+    "Write\nWriting\nWrote\nPatchyDesktop feedback",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Writing Patchy feedback",
+            completed: "Wrote Patchy feedback",
+            failed: "Failed to write Patchy feedback",
+            declined: "Declined to write Patchy feedback",
+            stopped: "Stopped writing Patchy feedback",
+            other: "Writing Patchy feedback",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Search\nSearching\nSearched\nPatchyDesktop tools",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Searching Patchy tools",
+            completed: "Searched Patchy tools",
+            failed: "Failed to search Patchy tools",
+            declined: "Declined to search Patchy tools",
+            stopped: "Stopped searching Patchy tools",
+            other: "Searching Patchy tools",
+          },
+        )}`,
+    },
+  ],
 ]);

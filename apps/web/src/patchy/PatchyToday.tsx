@@ -403,6 +403,7 @@ function WaitingApproval(
       <div className="flex flex-wrap items-center gap-2">
         {approval.responseCapability === "live" ? (
           <ComposerPendingApprovalActions
+            environmentId={shell.environmentId}
             requestId={approval.requestId}
             isResponding={responding}
             canRespond

@@ -1,8 +1,7 @@
 // Patchy prototype: the "+" beside Assistants in the sidebar. No form: it opens the first
 // assistant's conversation and sends the request there as the person's own message, and that
 // assistant's bundled skill (Make another assistant) asks its few questions and proposes one.
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, msg } from "gt-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 
 import { toastManager } from "~/components/ui/toast";

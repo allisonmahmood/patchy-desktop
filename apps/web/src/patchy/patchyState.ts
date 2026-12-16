@@ -2,8 +2,7 @@
 // from each computer. The server pushes the status whenever it changes, so a
 // sign-in, a sign-out or an ended connection reaches every screen live and nothing ticks while the
 // app sits idle; the patches follow its generation.
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { mSource as m, msg } from "gt-react";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
