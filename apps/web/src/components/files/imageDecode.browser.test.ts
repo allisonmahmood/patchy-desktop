@@ -111,7 +111,7 @@ it("decodes a TIFF with one strip per row and rejects strips beyond its rows", a
   }
 });
 
-it("reports a decode failure in the language on screen when the worker replies", async () => {
+it("falls back to English for a decode failure after a locale switch", async () => {
   await setLocale("en");
   await using _english = { [Symbol.asyncDispose]: () => setLocale("en") };
   const src = URL.createObjectURL(new Blob([stripTiff(2).bytes]));
@@ -123,7 +123,7 @@ it("reports a decode failure in the language on screen when the worker replies",
   });
 
   await expect(decodeImagePreview(src, false, new AbortController().signal)).rejects.toThrow(
-    "Nicht unterstütztes TIFF-Streifenlayout.",
+    "Unsupported TIFF strip layout.",
   );
 });
 

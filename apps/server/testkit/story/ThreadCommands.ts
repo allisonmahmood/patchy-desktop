@@ -618,7 +618,7 @@ export const Thread = {
         repository: "example/patchy-desktop",
         number,
         watching: true,
-        link: { url: `https://source.invalid/patchy-desktop/pull/${number}`, source: "agent" },
+        link: { url: `https://github.com/example/patchy-desktop/pull/${number}`, source: "agent" },
       }),
   }),
 
@@ -635,7 +635,7 @@ export const Thread = {
         repository: "example/patchy-desktop",
         number,
         watching: false,
-        link: { url: `https://source.invalid/patchy-desktop/pull/${number}`, source: "agent" },
+        link: { url: `https://github.com/example/patchy-desktop/pull/${number}`, source: "agent" },
       }),
   }),
 

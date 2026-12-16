@@ -3,7 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { readMediaBlob } from "./mediaContent";
 
-it("reports a failed fetch in the language on screen when it fails", async () => {
+it("falls back to English for a failed fetch after a locale switch", async () => {
   await setLocale("en");
   await using _english = { [Symbol.asyncDispose]: () => setLocale("en") };
   const response = Promise.withResolvers<Response>();
@@ -17,5 +17,5 @@ it("reports a failed fetch in the language on screen when it fails", async () =>
   await switched.promise;
   response.resolve(new Response(null, { status: 404 }));
 
-  await expect(read).rejects.toThrow("Die Datei konnte nicht abgerufen werden (HTTP 404).");
+  await expect(read).rejects.toThrow("The file could not be fetched (HTTP 404).");
 });

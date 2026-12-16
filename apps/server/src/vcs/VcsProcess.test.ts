@@ -159,7 +159,7 @@ describe("VcsProcess.run", () => {
         "C:\\patchy-desktop",
         "win32",
       ),
-    ).toEqual({ GIT_CEILING_DIRECTORIES: "C:\\patchyDesktop;D:\\work" });
+    ).toEqual({ GIT_CEILING_DIRECTORIES: "C:\\patchy-desktop;D:\\work" });
   });
 
   // Without LANG, macOS Git follows the system language, as in an app launched from Finder.
