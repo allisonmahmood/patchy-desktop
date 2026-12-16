@@ -1,5 +1,6 @@
 import {
   authScopeRequiredResponse,
+  PatchyComputerUrl,
   AuthAccessTokenType,
   AuthAccessWriteScope,
   AuthStandardClientScopes,
@@ -37,12 +38,15 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
+import { DirectDeviceProof } from "./patchy/DirectDeviceProof.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as SessionStore from "./SessionStore.ts";
 import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/traceRelayRequest.ts";
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
+
+const isComputerUrl = Schema.is(PatchyComputerUrl);
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",
@@ -296,6 +300,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const sessions = yield* SessionStore.SessionStore;
+    const device = yield* DirectDeviceProof;
 
     return handlers
       .handle(
@@ -383,6 +388,48 @@ export const layer = HttpApiBuilder.group(
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("browser_session_issuance_failed", error),
           ),
+        ),
+      )
+      .handle(
+        "requestDirectDevice",
+        Effect.fn("environment.auth.requestDirectDevice")(
+          function* (args) {
+            yield* appendCredentialResponseHeaders;
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            const { environmentId, label, proof } = args.payload;
+            if (
+              !device ||
+              device.environmentId !== environmentId ||
+              !Option.exists(requestUrl(request), (url) => isComputerUrl(url.origin))
+            ) {
+              return yield* failEnvironmentAuthInvalid("invalid_credential");
+            }
+            const key = yield* checkRequestDpopProof({ request });
+            const verified = device.verifyDeviceProof({
+              environmentId,
+              proofKeyThumbprint: key.thumbprint,
+              proof,
+            });
+            return yield* serverAuth.requestDirectDevice({
+              label,
+              proofKeyThumbprint: key.thumbprint,
+              verify: verified.pipe(
+                Effect.flatMap((ok) =>
+                  ok ? key.consume.pipe(Effect.as(true)) : Effect.succeed(false),
+                ),
+              ),
+            });
+          },
+          Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, () =>
+            failEnvironmentAuthInvalid("invalid_credential"),
+          ),
+          Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+            failEnvironmentInternal("pairing_credential_issuance_failed", error),
+          ),
+          Effect.catchTags({
+            ManagedPolicyRefusedError: (error) =>
+              Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),
+          }),
         ),
       )
       .handle(
@@ -586,8 +633,25 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.auth.approveConnectDevice")(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
-            yield* requireEnvironmentScope(AuthAccessWriteScope);
-            const approved = yield* serverAuth.approveConnectDevice(args.payload.pairingLinkId);
+            const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
+            const { pairingLinkId, directScopes } = args.payload;
+            if (directScopes !== undefined) {
+              if (
+                session.subject !== "desktop-bootstrap" &&
+                session.subject !== EnvironmentAuth.INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT
+              ) {
+                return yield* new EnvironmentHttpForbiddenError({
+                  message: "Approve this computer from the host.",
+                });
+              }
+              if (directScopes.length === 0 || new Set(directScopes).size !== directScopes.length) {
+                return yield* failEnvironmentInvalidRequest("invalid_scope");
+              }
+              for (const scope of directScopes) {
+                if (!session.scopes.has(scope)) return yield* failEnvironmentScopeRequired(scope);
+              }
+            }
+            const approved = yield* serverAuth.approveConnectDevice(pairingLinkId, directScopes);
             return { approved };
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>

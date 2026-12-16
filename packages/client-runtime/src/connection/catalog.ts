@@ -30,10 +30,11 @@ export class BearerConnectionProfile extends Schema.TaggedClass<BearerConnection
      */
     network: Schema.optionalKey(Schema.Literal("tailscale")),
     /**
-     * Paired with a code minted over Remote access. The session is the host's own, but this device
+     * Paired through Remote access or a signed-in Patchy account. The session is the host's own, but this device
      * holds it for the signed-in account, so signing out or switching accounts removes it.
      */
-    pairedOver: Schema.optionalKey(Schema.Literal("remote-access")),
+    pairedOver: Schema.optionalKey(Schema.Literals(["remote-access", "patchy"])),
+    patchySession: Schema.optionalKey(Schema.String),
   },
 ) {}
 

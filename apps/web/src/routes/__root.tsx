@@ -20,6 +20,7 @@ import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import "../patchy/patchy.css";
 import { PatchyNewPatchDialogHost } from "../patchy/PatchyNewPatchDialog";
+import { PatchyDirectoryHost } from "../patchy/patchyDirectory";
 import { PatchySessionHost } from "../patchy/PatchySessionHost";
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
@@ -218,6 +219,7 @@ function RootRouteBranch() {
       <PatchyNewPatchDialogHost />
       {/* Patchy: signs the app's browser profile in to Patchy. */}
       <PatchySessionHost />
+      <PatchyDirectoryHost />
       <ThreadGroupDialogHost />
       <GuestShareDialogHost />
       <ThreadHandoffDialogHost />

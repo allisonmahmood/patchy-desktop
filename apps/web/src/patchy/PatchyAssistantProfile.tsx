@@ -1,7 +1,7 @@
 // Patchy prototype: an assistant's profile, a page of its own (`/patchy?assistant=<id>`) with an
 // index: its files and skills, how long before it starts fresh (PatchyFreshStart.tsx), its reach and
 // the base's permissions picker for its conversation, When it runs (PatchyWhenItRuns.tsx), and
-// archive, restore and delete for any but the default one.
+// archive, restore and delete. Retiring a local default requires a different main computer.
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
@@ -11,6 +11,7 @@ import {
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import {
+  AuthProvidersManageScope,
   type Assistant,
   type AssistantFileName,
   type AssistantReachLevel,
@@ -35,11 +36,13 @@ import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useThreadShell } from "~/state/entities";
 import { useConnectedEnvironmentIds } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { retireLocalDefault, usePatchyDirectory } from "./patchyDirectory";
 import { useOpenThread } from "./openAssistant";
 import {
   archiveAssistant,
@@ -197,7 +200,7 @@ function Profile(props: {
             <ProfileSection id="runs" title={sections.runs}>
               <WhenItRuns {...props} />
             </ProfileSection>
-            {assistant.isDefault ? null : <Lifecycle {...props} />}
+            <Lifecycle {...props} />
           </div>
         </div>
       </div>
@@ -601,6 +604,7 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
   ];
 
   const { assistant, environmentId } = props;
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const query = useEnvironmentQuery(
     assistantReachQuery({ environmentId, input: { id: assistant.id } }),
   );
@@ -642,6 +646,7 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
               {company ? <span className="text-muted-foreground"> · {company}</span> : null}
             </span>
             <ToggleGroup
+              disabled={!canManage}
               aria-label="Patchy"
               value={[patchy.level ?? (patchy.enabled ? "all" : "off")]}
               onValueChange={(value) => {
@@ -661,6 +666,7 @@ function Reach(props: { readonly assistant: Assistant; readonly environmentId: E
           <li key={server.name} className={row}>
             <span className="min-w-0 flex-1 truncate">{server.name}</span>
             <Switch
+              disabled={!canManage}
               aria-label={server.name}
               checked={server.enabled}
               onCheckedChange={(checked) => void apply({ mcpServers: { [server.name]: checked } })}
@@ -744,6 +750,22 @@ function Lifecycle(props: {
   const remove = useAtomCommand(deleteAssistant, { reportFailure: false });
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const canDelete = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const { directory, state, local } = usePatchyDirectory();
+  const main = directory?.primary;
+  const remoteMain =
+    main &&
+    main.environmentId !== environmentId &&
+    directory?.hosts.find(
+      (h) =>
+        h.environmentId === main.environmentId &&
+        h.assistants.some((a) => a.id === main.assistantId),
+    );
+  if (
+    assistant.isDefault &&
+    (!remoteMain || local?.environmentId !== environmentId || state !== "ready")
+  )
+    return null;
   const archived = assistant.archivedAt !== null;
   const act = async <A, E>(
     run: (value: {
@@ -761,24 +783,43 @@ function Lifecycle(props: {
     const description = failureMessage(result);
     toastManager.add({ type: "error", title, ...(description ? { description } : {}) });
   };
+  const deleted = () => {
+    forgetFileEditors(environmentId, assistant.id);
+    void navigate({ to: "/" });
+  };
+  const confirmDelete = async () => {
+    const title = gt`Couldn't delete ${{ name: assistant.name }}`;
+    if (!assistant.isDefault) return act(remove, title, deleted);
+    if (!main || !remoteMain) return;
+    setBusy(true);
+    try {
+      await retireLocalDefault(assistant.id, main);
+      props.onChange();
+      deleted();
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title,
+        ...(error instanceof Error ? { description: error.message } : {}),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section className="flex flex-wrap items-center gap-2 py-5">
-      {confirming ? (
+      {canDelete && confirming ? (
         <>
           <span className="min-w-0 flex-1 text-sm">
-            {gt`Delete ${{ name: assistant.name }}, its schedules and everything it remembers?`}
+            {assistant.isDefault && local && remoteMain
+              ? gt`Delete ${{ name: assistant.name }} on ${{ computer: local.label }}, its schedules and everything it remembers? Your main assistant on ${{ home: remoteMain.label }} stays as it is.`
+              : gt`Delete ${{ name: assistant.name }}, its schedules and everything it remembers?`}
           </span>
           <Button
             size="sm"
             variant="destructive"
             disabled={busy}
-            onClick={() =>
-              void act(remove, gt`Couldn't delete ${{ name: assistant.name }}`, () => {
-                // Its drafts go with it.
-                forgetFileEditors(environmentId, assistant.id);
-                void navigate({ to: "/" });
-              })
-            }
+            onClick={() => void confirmDelete()}
           >
             <T>Delete</T>
           </Button>
@@ -788,21 +829,25 @@ function Lifecycle(props: {
         </>
       ) : (
         <>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void (archived
-                ? act(restore, gt`Couldn't restore ${{ name: assistant.name }}`)
-                : act(archive, gt`Couldn't archive ${{ name: assistant.name }}`))
-            }
-          >
-            {archived ? gt`Restore` : gt`Archive`}
-          </Button>
-          <Button size="sm" variant="ghost-destructive" onClick={() => setConfirming(true)}>
-            <T>Delete</T>
-          </Button>
+          {assistant.isDefault ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void (archived
+                  ? act(restore, gt`Couldn't restore ${{ name: assistant.name }}`)
+                  : act(archive, gt`Couldn't archive ${{ name: assistant.name }}`))
+              }
+            >
+              {archived ? gt`Restore` : gt`Archive`}
+            </Button>
+          )}
+          {canDelete ? (
+            <Button size="sm" variant="ghost-destructive" onClick={() => setConfirming(true)}>
+              <T>Delete</T>
+            </Button>
+          ) : null}
         </>
       )}
     </section>

@@ -238,7 +238,8 @@ function routeAddressKey(route: ConnectionRoute): string | null {
   const profile = Option.getOrNull(route.profile);
   switch (profile?._tag) {
     case "BearerConnectionProfile":
-      return `bearer:${profile.httpBaseUrl.replace(/\/+$/, "")}`;
+      // An account-linked credential must never replace a manual one at the same address.
+      return `${profile.pairedOver === "patchy" ? "patchy" : "bearer"}:${profile.httpBaseUrl.replace(/\/+$/, "")}`;
     case "SshConnectionProfile":
       return `ssh:${sshTargetKey(profile.target)}`;
     default:
@@ -310,6 +311,10 @@ export function mergeLearnedRoutes(input: {
     return null;
   }
   const activeProfile = Option.getOrNull(input.activeRoute.profile);
+  // A directory approval is for the verified HTTPS origin only. Never lend its
+  // credential to other addresses reported by the host.
+  if (activeProfile?._tag === "BearerConnectionProfile" && activeProfile.pairedOver === "patchy")
+    return null;
   const authorization =
     active._tag === "RelayConnectionTarget" ||
     (activeProfile?._tag === "BearerConnectionProfile" &&
@@ -513,6 +518,11 @@ export function signsInThroughConnect(route: ConnectionRoute | undefined): boole
     route !== undefined &&
     (route.target._tag === "RelayConnectionTarget" || isRelayLearnedRoute(route))
   );
+}
+
+export function isPairedOverPatchy(route: ConnectionRoute): boolean {
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" && profile.pairedOver === "patchy";
 }
 
 export function isPairedOverConnect(route: ConnectionRoute): boolean {

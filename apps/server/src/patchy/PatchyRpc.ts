@@ -17,6 +17,7 @@ import {
   type RunAssistantScheduleNowInput,
   type UpdateAssistantScheduleInput,
   PATCHY_WS_METHODS,
+  patchyComputerLabel,
   PatchyAssistantError,
   PatchySignInError,
   type SetAssistantReachInput,
@@ -24,6 +25,8 @@ import {
   type WriteAssistantFileInput,
   type PatchyListPatchesInput,
   type PatchyStatus,
+  type PatchyDirectoryInput,
+  type PatchyDirectoryResult,
 } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -32,6 +35,9 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT } from "../auth/EnvironmentAuth.ts";
+import type { ServerEnvironment } from "../environment/ServerEnvironment.ts";
+import { directoryCommand } from "./PatchyDirectory.ts";
 import * as AssistantProposals from "./AssistantProposals.ts";
 import { STOPPED_BY_STOP } from "./AssistantProposals.ts";
 import { oneAtATime, runThreadFor, settleCardReply } from "./AssistantRegistry.ts";
@@ -163,6 +169,70 @@ const useProposals =
 
 type ScheduleRefInput = typeof AssistantScheduleRef.Type;
 type RunRefInput = typeof AssistantRunRef.Type;
+
+// Full access to an individual host cannot grant discovery of the owner's other computers.
+export const patchyDirectoryHandlers = (
+  subject: string,
+  environment: ServerEnvironment["Service"],
+) => ({
+  [M.patchyDirectory]: Effect.fn("PatchyRpc.directory")(function* ({
+    generation,
+    request,
+  }: PatchyDirectoryInput): Effect.fn.Return<PatchyDirectoryResult> {
+    if (subject !== "desktop-bootstrap" && subject !== INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT)
+      return { _tag: "refused" };
+    const account = yield* Effect.serviceOption(PatchyAccount.PatchyAccount);
+    if (Option.isNone(account)) return { _tag: "unsupported" };
+    if (request._tag !== "publish" && request._tag !== "retire") {
+      return yield* account.value.updateDirectory(
+        generation,
+        directoryCommand(request, yield* environment.getEnvironmentId),
+      );
+    }
+    const assistants = yield* Effect.serviceOption(Assistants.Assistants);
+    if (Option.isNone(assistants)) return { _tag: "refused" };
+    if (request._tag === "retire") {
+      // Only a local, confirmed retirement after selecting a different main on another host.
+      // Keep the ordinary delete path and every remote client unable to remove a default.
+      const result = yield* account.value.updateDirectory(generation, { action: "read" });
+      if (result._tag !== "ready") return result;
+      const { primary, hosts } = result.directory;
+      if (
+        !primary ||
+        primary.environmentId === (yield* environment.getEnvironmentId) ||
+        primary.environmentId !== request.expected.environmentId ||
+        primary.assistantId !== request.expected.assistantId ||
+        !hosts.some(
+          (host) =>
+            host.environmentId === primary.environmentId &&
+            host.assistants.some((a) => a.id === primary.assistantId),
+        )
+      )
+        return { _tag: "conflict" };
+      const local = yield* assistants.value.get(request.id).pipe(Effect.option);
+      if (Option.isNone(local) || !local.value.isDefault) return { _tag: "refused" };
+      const retired = yield* assistants.value
+        .remove(request.id, { retireDefault: true })
+        .pipe(Effect.result);
+      return retired._tag === "Success" ? result : { _tag: "refused" };
+    }
+    const rows = yield* assistants.value.list.pipe(Effect.option);
+    if (Option.isNone(rows)) return { _tag: "offline" };
+    const { environmentId, label } = yield* environment.getDescriptor;
+    return yield* account.value.updateDirectory(generation, {
+      action: "publish",
+      host: {
+        environmentId,
+        label: patchyComputerLabel(label),
+        url: request.url,
+        assistants: rows.value
+          .filter((a) => a.archivedAt === null)
+          .slice(0, 64)
+          .map(({ id, name }) => ({ id, name })),
+      },
+    });
+  }),
+});
 
 export const patchyRpcHandlers = {
   [M.patchySubscribeStatus]: (_input: {}) =>

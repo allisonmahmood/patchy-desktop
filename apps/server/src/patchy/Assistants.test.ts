@@ -367,6 +367,19 @@ const prompt = (
 ) => assistantPrompt({ id: runId, threadId }, { driver }, { createdBy }, text);
 
 describe("the default assistant", () => {
+  it.effect("retiring a duplicate never promotes a secondary assistant, even after repair", () =>
+    withAssistants((assistants) =>
+      Effect.gen(function* () {
+        const first = yield* assistants.create({ name: "Wren" });
+        const local = yield* assistants.create({ name: "Meetings" });
+        yield* assistants.remove(first.id, { retireDefault: true });
+        yield* assistants.repair;
+        assert.isFalse((yield* assistants.get(local.id)).isDefault);
+        assert.isTrue((yield* assistants.create({ name: "Local", asDefault: true })).isDefault);
+      }),
+    ),
+  );
+
   it.effect("named at first open is made once: a second window naming one gets the first", () =>
     withAssistants((assistants) =>
       Effect.gen(function* () {

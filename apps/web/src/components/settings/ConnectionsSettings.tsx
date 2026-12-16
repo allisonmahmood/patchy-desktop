@@ -493,9 +493,9 @@ function ConnectionsSettingsContent({
     const event = authAccessChanges.data;
     if (event?.type !== "snapshot") return [];
     return sortDesktopPairingLinks(
-      event.payload.pairingLinks.map((pairingLink: AuthPairingLink) =>
-        toDesktopPairingLinkRecord(pairingLink),
-      ),
+      event.payload.pairingLinks
+        .filter((link) => !link.directVerificationCode)
+        .map((pairingLink: AuthPairingLink) => toDesktopPairingLinkRecord(pairingLink)),
     );
   })();
   const desktopClientSessions = (() => {

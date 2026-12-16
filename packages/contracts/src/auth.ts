@@ -3,6 +3,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
 import {
   AuthSessionId,
+  EnvironmentId,
   ForwardCompatibleArray,
   ClientSurface,
   ClientWebDeployment,
@@ -367,6 +368,16 @@ export const AuthConnectDeviceRequest = Schema.Struct({
 });
 export type AuthConnectDeviceRequest = typeof AuthConnectDeviceRequest.Type;
 
+export const PatchyDeviceProof = Schema.String.check(Schema.isPattern(/^pdp_[a-zA-Z0-9_-]{43}$/u));
+export const AuthDirectDeviceRequest = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(128),
+    Schema.isPattern(/^[^\p{Cc}\p{Cf}]+$/u),
+  ),
+  proof: PatchyDeviceProof,
+});
+
 export const AuthPairingLink = Schema.Struct({
   id: TrimmedNonEmptyString,
   ...authScopeResponseFields,
@@ -376,6 +387,8 @@ export const AuthPairingLink = Schema.Struct({
   expiresAt: Schema.DateTimeUtc,
   /** Set while a Remote access device waits for approval. Older servers never send it. */
   connectDeviceRequest: Schema.optionalKey(AuthConnectDeviceRequest),
+  /** A direct request needs its own explicit grant, independent of relay trust. */
+  directVerificationCode: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type AuthPairingLink = typeof AuthPairingLink.Type;
 
@@ -492,6 +505,8 @@ export const AuthRevokeClientSessionInput = Schema.Struct({
 export type AuthRevokeClientSessionInput = typeof AuthRevokeClientSessionInput.Type;
 
 export const AuthApproveConnectDeviceInput = Schema.Struct({
+  /** Only a direct request accepts scopes. Omitting these approves a relay request only. */
+  directScopes: Schema.optionalKey(AuthGrantScopes),
   pairingLinkId: TrimmedNonEmptyString,
 });
 export type AuthApproveConnectDeviceInput = typeof AuthApproveConnectDeviceInput.Type;

@@ -88,6 +88,7 @@ export class SignInFailed extends Schema.TaggedError<SignInFailed>()("SignInFail
 
 /** What the instance advertises: its issuer, where to send the person, where to exchange. */
 export interface Endpoints {
+  readonly directorySupported?: boolean;
   readonly issuer: string;
   readonly authorizationEndpoint: string;
   readonly tokenEndpoint: string;
@@ -108,6 +109,7 @@ const ServerMetadata = Schema.Struct({
   issuer: Schema.String,
   authorization_endpoint: Schema.String,
   token_endpoint: Schema.String,
+  patchy_desktop_directory_supported: Schema.optionalKey(Schema.Boolean),
   patchy_browser_sign_in_client_id: Schema.optionalKey(Schema.String),
 });
 const decodeResourceMetadata = Schema.decodeUnknownEffect(ResourceMetadata);
@@ -188,6 +190,7 @@ export const discover = Effect.fn("PatchySignIn.discover")(function* (instance: 
       authorizationEndpoint: metadata.authorization_endpoint,
       tokenEndpoint: metadata.token_endpoint,
       resource: resource.resource,
+      ...(metadata.patchy_desktop_directory_supported ? { directorySupported: true } : {}),
       browserSignInClient: metadata.patchy_browser_sign_in_client_id ?? null,
     } satisfies Discovered;
     if (!endpointsAllowed(instance, endpoints)) return yield* unreachable();
@@ -263,6 +266,7 @@ export function authorizeUrl(
     state: input.state,
     resource: endpoints.resource,
     scope: "patches",
+    ...(endpoints.directorySupported ? { patchy_desktop_directory: "1" } : {}),
   }).toString();
   return url.href;
 }

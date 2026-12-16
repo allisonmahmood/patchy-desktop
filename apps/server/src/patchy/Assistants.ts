@@ -253,7 +253,10 @@ export class Assistants extends Context.Service<
     readonly archive: (id: string) => Effect.Effect<Assistant, PatchyAssistantError>;
     readonly restore: (id: string) => Effect.Effect<Assistant, PatchyAssistantError>;
     /** Removes the rows and the folder; the conversation goes to the base's own archive. */
-    readonly remove: (id: string) => Effect.Effect<void, PatchyAssistantError>;
+    readonly remove: (
+      id: string,
+      options?: { readonly retireDefault: true },
+    ) => Effect.Effect<void, PatchyAssistantError>;
     readonly readFile: (
       id: string,
       file: AssistantFileName,
@@ -1175,11 +1178,11 @@ export const make = Effect.gen(function* () {
     yield* fs.remove(folder, { recursive: true });
   });
 
-  const remove = (id: string) =>
+  const remove = (id: string, options?: { readonly retireDefault: true }) =>
     lifecycleStep(
       Effect.gen(function* () {
         const row = yield* requireRow(id);
-        yield* refuseDefault(row, "deleted");
+        if (!options?.retireDefault) yield* refuseDefault(row, "deleted");
         // Nothing of it may act on once it is gone: work its conversation delegated refuses the
         // delete, as work its run threads delegated does (removeAll), before anything is removed.
         const conversation = row.thread_id === null ? null : ThreadId.make(row.thread_id);
@@ -1434,24 +1437,6 @@ export const make = Effect.gen(function* () {
     return yield* reachOf(row);
   });
 
-  /** One default, the oldest live assistant, when none is marked. */
-  const ensureDefault = lifecycleStep(
-    Effect.gen(function* () {
-      const all = yield* rows;
-      if (all.some((row) => row.is_default === 1)) return;
-      const oldest = all
-        .filter((row) => row.archived_at === null)
-        .toSorted((left, right) => left.created_at.localeCompare(right.created_at))[0];
-      if (oldest === undefined) return;
-      yield* sql`UPDATE assistants SET is_default = 1 WHERE id = ${oldest.id}`.pipe(
-        Effect.mapError(dbFailed),
-      );
-      yield* Effect.logWarning("Marked the oldest assistant as the default", {
-        assistantId: oldest.id,
-      });
-    }),
-  );
-
   /** Folders without a row are someone else's business: left where they are, logged once. */
   const logStrayFolders = Effect.fn("Assistants.logStrayFolders")(function* (
     known: ReadonlySet<string>,
@@ -1467,7 +1452,8 @@ export const make = Effect.gen(function* () {
 
   const repair = Effect.gen(function* () {
     yield* fs.makeDirectory(root, { recursive: true });
-    yield* ensureDefault;
+    // A controller may have only secondary assistants. Repair must never promote one
+    // and grant it the local default’s extra access.
     const all = yield* rows;
     yield* logStrayFolders(new Set(all.map((row) => row.id)));
     yield* Effect.forEach(all, (row) => repairOne(row.id), { discard: true });
@@ -1944,9 +1930,9 @@ export const make = Effect.gen(function* () {
   // clients through the same host-local subscription as schedule and proposal changes.
   const announce = withSchedules((service) => service.announce);
   const announcing =
-    <I, A, E>(write: (input: I) => Effect.Effect<A, E>) =>
-    (input: I) =>
-      Effect.tap(write(input), () => announce);
+    <I extends readonly unknown[], A, E>(write: (...input: I) => Effect.Effect<A, E>) =>
+    (...input: I) =>
+      Effect.tap(write(...input), () => announce);
 
   return Assistants.of({
     followConnection: followConnectionOf,

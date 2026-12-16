@@ -145,6 +145,29 @@ const owner = (patchy: ReturnType<typeof fakePatchy>, store: ReturnType<typeof m
   makeCredentials({ endpoint: patchy.endpoint, store: store.store, accepts: () => true });
 
 describe("the one owner of the pair", () => {
+  it.effect("drops direct grants when replacing or ending a sign-in, never on refresh", () =>
+    Effect.gen(function* () {
+      const pair = { ...pair0(HOUR), directorySession: "grant-a" };
+      const { store, slot } = memoryStore(pair);
+      let revoked = 0;
+      const credentials = yield* makeCredentials({
+        endpoint: fakePatchy().endpoint,
+        store,
+        accepts: () => true,
+        onDisconnect: Effect.sync(() => {
+          revoked++;
+        }),
+      });
+      yield* credentials.refreshAfter(yield* accessNow(credentials));
+      assert.strictEqual(slot.saved?.directorySession, "grant-a");
+      assert.strictEqual(revoked, 0);
+      yield* credentials.connect({ ...pair, directorySession: "grant-b" });
+      assert.strictEqual(revoked, 1);
+      yield* credentials.signOut(pair.instanceUrl);
+      assert.strictEqual(revoked, 2);
+    }),
+  );
+
   it.effect("two callers refused at once cause one rotation, and both get its token", () =>
     Effect.gen(function* () {
       const patchy = fakePatchy();

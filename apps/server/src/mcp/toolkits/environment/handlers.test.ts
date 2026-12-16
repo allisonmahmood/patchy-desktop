@@ -166,6 +166,17 @@ const layerEnvironment = (
   );
 };
 
+it.live("pd_environment_read counts a busy agent without exposing its thread", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = yield* toolkit
+      .handle("pd_environment_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(result.at(-1)?.result).toMatchObject({ machine: { busyAgents: 1 } });
+    expect(JSON.stringify(result.at(-1)?.result)).not.toContain(threadId);
+  }).pipe(Effect.provide(layerEnvironment())),
+);
+
 it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
   const ref = SecretRef.make("secret-ref:linear");
   const clientRef = SecretRef.make("secret-ref:linear-client");

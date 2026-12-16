@@ -85,7 +85,7 @@ export async function runPatchyAction(action: PatchyAction, where: "inline" | "p
   }
 }
 
-export function PatchyWelcomeSection() {
+export function PatchyWelcomeSection({ signInOnly = false }: { readonly signInOnly?: boolean }) {
   const gt = useGT();
   const status = usePatchyStatus();
   const environmentId = usePrimaryEnvironmentId();
@@ -100,7 +100,7 @@ export function PatchyWelcomeSection() {
       : null;
   const line = status === null ? null : patchyLine(status, patchyWindow);
   // Building's own line, beneath, only while it isn't ready.
-  const building = status === null || line?.ok !== true ? null : buildingLine(status);
+  const building = signInOnly || status === null || line?.ok !== true ? null : buildingLine(status);
   const connected = status?.connected === true;
   // Adding this computer comes next, in this same view, while building sets up.
   const buildingNext = status?.building.state === "settingUp";
@@ -121,6 +121,13 @@ export function PatchyWelcomeSection() {
     return () => window.clearTimeout(timer);
   }, [done, connected]);
 
+  if (signInOnly && line?.signedOut && inline === null) {
+    return (
+      <Button size="lg" onClick={() => void runPatchyAction("signIn", "inline")}>
+        <T>Sign in to Patchy</T>
+      </Button>
+    );
+  }
   return (
     <section className="grid gap-x-10 border-b border-border/60 py-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
       <h2 className="text-sm leading-10 text-muted-foreground">Patchy</h2>
@@ -140,7 +147,7 @@ export function PatchyWelcomeSection() {
               <Button
                 key={each}
                 size="xs"
-                variant="outline"
+                variant={signInOnly && each === "signIn" ? "default" : "outline"}
                 onClick={() => void runPatchyAction(each, "inline")}
               >
                 {actionLabel[each]}

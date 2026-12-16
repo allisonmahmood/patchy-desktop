@@ -56,6 +56,7 @@ import {
   connectionRouteId,
   connectionRoutes,
   isRelayLearnedRoute,
+  isPairedOverPatchy,
   routeEntry,
   signsInThroughConnect,
   sshTargetKey,
@@ -403,7 +404,8 @@ const updateBearerConnection = Effect.fn(
     saved === undefined
       ? undefined
       : connectionRoutes(saved).find(
-          (candidate) => candidate.target._tag === "BearerConnectionTarget",
+          (candidate) =>
+            candidate.target._tag === "BearerConnectionTarget" && !isPairedOverPatchy(candidate),
         );
   const entry = saved === undefined || route === undefined ? saved : routeEntry(saved, route);
   const credential =
@@ -431,7 +433,8 @@ export const prepareBearerConnectionUpdate = Effect.fn(
     entry === null ||
     entry.target._tag !== "BearerConnectionTarget" ||
     Option.isNone(entry.profile) ||
-    !isBearerProfile(entry.profile.value)
+    !isBearerProfile(entry.profile.value) ||
+    entry.profile.value.pairedOver === "patchy"
   ) {
     return yield* new ConnectionBlockedError({
       reason: "configuration",

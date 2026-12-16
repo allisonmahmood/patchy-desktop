@@ -4,7 +4,6 @@ import {
   OrchestrationV2StopWorkflowInput,
   OrchestratorMcpEnvironmentLinkInput,
   OrchestratorMcpEnvironmentLinkResult,
-  OrchestratorMcpEnvironmentLinksResult,
   OrchestratorMcpEnvironmentUnlinkInput,
   OrchestratorMcpEnvironmentUnlinkResult,
   OrchestratorMcpThreadHandoffInput,
@@ -47,6 +46,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as PeerPlacement from "../../../patchy/PeerPlacement.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -93,7 +93,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. For a linked machine use `target.environmentId` from `pd_environment_links`. No secrets in `task`.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
@@ -356,8 +356,9 @@ const ThreadHandoffTool = Tool.make("pd_thread_handoff", {
 
 const EnvironmentLinksTool = Tool.make("pd_environment_links", {
   description:
-    "List linked environments (the user's other machines) and whether each answers now. Pass one's `environmentId` to a tool to act there; `delegate_task` takes `target.environmentId`. Expired: link it again with `pd_environment_link`.",
-  success: OrchestratorMcpEnvironmentLinksResult,
+    "List linked machines. Optional `bestFit` ranks reachable writable `candidates` by pressure, busy agents per CPU and spare resources. Pass one `environmentId` to `delegate_task` in `target`.",
+  parameters: PeerPlacement.linksInput,
+  success: PeerPlacement.linksResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: linkDependencies,

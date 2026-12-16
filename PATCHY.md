@@ -436,16 +436,31 @@ included; with developer mode on, only Patchy addresses do.
 **Branches.** Worktree branches and folders are `patchy/<hex>` and `patchy-<hex>`
 (`WORKTREE_BRANCH_PREFIX`); pull request checkouts are `patchy-desktop/pr-…`.
 
-**First open.** The welcome page says Patchy, keeps the base app's agent rows, drops the phone and
-project-import sections, and has a Patchy row: one line for where the connection stands, with its one
-way out (Signing in to Patchy, below), and "Signed in" once the app is connected and its window is
-checked signed in as the connection's person. Sign in opens Patchy's consent page in the person's
-own browser where Patchy offers it (the row then says sign-in continues there, with Open again and
-Cancel), else in an embedded Patchy view right in the row, which folds once that is true. The
-machine-name line ("Setting up <host>") shows only in developer mode. Outside developer mode a
-person can pair a host and finish setup without a local agent. Once a local agent is ready, the
-welcome page is Patchy's own card (`PatchyFirstOpen.tsx`). A linked computer can use the same
-card to create its first assistant. Only conversations count as signs the home was used before.
+**First open.** Welcome offers Patchy sign-in, pairing a computer by hand and local setup.
+After sign-in, `PatchyComputers.tsx` lists the person's computers with the main assistant's host
+first. A new controller tries that host once. Each other computer can be connected from the same
+screen. The user can finish without a provider, a local assistant or authorizing the build CLI.
+Choosing local setup opens the agent installer and `PatchyFirstOpen`. Today never requires naming
+an assistant. Developer mode keeps the base onboarding screens.
+
+**Discovery and consent.** A Desktop client asks for `patchy_desktop_directory=1` at authorization
+only when the advertised client matches. The code exchange must confirm the grant. Earlier logins
+can reconnect. The server sends authenticated requests to the instance's `/api/desktop/directory`.
+Only local bootstrap sessions can use the directory RPC. Sharing publishes the environment ID,
+label, available Tailscale HTTPS origin and up to 64 active assistant IDs and names. The main
+selection is an explicit compare-and-set on the environment and assistant IDs. Unpublishing hides
+the computer and preserves the selection until the person changes or clears it. A per-sign-in ID
+binds cached listings and routes across restarts. A failed read leaves cached hosts visible.
+
+**Direct approval.** The controller checks the host descriptor before requesting a one-use proof
+bound to the host and the controller's DPoP key. The host verifies it through its own account.
+The controller connects directly over Tailscale HTTPS. Pending requests last three minutes in
+memory and start with no scopes. The approving host compares the key-derived code and picks
+Run agents, Full control or Custom. These grant existing environment scopes. Run agents allows
+orchestration reads and operations. Account changes, deleting assistants and editing reach require
+`providers:manage`. Agents can still use their own tools. The approved session uses the normal
+renewal and revocation path, independently of relay and manual links. A Cloud outage doesn't
+invalidate it. Sign-out revokes direct access and forgets the controller's discovered routes.
 
 **Connected computers.** See [Run agents on another computer](docs/user/patchy-host.md) for pairing,
 services, schedules and agent links. Each assistant, draft, run and proposal is identified by its
@@ -849,7 +864,7 @@ An unsigned build gets no warning:
 2. Double-click it. Without FUSE it needs `--appimage-extract-and-run`. Ubuntu 24.04 and later
    restrict the user namespaces Electron's sandbox uses, so there it may need `--no-sandbox` (not
    tried: this machine runs Arch).
-3. While no agent is set up, the first open is the base's welcome page: Claude offers Install, Codex
+3. If you choose local setup with no agent installed, Claude offers Install, Codex
    Set up. Install opens a terminal in the app with the agent's native installer typed in
    (`curl -fsSL https://claude.ai/install.sh | bash`, no Node needed) and waits for Enter; its
    sign-in (`claude auth login`) follows. With an agent ready it is Patchy's own first open.
@@ -886,9 +901,7 @@ screen; each step says what was seen.
    behind it, from Applications or a fresh copy at the same place. _Seen: two later opens sat
    before the app's first instruction until killed._ A copy that was never quarantined, at a path
    macOS hadn't seen, opened at once, which is how the rest was tried.
-7. The first open: with Claude Code or Codex installed and signed in, Patchy's own first open (the
-   agents, Patchy's row, name your assistant); without one, the base's welcome page offers to
-   install it (step 3 of the Linux list). _Seen with agents ready: the row said "Sign-in to Patchy
+7. When setting up a local assistant, select an installed agent or install one (step 3 of the Linux list). _Seen with agents ready: the row said "Sign-in to Patchy
    isn't available here yet."; against a test instance, Sign in, Patchy's sign-in and consent, the
    computer step with the same code in the app and on Patchy's page, then "Jordan Lee at Brightline
    Studio · Signed in to Patchy". The key landed in the login keychain at the first open, the
@@ -931,16 +944,10 @@ the standalone Mac installer.
 
 Outside developer mode only; developer mode keeps every base screen as it is.
 
-- **First open** (`PatchyFirstOpen.tsx`): one card, three steps: the agents that are ready ("Signed
-  in"), Patchy ("<person> at <company>", "Signed in to Patchy"; while the app's own sign-in hasn't
-  finished, the base welcome's Patchy row with its Sign in), and naming the assistant (a sticker that
-  takes the initial, four suggestions). Open Today calls `createAssistant` with `asDefault`, so the
-  server makes the default only when there is none (a second window naming one gets the first), on
-  an agent the card showed as ready: the person's default model when its agent is ready, else the
-  first ready agent's own default. It then finishes setup. A home that finished setup without one
-  (before these screens, or through the base page's Start without an agent) with no other computer gets the same card as
-  its Today; with no agent ready it offers no naming, only Set up an agent (the base welcome's agent
-  setup, `/welcome#agents:<environment>`).
+- **Local setup** (`PatchyFirstOpen.tsx`) names the first assistant on a chosen host.
+  Open Today calls `createAssistant` with `asDefault`. A second window racing to create one gets
+  the first. Sharing and claiming an empty main selection are opt-in. The sidebar can start setup
+  on any writable host without a default, even after onboarding.
 - **Sidebar** (`PatchySidebarAssistants.tsx`, in `Sidebar.tsx`): Today with a count of what waits;
   Assistants, each opening its one conversation, no status tags, archived ones folded under Archived
   with Restore. With several computers, the icon names the host on hover and "+" asks which host
@@ -1172,9 +1179,9 @@ An assistant is one continuous conversation with its own files (`apps/server/src
 Its screens are below (Today and the assistant screens); the calls follow.
 
 - **Made by naming it** (1 to 60 characters on one line), or by asking the default one (below). The
-  first one made is the default:
-  listed first, renamed only, never archived or deleted (the server refuses). There is no built-in
-  name.
+  first one made locally is the host default. The account main is a separate choice. Only a
+  confirmed local retirement after choosing a main on another computer can delete a local
+  default. The host rechecks that selection before deleting. There is no built-in name.
 - **Its folder** is `<home>/assistants/<id>/`, keyed by an id that never changes: `IDENTITY.md`,
   `MEMORY.md`, `skills/<slug>/SKILL.md`. Its conversation is a base thread, made by the base's
   launch service in a base project rooted at that folder, so the folder is the agent's working
@@ -1292,8 +1299,8 @@ Its screens are below (Today and the assistant screens); the calls follow.
 - **Repair only creates.** At start, and from a read that finds the conversation gone (until then
   its `threadId` is null), a row gets its missing folder, files, project (made again if the base
   deleted it, restored if the base archived it) or conversation; a conversation the base archived
-  behind the record's back is restored; one default is marked, the oldest live assistant, when none
-  is. Each parent is checked before anything is made in it. A folder without a row is left where it
+  behind the record's back is restored. Repair never promotes a secondary assistant, since that
+  would give it extra access. Each parent is checked before anything is made in it. A folder without a row is left where it
   is and logged once. Repair, create, delete, archive and restore hold one lock, so two never make
   two conversations. While repair keeps failing, the assistant carries a plain `problem`.
 
@@ -1766,6 +1773,26 @@ Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
 `apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
 marked `Patchy` in a comment where they are not a plain rename.
 
+Computer discovery and placement
+
+- Web `components/onboarding/{DesktopSignInStep,FirstRunGate,WelcomePage}.tsx` keep developer
+  sign-in separate and count local threads for the first visit. `routes/__root.tsx` hosts
+  `PatchyDirectoryHost`. `components/ConnectDeviceApprovalCoordinator.tsx` mounts host approval.
+  `components/settings/{AuthorizedClientsSettings,ConnectionsSettings}.tsx` share the existing
+  scope picker with `settings/patchy/DirectDeviceApproval.tsx`.
+- Contracts `auth.ts` and `environmentHttp.ts` carry the direct request, approval scopes and code.
+  Web `test/environmentHttpTest.ts` accounts for the new host endpoint.
+  Server `server.ts` wires proof verification. `ws.ts` supplies the subject and host identity.
+  `auth/{EnvironmentAuth,PairingGrantStore,SessionStore,http}.ts` and `EnvironmentAuthAdmin.test.ts`
+  integrate `auth/patchy/` with existing policy, bootstrap exchange, session keys and revocation.
+- Client runtime `connection/{catalog,index,onboarding,routes}.ts` and `connection/patchy/` keep
+  discovered credentials distinct from manual routes and relay authorization.
+- Server `mcp/toolkits/{environment,orchestrator}/{tools,handlers}.ts`, the environment handler
+  tests and provider-core `server/orchestrationInstructions.ts` expose optional `bestFit` ranking
+  via `patchy/PeerPlacement.ts`. Only linked, reachable, writable peers participate. Ranking uses
+  OS, architecture, runnable provider, pressure, agent load, CPU and memory. Each task targets one
+  chosen peer. No reservations, implicit links, migration or automatic retry on another peer.
+
 Identity (stage 1)
 
 The base snapshot supplies the icons, the glyph used by `patchy/PatchyMark.tsx`, URL schemes,
@@ -2003,8 +2030,7 @@ Today and the assistant screens
   assistants' conversations (`useRecentThreads`, the run-thread hook changed); no empty-list line
   (in `canShowEmptyState`)
 - `apps/web/src/components/chat/ChatHeader.tsx` an assistant's conversation gets its own header
-- `apps/web/src/components/onboarding/WelcomePage.tsx` on the primary computer, once its agent is
-  ready, first open is `PatchyFirstOpen`
+- `apps/web/src/components/onboarding/WelcomePage.tsx` opens Computers before optional local setup
 - `apps/server/src/orchestration-v2/RuntimePolicy.ts` a run thread's mode goes through
   `runThreadRuntimeMode`, never broader than its conversation, and an archived assistant's run is
   refused there
