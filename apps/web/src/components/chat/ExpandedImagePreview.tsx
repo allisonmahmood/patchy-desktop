@@ -10,8 +10,8 @@ import type {
 } from "@patchy-desktop/contracts";
 import { imageMimeType } from "@patchy-desktop/shared/image";
 import { videoMimeType } from "@patchy-desktop/shared/video";
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { getMessages, msg } from "gt-react";
+
 import { resolveMediaSource } from "@patchy-desktop/client-runtime/media-source";
 import { resolveAssetUrl } from "@patchy-desktop/client-runtime/state/assets";
 import {
@@ -58,6 +58,7 @@ export async function resolveMarkdownMediaPreview(input: {
     input: { resource: AssetResource };
   }) => Promise<AtomCommandResult<AssetCreateUrlResult, unknown>>;
 }): Promise<ExpandedImagePreview | null> {
+  const m = await getMessages();
   const media = resolveMediaSource(input.source, {
     threadId: input.threadRef?.threadId,
     workspaceRoot: input.cwd,

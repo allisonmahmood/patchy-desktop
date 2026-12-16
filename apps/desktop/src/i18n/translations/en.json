@@ -1,6 +1,21 @@
 {
   "ce440909fc73e0ca": "Patchy failed to start",
   "9799ffd86a619e5c": "This Patchy home is unavailable",
+  "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
+  "0ce4afa127b42905": [
+    "Switching will close ",
+    ["runningApp"],
+    ". Commands in local terminals will stop, and running agents may be interrupted."
+  ],
+  "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],
+  "a1f25b9eb19f653d": ["Can't switch to ", ["requestedApp"]],
+  "e596d72661bcd5cc": "Check that the app is still installed and you have permission to open it.",
+  "bc6141a0927f0417": [
+    ["runningApp"],
+    " will close after this message. Open ",
+    ["requestedApp"],
+    " yourself to continue."
+  ],
   "8db93ff38eb4d453": "Enter the root URL of a running Patchy development server on this device, your LAN or your tailnet.",
   "be9c862bf6362cf6": "Enter the full path to a build folder containing index.html.",
   "2fcf62b16083c240": "Could not save the frontend preference",
@@ -8,53 +23,52 @@
   "0d4569fb5cff90e0": "Checking for a newer version…",
   "be924a534cb8ecc5": ["Version ", ["version"], " is available. It can contain a fix."],
   "72dea87608e4858d": ["Update to ", ["version"]],
-  "5735ab390c056c24": ["Downloading ", ["version"], ". Patchy restarts when the download is done."],
-  "9e52ca8a19da6793": [
-    "Downloading ",
-    ["version"],
-    " (",
-    ["percent"],
-    "%). Patchy restarts when the download is done."
-  ],
-  "bf2b26aeee1552f1": [
-    "Version ",
-    ["version"],
-    " started correctly on this computer. Download it and install it to go back."
-  ],
-  "518893f91e445430": ["Download ", ["version"]],
-  "60372d4553a730fd": "Get a different version from the releases page.",
+  "6c20f0e321c37953": ["Downloading ", ["version"], "."],
+  "c94fd55a1205c79a": ["Downloading ", ["version"], " (", ["percent"], "%)."],
+  "542df728e6d87def": "Check the releases page for updates.",
   "c53bda742e62e95f": "Open releases",
   "06949a58e2006d07": "Your organization's managed policy stopped Patchy from starting. Send the details below to your IT administrator.",
-  "9e7f9b474713a08e": "Patchy could not start",
   "2a1bb6d6e945a5e9": "Copy details",
   "36376190a4b2e0fa": "Quit",
   "8ac85f6f6b935f15": "The server wrote no output.",
+  "d5539a3ce70dd629": "This version of Patchy does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
   "8cac14888f64e469": [
     "Version ",
     ["version"],
     ". Patchy tries again in the background. Logs: ",
     ["logDir"]
   ],
+  "9e7f9b474713a08e": "Patchy could not start",
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "7ec870aa02450210": "Patchy will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
   "6223a416e28fbcb5": "Falling back to the Windows backend so Patchy can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "56edbc95f0cddabd": "Another Patchy server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `patchy-desktop update`. If the older launcher cannot update, run `patchy-desktop service uninstall` and optionally reinstall with `patchy-desktop service install` from a current CLI. Use `npx patchy-desktop@latest` if `patchy-desktop` is missing or outdated, and pass `--base-dir` with the service's Patchy home to each command. Then reopen Patchy. You can also set a separate PATCHY_DESKTOP_HOME and pair with the running server.",
-  "fc173f183f59440f": [
+  "cf394b1d8dcfdb0e": [
+    "Another Patchy server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `patchy-desktop update`. If the older launcher cannot update, run `patchy-desktop service uninstall` and optionally reinstall with `patchy-desktop service install` from a current CLI. Use `npx patchy-desktop@latest` if `patchy-desktop` is missing or outdated, and pass `",
+    ["flag"],
+    "` to each command. Then reopen Patchy. You can also set a separate PATCHY_DESKTOP_HOME and pair with the running server."
+  ],
+  "5ba8fff65b2e2734": [
     "The Patchy background service is using this Patchy home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `patchy-desktop service uninstall`, passing `--base-dir` with this Patchy home, and reopen Patchy. You can also set a separate PATCHY_DESKTOP_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Patchy. You can also set a separate PATCHY_DESKTOP_HOME and pair with the running server."
   ],
-  "f3f952a6c5a7eaa3": [
+  "6bb1524e06be0152": [
     "The Patchy background service is using this Patchy home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `patchy-desktop service uninstall`, passing `--base-dir` with this Patchy home, and reopen Patchy. You can also set a separate PATCHY_DESKTOP_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Patchy. You can also set a separate PATCHY_DESKTOP_HOME and pair with the running server."
   ],
   "8a716ea29a9c36a1": [
     "Another Patchy server (for example `patchy-desktop serve`, or one started over SSH) is using this Patchy home (PID ",
@@ -72,6 +86,11 @@
     ["port"],
     "). If a Patchy app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Patchy. You can also set a separate PATCHY_DESKTOP_HOME and pair with the running server."
   ],
+  "8d0e24a49eef1cd1": "Check the dev server, then try again.",
+  "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
+  "248cca9d2ff58753": "Custom frontend unavailable",
+  "54aa046892677e0e": "Try again",
+  "986a47a9a75b3176": "Use bundled frontend",
   "90ccaf218f2b1927": "Set up Screen Recording",
   "bec9cd92b8557fb9": "Set up Accessibility",
   "b4083a48aa3b4572": "Set up Full Disk Access",
@@ -113,13 +132,13 @@
   "5fc83e63e028cfed": "Browser preview",
   "9a977b37cce7d9ea": "Unnamed passkey",
   "8cfcc2b2943aae3e": "Choose a passkey",
+  "1cf3eda3c00343a1": "If you extracted an AppImage, point your shortcut to the original AppImage or install the .deb on Ubuntu or Debian. If you used a package manager, update through it.",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
   "401d077e95c45668": "You're up to date!",
   "824a799201b9d65f": ["Patchy ", ["version"], " is currently the newest version available."],
   "bc180ba81f137d59": "Update available",
   "2da232063f750f1a": "A new version of Patchy is available.",
-  "42a335cf3558ea34": ["Patchy ", ["version"], " is available."],
   "7277172e65d6d3cc": ["You're running Patchy ", ["version"], "."],
   "716c7a6c7bba40ad": "Download",
   "e821adbeb7085e2f": "Later",
@@ -199,19 +218,18 @@
   "5b9857a9cd0e7a6f": "Terms of Service",
   "da5fddb339325f89": "Custom frontend guide",
   "cb27bf7770f47446": "Trust and Use",
-  "248cca9d2ff58753": "Custom frontend unavailable",
-  "8d0e24a49eef1cd1": "Check the dev server, then try again.",
-  "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
-  "54aa046892677e0e": "Try again",
-  "986a47a9a75b3176": "Use bundled frontend",
-  "b98a6454af6f04d4": "Plain HTTP can expose your code and hot reload traffic. Use HTTPS or Tailscale on shared networks.",
-  "4a406815f8830c75": "Compare this fingerprint with the one printed in the server terminal. Only continue if they match and you trust the network.",
   "0b5b18ce5695dd0c": "The frontend server identity has changed",
   "15966797423d9820": "Trust this frontend server?",
+  "b98a6454af6f04d4": "Plain HTTP can expose your code and hot reload traffic. Use HTTPS or Tailscale on shared networks.",
+  "4a406815f8830c75": "Compare this fingerprint with the one printed in the server terminal. Only continue if they match and you trust the network.",
   "45e4a6de6b15817b": "No suggestions",
   "65f3b974446a77d7": "Copy Link",
   "699e785bd8e7ccee": "Copy Email Address",
   "7b82ecc522028dbb": "Copy Image",
   "a99041bf11de0677": "Desktop config",
-  "4188ef53a7b02ef1": "Images"
+  "4188ef53a7b02ef1": "Images",
+  "c38ec1ad5100c82e": "Manual update required",
+  "42a335cf3558ea34": ["Patchy ", ["version"], " is available."],
+  "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
+  "9836bb67559ddebc": "Open downloads"
 }

@@ -57,6 +57,9 @@ export type PatchyDesktopMcpToolSummaryAction =
   | "environment-update"
   | "theme-read"
   | "theme-set"
+  | "widget-set"
+  | "widget-list"
+  | "widget-delete"
   | "mcp-server-list"
   | "mcp-server-update"
   | "mcp-server-remove"
@@ -92,7 +95,9 @@ export type PatchyDesktopMcpToolSummaryAction =
   | "device"
   | "html-preview"
   | "html-render"
-  | "send-to-user";
+  | "send-to-user"
+  | "feedback"
+  | "tool-search";
 
 export interface PatchyDesktopMcpToolDefinition {
   readonly displayName: string;
@@ -131,7 +136,7 @@ const PULL_REQUEST_SEARCH = tool(
   "pull-request",
 );
 
-const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefinition>> = {
+const PATCHY_DESKTOP_MCP_TOOL_DEFINITIONS = {
   link_pull_request: tool(
     ["Link", "Linking", "Linked", "a pull request"],
     "link-pr",
@@ -257,6 +262,10 @@ const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefi
     "background-wait",
   ),
   pd_thread_interrupt: tool(
+    ["Interrupt", "Interrupting", "Requested an interrupt of", "a Patchy thread"],
+    "thread-interrupt",
+  ),
+  pd_thread_force_stop: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a Patchy thread"],
     "thread-interrupt",
   ),
@@ -412,6 +421,7 @@ const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefi
   pd_thread_search: tool(["Search", "Searching", "Searched", "thread content"], "thread-search"),
   pd_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
   pd_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
+  pd_thread_group: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   pd_thread_update: tool(
     ["Update", "Updating", "Updated", "Patchy thread metadata"],
     "thread-update",
@@ -445,6 +455,12 @@ const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefi
   ),
   pd_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   pd_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  pd_widget_set: tool(["Set", "Setting", "Set", "a Home Screen widget"], "widget-set"),
+  pd_widget_list: tool(["List", "Listing", "Listed", "Home Screen widgets"], "widget-list"),
+  pd_widget_delete: tool(
+    ["Delete", "Deleting", "Deleted", "a Home Screen widget"],
+    "widget-delete",
+  ),
   pd_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   pd_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],
@@ -473,7 +489,15 @@ const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefi
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
-};
+  pd_feedback: tool(["Write", "Writing", "Wrote", "Patchy feedback"], "feedback"),
+  tool_search: tool(["Search", "Searching", "Searched", "Patchy tools"], "tool-search"),
+} satisfies Record<string, PatchyDesktopMcpToolDefinition>;
+
+/** Every Patchy Desktop MCP tool with row and summary copy; the server type-checks its toolkits against it. */
+export type PatchyDesktopMcpToolId = keyof typeof PATCHY_DESKTOP_MCP_TOOL_DEFINITIONS;
+
+const PATCHY_DESKTOP_MCP_TOOLS: Readonly<Record<string, PatchyDesktopMcpToolDefinition>> =
+  PATCHY_DESKTOP_MCP_TOOL_DEFINITIONS;
 
 export const PATCHY_DESKTOP_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(
   Object.keys(PATCHY_DESKTOP_MCP_TOOLS),
@@ -530,6 +554,10 @@ function parsePatchyDesktopMcpToolName(value: string): string | null {
     if (label.endsWith(`_${tool}`) && tool.length > (longest?.length ?? 0)) longest = tool;
   }
   return longest;
+}
+
+export function isPatchyDesktopMcpServerName(server: string): boolean {
+  return PATCHY_DESKTOP_MCP_SERVER_ALIASES.has(server.toLowerCase());
 }
 
 export function resolvePatchyDesktopMcpToolId(toolName: string | null | undefined): string | null {

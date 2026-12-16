@@ -18,7 +18,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `com.patchyhq.patchydesktop.dev.${devBundleIdSuffix || "local"}`
   : "com.patchyhq.patchydesktop";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["patchy-desktop-dev"] : ["patchy-desktop"];
-const LAUNCHER_VERSION = 20;
+const LAUNCHER_VERSION = 21;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",
@@ -268,7 +268,9 @@ function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "Patchy captures the active window when you use the snapshot shortcut.",
+      "Patchy uses screen access for window snapshots and to start chat minimap audio sync. Sync stops video immediately.",
+    NSAudioCaptureUsageDescription:
+      "The chat minimap reacts to system audio, including calls and alerts. Audio stays on this Mac and is never saved.",
     NSDocumentsFolderUsageDescription: "Patchy reads project files you open in the desktop app.",
   };
 }

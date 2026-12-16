@@ -3,7 +3,7 @@ import type {
   PullRequestStack,
   ThreadPullRequestLink,
 } from "@patchy-desktop/contracts";
-import { mFallback, msg, part, plural, type M } from "gt-i18n";
+import { mSource, msg, part, plural, type M } from "gt-i18n";
 
 /** Why a stack cannot merge through a layer; each client words it. */
 export type PullRequestStackMergeBlocker =
@@ -98,7 +98,7 @@ export function pullRequestStackMergeLabel(
   label: string,
   count: number,
   number: number,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   return resolve(
     msg`${plural(
