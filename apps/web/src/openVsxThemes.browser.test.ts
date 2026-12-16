@@ -91,7 +91,7 @@ describe("Open VSX themes", () => {
   });
 });
 
-it("shows a failed search in the language on screen when it fails", async () => {
+it("falls back to English for a failed search after a locale switch", async () => {
   await setLocale("en");
   await using _english = { [Symbol.asyncDispose]: () => setLocale("en") };
   using _fetch = vi.spyOn(window, "fetch").mockImplementation(async () => {
@@ -102,6 +102,6 @@ it("shows a failed search in the language on screen when it fails", async () => 
   const failure = await searchOpenVsxThemes("dark").catch((cause: unknown) => cause);
 
   expect(thrownErrorMessage(failure, await getMessages())).toBe(
-    "Die Open-VSX-Suche ist gerade nicht verfügbar.",
+    "Open VSX search is unavailable right now.",
   );
 });

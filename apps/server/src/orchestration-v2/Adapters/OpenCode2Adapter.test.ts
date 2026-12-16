@@ -112,8 +112,8 @@ const ev = (
 });
 
 const mcpRules = [
-  rule("patchy-desktop-*", "*", "deny"),
-  rule("patchy-desktop-c26f2f1fb6fbbcc2_*", "*", "allow"),
+  rule("pd-*", "*", "deny"),
+  rule("pd-c26f2f1fb6fbbcc2_*", "*", "allow"),
   rule("pdu-*", "*", "deny"),
 ];
 const patchyDesktopRules = [rule("*", "*", "allow"), ...mcpRules];
@@ -2531,7 +2531,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     "keeps MCP %s as a dynamic tool through its lifecycle",
     (toolName) =>
       Effect.gen(function* () {
-        const name = toolName.startsWith("mcp__") ? toolName : `patchy-desktop-web_${toolName}`;
+        const name = toolName.startsWith("mcp__") ? toolName : `pd-web_${toolName}`;
         const input = { html: "<p>Preview</p>" };
         const { harness, thread } = yield* openResumed([
           ...promptSeq(),
@@ -2667,7 +2667,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       Effect.gen(function* () {
         const mcp = yield* McpProviderSessions.McpProviderSessions;
         yield* Effect.addFinalizer(() => mcp.clear(threadId));
-        const server = "patchy-desktop-c26f2f1fb6fbbcc2";
+        const server = "pd-c26f2f1fb6fbbcc2";
         const pages = [
           { html: "<p>orbits</p>", title: "Orbits", height: 480 },
           { html: "<p>scale</p>", title: "Scale", height: 1490 },
@@ -2744,7 +2744,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
                 tc("search", { query: "html" }),
                 tc(`${server}.html_preview`, { html: pages[0]!.html, width: 728 }),
                 tc(`${server}.html_render`, pages[0]!),
-                tc("patchy-desktop-thread_other.html_render", pages[1]!),
+                tc("pd-thread_other.html_render", pages[1]!),
                 tc(`${server}.html_render`, pages[1]!),
               ],
               truncated: false,
@@ -2884,7 +2884,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         const mcp = yield* McpProviderSessions.McpProviderSessions;
         yield* Effect.addFinalizer(() => mcp.clear(threadId));
         yield* setMcpSession(mcp);
-        const server = "patchy-desktop-c26f2f1fb6fbbcc2";
+        const server = "pd-c26f2f1fb6fbbcc2";
         const addPatchyDesktop = out("mcp.add", {
           server,
           "location[directory]": WORK,
@@ -2931,12 +2931,12 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ];
         const names = yield* Effect.forEach(ids, patchyDesktopMcpServerName);
         for (const name of names) {
-          assert.match(name, /^patchy-desktop-[0-9a-f]{16}$/);
+          assert.match(name, /^pd-[0-9a-f]{16}$/);
           for (const tool of PATCHY_DESKTOP_MCP_TOOL_NAMES)
             assert.isAtMost(`${name}_${tool}`.length, 64);
         }
         assert.equal(new Set(names).size, ids.length);
-        assert.equal(names[0], "patchy-desktop-63abb5df2b188bdd");
+        assert.equal(names[0], "pd-63abb5df2b188bdd");
         assert.equal(yield* patchyDesktopMcpServerName(threadId), server);
       }),
   );
@@ -3797,8 +3797,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             sessionID: FORK,
             permissions: [
               rule("*", "*", "allow"),
-              rule("patchy-desktop-*", "*", "deny"),
-              rule("patchy-desktop-7c81f4ba96860743_*", "*", "allow"),
+              rule("pd-*", "*", "deny"),
+              rule("pd-7c81f4ba96860743_*", "*", "allow"),
               rule("pdu-*", "*", "deny"),
             ],
           }),
