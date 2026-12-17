@@ -240,7 +240,7 @@ function NeedsYou() {
 }
 
 export function CardHead(props: {
-  readonly assistant: Assistant | null;
+  readonly assistant: Hosted<Assistant> | null;
   readonly title: string;
   readonly at: string | null;
 }) {
@@ -249,6 +249,7 @@ export function CardHead(props: {
     <div className="flex items-center gap-2 text-xs text-foreground">
       {props.assistant ? (
         <AssistantMark
+          environmentId={props.assistant.environmentId}
           name={props.assistant.name}
           id={props.assistant.id}
           isDefault={props.assistant.isDefault}
@@ -284,7 +285,7 @@ export function Card(props: { readonly className?: string; readonly children: Re
  */
 export function WaitingCard(props: {
   readonly entry: WaitingThread;
-  readonly assistant: Assistant | null;
+  readonly assistant: Hosted<Assistant> | null;
   readonly run: AssistantRun | null;
   /** Its head's title; the assistant's name, or the chat's title, by default. */
   readonly title?: string;
@@ -362,7 +363,7 @@ export function RunWaitControls(
 function WaitingApproval(
   props: {
     readonly entry: WaitingThread;
-    readonly assistant: Assistant | null;
+    readonly assistant: Hosted<Assistant> | null;
     readonly title: string;
     readonly approval: ThreadPendingApproval;
     readonly run: AssistantRun | null;
@@ -462,7 +463,7 @@ function useHasDraftAnswer(entry: WaitingThread, input: ThreadPendingUserInput):
 function WaitingQuestion(
   props: {
     readonly entry: WaitingThread;
-    readonly assistant: Assistant | null;
+    readonly assistant: Hosted<Assistant> | null;
     readonly title: string;
     readonly input: ThreadPendingUserInput;
     readonly run: AssistantRun | null;
@@ -574,7 +575,7 @@ function useRunNow(environmentId: EnvironmentId) {
 function FailedRun(props: {
   readonly schedule: Hosted<AssistantSchedule>;
   readonly run: AssistantRun;
-  readonly assistant: Assistant | null;
+  readonly assistant: Hosted<Assistant> | null;
 }) {
   const gt = useGT();
   const { run } = props;
@@ -698,6 +699,7 @@ function ThisMorning(props: { readonly since: Date }) {
                   <span key={`${run.environmentId}:${run.id}`} className="flex items-center gap-2">
                     {assistant ? (
                       <AssistantMark
+                        environmentId={assistant.environmentId}
                         name={assistant.name}
                         id={assistant.id}
                         isDefault={assistant.isDefault}

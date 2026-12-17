@@ -12,17 +12,20 @@ import { persistQuery } from "@patchy-desktop/client-runtime/state/query-persist
 import {
   type Assistant,
   AssistantList,
+  type AssistantPicture,
+  AssistantPictureKey,
   type EnvironmentId,
   WS_METHODS,
 } from "@patchy-desktop/contracts";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { computerRows, type Hosted } from "./patchyComputers";
-import { useEnvironmentQuery } from "~/state/query";
+import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { environmentThreadShells } from "~/state/threads";
 
 import { useDeveloperMode } from "./patchyState";
@@ -205,7 +208,13 @@ export function useAssistants(environmentId: EnvironmentId | null) {
   const query = useEnvironmentQuery(
     environmentId === null ? null : assistantsQuery({ environmentId, input: {} }),
   );
-  return { assistants: query.data?.assistants ?? null, refresh: query.refresh, error: query.error };
+  return {
+    assistants: query.data?.assistants ?? null,
+    supportsPictures: query.data?.supportsPictures === true,
+    refreshing: query.isPending,
+    refresh: query.refresh,
+    error: query.error,
+  };
 }
 
 export const allAssistants = computerRows(
@@ -217,6 +226,46 @@ export const sidebarAssistants = computerRows(
   (data) => data.assistants,
   { keepOffline: true },
 );
+
+// The sidebar index includes offline hosts. Only the key is persisted. Share one in-memory
+// thumbnail across every visible mark, including mentions and cards that only know the id.
+const isPictureKey = Schema.is(AssistantPictureKey);
+const pictureKeys = Atom.make((get) => {
+  const keys = new Map<string, string>();
+  for (const { environmentId, id, avatar } of get(sidebarAssistants)) {
+    if (isPictureKey(avatar)) keys.set(`${environmentId}:${id}`, avatar);
+  }
+  return keys;
+});
+const pictureQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:assistant-picture",
+  tag: WS_METHODS.readAssistantPicture,
+  staleTimeMs: Infinity,
+  // A positive answer is immutable. Retry failed reads on focus without polling each picture.
+  refreshTrigger: () => windowFocus,
+  isFinal: (picture) => picture !== null,
+});
+
+const pictureUrls = new WeakMap<AssistantPicture, string>();
+
+export function useAssistantPicture(environmentId: EnvironmentId | null, id: string) {
+  const avatar = useAtomValue(pictureKeys, (keys) =>
+    environmentId === null ? undefined : keys.get(`${environmentId}:${id}`),
+  );
+  const picture = useEnvironmentQueryData(
+    environmentId !== null && avatar
+      ? pictureQuery({ environmentId, input: { id, avatar } })
+      : null,
+  );
+  if (!picture) return null;
+  let url = pictureUrls.get(picture);
+  if (!url) {
+    url = `data:image/png;base64,${picture.png}`;
+    pictureUrls.set(picture, url);
+  }
+  return url;
+}
+
 const schedules = computerRows(
   (environmentId) => assistantSchedulesQuery({ environmentId, input: {} }),
   (data) => data.schedules,

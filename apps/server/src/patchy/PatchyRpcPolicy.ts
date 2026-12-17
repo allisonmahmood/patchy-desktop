@@ -33,6 +33,7 @@ export const PATCHY_RPC_SCOPES = {
   [M.patchyRecheckBuilding]: operate,
   [M.listAssistants]: read,
   [M.getAssistant]: read,
+  [M.readAssistantPicture]: read,
   [M.readAssistantFile]: readFiles,
   [M.listAssistantSkills]: readFiles,
   [M.getAssistantReach]: read,

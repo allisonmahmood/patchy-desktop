@@ -13,6 +13,7 @@ export const PATCHY_ASSISTANT_WS_METHODS = {
   getAssistant: "patchy.getAssistant",
   createAssistant: "patchy.createAssistant",
   updateAssistant: "patchy.updateAssistant",
+  readAssistantPicture: "patchy.readAssistantPicture",
   archiveAssistant: "patchy.archiveAssistant",
   restoreAssistant: "patchy.restoreAssistant",
   deleteAssistant: "patchy.deleteAssistant",
@@ -39,8 +40,17 @@ export const AssistantName = TrimmedNonEmptyString.check(
     /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name) ? "A name is one line, without control characters." : true,
   ),
 );
-/** Whatever the UI shows as the assistant's picture: an emoji, a colour, an asset key. */
+/** Legacy short labels. Picture keys are longer and can only be assigned by the host. */
 export const AssistantAvatar = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
+/** A square PNG thumbnail, up to 256 px. Even uncompressible RGBA fits in 384 KiB of base64. */
+export const AssistantPicture = Schema.Struct({
+  png: Schema.String.check(Schema.isMaxLength(384 * 1024), Schema.isBase64()),
+});
+export type AssistantPicture = typeof AssistantPicture.Type;
+export const AssistantPictureKey = Schema.String.check(Schema.isPattern(/^png:[0-9a-f]{64}$/));
+export const AssistantPictureRef = Schema.Struct({ id: AssistantId, avatar: AssistantPictureKey });
+export type AssistantPictureRef = typeof AssistantPictureRef.Type;
 
 /** How long its conversation may sit idle before a message starts fresh: 1 minute to 30 days. */
 export const AssistantIdleResetMinutes = Schema.Int.check(
@@ -51,7 +61,7 @@ export const Assistant = Schema.Struct({
   id: AssistantId,
   name: Schema.String,
   avatar: Schema.NullOr(Schema.String),
-  /** The first assistant, named at onboarding: listed first, renamed only, never archived or deleted. */
+  /** The default assistant on this computer is listed first. */
   isDefault: Schema.Boolean,
   /**
    * Its conversation, a thread of the base app whose working folder is `folder`. Null only while
@@ -97,7 +107,7 @@ export type CreateAssistantInput = typeof CreateAssistantInput.Type;
 export const UpdateAssistantInput = Schema.Struct({
   id: AssistantId,
   name: Schema.optionalKey(AssistantName),
-  avatar: Schema.optionalKey(Schema.NullOr(AssistantAvatar)),
+  avatar: Schema.optionalKey(Schema.NullOr(Schema.Union([AssistantAvatar, AssistantPicture]))),
   idleResetMinutes: Schema.optionalKey(Schema.NullOr(AssistantIdleResetMinutes)),
 });
 export type UpdateAssistantInput = typeof UpdateAssistantInput.Type;
@@ -214,6 +224,8 @@ export const AssistantResetList = Schema.Struct({ resets: Schema.Array(Assistant
 export type AssistantResetList = typeof AssistantResetList.Type;
 
 export const AssistantList = Schema.Struct({
+  /** Absent on hosts that only understand short avatar labels. */
+  supportsPictures: Schema.optionalKey(Schema.Literal(true)),
   /** The default first, then by creation; archived ones included, with `archivedAt` set. */
   assistants: Schema.Array(Assistant),
 });
@@ -224,7 +236,7 @@ export class PatchyAssistantError extends Schema.TaggedError<PatchyAssistantErro
   {
     reason: Schema.Literals([
       "not_found",
-      /** The default assistant can be renamed only. */
+      /** This action is unavailable for the default assistant. */
       "default_assistant",
       /** The file changed since it was read; `currentHash` is what it has now. */
       "stale_file",
@@ -249,6 +261,11 @@ export const PATCHY_ASSISTANT_RPCS = [
   Rpc.make(M.getAssistant, { payload: AssistantRef, success: Assistant, error: errors }),
   Rpc.make(M.createAssistant, { payload: CreateAssistantInput, success: Assistant, error: errors }),
   Rpc.make(M.updateAssistant, { payload: UpdateAssistantInput, success: Assistant, error: errors }),
+  Rpc.make(M.readAssistantPicture, {
+    payload: AssistantPictureRef,
+    success: Schema.NullOr(AssistantPicture),
+    error: errors,
+  }),
   Rpc.make(M.archiveAssistant, { payload: AssistantRef, success: Assistant, error: errors }),
   Rpc.make(M.restoreAssistant, { payload: AssistantRef, success: Assistant, error: errors }),
   Rpc.make(M.deleteAssistant, { payload: AssistantRef, success: Schema.Struct({}), error: errors }),

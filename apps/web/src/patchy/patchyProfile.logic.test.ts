@@ -6,9 +6,25 @@ import {
   type FileEditor,
   fileEditor,
   type FileEditorEvent,
+  pendingPicture,
   scheduleWhen,
   withRemembered,
 } from "./patchyProfile.logic.ts";
+
+it("keeps a local picture through a slow refresh and yields to another computer's edit", () => {
+  const change = { src: "thumbnail", saved: "new" };
+  expect(pendingPicture(change, true, "old", "old thumbnail")).toBe(change);
+  expect(pendingPicture(change, false, "new", null)).toBe(change);
+  expect(pendingPicture(change, false, "new", "thumbnail")).toBeNull();
+  expect(pendingPicture(change, false, "different", null)).toBeNull();
+
+  // Remove immediately after adding. The first refresh can still be on its way.
+  const removal = { src: null, saved: null };
+  expect(pendingPicture(removal, true, null, null)).toBe(removal);
+  expect(pendingPicture(removal, true, "new", "thumbnail")).toBe(removal);
+  expect(pendingPicture(removal, false, null, null)).toBeNull();
+  expect(pendingPicture(removal, false, "new", "thumbnail")).toBeNull();
+});
 
 describe("a schedule's wording", () => {
   const daily = (timeOfDay: string, weekdays?: ReadonlyArray<number>) =>

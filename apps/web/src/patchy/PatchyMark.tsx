@@ -1,8 +1,11 @@
 // Patchy's glyph (a green patch with an offset shadow), the "Patchy" wordmark used in the shell, the
-// small tinted square that marks each patch, and the round sticker with an initial that marks each
+// small tinted square that marks each patch, and the round sticker that marks each
 // assistant, so the two never mix.
+import type { EnvironmentId } from "@patchy-desktop/contracts";
 import { PatchyDesktopWordmark } from "~/components/PatchyDesktopWordmark";
 import { cn } from "~/lib/utils";
+
+import { useAssistantPicture } from "./patchyAssistants";
 
 export function PatchyGlyph(props: { readonly className?: string | undefined }) {
   return <PatchyDesktopWordmark aria-hidden="true" className={props.className} />;
@@ -38,26 +41,52 @@ export function PatchMark(props: { readonly name: string; readonly size?: number
   );
 }
 
-/** An assistant's sticker: its initial on a tint; the default assistant's is yellow. */
-export function AssistantMark(props: {
+interface AssistantMarkProps {
   readonly name: string;
   readonly id: string;
   readonly isDefault: boolean;
   readonly size?: number;
-}) {
+}
+
+export function AssistantMark(
+  props: AssistantMarkProps & { readonly environmentId: EnvironmentId | null },
+) {
+  const src = useAssistantPicture(props.environmentId, props.id);
+  return <AssistantSticker {...props} src={src} />;
+}
+
+/** Keep the initial visible until the picture decodes, or if its host is unavailable. */
+export function AssistantSticker(props: AssistantMarkProps & { readonly src: string | null }) {
   const size = props.size ?? 20;
+  const tint = props.isDefault ? MARK_TINTS[0] : markTint(props.id, MARK_TINTS.slice(1));
+  const { src } = props;
   return (
     <span
       aria-hidden="true"
-      className="inline-grid shrink-0 place-items-center rounded-full border-(length:--patchy-stroke) border-foreground font-extrabold text-foreground"
+      className="relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full border-(length:--patchy-stroke) border-foreground font-extrabold text-foreground"
       style={{
         width: size,
         height: size,
         fontSize: Math.round(size * 0.46),
-        background: props.isDefault ? MARK_TINTS[0] : markTint(props.id, MARK_TINTS.slice(1)),
+        background: tint,
       }}
     >
       {props.name.trim().charAt(0).toUpperCase() || "?"}
+      {src ? (
+        <img
+          alt=""
+          draggable={false}
+          src={src}
+          className="absolute inset-0 size-full object-cover opacity-0"
+          style={{ background: tint }}
+          onError={(event) => {
+            event.currentTarget.style.opacity = "0";
+          }}
+          onLoad={(event) => {
+            event.currentTarget.style.opacity = "1";
+          }}
+        />
+      ) : null}
     </span>
   );
 }

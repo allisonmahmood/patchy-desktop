@@ -1061,7 +1061,11 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   the agent the name Patchy gives it, to use with its Patchy tools. The sent message shows each chip
   with the assistant's sticker or the patch's square.
 - **Profile** (`PatchyAssistantProfile.tsx`, `/patchy?assistant=<id>`, the route's own file): a page
-  with an index (hidden on a narrow window). The name, editable; Escape puts the old one back. What
+  with an index (hidden on a narrow window). Every assistant, including the default, can have a
+  picture. Pick the sticker next to its name to add one, then pick it again to change or remove it.
+  Only a centered square thumbnail goes to the computer that hosts the assistant. Other connected
+  clients read it there, without using Patchy Cloud.
+  The name is editable. Escape puts the old one back. What
   it does: `IDENTITY.md`, rendered, and its skills under Knows how to. What it remembers:
   `MEMORY.md`, and Add appends one line as a list item; under it, **Starts fresh after**: 6 hours,
   18 hours, 2 days or Never, as the profile's other choices are drawn, saved as the server's
@@ -1373,7 +1377,7 @@ Its screens are below (Today and the assistant screens); the calls follow.
   changes it, on the assistant's page"). Ordinary chats schedule as the base lets them.
 
 The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
-`reason`: `not_found`, `default_assistant`, `stale_file`, `failed`):
+`reason`: `not_found`, `default_assistant`, `stale_file`, `archived`, `busy`, `invalid`, `failed`):
 
 - `patchy.listAssistants`, `patchy.getAssistant {id}`: `id`, `name`, `avatar`, `isDefault`,
   `threadId` (null only while it is being made or repaired), `folder`, `createdAt`, `archivedAt`,
@@ -1384,6 +1388,10 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   answered, decided under the lifecycle lock), `patchy.updateAssistant {id, name?,
   avatar?, idleResetMinutes?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`,
   `patchy.deleteAssistant {id}`;
+- When the list advertises `supportsPictures`, update accepts `avatar: {png}` (base64, up to 256 px)
+  or `null` to remove it. The list carries only the host's version key.
+  `patchy.readAssistantPicture {id, avatar}` returns the thumbnail for that version or `null`
+  if it has since changed.
 - `patchy.startAssistantFresh {id}`, `patchy.cancelAssistantFreshStart {id}`: the assistant, with
   `freshStartArmed`; `patchy.listAssistantResets {id}`: `{resets}`, oldest first, each with
   `messageId`, `runId`, `reason` (`idle` or `asked`), `at` (when its run started) and `idleSince`;
@@ -1652,7 +1660,8 @@ own id, and tables arrive with the tickets that use them: the second adds `assis
 assistant's idle limit and fresh-start ask, `assistant_resets` and `applied_defaults` (the defaults
 Patchy sets once on a home), the fifth `assistant_connection_reach`, moving Patchy's on or off row
 out of `assistant_scopes` (on becomes `all`, off stays `off`), the sixth each run's title, the
-seventh `assistant_proposals` (a proposal's card and how it was answered). The base app's database
+seventh `assistant_proposals` (a proposal's card and how it was answered), and the eighth
+`assistant_pictures` (one thumbnail per assistant, outside its working folder). The base app's database
 gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a

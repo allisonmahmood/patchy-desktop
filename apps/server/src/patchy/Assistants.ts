@@ -8,6 +8,8 @@ import {
   type Assistant,
   type AssistantFile,
   type AssistantFileName,
+  type AssistantPicture,
+  type AssistantPictureRef,
   type AssistantReach,
   AssistantReachLevel,
   type AssistantReset,
@@ -33,6 +35,8 @@ import {
   type UpdateAssistantInput,
 } from "@patchy-desktop/contracts";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
+import { readImageDimensions } from "@patchy-desktop/shared/imageDimensions";
+import { extractPng } from "@patchy-desktop/shared/png";
 import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import * as Cause from "effect/Cause";
@@ -42,13 +46,15 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
 import * as Hex from "effect/encoding/Hex";
 import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -249,6 +255,9 @@ export class Assistants extends Context.Service<
     readonly update: (
       input: UpdateAssistantInput,
     ) => Effect.Effect<Assistant, PatchyAssistantError>;
+    readonly readPicture: (
+      input: AssistantPictureRef,
+    ) => Effect.Effect<AssistantPicture | null, PatchyAssistantError>;
     /** Keeps the folder and the conversation's history; the conversation is archived with it. */
     readonly archive: (id: string) => Effect.Effect<Assistant, PatchyAssistantError>;
     readonly restore: (id: string) => Effect.Effect<Assistant, PatchyAssistantError>;
@@ -1064,16 +1073,73 @@ export const make = Effect.gen(function* () {
       WHERE id = ${id}
     `.pipe(Effect.mapError(dbFailed));
 
-  const update = Effect.fn("Assistants.update")(function* (input: UpdateAssistantInput) {
-    const row = yield* requireRow(input.id);
-    const name = input.name ?? row.name;
-    const avatar = input.avatar === undefined ? row.avatar : input.avatar;
-    const idleResetMinutes =
-      input.idleResetMinutes === undefined ? row.idle_reset_minutes : input.idleResetMinutes;
-    yield* sql`
-      UPDATE assistants SET name = ${name}, avatar = ${avatar}, idle_reset_minutes = ${idleResetMinutes}
-      WHERE id = ${row.id}
+  // A stale request must never cache a replacement under the previous picture's key.
+  const readPicture = Effect.fn("Assistants.readPicture")(function* ({
+    id,
+    avatar,
+  }: AssistantPictureRef) {
+    const [picture] = yield* sql<{ readonly png: Uint8Array }>`
+      SELECT p.png FROM assistant_pictures p JOIN assistants a ON a.id = p.assistant_id
+      WHERE a.id = ${id} AND a.avatar = ${avatar}
     `.pipe(Effect.mapError(dbFailed));
+    return picture ? { png: Base64.encode(picture.png) } : null;
+  });
+
+  const prepareAvatar = Effect.fn("Assistants.prepareAvatar")(function* (
+    avatar: UpdateAssistantInput["avatar"],
+  ) {
+    if (avatar === undefined) return undefined;
+    if (avatar === null || typeof avatar === "string") return { key: avatar, png: null };
+    const png = Result.getOrNull(Base64.decode(avatar.png));
+    const size = png && readImageDimensions(png);
+    if (
+      !png ||
+      !size ||
+      size.width !== size.height ||
+      size.width > 256 ||
+      extractPng(png)?.length !== png.length
+    ) {
+      return yield* new PatchyAssistantError({
+        reason: "invalid",
+        message: "Invalid assistant picture.",
+      });
+    }
+    const hash = yield* digest
+      .digest(Digest.sha256, png)
+      .pipe(Effect.map(Hex.encode), Effect.orDie);
+    return { key: `png:${hash}`, png };
+  });
+
+  const update = Effect.fn("Assistants.update")(function* (input: UpdateAssistantInput) {
+    const avatar = yield* prepareAvatar(input.avatar);
+    // Read under the same transaction so a concurrent rename cannot put back a stale picture key.
+    const row = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const current = yield* requireRow(input.id);
+          const key = avatar === undefined ? current.avatar : avatar.key;
+          const idle =
+            input.idleResetMinutes === undefined
+              ? current.idle_reset_minutes
+              : input.idleResetMinutes;
+          yield* sql`
+            UPDATE assistants
+            SET name = ${input.name ?? current.name}, avatar = ${key}, idle_reset_minutes = ${idle}
+            WHERE id = ${current.id}
+          `;
+          if (avatar?.png) {
+            yield* sql`
+              INSERT INTO assistant_pictures (assistant_id, png) VALUES (${current.id}, ${avatar.png})
+              ON CONFLICT (assistant_id) DO UPDATE SET png = excluded.png
+            `;
+          } else if (avatar !== undefined) {
+            yield* sql`DELETE FROM assistant_pictures WHERE assistant_id = ${current.id}`;
+          }
+          return current;
+        }),
+      )
+      .pipe(Effect.mapError((error) => (isAssistantError(error) ? error : dbFailed(error))));
+    const name = input.name ?? row.name;
     if (name !== row.name) {
       yield* refreshContext({ ...row, name });
       // The conversation and its project carry the name too; a failure here only leaves an old title.
@@ -1957,6 +2023,7 @@ export const make = Effect.gen(function* () {
     launchFor,
     createProposed,
     update: announcing(update),
+    readPicture,
     archive: announcing(archive),
     restore: announcing(restore),
     remove: announcing(remove),

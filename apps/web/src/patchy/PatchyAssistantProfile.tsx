@@ -54,7 +54,8 @@ import {
   useAssistants,
   writeAssistantFile,
 } from "./patchyAssistants";
-import { AssistantMark, PatchyGlyph } from "./PatchyMark";
+import { PatchyGlyph } from "./PatchyMark";
+import { AssistantPictureEditor } from "./AssistantPictureEditor";
 import { IdleResetChoice } from "./PatchyFreshStart";
 import { conflictReady, type FileEditorEvent, withRemembered } from "./patchyProfile.logic";
 import {
@@ -267,11 +268,11 @@ function Head(props: {
   };
   return (
     <header className="flex items-center gap-3 pt-5 pb-1.5">
-      <AssistantMark
+      <AssistantPictureEditor
+        key={`${environmentId}:${assistant.id}`}
+        assistant={assistant}
+        environmentId={environmentId}
         name={draft ?? assistant.name}
-        id={assistant.id}
-        isDefault={assistant.isDefault}
-        size={44}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <input

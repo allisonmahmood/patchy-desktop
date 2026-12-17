@@ -43,6 +43,7 @@ export function PatchyAssistantHeader(props: {
         label={gt`Profile`}
       >
         <AssistantMark
+          environmentId={props.assistant.environmentId}
           name={props.assistant.name}
           id={props.assistant.id}
           isDefault={props.assistant.isDefault}
