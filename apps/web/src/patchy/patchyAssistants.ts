@@ -211,6 +211,7 @@ export function useAssistants(environmentId: EnvironmentId | null) {
   return {
     assistants: query.data?.assistants ?? null,
     supportsPictures: query.data?.supportsPictures === true,
+    refreshing: query.isPending,
     refresh: query.refresh,
     error: query.error,
   };

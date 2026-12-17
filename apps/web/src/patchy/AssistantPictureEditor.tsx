@@ -35,14 +35,14 @@ export function AssistantPictureEditor(props: {
 }) {
   const gt = useGT();
   const { assistant, environmentId } = props;
-  const { supportsPictures, refresh } = useAssistants(environmentId);
+  const { supportsPictures, refreshing, refresh } = useAssistants(environmentId);
   const canEdit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const update = useAtomCommand(updateAssistant, { reportFailure: false });
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const picture = useAssistantPicture(environmentId, assistant.id);
   const [local, setPreview] = useState<PicturePreview | null>(null);
-  const preview = pendingPicture(local, assistant.avatar, picture);
+  const preview = pendingPicture(local, refreshing, assistant.avatar, picture);
   if (local && !preview) setPreview(null);
   const editing = preview ? preview.src !== null : hasPicture(assistant.avatar);
   const label = editing
@@ -84,15 +84,14 @@ export function AssistantPictureEditor(props: {
         }
         src = thumbnail;
       }
-      const next = { src, before: assistant.avatar };
-      setPreview(next);
+      setPreview({ src });
       const avatar = src ? { png: src.slice(PNG_PREFIX.length) } : null;
       const result = await update({ environmentId, input: { id: assistant.id, avatar } });
       if (result._tag === "Failure") {
         setPreview(null);
         toastManager.add({ type: "error", title: gt`Couldn't save the picture` });
       } else {
-        setPreview({ ...next, saved: result.value.avatar });
+        setPreview({ src, saved: result.value.avatar });
       }
       refresh();
     } finally {

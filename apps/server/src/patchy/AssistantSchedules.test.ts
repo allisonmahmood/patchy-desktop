@@ -699,6 +699,11 @@ it.effect(
         assert.equal(listed?.name, "Fermy");
         const avatar = yield* decodePictureKey(listed?.avatar);
         assert.deepEqual(yield* reader[WS_METHODS.readAssistantPicture]({ id, avatar }), red);
+        const noAccess = yield* client([]);
+        const hidden = yield* Effect.flip(
+          noAccess[WS_METHODS.readAssistantPicture]({ id, avatar }),
+        );
+        assert.equal(hidden._tag, "EnvironmentAuthorizationError");
         const denied = yield* Effect.flip(reader[WS_METHODS.updateAssistant]({ id, avatar: null }));
         assert.equal(denied._tag, "EnvironmentAuthorizationError");
         assert.isNull(yield* assistants.readPicture({ id: other.id, avatar }));
@@ -712,6 +717,10 @@ it.effect(
         assert.isNull((yield* assistants.update({ id, avatar: null })).avatar);
         assert.notDeepEqual(yield* changes, saved);
         assert.isNull(yield* assistants.readPicture({ id, avatar: next }));
+        // An older client can still replace the picture with a short label.
+        yield* assistants.update({ id, avatar: blue });
+        yield* assistants.update({ id, avatar: "F" });
+        assert.isEmpty(yield* sql`SELECT assistant_id FROM assistant_pictures`);
         yield* assistants.update({ id: other.id, avatar: red });
         yield* assistants.remove(other.id);
         assert.isEmpty(yield* sql`SELECT assistant_id FROM assistant_pictures`);
@@ -734,7 +743,8 @@ it.effect(
           "iVBORw0KGgoAAAANSUhEUgAAAQEAAAEBAQMAAABCIoK+AAAAA1BMVEUAAP+KeNJXAAAAH0lEQVRo3u3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAA3wYiIgABnP/2gAAAAABJRU5ErkJggg==";
         const wide =
           "iVBORw0KGgoAAAANSUhEUgAAAIAAAABAAQMAAADoGO08AAAAA1BMVEUAAP+KeNJXAAAAEklEQVQ4y2NgGAWjYBSMAvIAAARAAAEpjeFVAAAAAElFTkSuQmCC";
-        for (const png of ["PHN2Zy8+", red.png.slice(0, -16), tooLarge, wide]) {
+        const trailingBytes = red.png.replace(/=+$/, "") + "AA";
+        for (const png of ["PHN2Zy8+", red.png.slice(0, -16), trailingBytes, tooLarge, wide]) {
           const failure = yield* Effect.flip(assistants.update({ id, avatar: { png } }));
           assert.equal(failure.reason, "invalid");
         }
