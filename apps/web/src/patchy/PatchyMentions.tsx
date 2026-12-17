@@ -25,6 +25,7 @@ import { useDeveloperMode, usePatchyPatches } from "./patchyState";
 export interface PatchyMentionItem {
   readonly id: string;
   readonly type: "patchy-mention";
+  readonly environmentId: EnvironmentId;
   readonly mention: PatchyMention;
   /** The chip a pick puts in the message. */
   readonly reference: ReturnType<typeof mentionReference>;
@@ -60,6 +61,7 @@ export function usePatchyMentionItems(
         ? `patchy-assistant:${mention.id}`
         : `patchy-patch:${mention.name}`,
     type: "patchy-mention",
+    environmentId,
     mention,
     reference: mentionReference(mention),
     label: mention.kind === "assistant" ? mention.name : mention.title,
@@ -87,7 +89,13 @@ export function PatchyMentionMark(props: { readonly item: { readonly type: strin
   if (!isMentionItem(props.item)) return null;
   const { mention } = props.item;
   return mention.kind === "assistant" ? (
-    <AssistantMark name={mention.name} id={mention.id} isDefault={mention.isDefault} size={16} />
+    <AssistantMark
+      environmentId={props.item.environmentId}
+      name={mention.name}
+      id={mention.id}
+      isDefault={mention.isDefault}
+      size={16}
+    />
   ) : (
     <PatchMark name={mention.name} size={14} />
   );
@@ -119,6 +127,7 @@ function MentionChip(props: { readonly kind: string; readonly label: string }) {
       <ContextChipShell
         icon={
           <AssistantMark
+            environmentId={assistant ? host : null}
             name={label}
             id={assistant?.id ?? label}
             isDefault={assistant?.isDefault ?? false}

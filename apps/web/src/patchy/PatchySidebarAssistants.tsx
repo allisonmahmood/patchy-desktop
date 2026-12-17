@@ -169,6 +169,7 @@ export function PatchySidebarAssistants() {
               }}
             >
               <AssistantMark
+                environmentId={assistant.environmentId}
                 name={assistant.name}
                 id={assistant.id}
                 isDefault={assistant.isDefault}
@@ -214,6 +215,7 @@ function ArchivedAssistants(props: { readonly archived: ReadonlyArray<Hosted<Ass
             <SidebarMenuItem key={`${assistant.environmentId}:${assistant.id}`}>
               <div className="flex h-9 items-center gap-2 ps-2 pe-1 text-sm text-sidebar-muted-foreground">
                 <AssistantMark
+                  environmentId={assistant.environmentId}
                   name={assistant.name}
                   id={assistant.id}
                   isDefault={assistant.isDefault}

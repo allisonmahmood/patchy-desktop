@@ -55,7 +55,12 @@ export function ProposalCard(props: {
       )}
     >
       {card.kind === "assistant" ? (
-        <AssistantRows clock={clock} card={card} id={proposal.assistantId ?? proposal.id} />
+        <AssistantRows
+          environmentId={proposal.assistantId ? environmentId : null}
+          clock={clock}
+          card={card}
+          id={proposal.assistantId ?? proposal.id}
+        />
       ) : (
         <ScheduleRows clock={clock} card={card} />
       )}
@@ -97,6 +102,7 @@ export function ProposalCard(props: {
 }
 
 function AssistantRows(props: {
+  readonly environmentId: EnvironmentId | null;
   readonly clock: Clock;
   readonly card: Extract<AssistantProposalCard, { kind: "assistant" }>;
   readonly id: string;
@@ -117,7 +123,13 @@ function AssistantRows(props: {
   return (
     <>
       <div className="flex items-center gap-2.5">
-        <AssistantMark name={card.name} id={props.id} isDefault={false} size={30} />
+        <AssistantMark
+          environmentId={props.environmentId}
+          name={card.name}
+          id={props.id}
+          isDefault={false}
+          size={30}
+        />
         <b className="min-w-0 text-base font-bold break-words text-foreground">{card.name}</b>
       </div>
       <dl className="m-0 flex flex-col border-t border-border">

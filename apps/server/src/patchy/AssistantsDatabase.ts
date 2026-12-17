@@ -248,6 +248,21 @@ const migrations = [
       yield* sql`PRAGMA user_version = 7`;
     }),
   ],
+  [
+    8,
+    "AssistantPictures",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // Keep image bytes out of the assistant index and the agent's working folder.
+      yield* sql`
+        CREATE TABLE assistant_pictures (
+          assistant_id TEXT PRIMARY KEY NOT NULL REFERENCES assistants (id) ON DELETE CASCADE,
+          png BLOB NOT NULL
+        )
+      `;
+      yield* sql`PRAGMA user_version = 8`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

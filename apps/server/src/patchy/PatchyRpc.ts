@@ -5,6 +5,7 @@
 import {
   type AnswerAssistantProposalInput,
   type AssistantFileRef,
+  type AssistantPictureRef,
   type AssistantRef,
   type AssistantRunRef,
   type AssistantScheduleRef,
@@ -211,7 +212,10 @@ export const patchyRpcHandlers = {
     withAccount((account) => Effect.as(account.cancelBuildingSetup, {}), Effect.succeed({})),
   [M.patchyRecheckBuilding]: (_input: {}) =>
     withAccount((account) => account.recheckBuilding, Effect.succeed(signedOut.building)),
-  [M.listAssistants]: use((a, _input: {}) => Effect.map(a.list, (assistants) => ({ assistants }))),
+  [M.listAssistants]: use((a, _input: {}) =>
+    Effect.map(a.list, (assistants) => ({ assistants, supportsPictures: true as const })),
+  ),
+  [M.readAssistantPicture]: use((a, input: AssistantPictureRef) => a.readPicture(input)),
   [M.getAssistant]: use((a, input: AssistantRefInput) => a.get(input.id)),
   [M.createAssistant]: use((a, input: CreateAssistantInput) => a.create(input)),
   [M.updateAssistant]: use((a, input: UpdateAssistantInput) => a.update(input)),

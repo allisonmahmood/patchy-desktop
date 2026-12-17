@@ -29,6 +29,7 @@ const KNOWN_LEDGER = [
   "5_ConnectionReach",
   "6_RunTitles",
   "7_Proposals",
+  "8_AssistantPictures",
 ];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
@@ -101,6 +102,7 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
       assert.deepEqual(opened.tables, [
         "applied_defaults",
         "assistant_connection_reach",
+        "assistant_pictures",
         "assistant_proposals",
         "assistant_resets",
         "assistant_runs",

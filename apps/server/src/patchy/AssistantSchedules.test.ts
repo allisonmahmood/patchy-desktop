@@ -9,18 +9,25 @@ import * as NodePath from "node:path";
 
 import {
   ASSISTANT_CARD_REPLY_KIND,
+  AssistantPictureKey,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   CommandId,
   DEFAULT_SERVER_SETTINGS,
   type OrchestrationV2TurnItem,
   type OrchestrationV2DomainEvent,
+  PATCHY_ASSISTANT_RPCS,
   type PatchyAssistantError,
   type ProjectId,
-  type RuntimeMode,
   ProviderInstanceId,
+  RpcScopeAuthorization,
+  type RuntimeMode,
   ScheduledTaskId,
   type ServerSettings,
   ThreadId,
   type ThreadToolOverrides,
+  UpdateAssistantInput,
+  WS_METHODS,
 } from "@patchy-desktop/contracts";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import {
@@ -40,10 +47,14 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcTest from "effect/rpc/RpcTest";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -75,7 +86,7 @@ import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { resolveAgentTools } from "./PatchyAgentTools.ts";
-import { patchyDispatch } from "./PatchyRpc.ts";
+import { patchyDispatch, patchyRpcHandlers } from "./PatchyRpc.ts";
 
 interface FakeThread {
   readonly id: ThreadId;
@@ -640,6 +651,96 @@ it.effect("tells connected clients about profile changes even when no thread cha
       assert.deepEqual(yield* changes, after);
     }),
   ),
+);
+
+const profiles = RpcGroup.make(...PATCHY_ASSISTANT_RPCS).middleware(RpcScopeAuthorization);
+const decodePictureKey = Schema.decodeUnknownEffect(AssistantPictureKey);
+const acceptsUpdate = Schema.is(UpdateAssistantInput);
+
+// Two 128px square PNG thumbnails.
+const red = {
+  png: "iVBORw0KGgoAAAANSUhEUgAAAIAAAACAAQMAAAD58POIAAAAA1BMVEX/AAAZ4gk3AAAAGUlEQVRIx2NgGAWjYBSMglEwCkbBKKAvAAAIgAABbisdVAAAAABJRU5ErkJggg==",
+};
+const blue = {
+  png: "iVBORw0KGgoAAAANSUhEUgAAAIAAAACAAQMAAAD58POIAAAAA1BMVEUAAP+KeNJXAAAAGUlEQVRIx2NgGAWjYBSMglEwCkbBKKAvAAAIgAABbisdVAAAAABJRU5ErkJggg==",
+};
+
+it.effect(
+  "pushes picture changes and serves only the current thumbnail for the requested assistant",
+  () =>
+    withServer(({ assistants, schedules, sql }) =>
+      Effect.gen(function* () {
+        const handlers = profiles
+          .toLayer(patchyRpcHandlers)
+          .pipe(Layer.provide(Layer.succeed(Assistants.Assistants, assistants)));
+        const client = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+          RpcTest.makeClient(profiles).pipe(
+            Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+          );
+        const writer = yield* client([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+        const reader = yield* client([AuthOrchestrationReadScope]);
+        const { id } = yield* assistants.create({ name: "Wren" });
+        const other = yield* assistants.create({ name: "Scout" });
+        const changes = Stream.runHead(schedules.changes);
+        const before = yield* changes;
+        yield* Effect.all(
+          [
+            writer[WS_METHODS.updateAssistant]({ id, avatar: red }),
+            assistants.update({ id, name: "Fermy" }),
+          ],
+          { concurrency: 2 },
+        );
+        assert.notDeepEqual(yield* changes, before);
+
+        // A second client learns just the key from the index, then reads the picture once.
+        const index = yield* reader[WS_METHODS.listAssistants]({});
+        assert.isTrue(index.supportsPictures);
+        const [listed] = index.assistants;
+        assert.equal(listed?.name, "Fermy");
+        const avatar = yield* decodePictureKey(listed?.avatar);
+        assert.deepEqual(yield* reader[WS_METHODS.readAssistantPicture]({ id, avatar }), red);
+        const denied = yield* Effect.flip(reader[WS_METHODS.updateAssistant]({ id, avatar: null }));
+        assert.equal(denied._tag, "EnvironmentAuthorizationError");
+        assert.isNull(yield* assistants.readPicture({ id: other.id, avatar }));
+        const replaced = yield* assistants.update({ id, avatar: blue });
+        const next = yield* decodePictureKey(replaced.avatar);
+        assert.notEqual(next, avatar);
+        assert.isNull(yield* assistants.readPicture({ id, avatar }));
+        assert.deepEqual(yield* assistants.readPicture({ id, avatar: next }), blue);
+
+        const saved = yield* changes;
+        assert.isNull((yield* assistants.update({ id, avatar: null })).avatar);
+        assert.notDeepEqual(yield* changes, saved);
+        assert.isNull(yield* assistants.readPicture({ id, avatar: next }));
+        yield* assistants.update({ id: other.id, avatar: red });
+        yield* assistants.remove(other.id);
+        assert.isEmpty(yield* sql`SELECT assistant_id FROM assistant_pictures`);
+      }).pipe(Effect.scoped),
+    ),
+);
+
+it.effect(
+  "refuses forged picture keys, oversized uploads and non-PNG bytes without losing the picture",
+  () =>
+    withServer(({ assistants }) =>
+      Effect.gen(function* () {
+        const { id } = yield* assistants.create({ name: "Wren" });
+        const { avatar } = yield* assistants.update({ id, avatar: red });
+        assert.isFalse(acceptsUpdate({ id, avatar }));
+        assert.isFalse(acceptsUpdate({ id, avatar: { png: "A".repeat(400 * 1024) } }));
+        assert.isFalse(acceptsUpdate({ id, avatar: { png: "https://example.com/image.png" } }));
+        // Valid PNG files that compress to almost nothing still have to fit the pixel limits.
+        const tooLarge =
+          "iVBORw0KGgoAAAANSUhEUgAAAQEAAAEBAQMAAABCIoK+AAAAA1BMVEUAAP+KeNJXAAAAH0lEQVRo3u3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAA3wYiIgABnP/2gAAAAABJRU5ErkJggg==";
+        const wide =
+          "iVBORw0KGgoAAAANSUhEUgAAAIAAAABAAQMAAADoGO08AAAAA1BMVEUAAP+KeNJXAAAAEklEQVQ4y2NgGAWjYBSMAvIAAARAAAEpjeFVAAAAAElFTkSuQmCC";
+        for (const png of ["PHN2Zy8+", red.png.slice(0, -16), tooLarge, wide]) {
+          const failure = yield* Effect.flip(assistants.update({ id, avatar: { png } }));
+          assert.equal(failure.reason, "invalid");
+        }
+        assert.equal((yield* assistants.get(id)).avatar, avatar);
+      }),
+    ),
 );
 
 describe("a scheduled run", () => {

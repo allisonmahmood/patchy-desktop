@@ -9,6 +9,23 @@ import {
 
 import { type Clock, missedText, timeOfDay } from "./patchyToday.logic";
 
+export interface PicturePreview {
+  readonly src: string | null;
+  readonly before: string | null;
+  readonly saved?: string | null;
+}
+
+/** A save can finish before the index, then the thumbnail, arrive. A different edit wins. */
+export function pendingPicture(
+  preview: PicturePreview | null,
+  current: string | null,
+  picture: string | null,
+): PicturePreview | null {
+  if (!preview || preview.saved === undefined) return preview;
+  if (current !== preview.saved) return current === preview.before ? preview : null;
+  return current !== null && picture === null ? preview : null;
+}
+
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 /** "Every day at 8:30", "Weekdays at 8:30", "Mon and Thu at 17:00", "Once, Thu 3 Dec at 9:00". */
