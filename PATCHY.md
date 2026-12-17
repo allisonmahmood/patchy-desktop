@@ -310,8 +310,11 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   pushes it whenever it changes and at no other time (`PatchyAccount.statusChanges`, through the
   base's subscriptions), so nothing ticks while the app sits idle. The client asks for the list
   again when the connection's generation moves, on a reconnection, when a turn settles (it may have
-  published), when the window regains focus and on the sidebar's refresh, never on a timer. The list comes from Patchy MCP's
-  `find_patches`, every page, keyed by address, so using tools never waits on a CLI. The whole walk
+  published), when the window regains focus, when leaving the icon editor and on the sidebar's refresh,
+  never on a timer. The list comes from Patchy MCP's `find_patches`, every page, keyed by address,
+  so using tools never waits on a CLI. When the instance offers the `icons` detail mode, Desktop
+  asks for the drawings Cloud uses. Change icon on a tool or page opens Cloud's picker in the
+  signed-in browser, where Cloud checks edit access. The whole walk
   goes as one generation and says which (`makeCatalogue`): one a sign-in or sign-out overtook is
   dropped, and every screen shows a list only while its generation is the status's
   (`usePatchyPatches`). A patch with tools
@@ -2395,7 +2398,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   name the new assistant's `MEMORY.md`, though the screens otherwise never name its files.
 - `@` keeps the base's own items after ours (in an assistant's conversation, its own files too). An
   assistant renamed after its chip was typed is told by its new name; the chip keeps the old one. A
-  chip's mark is found by its label, so two patches with one title share a tint. A mentioned
+  chip's mark is found by its label, so two patches with one title share an icon. A mentioned
   assistant's job is what its instructions say under "## Job", else their first paragraph; one with
   none is said to have none written down.
 - Two windows get nothing special: a card answered in one shows its outcome in the other at the next

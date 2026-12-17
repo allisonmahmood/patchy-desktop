@@ -23,7 +23,6 @@ import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import {
   patchyCancelBuildingSetup,
   patchyCancelSignIn,
-  patchyListPatchesNow,
   patchyRecheckBuilding,
   patchySetUpBuilding,
   patchySignIn,
@@ -32,7 +31,6 @@ import {
   patchyWindowLoggedOut,
   readPatchyStatus,
   recheckPatchyWindow,
-  refreshPatchyPatches,
   usePatchySession,
   usePatchyStatus,
   windowSignIn,
@@ -396,14 +394,6 @@ export async function recheckBuilding(host?: EnvironmentId | null) {
   if (environmentId === null) return null;
   const result = await run(patchyRecheckBuilding, { environmentId, input: {} });
   return result._tag === "Success" ? result.value : null;
-}
-
-/** Asks Patchy again, after it couldn't be reached: the tool list does, and the status follows. */
-export async function retryPatchy() {
-  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
-  if (environmentId === null) return;
-  await run(patchyListPatchesNow, { environmentId, input: { refresh: true } });
-  refreshPatchyPatches();
 }
 
 /**

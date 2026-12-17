@@ -5,6 +5,7 @@
 import {
   type PatchyBuilding,
   type PatchyPatch,
+  PatchyPatchIcon,
   type PatchyPatchList,
   type PatchyProblem,
   type PatchySignInStarted,
@@ -291,12 +292,23 @@ export function refusalOf(
   );
 }
 
+const hasDetailChoices = Schema.is(
+  Schema.Struct({
+    properties: Schema.Struct({
+      detail: Schema.Struct({ enum: Schema.Array(Schema.String) }),
+    }),
+  }),
+);
+const decodeIcon = Schema.decodeUnknownOption(PatchyPatchIcon);
 const FoundPatch = Schema.Struct({
   name: Schema.String,
   description: Schema.optionalKey(Schema.NullOr(Schema.String)),
   owner: Schema.String,
   address: Schema.String,
   tools: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+  // Decode each drawing separately. One malformed mark must not hide the company's tools.
+  icon: Schema.optionalKey(Schema.Unknown),
+  canEditIcon: Schema.optionalKey(Schema.Unknown),
 });
 const FindAnswer = Schema.Struct({
   actingFor: Schema.Struct({ person: Schema.String, company: Schema.String }),
@@ -307,15 +319,20 @@ const decodeFindAnswer = Schema.decodeUnknownOption(Schema.fromJsonString(FindAn
 
 /** One page of find_patches as the sidebar's patches: the address is the key. */
 export function patchesOf(answer: typeof FindAnswer.Type): ReadonlyArray<PatchyPatch> {
-  return answer.patches.map((patch) => ({
-    id: patch.address,
-    name: patch.name,
-    title: readablePatchName(patch.name),
-    address: patch.address,
-    tier: (patch.tools?.length ?? 0) > 0 ? 2 : 1,
-    description: patch.description ?? "",
-    owner: patch.owner,
-  }));
+  return answer.patches.map((patch) => {
+    const icon = decodeIcon(patch.icon);
+    return {
+      id: patch.address,
+      name: patch.name,
+      title: readablePatchName(patch.name),
+      address: patch.address,
+      tier: (patch.tools?.length ?? 0) > 0 ? 2 : 1,
+      description: patch.description ?? "",
+      owner: patch.owner,
+      ...(Option.isSome(icon) ? { icon: icon.value } : {}),
+      ...(patch.canEditIcon === true ? { canEditIcon: true } : {}),
+    };
+  });
 }
 
 /**
@@ -563,9 +580,27 @@ export const makeCatalogue = (input: {
       if (find === undefined)
         return { patches: kept, error: "Patchy's tool list couldn't be read.", generation };
       const patches: Array<PatchyPatch> = [];
+      // Older instances reject unknown detail modes. A cursor remembers the initial choice.
+      const icons =
+        hasDetailChoices(find.inputSchema) &&
+        find.inputSchema.properties.detail.enum.includes("icons");
       let cursor: string | undefined;
       for (let page = 0; page < MAX_PAGES; page++) {
-        const result = yield* app.call(find, cursor === undefined ? {} : { cursor }, generation);
+        let result = yield* app.call(
+          find,
+          cursor !== undefined ? { cursor } : icons ? { detail: "icons" } : {},
+          generation,
+        );
+        // A rolling deployment can leave the cached schema ahead of the server.
+        if (
+          page === 0 &&
+          icons &&
+          result.isError &&
+          refusalOf({ isError: true, structuredContent: result.structured })?.code ===
+            "invalid_args"
+        ) {
+          result = yield* app.call(find, {}, generation);
+        }
         yield* noteToolResult(
           { isError: result.isError, structuredContent: result.structured },
           generation,
@@ -599,7 +634,8 @@ export const makeCatalogue = (input: {
     if (after.generation !== generation) {
       return { patches: [], error: null, generation: after.generation } satisfies PatchyPatchList;
     }
-    if (outcome.error === null) listed = { generation, at: now, list: outcome };
+    if (outcome.error === null)
+      listed = { generation, at: yield* Clock.currentTimeMillis, list: outcome };
     return outcome satisfies PatchyPatchList;
   });
   return { listPatches };

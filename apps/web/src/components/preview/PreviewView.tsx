@@ -80,7 +80,7 @@ import { showPreviewPopup } from "./showPreviewPopup";
 import { PreviewChromeRow } from "./PreviewChromeRow";
 import { PatchyPageHeader } from "~/patchy/PatchyPageHeader";
 import { useOpenPatchyPage } from "~/patchy/openPatchyPage";
-import { usePatchyAddress, usePatchyPageTitle } from "~/patchy/patchyState";
+import { usePatchyAddress, usePatchyPage } from "~/patchy/patchyState";
 import { PreviewEmptyState } from "./PreviewEmptyState";
 import { PreviewMoreMenu, type PreviewMoreMenuActions } from "./PreviewMoreMenu";
 import { commitBrowserViewportChange } from "~/browser/browserViewportActions";
@@ -273,7 +273,7 @@ export function PreviewView({
   const navStatus = previewNavStatus(snapshot, desktopOverlay);
   const url = navStatus._tag === "Idle" ? "" : navStatus.url;
   // Patchy: Patchy pages get a reduced header instead of the browser toolbar.
-  const patchyTitle = usePatchyPageTitle(url, threadRef.environmentId);
+  const patchyPage = usePatchyPage(url, threadRef.environmentId);
   // A published Patchy page (not a local dev preview) can switch to the full-window view.
   const openPatchyPage = useOpenPatchyPage();
   const patchyFullViewUrl = usePatchyAddress(url, threadRef.environmentId);
@@ -1014,9 +1014,9 @@ export function PreviewView({
           keybindings={keybindings}
         />
       ) : null}
-      {patchyTitle !== null ? (
+      {patchyPage !== null ? (
         <PatchyPageHeader
-          title={patchyTitle}
+          {...patchyPage}
           onReload={handleRefresh}
           onFullView={
             patchyFullViewUrl !== null ? () => openPatchyPage(patchyFullViewUrl) : undefined
@@ -1030,7 +1030,7 @@ export function PreviewView({
         />
       ) : null}
       <PreviewChromeRow
-        hidden={patchyTitle !== null}
+        hidden={patchyPage !== null}
         url={url}
         loading={loading || serverStreamPending}
         canGoBack={canGoBack && !serverInputDisabled}

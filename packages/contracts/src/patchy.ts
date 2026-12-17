@@ -176,6 +176,17 @@ export const PatchySignInStarted = Schema.Struct({
 });
 export type PatchySignInStarted = typeof PatchySignInStarted.Type;
 
+// Cloud sends the drawing, never markup, a URL or a reference to a second catalog.
+const iconPath = Schema.String.check(
+  Schema.isMaxLength(1024),
+  Schema.isPattern(/^[Mm] *[+-]?\.?[0-9][MmZzLlHhVvCcSsQqTtAaEe0-9 ,.+-]*$/),
+);
+export const PatchyPatchIcon = Schema.Struct({
+  background: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
+  path: iconPath,
+  cutout: Schema.optionalKey(iconPath),
+});
+
 export const PatchyPatch = Schema.Struct({
   /** A stable key: the patch's address from Patchy MCP, or its id from the test file's CLI. */
   id: Schema.String,
@@ -188,6 +199,8 @@ export const PatchyPatch = Schema.Struct({
   tier: Schema.Number,
   description: Schema.String,
   owner: Schema.String,
+  icon: Schema.optionalKey(PatchyPatchIcon),
+  canEditIcon: Schema.optionalKey(Schema.Boolean),
 });
 export type PatchyPatch = typeof PatchyPatch.Type;
 

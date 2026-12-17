@@ -136,13 +136,21 @@ describe("the catalogue", () => {
     inputSchema: { type: "object" },
     annotations: { readOnlyHint: true },
   };
-  const page = (person: string, patch: string, next?: string) => ({
+  const icon = { background: "#A0BBfF", path: "M0 0H20V20Z", cutout: "M8 8L10 10" };
+  const page = (person: string, patch: string, icons: boolean, next?: string) => ({
     content: [
       {
         type: "text",
         text: JSON.stringify({
           actingFor: { person, company: "Brightline" },
-          patches: [{ name: patch, owner: person, address: `http://x/${patch}` }],
+          patches: [
+            {
+              name: patch,
+              owner: person,
+              address: `http://x/${patch}`,
+              ...(icons ? { icon, canEditIcon: true } : {}),
+            },
+          ],
           ...(next === undefined ? {} : { next }),
         }),
       },
@@ -166,7 +174,8 @@ describe("the catalogue", () => {
           accepts: () => true,
         });
         // Patchy pages Jordan's list; Priya signs in while it answers his second page.
-        const switching = { pending: true };
+        const switching = { pending: true, rolledBack: false };
+        const requests: Array<unknown> = [];
         const patchy = HttpClient.make((request) =>
           Effect.gen(function* () {
             const body =
@@ -174,7 +183,7 @@ describe("the catalogue", () => {
             const message = JSON.parse(body || "{}") as {
               id?: number;
               method?: string;
-              params?: { arguments?: { cursor?: string } };
+              params?: { arguments?: { cursor?: string; detail?: string } };
             };
             const answer = (result: unknown) =>
               HttpClientResponse.fromWeb(
@@ -193,16 +202,35 @@ describe("the catalogue", () => {
                 serverInfo: { name: "patchy", version: "0" },
               });
             }
-            if (message.method === "tools/list") return answer({ tools: [findPatches] });
+            if (message.method === "tools/list") {
+              // Only Priya's new connection advertises the icons detail mode.
+              const inputSchema = {
+                type: "object",
+                properties: { detail: { type: "string", enum: ["tools", "icons"] } },
+              };
+              return answer({
+                tools: [switching.pending ? findPatches : { ...findPatches, inputSchema }],
+              });
+            }
+            requests.push(message.params?.arguments);
+            if (switching.rolledBack && message.params?.arguments?.detail === "icons") {
+              return answer({
+                isError: true,
+                content: [],
+                structuredContent: { error: { code: "invalid_args", message: "Unknown detail" } },
+              });
+            }
+            const icons = !switching.pending && !switching.rolledBack;
+            const person = switching.pending ? "Jordan Lee" : "Priya Shah";
             if (message.params?.arguments?.cursor === undefined) {
-              return answer(page("Jordan Lee", "spend", "page-2"));
+              return answer(page(person, "spend", icons, "page-2"));
             }
             if (switching.pending) {
               switching.pending = false;
               yield* credentials.signOut("http://brightline.localhost:4100");
               yield* credentials.connect(pair("Priya Shah"));
             }
-            return answer(page("Jordan Lee", "kudos"));
+            return answer(page(person, "kudos", icons));
           }),
         );
         const forward = forwardThrough({
@@ -227,10 +255,31 @@ describe("the catalogue", () => {
         // Asked again, it is Priya's alone.
         const hers = yield* listPatches(true);
         assert.strictEqual(hers.generation, 3);
+        assert.deepStrictEqual(requests, [
+          {},
+          { cursor: "page-2" },
+          { detail: "icons" },
+          { cursor: "page-2" },
+        ]);
+        assert.deepStrictEqual(
+          hers.patches.map((patch) => patch.icon),
+          [icon, icon],
+        );
+        assert.isTrue(hers.patches[0]?.canEditIcon);
         assert.deepStrictEqual(
           hers.patches.map((patch) => patch.name),
           ["spend", "kudos"],
         );
+        // A rollback after tools/list: retry the plain catalogue for the same person.
+        switching.rolledBack = true;
+        const older = yield* listPatches(true);
+        assert.isNull(older.error);
+        assert.deepStrictEqual(requests.slice(-3), [{ detail: "icons" }, {}, { cursor: "page-2" }]);
+        assert.deepStrictEqual(
+          older.patches.map((patch) => patch.name),
+          ["spend", "kudos"],
+        );
+        assert.isUndefined(older.patches[0]?.icon);
       }),
     ),
   );

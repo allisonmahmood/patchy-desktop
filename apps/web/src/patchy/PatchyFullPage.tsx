@@ -15,12 +15,13 @@ import { isElectron } from "~/env";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { PatchyPageHeader } from "./PatchyPageHeader";
+import { finishedIconEdit, patchSettings } from "./patchyIconEditor";
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { closePatchySignIn, openInSystemBrowser, usePatchySignInProgress } from "./patchySignIn";
 import {
   recheckPatchyWindow,
   usePatchyCameFrom,
-  usePatchyPageTitle,
+  usePatchyPage,
   useToolComputer,
   usePatchySession,
   usePatchyStatus,
@@ -65,17 +66,27 @@ export function PatchyFullPage(props: { readonly url: string }) {
     (session) => session.state === "checking" && !session.checked,
   );
   const signingIn = firstCheck && signIn === null;
-  const pageTitle = usePatchyPageTitle(props.url, useToolComputer()) ?? "Patchy";
+  const [currentUrl, setCurrentUrl] = useState(props.url);
+  const page = usePatchyPage(currentUrl, useToolComputer());
   const title =
     signIn?.computer !== undefined
       ? computerTitle(signIn.computer, "page")
       : signIn !== null
         ? "Sign in to Patchy"
-        : pageTitle;
+        : (page?.title ?? "Patchy");
   const environmentId = usePrimaryEnvironmentId();
   const webviewRef = useRef<PatchyWebview | null>(null);
   const [reloads, setReloads] = useState(0);
   const close = () => {
+    // A picker can open over another full-window tool. Leave that tool's own
+    // return destination intact, and do not leave the editor on the back stack.
+    if (
+      router.state.location.state.__TSR_index > 0 &&
+      patchSettings(URL.parse(props.url)?.pathname ?? "")?.editingIcon
+    ) {
+      router.history.back();
+      return;
+    }
     if (signIn !== null) void closePatchySignIn();
     router.history.push(cameFrom.href ?? "/");
   };
@@ -108,13 +119,14 @@ export function PatchyFullPage(props: { readonly url: string }) {
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <PatchyPageHeader
           title={title}
+          patch={page?.patch}
           onReload={() => {
             if (webviewRef.current) webviewRef.current.reload();
             else setReloads((count) => count + 1);
           }}
           onBesideChat={
             isElectron && cameFrom.threadRef !== null
-              ? () => openPage(props.url, { besideChat: true })
+              ? () => openPage(page?.patch ? currentUrl : props.url, { besideChat: true })
               : undefined
           }
           onOpenInBrowser={() => openInSystemBrowser(webviewRef.current?.getURL() ?? props.url)}
@@ -132,7 +144,13 @@ export function PatchyFullPage(props: { readonly url: string }) {
               webviewRef.current = webview;
             }}
             onNavigate={(url) => {
-              const path = new URL(url).pathname;
+              const destination = new URL(url);
+              if (finishedIconEdit(props.url, destination)) {
+                close();
+                return;
+              }
+              setCurrentUrl(url);
+              const path = destination.pathname;
               const onSignInPage = SIGN_IN_PATHS.some((prefix) => path.startsWith(prefix));
               // A tool Patchy sent to its sign-in, or the window's own sign-in past it: check the
               // window again, so the sidebar says what is true (signed out, or someone else).

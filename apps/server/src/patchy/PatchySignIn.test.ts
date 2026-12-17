@@ -113,6 +113,36 @@ describe("what Patchy's answers mean for the app", () => {
     ]);
   });
 
+  it("drops malformed drawings individually without losing access to any patch", () => {
+    const icon = { background: "#aabbcc", path: "M.5 0L1e1 1Z" };
+    const patches = patchesOf({
+      actingFor: { person: "Jordan Lee", company: "Brightline" },
+      patches: [
+        { ...icon, path: "M0 0<script>" },
+        { ...icon, background: "url(https://other.invalid)" },
+        { ...icon, cutout: "M0 0" + "L2 2".repeat(256) },
+        { ...icon, path: 12 },
+        icon,
+      ].map((drawing, index) => ({
+        name: `tool-${index}`,
+        address: `http://x/brightline/tool-${index}`,
+        owner: "Priya",
+        icon: drawing,
+        canEditIcon: index === 0 ? true : "false",
+      })),
+    });
+    expect(patches.map((patch) => patch.icon)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      icon,
+    ]);
+    expect(patches.filter((patch) => patch.canEditIcon).map((patch) => patch.name)).toEqual([
+      "tool-0",
+    ]);
+  });
+
   it("answers an agent in Patchy's own shapes, never with Patchy's 401", () => {
     const modern = readMessage(
       JSON.stringify({

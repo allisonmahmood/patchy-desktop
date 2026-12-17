@@ -7,6 +7,7 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
+  runAtomCommand,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import {
   isPatchyAddress,
@@ -17,9 +18,11 @@ import {
   WS_METHODS,
 } from "@patchy-desktop/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { useEffect } from "react";
 import { create } from "zustand";
 
 import type { WindowCheck } from "./patchySignIn.logic";
+import { patchSettings } from "./patchyIconEditor";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { getClientSettings, useClientSettings } from "~/hooks/useSettings";
@@ -141,11 +144,21 @@ export function useToolComputer() {
   return work?.connected ? fallback : primary;
 }
 
-/** Asks the server for the tool list again. */
-export function refreshPatchyPatches() {
-  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
-  if (environmentId !== null)
-    appAtomRegistry.refresh(patchyPatchesQuery({ environmentId, input: {} }));
+/** Bypass the short server cache after editing an icon or retrying a failed connection. */
+export async function refreshPatchyPatches(
+  environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom),
+) {
+  if (environmentId === null) return;
+  await runAtomCommand(
+    appAtomRegistry,
+    patchyListPatchesNow,
+    {
+      environmentId,
+      input: { refresh: true },
+    },
+    { reportFailure: false },
+  );
+  appAtomRegistry.refresh(patchyPatchesQuery({ environmentId, input: {} }));
 }
 
 /**
@@ -235,8 +248,9 @@ export function patchForAddress(
   patches: ReadonlyArray<PatchyPatch>,
   url: string,
 ): PatchyPatch | undefined {
+  const address = url.split(/[?#]/, 1)[0]!;
   return patches
-    .filter((patch) => url === patch.address || url.startsWith(`${patch.address}/`))
+    .filter((patch) => address === patch.address || address.startsWith(`${patch.address}/`))
     .toSorted((a, b) => b.address.length - a.address.length)[0];
 }
 
@@ -256,26 +270,33 @@ export function usePatchyAddress(url: string, environmentId: EnvironmentId): str
   return url && status?.connected === true && isPatchyAddress(url, status.instanceUrl) ? url : null;
 }
 
-/** A readable title for a Patchy address beside a chat, or null when it is not a Patchy page. */
-export function usePatchyPageTitle(
+/** A Patchy page's header, full-window or beside a chat. */
+export function usePatchyPage(
   url: string,
   environmentId: EnvironmentId | null,
-): string | null {
+): { title: string; patch?: PatchyPatch } | null {
   const status = usePatchyStatus(environmentId);
   const patches = usePatchyPatches(environmentId).data?.patches ?? [];
   const developerMode = useDeveloperMode();
+  const path = isPatchyAddress(url, status?.instanceUrl ?? null) ? new URL(url).pathname : null;
+  const settings = path === null ? null : patchSettings(path);
+  const editing = settings?.editingIcon ? settings.name : null;
+  // Cloud redirects out of the editor on save. Closing the tab also ends the edit.
+  // oxlint-disable-next-line patchy-desktop/no-unreasoned-state-sync -- Cloud saves in the signed-in browser
+  useEffect(() => {
+    if (editing) return () => void refreshPatchyPatches(environmentId);
+  }, [editing, environmentId]);
+  if (path !== null) {
+    const patch = settings
+      ? patches.find((entry) => entry.name === settings.name)
+      : patchForAddress(patches, url);
+    if (patch) return { title: patch.title, patch };
+  }
   if (url && status?.connected === true && !developerMode && isLoopbackAddress(url)) {
-    return m(msg("Preview"));
+    return { title: m(msg("Preview")) };
   }
-  if (!url || !isPatchyAddress(url, status?.instanceUrl ?? null)) return null;
-  const patch = patchForAddress(patches, url);
-  if (patch) return patch.title;
-  try {
-    const path = new URL(url).pathname;
-    return path === "/" || path === "" ? m(msg("All patches")) : "Patchy";
-  } catch {
-    return "Patchy";
-  }
+  if (path === null) return null;
+  return { title: path === "/" || path === "" ? m(msg("All patches")) : "Patchy" };
 }
 
 /** A patch's project: its folder sits directly in the projects folder. Its name is the patch's. */
