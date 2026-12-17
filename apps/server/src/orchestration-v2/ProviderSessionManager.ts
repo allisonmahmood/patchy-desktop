@@ -3,6 +3,7 @@ import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
 import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";
 import {
   CommandId,
+  relayRouting,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -595,6 +596,7 @@ export const layerWithOptions = (
         function* (threadId: ThreadId, providerInstanceId: ProviderInstanceId) {
           if (Option.isNone(serverSettings))
             return {
+              routing: { enabled: false },
               mcpProject: undefined,
               browser: true,
               device: false,
@@ -605,6 +607,7 @@ export const layerWithOptions = (
             const settings = yield* serverSettings.value.getSettings;
             settingsRead = settings;
             const thread = yield* projectionStore.getThread(threadId);
+            const routing = relayRouting(settings, thread.projectId);
             const mcpProject = {
               id: thread.projectId,
               servers: new Set(
@@ -627,6 +630,7 @@ export const layerWithOptions = (
               if (Option.isNone(project))
                 return {
                   mcpProject,
+                  routing,
                   browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
                   device:
                     settings.enableDeviceSupport &&
@@ -642,6 +646,7 @@ export const layerWithOptions = (
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
               mcpProject,
+              routing,
               browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
@@ -677,6 +682,7 @@ export const layerWithOptions = (
                   browser: false,
                   device: false,
                   mcpProject: undefined,
+                  routing: { enabled: false },
                   tools: agentTools([], [...lastKnown, ...threadOff], serversOff),
                 };
               }),
@@ -798,13 +804,7 @@ export const layerWithOptions = (
       const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
         (mcpCredentialReservations.get(mcpReservationKey(threadId, mcpCredentialId)) ?? 0) > 0;
       const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
-      const mcpGatewayEnabled = Option.isNone(serverSettings)
-        ? Effect.succeed(false)
-        : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.mcpGatewayEnabled),
-            Effect.orElseSucceed(() => false),
-          );
-      /** Labs: points servers Patchy signed in to at /mcp/up/<name>; anything else is unchanged. */
+      /** Route Patchy sign-ins using the same snapshot that resolved the thread's tools. */
       const routeThroughGateway = Effect.fn("ProviderSessionManagerV2.routeThroughGateway")(
         function* (
           threadId: ThreadId,
@@ -815,10 +815,11 @@ export const layerWithOptions = (
             readonly authorizationHeader: string;
           },
           tools: McpProviderSessionTools,
+          routing: Pick<McpGateway.McpGatewayRouteInput, "enabled" | "relayOnly">,
         ) {
-          if (Option.isNone(mcpGateway)) return tools;
+          if (Option.isNone(mcpGateway)) return McpGateway.withoutRelay(tools, routing.relayOnly);
           return yield* mcpGateway.value.route({
-            enabled: yield* mcpGatewayEnabled,
+            ...routing,
             providerInstanceId,
             threadId,
             credentialId: credential.providerSessionId,
@@ -847,6 +848,7 @@ export const layerWithOptions = (
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               mcpProject,
+              routing,
               browser: browserToolsAvailable,
               device: deviceToolsAvailable,
               tools,
@@ -918,6 +920,7 @@ export const layerWithOptions = (
                       providerInstanceId,
                       existing,
                       tools,
+                      routing,
                     ),
                   });
                 }).pipe(
@@ -959,6 +962,7 @@ export const layerWithOptions = (
                 providerInstanceId,
                 credential.config,
                 tools,
+                routing,
               ),
               hasPendingWake: projectionStore
                 .getThreadRecords(threadId, ["runs", "subagents"])

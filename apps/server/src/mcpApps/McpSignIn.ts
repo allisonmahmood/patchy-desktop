@@ -1,3 +1,4 @@
+import { connectionTools, makeToolRefresh } from "../patchy/ConnectionTools.ts";
 import {
   type McpGatewayServerInput,
   type McpGatewaySignOutInput,
@@ -73,6 +74,7 @@ export class McpSignIn extends Context.Service<
     ) => Effect.Effect<McpGatewayServers, ServerSettingsError>;
     /** Each server's icon, without the status checks `gatewayServers` makes. */
     readonly serverIcons: Effect.Effect<McpServerIconsResult, ServerSettingsError>;
+    readonly connectionTools: ReturnType<typeof connectionTools>;
     /** Patchy's own sign-in to one of the environment's servers or a project's own, outside any thread. */
     readonly gatewaySignInStart: (
       input: McpGatewayServerInput,
@@ -229,7 +231,10 @@ const make = Effect.gen(function* () {
    * reopens it through the gateway. A busy one picks the sign-in up when it next reopens.
    */
   const reopenThroughGateway = Effect.fn("McpSignIn.reopenThroughGateway")(
-    function* (input: ProviderMcpSignInStartInput) {
+    function* (
+      input: ProviderMcpSignInStartInput,
+      detail = `Signed in to ${input.server}; reopening through Patchy's MCP gateway.`,
+    ) {
       const projection = yield* threadManagement.getThreadRecords(input.threadId, [
         "providerThreads",
       ]);
@@ -269,7 +274,7 @@ const make = Effect.gen(function* () {
         throughRunOrdinal: 0,
         keepIf: unfinished,
         reason: "manual_shutdown",
-        detail: `Signed in to ${input.server}; reopening through Patchy's MCP gateway.`,
+        detail,
       });
       if (!released) {
         yield* Effect.logInfo("mcp-sign-in.reopen-deferred", {
@@ -872,6 +877,11 @@ const make = Effect.gen(function* () {
     start,
     complete,
     gatewayServers,
+    connectionTools: connectionTools(
+      settings,
+      gatewayServer,
+      yield* makeToolRefresh(gateway, projections, providerSessions, reopenThroughGateway),
+    ),
     serverIcons,
     gatewaySignInStart,
     gatewaySignInComplete,

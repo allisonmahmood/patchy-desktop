@@ -1,5 +1,6 @@
 import type { ModelPreferences } from "@patchy-desktop/contracts/settings";
 import {
+  withConnectionTools,
   codexMcpToolApprovalKey,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -399,7 +400,7 @@ export function setProjectMcpServer(
   const entry = settings.projectSettingsOverrides[projectId];
   if (server === null && !Object.hasOwn(entry?.mcpServers ?? {}, name)) return settings;
   const { [name]: _replaced, ...others } = entry?.mcpServers ?? {};
-  return {
+  return withConnectionTools(settings, {
     ...settings,
     projectSettingsOverrides: {
       ...settings.projectSettingsOverrides,
@@ -408,7 +409,7 @@ export function setProjectMcpServer(
         mcpServers: server === null ? others : { ...others, [name]: server },
       },
     },
-  };
+  });
 }
 
 export function applyServerSettingsPatch(
@@ -435,6 +436,7 @@ export function applyServerSettingsPatch(
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
+    setConnectionTool,
     mcpServers: mcpServersPatch,
     removeProjectMcpServer,
     rememberCodexMcpToolApproval,
@@ -743,7 +745,7 @@ export function applyServerSettingsPatch(
     providerHealthRefreshInterval: resolvedBackgroundActivity.providerHealthRefreshInterval,
     backgroundActivityProfile: resolvedBackgroundActivity.profile,
   };
-  const nextWithReplacements = removeProjectMcpServer
+  const replacements = removeProjectMcpServer
     ? setProjectMcpServer(
         updated,
         removeProjectMcpServer.projectId,
@@ -751,6 +753,7 @@ export function applyServerSettingsPatch(
         null,
       )
     : updated;
+  const nextWithReplacements = withConnectionTools(current, replacements, setConnectionTool);
   if (!selectionPatch) {
     return nextWithReplacements;
   }

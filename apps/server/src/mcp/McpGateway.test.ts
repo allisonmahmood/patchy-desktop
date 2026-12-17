@@ -23,6 +23,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import { connectionTools } from "../patchy/ConnectionTools.ts";
 import { FetchHttpClient, HttpRouter } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -119,6 +121,7 @@ const mockUpstream = Effect.acquireRelease(
                 },
               );
             }
+            if (request.method === "DELETE") return json(200, {});
             const message = JSON.parse(body) as {
               id?: number;
               method: string;
@@ -180,7 +183,9 @@ const mockUpstream = Effect.acquireRelease(
                 jsonrpc: "2.0",
                 id: message.id,
                 result: {
-                  protocolVersion: message.params?.protocolVersion ?? "2025-06-18",
+                  protocolVersion: request.headers["x-legacy"]
+                    ? "2025-06-18"
+                    : (message.params?.protocolVersion ?? "2025-06-18"),
                   capabilities: { tools: {} },
                   serverInfo: { name: "mock-logs", version: "1.0.0" },
                 },
@@ -342,6 +347,7 @@ const handlerFor = (
     | IdAllocator.IdAllocatorV2
   >,
   options: { readonly enabled: boolean; readonly servers: ReadonlyArray<ResolvedMcpServer> },
+  settings?: Layer.Layer<ServerSettings.ServerSettingsService>,
 ) =>
   Effect.acquireRelease(
     Effect.sync(() => {
@@ -352,15 +358,16 @@ const handlerFor = (
           Layer.provide(registry),
           Layer.provide(McpSignInNotices.layer.pipe(Layer.provide(layerServices))),
           Layer.provide(
-            ServerSettings.ServerSettingsService.layerTest({
-              mcpGatewayEnabled: options.enabled,
-              mcpServers: Object.fromEntries(
-                options.servers.map((server) => [
-                  server.name,
-                  { enabled: true, transport: server.transport },
-                ]),
-              ),
-            }),
+            settings ??
+              ServerSettings.ServerSettingsService.layerTest({
+                mcpGatewayEnabled: options.enabled,
+                mcpServers: Object.fromEntries(
+                  options.servers.map((server) => [
+                    server.name,
+                    { enabled: true, transport: server.transport },
+                  ]),
+                ),
+              }),
           ),
         ),
         { disableLogger: true },
@@ -405,9 +412,10 @@ const setup = Effect.gen(function* () {
   yield* signIn(logs).pipe(Effect.provide(services));
   const gateway = Context.get(services, McpGateway.McpGateway);
   const servers = [unsigned, local, logs];
-  const route = (enabled = true) =>
+  const route = (enabled = true, relayOnly = new Set<string>()) =>
     gateway.route({
       enabled,
+      relayOnly,
       providerInstanceId: claude,
       threadId: threadA,
       credentialId: "credential-a",
@@ -807,5 +815,139 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
     const recovered = yield* call(handler, "/mcp/up/logs", { bearer: "session-a" });
     assert.strictEqual(recovered.status, 200);
     assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
+  }).pipe(Effect.scoped),
+);
+
+// Patchy: use the same signed-in recording upstream as the ordinary byte relay.
+it.live("the picker refreshes a rejected grant and lists tools from an older MCP server", () =>
+  Effect.gen(function* () {
+    const { logs, services, upstream } = yield* setup;
+    if (logs.transport.type !== "http") return assert.fail("Expected HTTP");
+    const server = {
+      ...logs,
+      transport: {
+        ...logs.transport,
+        headers: [{ name: "X-Legacy", value: "1", sensitive: false }],
+      },
+    };
+    const oauth = Context.get(services, McpClientOAuth.McpClientOAuth);
+    upstream.refused.add("first");
+    const picker = connectionTools(
+      Option.none(),
+      () => Effect.succeed({ server, oauth }),
+      () => Effect.void,
+    );
+    assert.deepStrictEqual(yield* picker.list({ server: logs.name }), [
+      { name: "echo", description: "Echo the given text back." },
+    ]);
+    assert.isTrue(
+      upstream.hits.some(
+        (hit) => hit.body.includes("2025-06-18") && hit.headers.authorization === "Bearer second",
+      ),
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.live("filters discovery, rejects cached calls and rechecks switches on a 401 retry", () =>
+  Effect.gen(function* () {
+    const { route, services, upstream, servers, logs } = yield* setup;
+    yield* route();
+    const settings = yield* ServerSettings.ServerSettingsService.pipe(
+      Effect.provide(
+        ServerSettings.ServerSettingsService.layerTest({
+          mcpGatewayEnabled: true,
+          mcpServers: { logs: { enabled: true, transport: logs.transport } },
+        }),
+      ),
+    );
+    const change = (tool: string, enabled: boolean) =>
+      settings.updateSettings({ setConnectionTool: { server: "logs", tool, enabled } });
+    const oauth = Context.get(services, McpClientOAuth.McpClientOAuth);
+    const refreshing = Context.add(
+      services,
+      McpClientOAuth.McpClientOAuth,
+      McpClientOAuth.McpClientOAuth.of({
+        ...oauth,
+        accessToken: (server, rejected) =>
+          oauth
+            .accessToken(server, rejected)
+            .pipe(
+              Effect.tap(() =>
+                rejected ? change("send_message", false).pipe(Effect.orDie) : Effect.void,
+              ),
+            ),
+      }),
+    );
+    const { handler } = yield* handlerFor(
+      refreshing,
+      { enabled: true, servers },
+      Layer.succeed(ServerSettings.ServerSettingsService, settings),
+    );
+    const post = (body: string) => call(handler, "/mcp/up/logs", { bearer: "session-a", body });
+    const invoke = (name: string) =>
+      post(rpc("tools/call", 11, { name })).pipe(
+        Effect.flatMap((response) => Effect.promise(() => response.text())),
+      );
+    const list = () =>
+      post(rpc("tools/list", 12)).pipe(
+        Effect.flatMap((response) => Effect.promise(() => response.text())),
+      );
+
+    yield* post(rpc("initialize"));
+    assert.include(yield* list(), '"name":"echo"');
+    const ongoing = yield* openHeldStream(handler);
+    yield* change("echo", false);
+    yield* change("send_message", false);
+    yield* change("trash_message", false);
+    assert.include(yield* list(), '"tools":[]');
+    const before = upstream.hits.length;
+    for (const name of ["echo", "send_message", "trash_message"]) {
+      const error = yield* invoke(name);
+      assert.include(error, '"isError":true');
+      assert.include(error, '"id":11');
+      assert.include(error, name);
+    }
+    assert.strictEqual(
+      (yield* post("[" + rpc("tools/call", 7, { name: "send_message" }) + "]")).status,
+      400,
+    );
+    assert.strictEqual(
+      (yield* post('{"method":"tools/call","params":{"name":"send_message","name":"read"}}'))
+        .status,
+      400,
+    );
+    assert.lengthOf(upstream.hits, before);
+    const precise =
+      '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"read","arguments":{"id":12345678901234567890}}}';
+    yield* post(precise);
+    assert.strictEqual(upstream.hits.at(-1)?.body, precise);
+    // Unlisted names, including new tools, start enabled.
+    for (const name of ["search_threads", "create_draft", "new_tool"]) {
+      assert.include(yield* invoke(name), '"text":"done"');
+    }
+    assert.lengthOf(upstream.hits, before + 4);
+    yield* change("echo", true);
+    assert.include(yield* list(), '"name":"echo"');
+    yield* change("send_message", true);
+    upstream.refused.add("first");
+    const cursor = upstream.hits.length;
+    assert.include(yield* invoke("send_message"), '"isError":true');
+    assert.lengthOf(upstream.hits, cursor + 1);
+    assert.include(yield* invoke("create_draft"), '"text":"done"');
+    assert.strictEqual(upstream.hits.at(-1)?.headers.authorization, "Bearer second");
+    upstream.releaseHeld();
+    assert.isTrue((yield* Effect.promise(() => ongoing.reader.read())).done);
+  }).pipe(Effect.scoped),
+);
+
+it.live("withholds a customized server instead of handing its URL directly to a provider", () =>
+  Effect.gen(function* () {
+    const { route, servers } = yield* setup;
+    const restricted = new Set(["docs"]);
+    const routed = yield* route(true, restricted);
+    assert.include(JSON.stringify(routed.servers[0]), "/mcp/up/docs");
+    const off = yield* route(false, restricted);
+    assert.deepStrictEqual(off.servers, servers.slice(1));
+    assert.deepStrictEqual((yield* route(false)).servers, servers);
   }).pipe(Effect.scoped),
 );

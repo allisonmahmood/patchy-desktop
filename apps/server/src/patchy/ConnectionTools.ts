@@ -1,0 +1,223 @@
+import {
+  connectionToolChoices,
+  isManagedSettingPath,
+  relayConnection,
+  type ProviderMcpSignInStartInput,
+  type ServerSettings,
+  mcpServerVariableRecord,
+  ProviderMcpSignInError,
+  type McpGatewayServerInput,
+  type ResolvedMcpServer,
+  type SetConnectionTool,
+} from "@patchy-desktop/contracts";
+import { isOwnPatchyName } from "@patchy-desktop/provider-core/server/patchy";
+import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
+import * as FiberMap from "effect/FiberMap";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { McpClient, McpProtocol } from "effect/ai";
+import { FetchHttpClient, HttpClient } from "effect/http";
+import type { McpGateway } from "../mcp/McpGateway.ts";
+import { gatewayStillAllows } from "../mcp/mcpGatewayPolicy.ts";
+import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import type { ProviderSessionManagerV2 } from "../orchestration-v2/ProviderSessionManager.ts";
+import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
+import type { ServerSettingsService } from "../serverSettings.ts";
+
+type Target = { readonly server: ResolvedMcpServer; readonly oauth: McpClientOAuth["Service"] };
+const failure = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
+
+const discover = Effect.fn("ConnectionTools.discover")(
+  function* (
+    url: string,
+    headers: Readonly<Record<string, string>>,
+    protocol: McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>,
+  ) {
+    const client = yield* McpClient.make({
+      name: "patchy-desktop",
+      version: "1.0.0",
+      timeout: "10 seconds",
+    }).pipe(
+      Effect.provideServiceEffect(McpClient.Transport, McpClient.http({ url, headers, protocol })),
+    );
+    const tools = yield* client.listTools();
+    return tools.map((tool) => {
+      const title = tool.title || tool.annotations?.title;
+      return {
+        name: tool.name,
+        ...(title ? { title } : {}),
+        ...(tool.description ? { description: tool.description } : {}),
+      };
+    });
+  },
+  Effect.scoped,
+  Effect.provide(FetchHttpClient.layer),
+  Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+  Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+  Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+);
+
+export const connectionTools = (
+  settings: Option.Option<ServerSettingsService["Service"]>,
+  target: (input: McpGatewayServerInput) => Effect.Effect<Target, ProviderMcpSignInError>,
+  refresh: (input: McpGatewayServerInput, current: ServerSettings) => Effect.Effect<void>,
+) => {
+  const eligible = Effect.fn("ConnectionTools.eligible")(function* (input: McpGatewayServerInput) {
+    const { server, oauth } = yield* target(input);
+    if (
+      isOwnPatchyName(input.server) ||
+      server.transport.type !== "http" ||
+      !(yield* oauth.holdsToken(server))
+    ) {
+      return yield* failure(input.server, "Sign in through Patchy to choose tools.");
+    }
+    return { server, oauth, transport: server.transport };
+  });
+  const list = Effect.fn("ConnectionTools.list")(function* (input: McpGatewayServerInput) {
+    const { server, oauth, transport } = yield* eligible(input);
+    const token = yield* oauth.accessToken(server).pipe(Effect.uninterruptible);
+    if (!token)
+      return yield* failure(input.server, "Sign in again to see this connection’s tools.");
+    const headers = Object.fromEntries(
+      Object.entries(mcpServerVariableRecord(transport.headers)).filter(
+        ([name]) => name.toLowerCase() !== "authorization",
+      ),
+    );
+    const load = Effect.fnUntraced(function* (bearer: string) {
+      const auth = { ...headers, authorization: `Bearer ${bearer}` };
+      // Effect selects one revision per client and rejects a different initialize response.
+      for (const protocol of [
+        McpProtocol.v2025_11_25,
+        McpProtocol.v2025_06_18,
+        McpProtocol.v2025_03_26,
+        McpProtocol.v2026_07_28,
+      ]) {
+        const result = yield* discover(transport.url, auth, protocol).pipe(Effect.result);
+        if (result._tag === "Success") return result.success;
+        const reason = result.failure.reason;
+        if (reason._tag === "HttpError" && reason.status === 401) return;
+        if (reason._tag === "UnsupportedError") continue;
+        // Stateless servers may only speak server/discover.
+        if (
+          (reason._tag === "ProtocolError" || reason._tag === "HttpError") &&
+          reason.code === -32601
+        )
+          continue;
+        break;
+      }
+      return yield* failure(input.server, `Couldn’t load tools from ${input.server}. Try again.`);
+    });
+    const first = yield* load(token);
+    if (first) return first;
+    const refreshed = yield* oauth.accessToken(server, token).pipe(Effect.uninterruptible);
+    if (refreshed && refreshed !== token) {
+      const retry = yield* load(refreshed);
+      if (retry) return retry;
+    }
+    return yield* failure(input.server, "Sign in again to see this connection’s tools.");
+  });
+
+  const set = Effect.fn("ConnectionTools.set")(function* (input: SetConnectionTool) {
+    if (
+      Option.isNone(settings) ||
+      isOwnPatchyName(input.server) ||
+      isManagedSettingPath(settings.value.managedPolicy, `mcpServers.${input.server}`) ||
+      isManagedSettingPath(settings.value.managedPolicy, "mcpToolBlocks")
+    ) {
+      return yield* failure(input.server, "This connection can’t be changed here.");
+    }
+    // Only signed-in relay connections can be customized. Keep saved switches reversible offline.
+    const before = yield* settings.value.getSettings.pipe(
+      Effect.mapError(() => failure(input.server, "Couldn’t read this connection.")),
+    );
+    if (!connectionToolChoices(before, input)) yield* eligible(input);
+    const current = yield* settings.value
+      .updateSettings({ setConnectionTool: input })
+      .pipe(
+        Effect.mapError(() => failure(input.server, "Couldn’t save the tool setting. Try again.")),
+      );
+    const config =
+      input.projectId === undefined
+        ? current.mcpServers[input.server]
+        : current.projectSettingsOverrides[input.projectId]?.mcpServers?.[input.server];
+    if (config?.transport?.type !== "http")
+      return yield* failure(input.server, "This connection is no longer available.");
+    yield* refresh(input, current);
+  });
+  return { list, set };
+};
+
+/** The relay has already applied the edit. Coalesce changes to an idle agent's cached list
+ * without interrupting a turn, a background task or a reload already running. */
+export const makeToolRefresh = Effect.fn("ConnectionTools.makeRefresh")(function* (
+  gateway: Option.Option<McpGateway["Service"]>,
+  projections: ProjectionStoreV2["Service"],
+  sessions: ProviderSessionManagerV2["Service"],
+  reopen: (input: ProviderMcpSignInStartInput, detail: string) => Effect.Effect<void>,
+) {
+  const timers = yield* FiberMap.make<string>();
+  const lock = yield* KeyedLock.make<string>();
+  const scope = yield* Effect.scope;
+  const refresh = Effect.fnUntraced(function* (
+    input: McpGatewayServerInput,
+    current: ServerSettings,
+  ) {
+    if (Option.isNone(gateway) || !current.mcpGatewayEnabled) return;
+    const relay = gateway.value;
+    const refreshed = new Set<string>();
+    const { server } = input;
+    for (const threadId of yield* relay.threadsOffering(server)) {
+      if (!(yield* relay.routes(threadId, server))) continue;
+      yield* Effect.gen(function* () {
+        const shell = yield* projections.getThreadShell(threadId);
+        if (
+          !shell ||
+          relayConnection(current, shell.projectId, server).projectId !== input.projectId
+        )
+          return;
+        const { runs, providerThreads, runtimeRequests } = yield* projections.getThreadRecords(
+          threadId,
+          ["runs", "providerThreads", "runtimeRequests"],
+          { runtimeRequestStatuses: ["pending"] },
+        );
+        if (
+          runtimeRequests.length ||
+          shell.pendingBackgroundTasks?.length ||
+          runs.some((run) => ["preparing", "starting", "running", "waiting"].includes(run.status))
+        )
+          return;
+        for (const providerThread of providerThreads) {
+          const providerSessionId = providerThread.providerSessionId;
+          if (!providerSessionId || refreshed.has(providerSessionId)) continue;
+          const routed = yield* relay.signInTarget(
+            threadId,
+            providerThread.providerInstanceId,
+            server,
+          );
+          if (!routed || !gatewayStillAllows(current, shell, routed)) continue;
+          const session = yield* sessions.get(providerSessionId);
+          if (
+            Option.isNone(session) ||
+            (yield* sessions.otherWorkingThreads({ providerSessionId, threadId })).length
+          )
+            continue;
+          refreshed.add(providerSessionId);
+          const reconnect = session.value.mcpSignIn?.reconnect;
+          if (reconnect) yield* reconnect({ providerThread, server });
+          else
+            yield* reopen(
+              { threadId, providerThreadId: providerThread.id, server },
+              `Tools changed for ${server}.`,
+            );
+        }
+      }).pipe(Effect.ignore);
+    }
+  });
+  return (input: McpGatewayServerInput, current: ServerSettings) => {
+    const key = JSON.stringify([input.projectId, input.server]);
+    const start = lock
+      .withLock(key, refresh(input, current))
+      .pipe(Effect.forkIn(scope), Effect.asVoid);
+    return FiberMap.run(timers, key, start.pipe(Effect.delay("400 millis"))).pipe(Effect.asVoid);
+  };
+});

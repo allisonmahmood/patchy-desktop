@@ -1622,6 +1622,16 @@ connection hub of Patchy's own; a Patchy-level one is later work.
   before reporting startup failures (`McpProviderSessions.ts`),
   against what the thread's next session would get, its assistant's record included. A server only
   the agent's own config names keeps the base's card, signed in by the agent.
+- **Choosing tools.** In Settings › Connections, open the … menu on a connection signed in through
+  Patchy and choose Tools, or choose tools just after signing in. Each change applies immediately
+  to every chat, assistant and scheduled run using that connection. New tools start on. The picker
+  marks additions since the last visit on this device. A project with its own address has its own
+  choices, while a project using the environment connection inherits its choices.
+  The relay filters tool lists and checks each call, including retries. An agent may still have
+  an old list during a turn. Calls already sent can finish. With any tool off, the connection
+  requires the relay and pauses if the gateway is off. Removing it or replacing its address clears
+  its choices. Other sign-ins, local commands and Patchy’s own tools are separate. If a server
+  offers several actions through one tool, the switch covers all of them.
 - **Per assistant**: each connection has its switch in the profile under What it can reach, beside
   Patchy's level, through the same per-thread tool overrides (Assistants, above). A new connection
   is on for every assistant and plain chat; a scheduled run gets what its assistant has.
@@ -2066,6 +2076,16 @@ Making another assistant and `@` (stage 1C)
 
 Connections (stage 2)
 
+- `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` keep tool
+  choices separate from replaceable server entries and merge individual changes under the settings lock.
+- `apps/server/src/ws.ts` and `mcpApps/McpSignIn.ts` expose the picker using the environment’s
+  existing sign-in, project lookup and provider management permission.
+- `orchestration-v2/ProviderSessionManager.ts` and `mcp/McpGateway.ts` use the same settings snapshot
+  to withhold connections that require an unavailable relay. `mcp/McpGatewayHttp.ts` checks the
+  latest switches on dispatch and filters discovery. `mcp/McpGateway.test.ts` exercises both
+  through the base’s recording OAuth server.
+- Web `components/settings/ToolsSettingsPanel.tsx` and `components/chat/McpSignInDialog.tsx` open
+  the same tool picker from an existing connection or after sign-in.
 - `apps/server/src/ws.ts` the import list (`tools.agentMcpServers`) leaves out a server called
   `patchy` (`withoutOwnPatchy`)
 - `apps/server/src/serverSettings.ts` a save that gives `patchy` an address is refused, globally and
@@ -2137,8 +2157,9 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
     command, Codex quotes a transport error. The app's own notice beside it says what to do.
   - A switch takes away the tool, not the address. A scheduled run of an assistant with a
     connection switched off had no tool for it, but read the environment's servers through the
-    base's own `pd_mcp_servers_read` and called one that needs no sign-in with `curl`. A connection
-    signed in through the app can't be reached that way: its token stays in the app.
+    base's own `pd_mcp_servers_read` and called one that needs no sign-in with `curl`. The relay
+    keeps its upstream token out of the provider configuration. An agent with independent access
+    to credentials, files or the desktop can still act outside the relay.
   - Changing the environment's servers from a chat needs full access (the base's rule); in Auto
     the agent's `pd_mcp_server_update` is refused before Patchy's own check.
   - A `patchy` in the person's own Claude or Codex config no longer reaches a session below

@@ -35,6 +35,7 @@ type SignIn =
 export function useMcpSignInDialog(
   options: {
     readonly server: string;
+    readonly successAction?: { children: string; onClick: () => void } | undefined;
     readonly start: () => Promise<McpSignInStep<string | null>>;
     readonly complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
   } | null,
@@ -54,9 +55,13 @@ export function useMcpSignInDialog(
     setSignIn(null);
     setActive(null);
   };
-  const done = (server: string) => {
+  const done = ({ server, successAction }: NonNullable<typeof options>) => {
     close();
-    toastManager.add({ type: "success", title: gt`Signed in to ${{ server }}` });
+    toastManager.add({
+      type: "success",
+      title: gt`Signed in to ${{ server }}`,
+      ...(successAction ? { actionProps: successAction } : {}),
+    });
   };
   const begin = async () => {
     const flow = active ?? options;
@@ -70,7 +75,7 @@ export function useMcpSignInDialog(
     if (!result.ok) {
       setSignIn({ phase: "failed", url: null, message: result.message });
     } else if (result.value === null) {
-      done(flow.server);
+      done(flow);
     } else {
       setSignIn({ phase: "ready", url: result.value });
     }
@@ -84,7 +89,7 @@ export function useMcpSignInDialog(
     if (!result.ok) {
       setSignIn({ phase: "failed", url, message: result.message });
     } else {
-      done(active.server);
+      done(active);
     }
   };
   const url = signIn !== null && signIn.phase !== "starting" ? signIn.url : null;

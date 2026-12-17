@@ -1,3 +1,4 @@
+import { ConnectionMenu, useConnectionTools } from "~/patchy/ConnectionTools";
 import { PatchyConnectionRow, takenServerNames, usePatchyWord } from "~/patchy/PatchyConnections";
 import {
   AuthSettingsWriteScope,
@@ -639,6 +640,7 @@ function RemoveMcpServer({
   source,
   disabled,
   compact,
+  renderTrigger,
 }: {
   readonly environmentId: EnvironmentId;
   readonly name: string;
@@ -651,6 +653,7 @@ function RemoveMcpServer({
       };
   readonly disabled: boolean;
   readonly compact?: boolean;
+  readonly renderTrigger?: (remove: () => void) => ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -693,16 +696,20 @@ function RemoveMcpServer({
 
   return (
     <>
-      <Button
-        variant={compact ? "ghost" : "outline"}
-        size={compact ? "icon-sm" : "sm"}
-        disabled={disabled}
-        aria-label={gt`Remove ${{ server: name }} from Patchy`}
-        onClick={() => setRemoving("confirm")}
-      >
-        <Trash2Icon aria-hidden />
-        {compact ? null : <T>Remove</T>}
-      </Button>
+      {renderTrigger ? (
+        renderTrigger(() => setRemoving("confirm"))
+      ) : (
+        <Button
+          variant={compact ? "ghost" : "outline"}
+          size={compact ? "icon-sm" : "sm"}
+          disabled={disabled}
+          aria-label={gt`Remove ${{ server: name }} from Patchy`}
+          onClick={() => setRemoving("confirm")}
+        >
+          <Trash2Icon aria-hidden />
+          {compact ? null : <T>Remove</T>}
+        </Button>
+      )}
       <AlertDialog
         open={removing !== null}
         onOpenChange={(open) => {
@@ -796,7 +803,12 @@ function McpGatewayServerRow({
   const [signingOut, setSigningOut] = useState(false);
   const projectId = project?.id;
   const input = { server: server.name, ...(projectId === undefined ? {} : { projectId }) };
+  const tools = useConnectionTools(
+    { environmentId, server, input },
+    canManage && canEdit && !lockedReason && config?.transport.type === "http",
+  );
   const { begin, dialog } = useMcpSignInDialog({
+    successAction: tools.afterSignIn,
     server: server.name,
     start: async () => {
       const result = await start({ environmentId, input });
@@ -876,12 +888,15 @@ function McpGatewayServerRow({
 
   const actions = !canManage ? null : (
     <div className="flex items-center justify-end gap-1.5">
-      {signInControl}
+      {!tools.active && tools.countLabel && (
+        <span className="text-xs text-muted-foreground">{tools.countLabel}</span>
+      )}
+      {(!tools.active || signingOut || server.signIn !== "signed-in") && signInControl}
       {config === undefined ? (
         <span aria-hidden className="inline-block size-8 shrink-0 sm:size-7" />
       ) : (
         <EditControl lockedReason={lockedReason} disabledReason={editDisabledReason}>
-          {onEdit && (
+          {onEdit && !tools.active && (
             <Button
               size="icon-sm"
               variant="ghost"
@@ -902,6 +917,24 @@ function McpGatewayServerRow({
                 : { projectId: project.id, projectLabel: project.workspaceRoot }),
             }}
             disabled={!canEdit || lockedReason !== undefined}
+            {...(tools.active
+              ? {
+                  renderTrigger: (remove) => (
+                    <ConnectionMenu
+                      name={server.name}
+                      countLabel={tools.countLabel}
+                      choose={tools.choose}
+                      leave={
+                        !signingOut && server.signIn === "signed-in"
+                          ? () => void leave()
+                          : undefined
+                      }
+                      edit={onEdit ? () => onEdit(server.name, config) : undefined}
+                      remove={remove}
+                    />
+                  ),
+                }
+              : {})}
             compact
           />
         </EditControl>
@@ -969,6 +1002,7 @@ function McpGatewayServerRow({
         ) : null}
       </div>
       {dialog}
+      {tools.dialog}
     </>
   );
 }

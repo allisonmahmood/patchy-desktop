@@ -21,6 +21,8 @@ const writeFiles = AuthFilesystemWriteScope;
 const credentials = AuthProvidersManageScope;
 
 export const PATCHY_RPC_SCOPES = {
+  [M.listConnectionTools]: credentials,
+  [M.setConnectionTool]: credentials,
   [M.patchySubscribeStatus]: read,
   [M.patchyListPatches]: read,
   [M.patchySignIn]: operate,
