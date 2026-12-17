@@ -1,3 +1,4 @@
+import { ConnectionToolBlocks, SetConnectionTool } from "./patchyConnectionTools.ts";
 import { ReadAloudPreference } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
@@ -1761,6 +1762,7 @@ export const ServerSettings = Schema.Struct({
 
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
+  mcpToolBlocks: Schema.optionalKey(ConnectionToolBlocks),
   /** MCP servers Patchy adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   codexMcpToolApprovals: Schema.Array(CodexMcpToolApproval).pipe(
@@ -2432,6 +2434,7 @@ export const ServerSettingsPatch = Schema.Struct({
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
+  setConnectionTool: Schema.optionalKey(SetConnectionTool),
   /**
    * Each entry replaces one server; `null` removes it. A sensitive variable
    * sent back with `valueRedacted` and no value keeps its stored secret.
@@ -2448,6 +2451,7 @@ export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 /** Clients choose approvals through the request that offered them. Theme tools validate their defaults. */
 export const ClientServerSettingsPatch = ServerSettingsPatch.mapFields(
   Struct.omit([
+    "setConnectionTool",
     "rememberCodexMcpToolApproval",
     "defaultTheme",
     "defaultThemeSetAt",
@@ -2486,6 +2490,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "textGenerators" ||
       key === "secretProviders" ||
       key === "autoUpdateProviders" ||
+      key === "setConnectionTool" ||
       // A server is a command Patchy runs for every agent, like a provider binary.
       key === "mcpServers"
     ) {

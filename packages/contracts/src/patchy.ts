@@ -1,6 +1,8 @@
 // Patchy prototype: the wire contract for the Patchy calls the UI makes (apps/server/src/patchy
 // answers them). The base's RPC group, method list, scopes and aggregates spread the lists below, so
 // a new call here needs no new line in a base file.
+import { CONNECTION_TOOL_METHODS, CONNECTION_TOOL_RPCS } from "./patchyConnectionTools.ts";
+export * from "./patchyConnectionTools.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
@@ -40,6 +42,7 @@ export const PATCHY_WS_METHODS = {
   patchySetUpBuilding: "patchy.setUpBuilding",
   patchyCancelBuildingSetup: "patchy.cancelBuildingSetup",
   patchyRecheckBuilding: "patchy.recheckBuilding",
+  ...CONNECTION_TOOL_METHODS,
   ...PATCHY_ASSISTANT_WS_METHODS,
   ...PATCHY_SCHEDULE_WS_METHODS,
   ...PATCHY_PROPOSAL_WS_METHODS,
@@ -314,6 +317,7 @@ export const PATCHY_RPCS = [
   WsPatchySetUpBuildingRpc,
   WsPatchyCancelBuildingSetupRpc,
   WsPatchyRecheckBuildingRpc,
+  ...CONNECTION_TOOL_RPCS,
   ...PATCHY_ASSISTANT_RPCS,
   ...PATCHY_SCHEDULE_RPCS,
   ...PATCHY_PROPOSAL_RPCS,

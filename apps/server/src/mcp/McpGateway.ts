@@ -44,6 +44,8 @@ interface ThreadBinding {
 
 export interface McpGatewayRouteInput {
   readonly enabled: boolean;
+  /** Connections with disabled tools must never fall back to a direct handoff. */
+  readonly relayOnly?: ReadonlySet<string>;
   readonly providerInstanceId: ProviderInstanceId;
   readonly threadId: ThreadId;
   readonly credentialId: string;
@@ -71,7 +73,7 @@ export class McpGateway extends Context.Service<
   {
     /**
      * Records the thread's upstreams and returns its tools with every server Patchy holds a sign-in
-     * for pointed at the gateway. Off, or for another provider, the tools come back unchanged.
+     * for pointed at the gateway. Servers with disabled tools require a route even after sign-out.
      */
     readonly route: (input: McpGatewayRouteInput) => Effect.Effect<McpProviderSessionTools>;
     /** A server Patchy itself signs in to for this thread's gateway sessions on this provider. */
@@ -117,6 +119,17 @@ const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer =
   return { name: server.name, transport: { ...server.transport, oauth: publicClient } };
 };
 
+/** Never hand the provider an unrestricted URL for a connection with disabled tools. */
+export function withoutRelay(tools: McpProviderSessionTools, relayOnly?: ReadonlySet<string>) {
+  return relayOnly?.size
+    ? agentTools(
+        tools.servers.filter((server) => !relayOnly.has(server.name)),
+        tools.disabledSkills,
+        tools.disabledAgentMcpServers,
+      )
+    : tools;
+}
+
 const make = Effect.gen(function* () {
   const oauth = yield* McpClientOAuth.McpClientOAuth;
   const bindings = yield* Ref.make(new Map<ThreadId, ThreadBinding>());
@@ -154,7 +167,7 @@ const make = Effect.gen(function* () {
   const route = Effect.fn("McpGateway.route")(function* (input: McpGatewayRouteInput) {
     if (!input.enabled) {
       yield* removeWhere((threadId) => threadId === input.threadId);
-      return input.tools;
+      return withoutRelay(input.tools, input.relayOnly);
     }
     const candidates = new Map<string, McpGatewayUpstream>();
     const routed = new Set<string>();
@@ -162,11 +175,11 @@ const make = Effect.gen(function* () {
     for (const server of input.tools.servers) {
       const upstream = asUpstream(server);
       if (upstream === undefined) {
-        servers.push(withoutConfiguredSecret(server));
+        if (!input.relayOnly?.has(server.name)) servers.push(withoutConfiguredSecret(server));
         continue;
       }
       candidates.set(server.name, upstream);
-      if (!(yield* oauth.holdsToken(server))) {
+      if (!input.relayOnly?.has(server.name) && !(yield* oauth.holdsToken(server))) {
         servers.push(withoutConfiguredSecret(server));
         continue;
       }
