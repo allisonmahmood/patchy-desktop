@@ -15,6 +15,8 @@ import {
   toKindScopedComposerContextId,
 } from "@patchy-desktop/shared/composerContextReferences";
 
+type MentionedPatch = Pick<PatchyPatch, "name" | "title" | "icon">;
+
 export type PatchyMention =
   | {
       readonly kind: "assistant";
@@ -22,7 +24,7 @@ export type PatchyMention =
       readonly name: string;
       readonly isDefault: boolean;
     }
-  | { readonly kind: "patch"; readonly name: string; readonly title: string };
+  | ({ readonly kind: "patch" } & MentionedPatch);
 
 /** At most this many of each in the `@` list. */
 const MAX_ASSISTANTS = 12;
@@ -60,7 +62,7 @@ export function matchPatchyMentions(input: {
     readonly archivedAt: string | null;
     readonly threadId: string | null;
   }>;
-  readonly patches: ReadonlyArray<Pick<PatchyPatch, "name" | "title">>;
+  readonly patches: ReadonlyArray<MentionedPatch>;
   /** The conversation the composer writes to. */
   readonly threadId: string | null;
 }): ReadonlyArray<PatchyMention> {
@@ -90,7 +92,12 @@ export function matchPatchyMentions(input: {
       : [
           {
             rank: found,
-            mention: { kind: "patch" as const, name: patch.name, title: patch.title },
+            mention: {
+              kind: "patch" as const,
+              name: patch.name,
+              title: patch.title,
+              ...(patch.icon ? { icon: patch.icon } : {}),
+            },
           },
         ];
   });

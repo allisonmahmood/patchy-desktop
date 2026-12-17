@@ -23,7 +23,6 @@ import {
   finishWindowLogoutHere,
   openBrowserSignInAgain,
   openInSystemBrowser,
-  retryPatchy,
   retryWindowLogout,
   setUpBuilding,
   signInWindow,
@@ -34,7 +33,7 @@ import {
   usePatchyWindow,
 } from "./patchySignIn";
 import { actionLabel, buildingLine, type PatchyAction, patchyLine } from "./patchySignIn.logic";
-import { recheckPatchyWindow, usePatchyStatus } from "./patchyState";
+import { recheckPatchyWindow, refreshPatchyPatches, usePatchyStatus } from "./patchyState";
 
 /**
  * Runs a line's way out; the welcome row shows Patchy's pages inline. Returns the address of a page
@@ -75,7 +74,7 @@ export async function runPatchyAction(action: PatchyAction, where: "inline" | "p
       return null;
     case "retry":
       // Asks Patchy again (the tool list), not just this app's own status.
-      await retryPatchy();
+      await refreshPatchyPatches();
       return null;
     case "finishSetup":
     case "reconnectBuilding":

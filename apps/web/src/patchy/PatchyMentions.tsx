@@ -84,7 +84,7 @@ export function patchyMentionChipText(
   return [trigger.rangeStart, end, text, { expectedText: prompt.slice(trigger.rangeStart, end) }];
 }
 
-/** An item's mark in the list, for ours: an assistant's sticker, or a patch's square. */
+/** An item's mark in the list, for ours: an assistant's sticker, or a patch's icon. */
 export function PatchyMentionMark(props: { readonly item: { readonly type: string } }) {
   if (!isMentionItem(props.item)) return null;
   const { mention } = props.item;
@@ -97,7 +97,7 @@ export function PatchyMentionMark(props: { readonly item: { readonly type: strin
       size={16}
     />
   ) : (
-    <PatchMark name={mention.name} size={14} />
+    <PatchMark patch={mention} size={16} />
   );
 }
 
@@ -111,7 +111,7 @@ export function patchyMentionChip(kind: string, label: string) {
   ) : null;
 }
 
-/** A mention's chip, its mark tinted as the sidebar tints that assistant or patch. */
+/** A mention's chip, with the same mark as the sidebar. */
 function MentionChip(props: { readonly kind: string; readonly label: string }) {
   const gt = useGT();
   const environmentId = useParams({ strict: false, select: (params) => params.environmentId });
@@ -142,7 +142,7 @@ function MentionChip(props: { readonly kind: string; readonly label: string }) {
   const patch = patches?.find((entry) => entry.title === label);
   return (
     <ContextChipShell
-      icon={<PatchMark name={patch?.name ?? label} size={12} />}
+      icon={<PatchMark patch={patch ?? { name: label }} size={14} />}
       label={label}
       aria-label={gt`Patch ${{ label }}`}
     />

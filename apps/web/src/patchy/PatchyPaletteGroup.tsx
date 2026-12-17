@@ -33,7 +33,7 @@ export function usePatchyPaletteGroup(query: string): CommandPaletteGroup | null
     value: `patchy:patch:${patch.id}`,
     title: patch.title,
     searchTerms: [patch.title, patch.name, patch.description, patch.owner],
-    icon: <PatchMark name={patch.name} />,
+    icon: <PatchMark patch={patch} size={18} />,
     titleTrailingContent: (
       <span className="ms-auto shrink-0 ps-3 text-muted-foreground/70 text-xs">{patch.owner}</span>
     ),

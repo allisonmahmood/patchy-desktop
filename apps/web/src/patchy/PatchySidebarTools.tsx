@@ -21,6 +21,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useVisibleThreadShells } from "~/state/entities";
 
 import { useOpenPatchyPage } from "./openPatchyPage";
+import { usePatchIconAction } from "./PatchIconAction";
 import { PatchMark } from "./PatchyMark";
 import { usePatchyWindow } from "./patchySignIn";
 import {
@@ -31,6 +32,7 @@ import {
 } from "./patchySignIn.logic";
 import {
   notePatchyList,
+  refreshPatchyPatches,
   usePatchyPatches,
   usePatchySeen,
   usePatchyStatus,
@@ -80,22 +82,29 @@ function PatchRow(props: {
   readonly isNew: boolean;
   readonly isOpen: boolean;
   readonly onOpen: (url: string) => void;
+  readonly iconAction: ReturnType<typeof usePatchIconAction>;
 }) {
   const gt = useGT();
+  const edit = props.iconAction(props.patch, "sidebar");
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem className="group/patch" onContextMenu={edit?.onContextMenu}>
       <SidebarMenuButton
         className="h-9"
         isActive={props.isOpen}
         title={props.patch.description || props.patch.title}
         onClick={() => props.onOpen(props.patch.address)}
       >
-        <PatchMark name={props.patch.name} />
-        <span className="min-w-0 flex-1 truncate text-sidebar-foreground">{props.patch.title}</span>
-        {props.isNew ? (
-          <span aria-label={gt`New`} className="me-1 size-1.5 shrink-0 rounded-full bg-primary" />
-        ) : null}
+        <PatchMark patch={props.patch} size={20} />
+        <span className={cn("flex min-w-0 flex-1 items-center gap-2", edit && "me-6")}>
+          <span className="min-w-0 flex-1 truncate text-sidebar-foreground">
+            {props.patch.title}
+          </span>
+          {props.isNew ? (
+            <span aria-label={gt`New`} className="me-1 size-1.5 shrink-0 rounded-full bg-primary" />
+          ) : null}
+        </span>
       </SidebarMenuButton>
+      {edit?.button}
     </SidebarMenuItem>
   );
 }
@@ -125,6 +134,7 @@ export function PatchySidebarTools() {
   const status = usePatchyStatus(computer);
   const patchesQuery = usePatchyPatches(computer);
   const openPage = useOpenPatchyPage();
+  const iconAction = usePatchIconAction(computer, openPage);
   // The address open full-window, if any.
   const openUrl = useLocation({
     select: (location) =>
@@ -217,7 +227,7 @@ export function PatchySidebarTools() {
             size="icon-micro"
             variant="ghost"
             aria-label={gt`Refresh tools`}
-            onClick={() => patchesQuery.refresh()}
+            onClick={() => void refreshPatchyPatches(computer)}
           >
             <RotateCwIcon />
           </Button>
@@ -233,6 +243,7 @@ export function PatchySidebarTools() {
             isNew={unopened.has(patch.id)}
             isOpen={openUrl === patch.address}
             onOpen={openPage}
+            iconAction={iconAction}
           />
         ))}
         {status.homeUrl ? (
@@ -277,6 +288,7 @@ export function PatchySidebarTools() {
                 isNew={unopened.has(patch.id)}
                 isOpen={openUrl === patch.address}
                 onOpen={openPage}
+                iconAction={iconAction}
               />
             ))
           : null}

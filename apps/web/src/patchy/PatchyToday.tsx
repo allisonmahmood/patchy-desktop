@@ -43,6 +43,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useOpenThread } from "./openAssistant";
 import { useOpenPatchyPage } from "./openPatchyPage";
+import { usePatchIconAction } from "./PatchIconAction";
 import { PatchyFirstOpen } from "./PatchyFirstOpen";
 import {
   assistantSchedulesQuery,
@@ -767,24 +768,35 @@ function MissedRow(props: {
 
 function ToolTiles() {
   const gt = useGT();
-  const patches = usePatchyPatches(useToolComputer()).data?.patches ?? [];
+  const computer = useToolComputer();
+  const patches = usePatchyPatches(computer).data?.patches ?? [];
   const openPage = useOpenPatchyPage();
+  const iconAction = usePatchIconAction(computer, openPage);
   const tools = patches.filter((patch) => patch.tier >= 2);
   if (tools.length === 0) return null;
   return (
     <Section title={gt`Tools`}>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2.5">
-        {tools.map((patch) => (
-          <button
-            key={patch.id}
-            type="button"
-            onClick={() => openPage(patch.address)}
-            className="flex flex-col items-start gap-4.5 rounded-xl border border-border bg-card p-3.5 text-start text-sm transition-colors hover:border-foreground"
-          >
-            <PatchMark name={patch.name} size={22} />
-            <b className="font-semibold text-foreground">{patch.title}</b>
-          </button>
-        ))}
+        {tools.map((patch) => {
+          const edit = iconAction(patch, "today");
+          return (
+            <div
+              key={patch.id}
+              className="group/patch relative"
+              onContextMenu={edit?.onContextMenu}
+            >
+              <button
+                type="button"
+                onClick={() => openPage(patch.address)}
+                className="flex size-full flex-col items-start gap-3.5 rounded-xl border border-border bg-card p-3.5 text-start text-sm transition-colors group-hover/patch:border-foreground"
+              >
+                <PatchMark patch={patch} size={32} />
+                <b className="font-semibold text-foreground">{patch.title}</b>
+              </button>
+              {edit?.button}
+            </div>
+          );
+        })}
       </div>
     </Section>
   );

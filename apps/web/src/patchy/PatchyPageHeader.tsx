@@ -2,15 +2,17 @@
 // chat and full-window: the tool's name, reload, the switch to the other of those two views, open
 // in the system browser, close, and Publish while the page is a local dev preview being built.
 import { T, useGT } from "gt-react";
+import type { PatchyPatch } from "@patchy-desktop/contracts";
 import { ExternalLinkIcon, Maximize2Icon, PanelRightIcon, RotateCwIcon, XIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
-import { PatchyGlyph } from "./PatchyMark";
+import { PatchMark, PatchyGlyph } from "./PatchyMark";
 
 export function PatchyPageHeader(props: {
   readonly title: string;
+  readonly patch?: PatchyPatch | undefined;
   readonly onReload: () => void;
   readonly onFullView?: (() => void) | undefined;
   readonly onBesideChat?: (() => void) | undefined;
@@ -21,7 +23,11 @@ export function PatchyPageHeader(props: {
   const gt = useGT();
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2">
-      <PatchyGlyph className="ml-1 size-4 shrink-0" />
+      {props.patch ? (
+        <PatchMark patch={props.patch} size={20} />
+      ) : (
+        <PatchyGlyph className="ml-1 size-4 shrink-0" />
+      )}
       <span className="ml-1.5 min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
         {props.title}
       </span>

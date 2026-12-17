@@ -18,8 +18,9 @@ const assistants = [
     threadId: "t",
   },
 ];
+const icon = { background: "#cdeebb", path: "M0 0H12V12Z" };
 const patches = [
-  { name: "new-business", title: "New Business" },
+  { name: "new-business", title: "New Business", icon },
   { name: "deals-by-month", title: "Deals By Month" },
   { name: "kudos", title: "Kudos" },
 ];
@@ -69,6 +70,7 @@ describe("a sent mention", () => {
       threadId: null,
     });
     const [business] = matchPatchyMentions({ query: "new", assistants, patches, threadId: null });
+    expect(business).toMatchObject({ kind: "patch", icon });
     const chip = (reference: ReturnType<typeof mentionReference>) =>
       formatComposerContextReference(reference);
     const text = `Ask ${chip(mentionReference(deals!))} about ${chip(mentionReference(business!))} today`;
