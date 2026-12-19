@@ -19,7 +19,7 @@ import * as Stream from "effect/Stream";
 import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { workspaceOAuth } from "../patchy/GoogleWorkspaceOAuth.ts";
+import { workspaceOAuth, workspaceScopes } from "../patchy/GoogleWorkspaceOAuth.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 
 /** Safe to show: never carries a URL with a code, a token or a secret. */
@@ -539,7 +539,8 @@ const make = Effect.gen(function* () {
     params.set("code_challenge", challenge);
     params.set("code_challenge_method", "S256");
     params.set("resource", url);
-    if (discovery.scopes.length > 0) params.set("scope", discovery.scopes.join(" "));
+    const scopes = workspaceScopes(url, discovery.scopes);
+    if (scopes.length > 0) params.set("scope", scopes.join(" "));
     // Google issues a refresh token only when asked for offline access.
     if (authorization.hostname.endsWith("google.com")) {
       params.set("access_type", "offline");

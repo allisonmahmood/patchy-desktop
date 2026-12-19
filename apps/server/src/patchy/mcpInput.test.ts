@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
+import { advertisedJsonSchema } from "../mcp/advertisedJsonSchema.ts";
 import { EnvironmentToolkit } from "../mcp/toolkits/environment/tools.ts";
 
 it("pd_mcp_server_update decodes OAuth URLs and rejects misspelled or invalid fields", () => {
@@ -29,4 +30,13 @@ it("pd_mcp_server_update decodes OAuth URLs and rejects misspelled or invalid fi
   ]) {
     expect(() => decode({ name, server: { ...server, oauth: { ...oauth, ...extra } } })).toThrow();
   }
+});
+
+it("advertises both OAuth URLs without redundant object constraints", () => {
+  const schema = JSON.stringify(
+    advertisedJsonSchema(EnvironmentToolkit.tools.pd_mcp_server_update),
+  );
+  expect(schema).toContain('"issuer"');
+  expect(schema).toContain('"tokenEndpoint"');
+  expect(schema).not.toContain('"allOf"');
 });

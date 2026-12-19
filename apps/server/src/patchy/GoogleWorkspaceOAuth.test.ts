@@ -40,7 +40,17 @@ it.effect(
     const upstream: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
       if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
-        return Response.json({ authorization_servers: [issuer + "/"] });
+        return Response.json({
+          authorization_servers: [issuer + "/"],
+          scopes_supported: [
+            "https://mail.google.com/",
+            "https://www.googleapis.com/auth/gmail.metadata",
+            "https://www.googleapis.com/auth/gmail.modify",
+            "https://www.googleapis.com/auth/drive",
+            "https://www.googleapis.com/auth/drive.file",
+            "https://www.googleapis.com/auth/calendar.events",
+          ],
+        });
       }
       if (url.href === issuer + "/.well-known/openid-configuration") {
         return Response.json({
@@ -68,11 +78,17 @@ it.effect(
         const { authorizationUrl } = yield* client.start(
           server(`https://${service}mcp.googleapis.com/mcp/v1`),
         );
-        expect(new URL(authorizationUrl).origin).toBe(issuer);
+        const approved = new URL(authorizationUrl);
+        expect(approved.origin).toBe(issuer);
+        expect(approved.searchParams.get("scope")).toBe(
+          "https://www.googleapis.com/auth/" +
+            (service === "calendar" ? "calendar.events" : "drive.file"),
+        );
       }
       const saved = server(gmail);
       const { authorizationUrl } = yield* client.start(saved);
       const params = new URL(authorizationUrl).searchParams;
+      expect(params.get("scope")).toBe("https://www.googleapis.com/auth/gmail.modify");
       expect(params.get("access_type")).toBe("offline");
       expect(params.get("prompt")).toBe("consent");
       const callback = new URL(params.get("redirect_uri")!);

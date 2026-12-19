@@ -1,3 +1,4 @@
+import * as Equal from "effect/Equal";
 import * as Predicate from "effect/Predicate";
 import * as SchemaAST from "effect/SchemaAST";
 import { Tool } from "effect/ai";
@@ -112,6 +113,13 @@ const compact = (
   let result: JsonObject = {};
   for (const [key, value] of Object.entries(schema)) {
     if (key === "additionalProperties" && value === true) continue;
+    // StructWithRest adds this redundant object constraint when its extra values are unknown.
+    if (
+      key === "allOf" &&
+      schema.type === "object" &&
+      Equal.equals(value, [{ type: "object", additionalProperties: {} }])
+    )
+      continue;
     if (SAFE_INTEGER_BOUNDS[key] === value) continue;
     if (isNonStringEnum(key, value)) continue;
     result[key] =
