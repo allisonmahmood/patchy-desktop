@@ -165,6 +165,8 @@ export const ApprovedAssistantCheck = Schema.Struct({
   model: Schema.optionalKey(ModelSelection),
   /** The approved provider instance and account, without its credentials. */
   destination: Schema.optionalKey(Schema.String),
+  /** Backend reported by the isolated CLI at approval. Older approvals lack this field. */
+  apiProvider: Schema.optionalKey(TrimmedNonEmptyString),
   routeKey: Schema.optionalKey(Schema.String),
 });
 export type ApprovedAssistantCheck = typeof ApprovedAssistantCheck.Type;

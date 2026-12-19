@@ -229,6 +229,10 @@ const makeWorld = Effect.gen(function* () {
   };
   const watch = {
     entered: yield* Deferred.make<void>(),
+    signedIn: true,
+    apiProvider: "firstParty",
+    authGate: Effect.void,
+    probes: 0,
     calls: 0,
     reads: 0,
     generation: 1,
@@ -554,6 +558,13 @@ const makeWorld = Effect.gen(function* () {
             }),
         }),
         Layer.mock(TextGeneration.TextGeneration)({
+          checkWatchmanAuth: ({ modelSelection }) =>
+            Effect.gen(function* () {
+              assert.equal(modelSelection.instanceId, "claudeAgent");
+              watch.probes++;
+              yield* watch.authGate;
+              return watch.signedIn ? { apiProvider: watch.apiProvider } : ("signedOut" as const);
+            }),
           generateWatchmanDecision: (input) =>
             Effect.gen(function* () {
               assert.equal(input.modelSelection.model, "check-model");
@@ -923,10 +934,7 @@ describe("conditional schedules", () => {
     ),
   );
 
-  const checkedSchedule = Effect.fn("test.checkedSchedule")(function* (
-    services: Services,
-    world: World,
-  ) {
+  const connect = () =>
     setPatchyConnection(
       {
         source: "file",
@@ -937,6 +945,17 @@ describe("conditional schedules", () => {
       },
       1,
     );
+  const checkInput = {
+    condition: "If they still need a decision",
+    question: "Is there a decision due today?",
+    reads: [{ patch: "pilot", tool: "latest" }],
+    code: 'const data = await tools.read_patch({patch:"pilot",tool:"latest",args:{}}); if (await watchman(data) === "yes") return wake(data);',
+  };
+  const checkedSchedule = Effect.fn("test.checkedSchedule")(function* (
+    services: Services,
+    world: World,
+  ) {
+    connect();
     const assistant = yield* services.assistants.create({ name: "Wren" });
     const id = ProviderInstanceId.make("fictional");
     world.settings.current = {
@@ -951,12 +970,7 @@ describe("conditional schedules", () => {
       },
       watchmanModelSelection: { instanceId: id, model: "check-model" },
     };
-    const check = yield* services.schedules.prepareCheck(assistant.id, {
-      condition: "If they still need a decision",
-      question: "Is there a decision due today?",
-      reads: [{ patch: "pilot", tool: "latest" }],
-      code: 'const data = await tools.read_patch({patch:"pilot",tool:"latest",args:{}}); if (await watchman(data) === "yes") return wake(data);',
-    });
+    const check = yield* services.schedules.prepareCheck(assistant.id, checkInput);
     const schedule = yield* services.schedules.create({
       assistantId: assistant.id,
       instruction: "Prepare options",
@@ -966,6 +980,148 @@ describe("conditional schedules", () => {
     return { schedule, assistant };
   });
   const disconnect = Effect.sync(() => setPatchyConnection(undefined, 0));
+
+  const useClaude = (world: World) => {
+    const instanceId = ProviderInstanceId.make("claudeAgent");
+    const ready = {
+      instanceId,
+      driver: "claudeAgent",
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      models: [{ slug: "check-model" }],
+    };
+    world.providers.push(ready);
+    world.settings.current = {
+      ...world.settings.current,
+      watchmanModelSelection: { instanceId, model: "check-model" },
+    };
+  };
+
+  it.effect("stopping a schedule wins while a replacement is checking Claude sign-in", () =>
+    withServer(({ assistants, schedules }, world) =>
+      Effect.gen(function* () {
+        connect();
+        const owner = yield* assistants.create({ name: "Wren" });
+        useClaude(world);
+        const original = yield* schedules.create({
+          assistantId: owner.id,
+          when: daily(9, 0),
+          instruction: "Prepare options",
+        });
+        const check = yield* schedules.prepareCheck(owner.id, checkInput);
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        world.watch.authGate = Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+        );
+        const replace = schedules
+          .replace(
+            owner.id,
+            {
+              id: original.id,
+              ifRevision: original.revision!,
+              instruction: "Check first",
+            },
+            check,
+          )
+          .pipe(Effect.flip);
+        const pending = yield* replace.pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        const stopped = yield* schedules.stop(owner.id, original.id);
+        yield* Deferred.succeed(release, undefined);
+        assert.equal(stopped.state, "paused");
+        assert.include((yield* Fiber.join(pending)).message, "changed");
+        world.watch.authGate = Effect.die("A stale proposal started Claude");
+        assert.include((yield* replace).message, "changed");
+        assert.equal(world.watch.calls, 0);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("rejects a model change or a lost source during the Allow sign-in check", () =>
+    withServer(({ assistants, schedules }, world) =>
+      Effect.gen(function* () {
+        connect();
+        const owner = yield* assistants.create({ name: "Wren" });
+        useClaude(world);
+        const check = yield* schedules.prepareCheck(owner.id, checkInput);
+        const create = schedules.create({
+          assistantId: owner.id,
+          when: daily(9, 0),
+          instruction: "Prepare options",
+          check,
+        });
+        const settings = world.settings.current;
+        world.watch.authGate = Effect.sync(() => {
+          world.settings.current = { ...settings, watchmanModelSelection: null };
+        });
+        assert.include((yield* Effect.flip(create)).message, "changed");
+        world.settings.current = settings;
+        world.watch.authGate = disconnect;
+        assert.include((yield* Effect.flip(create)).message, "access");
+        assert.isEmpty((yield* schedules.list(owner.id)).schedules);
+        assert.equal(world.watch.calls, 0);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect(
+    "checks isolated Claude sign-in before showing Allow, on acceptance and before sending evidence",
+    () =>
+      withServer(({ assistants, schedules }, world) =>
+        Effect.gen(function* () {
+          connect();
+          const assistant = yield* assistants.create({ name: "Wren" });
+          useClaude(world);
+          const { watch } = world;
+          watch.signedIn = false;
+          const error = yield* proposeSchedules({
+            threadId: assistant.threadId!,
+            schedules: [{ when: daily(9, 0), instruction: "Prepare options", check: checkInput }],
+            ask: () => Effect.die("Allow was shown while signed out"),
+          }).pipe(
+            Effect.provideService(Assistants.Assistants, assistants),
+            Effect.provideService(AssistantSchedules.AssistantSchedules, schedules),
+            Effect.flip,
+          );
+          assert.include(error.message, "Claude");
+          watch.signedIn = true;
+          const check = yield* schedules.prepareCheck(assistant.id, checkInput);
+          const create = schedules.create({
+            assistantId: assistant.id,
+            instruction: "Prepare options",
+            when: daily(9, 0),
+            check,
+          });
+          watch.signedIn = false;
+          assert.include((yield* Effect.flip(create)).message, "Claude");
+          assert.isEmpty((yield* schedules.list(assistant.id)).schedules);
+          assert.equal(watch.reads, 0);
+          assert.equal(watch.calls, 0);
+          watch.signedIn = true;
+          const schedule = yield* create;
+          watch.signedIn = false;
+          const held = yield* schedules.runNow(schedule.id);
+          assert.equal(held.lastCheck?.outcome, "held");
+          assert.equal(held.lastCheck?.modelCalls, 0);
+          assert.equal(watch.calls, 0);
+          watch.signedIn = true;
+          watch.apiProvider = "vertex";
+          assert.equal((yield* schedules.runNow(schedule.id)).lastCheck?.outcome, "held");
+          assert.equal(watch.calls, 0);
+          watch.apiProvider = "firstParty";
+          watch.response = "Resolved";
+          assert.equal((yield* schedules.runNow(schedule.id)).lastCheck?.outcome, "quiet");
+          const probes = watch.probes;
+          yield* schedules.runNow(schedule.id);
+          yield* schedules.prepareCheck(assistant.id, { condition: "Exact", code: "return;" });
+          assert.equal(watch.probes, probes);
+          assert.equal(watch.calls, 1);
+        }).pipe(Effect.ensuring(disconnect)),
+      ),
+  );
 
   it.effect(
     "remembers a handled delivery across a full services restart and a connector outage",

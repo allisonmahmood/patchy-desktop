@@ -143,6 +143,7 @@ function claudeSettingsPaths(
   platform: NodeJS.Platform,
   environment: NodeJS.ProcessEnv,
   repositoryRoot?: string,
+  managedDropIns: ReadonlyArray<string> = [],
 ): ReadonlyArray<string> {
   const root = repositoryRoot !== undefined && repositoryRoot !== cwd ? repositoryRoot : undefined;
   return [
@@ -155,6 +156,7 @@ function claudeSettingsPaths(
       : []),
     ...(root ? [path.join(root, ".claude", "settings.local.json")] : []),
     ...claudeManagedSettingsPaths(path, platform, environment),
+    ...managedDropIns,
   ];
 }
 
@@ -809,18 +811,32 @@ export const readClaudeSettingsEnv = Effect.fn("readClaudeSettingsEnv")(function
   config: Pick<ClaudeSettings, "homePath">,
   cwd: string | undefined,
   environment: NodeJS.ProcessEnv,
+  options?: { readonly includeManagedDropIns: boolean },
 ): Effect.fn.Return<typeof SettingsEnv.Type, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const configDirPath = yield* resolveClaudeConfigDirPath(config, environment, cwd);
   const settingsEnv: typeof SettingsEnv.Type = {};
+  // Match the CLI's effective endpoint for Watchman without changing skill discovery.
+  const managed =
+    options?.includeManagedDropIns && claudeManagedDirectory(path, platform, environment);
+  const dropIns: string[] = [];
+  if (managed) {
+    const directory = path.join(managed, "managed-settings.d");
+    const names = yield* fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
+    for (const name of names.toSorted()) {
+      if (name.endsWith(".json") && !name.startsWith(".")) dropIns.push(path.join(directory, name));
+    }
+  }
   for (const settingsPath of claudeSettingsPaths(
     path,
     configDirPath,
     undefined,
     platform,
     environment,
+    undefined,
+    dropIns,
   )) {
     const contents = yield* fileSystem
       .readFileString(settingsPath)

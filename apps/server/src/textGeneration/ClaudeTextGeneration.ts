@@ -38,6 +38,11 @@ import {
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
 import { hasClaudeSettings } from "../patchy/WatchmanRoute.ts";
+import {
+  makeWatchmanClaudeAuth,
+  watchmanClaudeArgs,
+  watchmanClaudeSettings,
+} from "../patchy/WatchmanClaude.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -269,7 +274,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         : undefined;
     const fastMode =
       fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
-    if (operation === "generateWatchmanDecision" && hasClaudeSettings(claudeSettings.launchArgs)) {
+    const watchman = operation === "generateWatchmanDecision";
+    if (watchman && hasClaudeSettings(claudeSettings.launchArgs)) {
       return yield* new TextGenerationError({
         operation,
         detail: "Watchman requires a Claude instance without --settings.",
@@ -297,6 +303,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           )
         : launchArgSettings),
       disableAllHooks: true,
+      ...(watchman ? watchmanClaudeSettings : {}),
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
       ...(typeof ultracode === "boolean" ? { ultracode } : {}),
@@ -340,9 +347,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
-      // Patchy checks require a tool-free session even with managed settings.
-      const watchman = operation === "generateWatchmanDecision";
-      if (watchman && managedMcpConfig) {
+      // Never retry an isolated check with persistence or with managed tools enabled.
+      if (watchman && (managedMcpConfig || !noSessionPersistence)) {
         return yield* new TextGenerationError({
           operation,
           detail: "Watchman needs an isolated tool-free session.",
@@ -372,15 +378,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 CLAUDE_INVESTIGATION_DENIED,
               ]
             : ["--tools", ""]),
-          ...(investigate || watchman ? ["--setting-sources", ""] : []),
-          ...(watchman
-            ? [
-                "--disallowedTools",
-                "mcp__*",
-                "--system-prompt",
-                "Classify the supplied evidence. Never take actions.",
-              ]
-            : []),
+          ...(investigate ? ["--setting-sources", ""] : []),
+          ...(watchman ? watchmanClaudeArgs : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
@@ -434,9 +433,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       runClaudeCommand(true, withImages).pipe(
         Effect.filterOrElse(
           (result) =>
-            operation === "generateWatchmanDecision" ||
-            result.exitCode === 0 ||
-            !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
+            result.exitCode === 0 || !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
           () => runClaudeCommand(false, withImages),
         ),
       );
@@ -474,6 +471,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           }),
         );
       }),
+      // Scheduled callers have no ambient filesystem for the managed MCP check on each attempt.
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.scoped,
       Effect.timeoutOption(investigate?.timeoutMs ?? CLAUDE_TIMEOUT_MS),
       Effect.flatMap(
@@ -518,10 +517,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
   });
 
-  return TextGenerationOperations.fromRunner(
+  const generation = TextGenerationOperations.fromRunner(
     "ClaudeTextGeneration",
     <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
       Effect.scoped(runClaudeJson(request)),
     { enforcesOutputSchema: true },
   );
+  return {
+    ...generation,
+    checkWatchmanAuth: yield* makeWatchmanClaudeAuth(claudeSettings, claudeEnvironment),
+  };
 });
