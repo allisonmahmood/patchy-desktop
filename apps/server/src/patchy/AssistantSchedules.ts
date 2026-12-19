@@ -1418,6 +1418,17 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((error) => refused("invalid", error.message)));
   });
 
+  // An isolated provider sign-in check can take seconds. Never hold the schedule lock
+  // across it. Recheck ownership, revision and archive state inside the lock below.
+  const validateApproval = Effect.fn("AssistantSchedules.validateApproval")(function* (
+    assistantId: string,
+    approved: ApprovedAssistantCheck,
+  ) {
+    const current = yield* prepareCheck(assistantId, approved);
+    if (!Watchman.sameCheck(current, approved))
+      return yield* refused("invalid", "The check’s account or model changed. Propose it again.");
+  });
+
   const pendingChecks = new Map<string, Deferred.Deferred<void>>();
   const interruptCheck = (id: string) => {
     const pending = pendingChecks.get(id);
@@ -1627,11 +1638,7 @@ const make = Effect.gen(function* () {
     ) {
       return yield* refused("invalid", "That deadline has passed.");
     }
-    if (input.check) {
-      const current = yield* prepareCheck(input.assistantId, input.check);
-      if (!Watchman.sameCheck(current, input.check))
-        return yield* refused("invalid", "The check’s account or model changed. Propose it again.");
-    }
+    if (input.check) yield* validateApproval(input.assistantId, input.check);
     // Refused before a run thread is made for it; the base checks again when the task is saved.
     if (
       input.when.type === "once" &&
@@ -1739,6 +1746,7 @@ const make = Effect.gen(function* () {
         "A schedule runs either a skill or an instruction, not both.",
       );
     }
+    if (replacement?.check) yield* validateApproval(replacement.assistantId, replacement.check);
     const saved = yield* locked(
       Effect.gen(function* () {
         const link = yield* requireLink(input.id);
@@ -1749,17 +1757,7 @@ const make = Effect.gen(function* () {
           return yield* refused("invalid", "This schedule changed. Review it again.");
         }
         const assistant = yield* requireAssistant(link.assistant_id);
-        if (replacement) {
-          yield* refuseArchived(assistant);
-          if (replacement.check) {
-            const current = yield* prepareCheck(assistant.id, replacement.check);
-            if (!Watchman.sameCheck(current, replacement.check))
-              return yield* refused(
-                "invalid",
-                "The check’s account or model changed. Propose it again.",
-              );
-          }
-        }
+        if (replacement) yield* refuseArchived(assistant);
         const check = replacement
           ? replacement.check
             ? Watchman.encodeCheck(replacement.check)

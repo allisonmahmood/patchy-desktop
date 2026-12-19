@@ -4,6 +4,7 @@ import type {
   ModelSelection,
   ProjectId,
   PullRequestReviewGuide,
+  ServerProviderAuth,
   TextGenerationError,
 } from "@patchy-desktop/contracts";
 import type * as Duration from "effect/Duration";
@@ -133,6 +134,13 @@ export interface WatchmanDecisionInput {
 }
 
 export interface ProviderTextGeneration {
+  /** Local sign-in under the check's isolation policy. Never receives evidence or calls a model. */
+  readonly checkWatchmanAuth?: (input: {
+    readonly modelSelection: ModelSelection;
+    readonly projectId: ProjectId;
+    readonly auth: ServerProviderAuth;
+  }) => Effect.Effect<"ready" | "signedOut" | "changed" | "unavailable", TextGenerationError>;
+
   readonly generateWatchmanDecision?: (
     input: WatchmanDecisionInput,
   ) => Effect.Effect<"yes" | "no" | "unclear", TextGenerationError>;

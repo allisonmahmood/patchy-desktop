@@ -201,6 +201,14 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
+    checkWatchmanAuth: Effect.fn("TextGeneration.checkWatchmanAuth")((input) =>
+      generate(
+        "generateWatchmanDecision",
+        input.modelSelection,
+        input.projectId,
+        (service) => service.checkWatchmanAuth?.(input) ?? Effect.succeed("unavailable" as const),
+      ),
+    ),
     generateWatchmanDecision: Effect.fn("TextGeneration.generateWatchmanDecision")((input) =>
       generate(
         "generateWatchmanDecision",

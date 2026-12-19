@@ -1481,6 +1481,13 @@ exchange, the tool input could be
   is no automatic model or account substitution. A failed call with unchanged input waits for
   fresh input, a deadline or manual retry. A local configuration failure before dispatch does
   not count as a model call. Claude launch overrides using `--settings` are refused for checks.
+  For a Claude question the selected CLI runs `auth status --json` before the Allow card,
+  at acceptance and before sending evidence. It uses the same provider home, user settings
+  and safe mode as the decision. Claude resolves the login, including hub authentication.
+  Project settings, instructions, memory, user hooks, skills, tools, MCP and session persistence
+  stay off. An unsupported CLI or a sign-in that cannot be verified holds the check. The local
+  probe sends no evidence and cannot establish whether the hub will accept a request.
+  Code-only checks and cached answers skip the probe.
 - **Background** is the model and effort for scheduled work. New assistants start with their own
   copy of the chat selection. Existing assistants follow chat until changed. Reset follows chat
   again. Switching agents can make runs Supervised. This never changes the chat picker.
@@ -1875,10 +1882,12 @@ Watchman schedules
 - `packages/provider-core/src/server/textGeneration.ts` and `textGenerationOperations.ts` define
   the decision operation. `apps/server/src/textGeneration/TextGeneration.ts` skips fallback for it.
   `ClaudeTextGeneration.ts`, `CodexTextGeneration.ts` and `provider/Drivers/CodexManagedProvider.ts`
-  keep the selected account's checks on the existing provider path. The CLI runners and
-  `TextGenerators.ts` count a request after local validation and credential resolution.
-  The three text generation
-  tests exercise selection and isolated CLI arguments. `packages/provider-opencode/src/server/textGeneration.ts`
+  keep the selected account's checks on the existing provider path. `ClaudeTextGeneration.ts`
+  binds the optional sign-in probe in `patchy/WatchmanClaude.ts` to the same executable and
+  environment. `TextGeneration.ts` routes that probe through the selected instance's installation
+  gate. The CLI runners and `TextGenerators.ts` count a request after local validation and
+  credential resolution. The text generation tests and `patchy/WatchmanClaude.test.ts`
+  exercise selection and isolated CLI arguments. `packages/provider-opencode/src/server/textGeneration.ts`
   includes the operation in its shared error schema only.
 - `apps/server/package.json`, `pnpm-lock.yaml` and `scripts/lib/cli-external-packages.ts` ship the
   QuickJS worker's dependencies with the server, including on WSL. The hook budget includes these
