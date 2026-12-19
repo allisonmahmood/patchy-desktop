@@ -1484,9 +1484,13 @@ exchange, the tool input could be
   For a Claude question the selected CLI runs `auth status --json` before the Allow card,
   at acceptance and before sending evidence. It uses the same provider home, user settings
   and safe mode as the decision. Claude resolves the login, including hub authentication.
-  Project settings, instructions, memory, user hooks, skills, tools, MCP and session persistence
-  stay off. An unsupported CLI or a sign-in that cannot be verified holds the check. The local
-  probe sends no evidence and cannot establish whether the hub will accept a request.
+  Safe mode requires [Claude Code 2.1.169 or newer](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md#21169).
+  Project settings, instructions, memory, user hooks, skills, tools, MCP, model fallback and
+  session persistence stay off. New approvals pin the backend when the CLI reports it.
+  Watchman compares the hub origin and reported account with the selected provider. Claude
+  still owns credentials, proxy settings and managed policy. An unsupported CLI or a sign-in
+  that cannot be verified holds the check. The local probe sends no evidence and cannot
+  establish whether the hub will accept a request.
   Code-only checks and cached answers skip the probe.
 - **Background** is the model and effort for scheduled work. New assistants start with their own
   copy of the chat selection. Existing assistants follow chat until changed. Reset follows chat
@@ -1885,7 +1889,8 @@ Watchman schedules
   keep the selected account's checks on the existing provider path. `ClaudeTextGeneration.ts`
   binds the optional sign-in probe in `patchy/WatchmanClaude.ts` to the same executable and
   environment. `TextGeneration.ts` routes that probe through the selected instance's installation
-  gate. The CLI runners and `TextGenerators.ts` count a request after local validation and
+  gate. `provider/Drivers/ClaudeSkills.ts` lets the probe include managed settings drop-ins
+  when checking the hub origin. The CLI runners and `TextGenerators.ts` count a request after local validation and
   credential resolution. The text generation tests and `patchy/WatchmanClaude.test.ts`
   exercise selection and isolated CLI arguments. `packages/provider-opencode/src/server/textGeneration.ts`
   includes the operation in its shared error schema only.

@@ -23,26 +23,30 @@ const cli = String.raw`
   const args = process.argv.slice(2);
   const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
   const settings = JSON.parse(flag("--settings"));
-  const isolated = args.includes("--safe-mode") && args.includes("--strict-mcp-config") &&
+  const isolated = args.includes("--strict-mcp-config") &&
     args.includes("--disable-slash-commands") && args.includes("--no-session-persistence") &&
     flag("--tools") === "" && flag("--disallowedTools") === "mcp__*" &&
     flag("--permission-mode") === "dontAsk" && !args.includes("--dangerously-skip-permissions") &&
-    flag("--system-prompt") === "Classify the supplied evidence. Never take actions." &&
-    settings.disableAllHooks === true && settings.autoMemoryEnabled === false &&
+    flag("--system-prompt") === "Classify the supplied evidence. Never take actions.";
+  const safe = args.includes("--safe-mode") && settings.disableAllHooks === true && settings.autoMemoryEnabled === false &&
     settings.env?.CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK === "1" &&
     Array.isArray(settings.fallbackModel) && settings.fallbackModel.length === 0;
   const directory = process.env.LAUNCHER_HOME || process.env.CLAUDE_CONFIG_DIR;
   const config = JSON.parse(readFileSync(join(directory, "settings.json"), "utf8"));
   const signedIn = flag("--setting-sources") === "user" && !!config.env.ANTHROPIC_AUTH_TOKEN;
   if (!signedIn) throw Error("Signed out in Watchman");
-  if (!isolated || args.join(" ").includes(config.env.ANTHROPIC_AUTH_TOKEN)) throw Error("Unsafe launch");
+  if (!safe || args.join(" ").includes(config.env.ANTHROPIC_AUTH_TOKEN)) throw Error("Unsafe launch");
   if (args.slice(-3).join(" ") === "auth status --json") {
     if (args.includes("-p") || args.includes("--json-schema") || readFileSync(0, "utf8")) throw Error("Unexpected inference");
     if (process.env.LAUNCHER_HOME) process.stdout.write(JSON.stringify({loggedIn: true, apiProvider: "firstParty", configDirectory: directory}));
     else process.stdout.write(process.env.STATUS === "oversized" ? '{"loggedIn":true}' + " ".repeat(65536) : process.env.STATUS);
     process.exitCode = Number(process.env.STATUS_EXIT);
   } else {
-    if (!args.includes("-p") || flag("--effort") !== "low" ||
+    if (process.env.REJECT_PERSISTENCE && args.includes("--no-session-persistence")) {
+      process.stderr.write("error: unknown option '--no-session-persistence'");
+      process.exit(1);
+    }
+    if (!isolated || !args.includes("-p") || flag("--effort") !== "low" ||
         !readFileSync(0, "utf8").includes("I’ll look tomorrow.")) throw Error("Wrong request");
     process.stdout.write(JSON.stringify({ structured_output: { decision: "yes" } }));
   }
@@ -68,12 +72,31 @@ const setup = Effect.fn("test.watchmanClaude")(function* (options: {
   exit?: number;
   launchArgs?: string;
   launcherSelectsHome?: boolean;
+  managedHub?: string;
+  managedMcp?: boolean;
+  rejectPersistence?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const homePath = yield* fs.makeTempDirectoryScoped();
   const cwd = yield* fs.makeTempDirectoryScoped();
   const binaryPath = writeFakeCli({ directory: homePath, name: "claude", source: cli });
+  const managed = FileSystem.makeNoop({
+    ...fs,
+    exists: (file) =>
+      file.endsWith("managed-mcp.json") ? Effect.succeed(!!options.managedMcp) : fs.exists(file),
+    readDirectory: (file) =>
+      file.endsWith("managed-settings.d")
+        ? Effect.succeed(options.managedHub ? ["90-hub.json", "10-old.json", ".ignore.json"] : [])
+        : fs.readDirectory(file),
+    readFileString: (file) => {
+      if (file.endsWith("managed-settings.json")) return Effect.succeed("{}");
+      if (path.basename(path.dirname(file)) !== "managed-settings.d")
+        return fs.readFileString(file);
+      const url = file.endsWith("90-hub.json") ? options.managedHub : endpoint;
+      return Effect.succeed(JSON.stringify({ env: { ANTHROPIC_BASE_URL: url } }));
+    },
+  });
   yield* fs.writeFileString(
     path.join(homePath, "settings.json"),
     JSON.stringify({
@@ -91,9 +114,10 @@ const setup = Effect.fn("test.watchmanClaude")(function* (options: {
       STATUS: options.status ?? '{"loggedIn":true,"apiProvider":"firstParty"}',
       STATUS_EXIT: String(options.exit ?? 0),
       LAUNCHER_HOME: options.launcherSelectsHome ? homePath : "",
+      REJECT_PERSISTENCE: options.rejectPersistence ? "1" : "",
     },
     Effect.succeed(SYNTHETIC_CLAUDE_MODEL_CATALOG),
-  );
+  ).pipe(Effect.provideService(FileSystem.FileSystem, managed));
   return { service, cwd };
 }, Effect.provide(provider));
 
@@ -121,6 +145,43 @@ describe("Watchman with Claude Code", () => {
     }),
   );
 
+  it.effect("uses the last managed hub and still refuses a different destination", () =>
+    Effect.gen(function* () {
+      const managedHub = "https://managed.example.invalid";
+      const { service } = yield* setup({ managedHub });
+      assert.equal(yield* service.checkWatchmanAuth(approved), "changed");
+      assert.deepEqual(
+        yield* service.checkWatchmanAuth({
+          ...route,
+          auth: { ...approved.auth, endpoint: managedHub },
+        }),
+        { apiProvider: "firstParty" },
+      );
+    }),
+  );
+
+  it.effect("holds managed MCP and never retries a check with session persistence", () =>
+    Effect.gen(function* () {
+      const managed = yield* setup({ managedMcp: true });
+      assert.equal(yield* managed.service.checkWatchmanAuth(approved), "unavailable");
+      const { service, cwd } = yield* setup({ rejectPersistence: true });
+      let attempts = 0;
+      const error = yield* Effect.flip(
+        service.generateWatchmanDecision!({
+          ...route,
+          cwd,
+          question: "Still open?",
+          evidence: "I’ll look tomorrow.",
+          onDispatch: Effect.sync(() => {
+            attempts++;
+          }),
+        }),
+      );
+      assert.include(error.detail, "isolated");
+      assert.equal(attempts, 1);
+    }),
+  );
+
   it.effect("keeps the reported backend separate from the sign-in type", () =>
     Effect.gen(function* () {
       for (const apiProvider of ["vertex", "foundry", "gateway", "bedrock"]) {
@@ -142,6 +203,7 @@ describe("Watchman with Claude Code", () => {
       for (const [status, exit, expected] of [
         ['{"loggedIn":false}', 1, "signedOut"],
         ['{"loggedIn":false}', 0, "signedOut"],
+        ['{"loggedIn":false,"apiProvider":null,"configDirectory":null}', 1, "signedOut"],
         ['{"loggedIn":"true"}', 0, "unavailable"],
         ['{"loggedIn":true}', 1, "unavailable"],
         ["unknown option --safe-mode", 1, "unavailable"],

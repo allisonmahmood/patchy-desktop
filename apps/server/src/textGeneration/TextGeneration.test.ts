@@ -220,6 +220,14 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       ),
     );
     // The title path may fall back. The exact same selection for an approved check may not.
+    const probe = yield* service.checkWatchmanAuth!({
+      modelSelection: selection,
+      projectId,
+      auth: { status: "authenticated" },
+    }).pipe(Effect.exit);
+    // The test driver has no isolated sign-in probe. An unusable route fails before reaching it.
+    if (primaryState === "ready") expect(probe).toEqual(Exit.succeed("unavailable"));
+    else expect(Exit.isFailure(probe)).toBe(true);
     let dispatched = 0;
     const decision = yield* service.generateWatchmanDecision!({
       onDispatch: Effect.sync(() => {

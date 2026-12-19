@@ -1,4 +1,4 @@
-import type { ClaudeSettings } from "@patchy-desktop/contracts";
+import { type ClaudeSettings, TrimmedNonEmptyString } from "@patchy-desktop/contracts";
 import { collectUint8StreamText } from "@patchy-desktop/provider-core/server/collectStreamText";
 import type { ProviderTextGeneration } from "@patchy-desktop/provider-core/server/textGeneration";
 import { resolveSpawnCommand } from "@patchy-desktop/shared/shell";
@@ -23,27 +23,20 @@ export const watchmanClaudeSettings = {
   fallbackModel: [],
   env: { CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1" },
 };
+const authSources = ["--setting-sources", "user", "--safe-mode"] as const;
 export const watchmanClaudeArgs = [
-  "--setting-sources",
-  "user",
-  "--safe-mode",
+  ...authSources,
   "--disallowedTools",
   "mcp__*",
   "--system-prompt",
   "Classify the supplied evidence. Never take actions.",
 ] as const;
 
+// auth status has no turn or tools. Pass only the root settings it needs, before the subcommand.
 const statusArgs = [
+  ...authSources,
   "--settings",
   Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(watchmanClaudeSettings),
-  "--tools",
-  "",
-  ...watchmanClaudeArgs,
-  "--disable-slash-commands",
-  "--no-session-persistence",
-  "--strict-mcp-config",
-  "--permission-mode",
-  "dontAsk",
   "auth",
   "status",
   "--json",
@@ -53,8 +46,8 @@ const decodeStatus = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       loggedIn: Schema.Boolean,
-      configDirectory: Schema.optional(Schema.String),
-      apiProvider: Schema.optional(Schema.String),
+      configDirectory: Schema.optional(Schema.NullOr(Schema.String)),
+      apiProvider: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
       email: Schema.optional(Schema.NullOr(Schema.String)),
       orgId: Schema.optional(Schema.NullOr(Schema.String)),
     }),
@@ -105,11 +98,12 @@ export const makeWatchmanClaudeAuth = Effect.fn("WatchmanClaude.makeAuth")(funct
       // at approval and compare account fields when Claude reports them.
       // An account launcher can set CLAUDE_CONFIG_DIR inside the child.
       const directory = status.configDirectory;
-      if (directory !== undefined && !path.isAbsolute(directory)) return "unavailable" as const;
+      if (directory != null && !path.isAbsolute(directory)) return "unavailable" as const;
       const user = yield* readClaudeSettingsEnv(
         directory ? { homePath: directory } : settings,
         cwd,
         env,
+        { includeManagedDropIns: true },
       );
       const url = user.ANTHROPIC_BASE_URL ?? env.ANTHROPIC_BASE_URL;
       const endpoint = customClaudeApiEndpointHost(url) ? URL.parse(url ?? "")?.origin : undefined;

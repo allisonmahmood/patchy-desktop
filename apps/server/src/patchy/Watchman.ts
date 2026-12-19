@@ -303,8 +303,8 @@ export const make = Effect.gen(function* () {
     const probe = Option.getOrUndefined(text)?.checkWatchmanAuth;
     if (!probe) return yield* noModel();
     const result = yield* probe({ modelSelection, projectId, auth: claudeAuth }).pipe(
-      // Include time queued behind a CLI update. Don't wait indefinitely for an Allow card.
-      Effect.timeout("10 seconds"),
+      // Include time queued behind an update. Allow for cold CLI startup on Windows.
+      Effect.timeout("20 seconds"),
       Effect.orElseSucceed(() => "unavailable" as const),
     );
     if (result === "changed")
