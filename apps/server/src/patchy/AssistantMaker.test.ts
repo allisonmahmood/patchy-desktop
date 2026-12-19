@@ -842,6 +842,25 @@ describe("make_assistant", () => {
     "No server Patchy adds is called crm. They are: github, notes.",
   );
   refusedBeforeAsking(
+    "a check that needs a connection the new assistant won't have",
+    () =>
+      Effect.succeed({
+        ...deals,
+        schedules: [
+          {
+            when: WEEKDAYS,
+            instruction: "Prepare a report.",
+            check: {
+              condition: "With new notes",
+              reads: [{ server: "notes", tool: "search" }],
+              code: 'await tools.read({ server: "notes", tool: "search" });',
+            },
+          },
+        ],
+      }),
+    "This schedule needs access to notes.",
+  );
+  refusedBeforeAsking(
     "a name the app's own create refuses",
     () => Effect.succeed({ ...deals, name: "D".repeat(61) }),
     "The name is 1 to 60 characters on one line.",

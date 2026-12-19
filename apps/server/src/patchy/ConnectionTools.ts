@@ -32,6 +32,7 @@ const failure = (server: string, detail: string) => new ProviderMcpSignInError({
 export const openConnection = Effect.fn("ConnectionTools.openConnection")(function* (
   url: string,
   headers?: Readonly<Record<string, string>>,
+  maxMessageBytes?: number,
 ) {
   const open = (protocol: McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>) =>
     McpClient.make({
@@ -39,7 +40,10 @@ export const openConnection = Effect.fn("ConnectionTools.openConnection")(functi
       version: "1.0.0",
       timeout: "10 seconds",
     }).pipe(
-      Effect.provideServiceEffect(McpClient.Transport, McpClient.http({ url, headers, protocol })),
+      Effect.provideServiceEffect(
+        McpClient.Transport,
+        McpClient.http({ url, headers, protocol, maxMessageBytes }),
+      ),
       Effect.flatMap((client) => Effect.map(client.listTools(), (tools) => ({ client, tools }))),
     );
   for (const protocol of [

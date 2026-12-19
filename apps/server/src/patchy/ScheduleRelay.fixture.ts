@@ -63,10 +63,16 @@ export const workspaceFixture = Effect.gen(function* () {
   const state = {
     readOnly: true,
     changeShape: false,
+    duplicate: false,
+    stateless: false,
+    session: "fixture-session",
+    statusSchema: undefined as unknown,
+    httpStatus: 200,
     rejectOnce: false,
     refreshes: 0,
     onRefresh: () => {},
     onCall: () => {},
+    pending: false,
     reply: undefined as unknown,
     resolved: true,
     reorder: false,
@@ -126,15 +132,25 @@ export const workspaceFixture = Effect.gen(function* () {
         return response.end();
       }
       const result = (value: unknown) => send(200, { jsonrpc: "2.0", id, result: value });
+      const cache = state.stateless ? { ttlMs: 0, cacheScope: "private" } : {};
+      if (state.stateless && method === "server/discover")
+        return result({ ...cache, supportedVersions: ["2026-07-28"], capabilities: { tools: {} } });
       if (method === "initialize") {
-        response.setHeader("mcp-session-id", "fixture-session");
+        if (state.stateless)
+          return send(200, {
+            jsonrpc: "2.0",
+            id,
+            error: { code: -32601, message: "Use server/discover" },
+          });
+        response.setHeader("mcp-session-id", state.session);
         return result({
           protocolVersion: "2025-11-25",
           capabilities: { tools: {} },
           serverInfo: { name: "fixture", version: "1" },
         });
       }
-      if (request.headers["mcp-session-id"] !== "fixture-session") return send(404, {});
+      if (!state.stateless && request.headers["mcp-session-id"] !== state.session)
+        return send(404, {});
       const mail = path === "/mail/mcp/v1";
       if (method === "tools/list") {
         if (path === "/patchy")
@@ -149,7 +165,9 @@ export const workspaceFixture = Effect.gen(function* () {
           });
         const tool = mail ? search : event;
         return result({
+          ...cache,
           tools: [
+            ...(state.duplicate ? [tool] : []),
             {
               ...tool,
               annotations: {
@@ -171,12 +189,17 @@ export const workspaceFixture = Effect.gen(function* () {
             {
               name: "read_status",
               inputSchema: { type: "object" },
+              outputSchema: state.statusSchema,
               annotations: { readOnlyHint: true },
             },
           ],
         });
       }
       if (method !== "tools/call" || !params?.name) return send(400, {});
+      if (state.httpStatus !== 200) {
+        response.setHeader("location", base + "/redirect");
+        return send(state.httpStatus, {});
+      }
       if (state.rejectOnce) {
         state.rejectOnce = false;
         return send(401, {});
@@ -184,6 +207,7 @@ export const workspaceFixture = Effect.gen(function* () {
       calls.push({ name: params.name, args: params.arguments });
       if (path === "/patchy") return result(text({ result: { booking: "booking1" } }));
       state.onCall();
+      if (state.pending) return; // Stay in flight until the gateway revokes the request.
       if (state.reply !== undefined) return result(state.reply);
       if (mail) {
         const threads = state.resolved

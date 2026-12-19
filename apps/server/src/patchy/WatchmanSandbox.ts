@@ -43,6 +43,7 @@ export class CheckFailed extends Schema.TaggedError<CheckFailed>()("CheckFailed"
 }) {}
 export const hold = (message: string) => new CheckFailed({ message });
 const invalid = () => hold("The check couldn’t finish. Check its code and limits.");
+export const READ_MAX_BYTES = 40_000;
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -67,7 +68,7 @@ const guest = String.raw`
       request = JSON.stringify(action);
       return new Promise(resolve => { send = resolve; });
     };
-    const read = input => call({ action: "read", input: { args: {}, ...input } });
+    const read = ({ args = {}, ...ref } = {}) => call({ action: "read", input: { ...ref, args } });
     const tools = { read, read_patch: ({ patch, tool, args = {} }) => read({ patch, tool, args }) };
     const watchman = evidence => call({ action: "ask", evidence });
     const wake = data => ({ action: "wake", data });
@@ -215,7 +216,7 @@ export const runScript = Effect.fn("Watchman.runScript")(function* (
             return yield* hold("The check exceeded its call limit.");
           }
           text = encode(yield* answer(request));
-          if (bytes(text) > 40_000)
+          if (bytes(text) > READ_MAX_BYTES)
             return yield* hold("The read was too large. Request fewer fields.");
         }
       }),

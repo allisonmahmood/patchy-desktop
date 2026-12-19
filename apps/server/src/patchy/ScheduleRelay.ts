@@ -2,7 +2,6 @@
 // a thread route, or borrows an open MCP session. One listing and its call share a client.
 import { AssistantCheckRead } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { McpClientError, McpSchema } from "effect/ai";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
@@ -10,85 +9,15 @@ import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import type { McpGatewayUpstream } from "../mcp/McpGateway.ts";
 import { openConnection } from "./ConnectionTools.ts";
 import { relayRequest } from "./RelayHttp.ts";
-import { type CheckFailed, hold } from "./WatchmanSandbox.ts";
+import { readResult } from "./ScheduleReadResult.ts";
+import { type CheckFailed, hold, READ_MAX_BYTES } from "./WatchmanSandbox.ts";
 
+const LIST_MAX_BYTES = 4 * 1024 * 1024;
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const denied = (server: string) =>
   hold(`Can’t access ${server}. Check its sign-in and permissions.`);
 const failed = (server: string) => hold(`Couldn’t read from ${server}.`);
-const incomplete = (server: string) =>
-  hold(`${server} returned an incomplete result. Narrow the read.`);
-
-const record = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
 const usableName = Schema.is(AssistantCheckRead.fields.tool);
-// A build report can legitimately contain fields named error or success. Only
-// treat an error envelope, MCP failure or transfer metadata as a failed read.
-const errorEnvelope = Schema.decodeUnknownOption(
-  Schema.Struct({
-    error: Schema.Union([Schema.NonEmptyString, Schema.Record(Schema.String, Schema.Unknown)]),
-    code: Schema.optionalKey(Schema.Unknown),
-    message: Schema.optionalKey(Schema.String),
-    ok: Schema.optionalKey(Schema.Literal(false)),
-    success: Schema.optionalKey(Schema.Literal(false)),
-  }),
-  { onExcessProperty: "error" },
-);
-const yes = Schema.Literal(true);
-const pageWithMore = Schema.Struct({ hasNextPage: yes });
-const incompletePage = Schema.is(
-  Schema.Union([
-    Schema.Struct({ nextPageToken: Schema.NonEmptyString }),
-    Schema.Struct({ next_page_token: Schema.NonEmptyString }),
-    Schema.Struct({ nextCursor: Schema.NonEmptyString }),
-    Schema.Struct({ next_cursor: Schema.NonEmptyString }),
-    Schema.Struct({ hasMore: yes }),
-    Schema.Struct({ has_more: yes }),
-    Schema.Struct({ pageInfo: pageWithMore }),
-    Schema.Struct({ truncated: yes }),
-    Schema.Struct({ isTruncated: yes }),
-    Schema.Struct({ omittedContent: Schema.Record(Schema.String, Schema.Unknown) }),
-  ]),
-);
-const requiredKeys = Schema.is(Schema.Array(Schema.String));
-
-const readResult = Effect.fn("ScheduleRelay.readResult")(function* (
-  server: string,
-  tool: McpSchema.Tool,
-  result: McpSchema.CallToolResult,
-) {
-  const meta = result._meta;
-  if (result.isError || meta?.error || meta?.ok === false || meta?.success === false)
-    return yield* failed(server);
-  if (meta?.partial === true || meta?.incomplete === true || incompletePage(meta))
-    return yield* incomplete(server);
-  let value = result.structuredContent;
-  for (const part of result.content) {
-    if (part.type !== "text") return yield* incomplete(server);
-    const parsed = parse(part.text);
-    const text = Option.getOrElse(parsed, () => part.text);
-    if (incompletePage(text)) return yield* incomplete(server);
-    if (value === undefined) {
-      if (result.content.length !== 1 || !part.text.trim()) return yield* incomplete(server);
-      value = text;
-    }
-  }
-  if (Option.isSome(errorEnvelope(value))) return yield* failed(server);
-  // Some servers encode the advertised object in a text block. A prose error
-  // or a missing required field must never look like an empty search.
-  const schema = tool.outputSchema;
-  if (
-    value === undefined ||
-    incompletePage(value) ||
-    (schema?.type === "array" && !Array.isArray(value)) ||
-    (schema?.type === "object" &&
-      (!record(value) ||
-        (requiredKeys(schema.required) &&
-          schema.required.some((key) => !Object.hasOwn(value, key)))))
-  )
-    return yield* incomplete(server);
-  return value;
-});
 
 type Call = (
   tool: McpSchema.Tool,
@@ -112,20 +41,26 @@ export function makeScheduleRelay(
       if (transport.oauth?.clientSecret) secrets.add(transport.oauth.clientSecret.value);
       // A refresh can change scopes. Never replay a tools/call against a stale listing.
       let bearer: string | undefined;
-      let changed = false;
+      let tokenRotated = false;
+      const shortSessions = new Set<string>();
       const acceptToken = (token: string) => {
         secrets.add(token);
         bearer ??= token;
-        if (token !== bearer) changed = true;
-        return !changed;
+        if (token !== bearer) tokenRotated = true;
+        return !tokenRotated;
       };
-      const rejectEcho = (value: unknown) =>
+      const checkPayload = (value: unknown, limit: number) =>
         Effect.try({ try: () => json(value), catch: () => failed(name) }).pipe(
-          Effect.flatMap((encoded) =>
-            [...secrets].some((secret) => secret && encoded.includes(json(secret).slice(1, -1)))
-              ? Effect.fail(failed(name))
-              : Effect.void,
-          ),
+          Effect.flatMap((encoded) => {
+            if (new TextEncoder().encode(encoded).byteLength > limit)
+              return Effect.fail(hold(`${name} returned too much data. Narrow the read.`));
+            if (
+              shortSessions.has(encoded) ||
+              [...secrets].some((secret) => secret && encoded.includes(json(secret).slice(1, -1)))
+            )
+              return Effect.fail(failed(name));
+            return Effect.void;
+          }),
         );
       let refusal: CheckFailed | undefined;
       const relay = HttpClient.transform(http, (_, request) =>
@@ -140,7 +75,10 @@ export function makeScheduleRelay(
             if (!response)
               return HttpClientResponse.fromWeb(request, new Response(null, { status: 403 }));
             const session = response.headers["mcp-session-id"];
-            if (session) secrets.add(session);
+            // Short ids such as "1" are also ordinary counts and parts of
+            // object ids. Only reject a direct echo of these as the whole value.
+            if (session && session.length < 8) shortSessions.add(json(session));
+            else if (session) secrets.add(session);
             return response;
           }),
         ),
@@ -153,14 +91,18 @@ export function makeScheduleRelay(
           : failed(name));
       const exchange = Effect.gen(function* () {
         bearer = undefined;
-        changed = false;
+        tokenRotated = false;
         refusal = undefined;
-        const { client, tools } = yield* openConnection(transport.url).pipe(
+        const { client, tools } = yield* openConnection(
+          transport.url,
+          undefined,
+          LIST_MAX_BYTES,
+        ).pipe(
           Effect.provideService(HttpClient.HttpClient, relay),
           Effect.mapError(connectionError),
         );
         const disabled = yield* authorize;
-        yield* rejectEcho(tools);
+        yield* checkPayload(tools, LIST_MAX_BYTES);
         if (new Set(tools.map((tool) => tool.name)).size !== tools.length)
           return yield* failed(name);
         const available = tools.filter(
@@ -169,22 +111,21 @@ export function makeScheduleRelay(
             usableName(tool.name) &&
             !disabled.includes(tool.name),
         );
-        return yield* use(available, (tool, args) =>
-          Effect.gen(function* () {
-            if (!available.includes(tool)) return yield* denied(name);
-            const result = yield* client
-              .callTool({ tool, arguments: args }, { timeout: "10 seconds" })
-              .pipe(Effect.mapError(connectionError));
-            yield* authorize;
-            const value = yield* readResult(name, tool, result);
-            yield* rejectEcho(value);
-            return value;
-          }),
-        );
+        const call: Call = Effect.fn("ScheduleRelay.call")(function* (tool, args) {
+          if (!available.includes(tool)) return yield* denied(name);
+          const result = yield* client
+            .callTool({ tool, arguments: args }, { timeout: "10 seconds" })
+            .pipe(Effect.mapError(connectionError));
+          yield* authorize;
+          const value = yield* readResult(name, tool, result);
+          yield* checkPayload(value, READ_MAX_BYTES);
+          return value;
+        });
+        return yield* use(available, call);
       });
       return yield* exchange.pipe(
         Effect.scoped,
-        Effect.retry({ times: 1, while: () => changed }),
+        Effect.retry({ times: 1, while: () => tokenRotated }),
         Effect.raceFirst(ended.pipe(Effect.andThen(Effect.fail(denied(name))))),
         Effect.timeoutOrElse({ duration: "20 seconds", orElse: () => Effect.fail(failed(name)) }),
       );

@@ -632,6 +632,7 @@ const makeWorld = Effect.gen(function* () {
         schedules,
         gateway: Context.get(context, McpGateway.McpGateway),
         oauth: Context.get(context, McpClientOAuth.McpClientOAuth),
+        secretsDir: Context.get(context, ServerConfig.ServerConfig).secretsDir,
         tasks: Context.get(context, ScheduledTasks.ScheduledTaskService),
         /** Our own database, to set up history the base wouldn't produce on cue. */
         sql: Context.get(context, AssistantsDatabase.AssistantsDatabase).sql,
@@ -960,6 +961,7 @@ describe("scheduled MCP reads", () => {
         Effect.gen(function* () {
           const { schedules, assistants, gateway } = services;
           const { owner, state, calls, base } = yield* connected(services, world);
+          state.session = "1"; // A short session id can also be a digit in a booking id.
           assert.isEmpty(yield* gateway.threadsOffering("mail"));
           assert.deepEqual((yield* schedules.listTools(owner.id, {})).servers, [
             "calendar",
@@ -1135,6 +1137,9 @@ describe("scheduled MCP reads", () => {
         state.changeShape = true;
         yield* held;
         state.changeShape = false;
+        state.duplicate = true;
+        yield* held;
+        state.duplicate = false;
         yield* oauth.signOut(fixture.mail);
         yield* held;
         yield* fixture.signIn(oauth, fixture.mail);
@@ -1177,7 +1182,9 @@ describe("scheduled MCP reads", () => {
         state.resolved = false;
         state.onRefresh = block;
         const run = services.schedules.runNow(schedule.id);
-        assert.equal((yield* run).lastCheck?.outcome, "held");
+        const blocked = (yield* run).lastCheck;
+        assert.equal(blocked?.outcome, "held");
+        assert.include(blocked?.reason, "mail/search_threads must be enabled");
         assert.isEmpty(calls);
         assert.equal(state.refreshes, 1);
         world.settings.current = saved;
@@ -1197,6 +1204,46 @@ describe("scheduled MCP reads", () => {
     ),
   );
 
+  it.effect("uses stateless discovery and holds when a tool asks for input", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { state, approve, calls } = yield* connected(services, world);
+        state.stateless = true;
+        const schedule = yield* approve();
+        const run = services.schedules.runNow(schedule.id);
+        assert.equal((yield* run).lastCheck?.outcome, "quiet");
+        state.reply = { resultType: "input_required", requestState: "confirm" };
+        const result = yield* run;
+        assert.equal(result.lastCheck?.outcome, "held");
+        assert.include(result.lastCheck?.reason, "Can’t access mail");
+        assert.lengthOf(calls, 2);
+        assert.equal(yield* world.pendingSends, 0);
+      }),
+    ),
+  );
+
+  it.effect("gateway revocation interrupts an in-flight call without a session", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { state, approve } = yield* connected(services, world);
+        const schedule = yield* approve();
+        const { gateway } = services;
+        state.pending = true;
+        for (const revoke of [gateway.serverChanged("mail"), gateway.policyChanged]) {
+          const entered = Promise.withResolvers<void>();
+          state.onCall = () => entered.resolve();
+          const pending = yield* Effect.forkChild(services.schedules.runNow(schedule.id));
+          yield* Effect.promise(() => entered.promise);
+          yield* revoke;
+          const result = yield* Fiber.join(pending);
+          assert.equal(result.lastCheck?.outcome, "held");
+          assert.include(result.lastCheck?.reason, "Can’t access mail");
+        }
+        assert.equal(yield* world.pendingSends, 0);
+      }),
+    ),
+  );
+
   it.effect("a status tool can report failures or markdown as ordinary data", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
@@ -1205,8 +1252,8 @@ describe("scheduled MCP reads", () => {
           condition: "Read a build report",
           reads: [{ server: "mail", tool: "read_status" }],
           code: `
-            const report = await tools.read({ server: "mail", tool: "read_status" });
-            if (report === "[INFO] 3 new alerts" || report.incomplete?.length === 1) return;
+            const report = await tools.read({ server: "mail", tool: "read_status", args: undefined });
+            if (report === "[INFO] 3 new alerts" || report === "[Build log](https://example.invalid)" || report.incomplete?.length === 1) return;
             if (report.state === "failed") return wake(report.error);
             throw Error();
           `,
@@ -1214,11 +1261,13 @@ describe("scheduled MCP reads", () => {
         const run = services.schedules.runNow(schedule.id);
         state.reply = { content: [{ type: "text", text: "[INFO] 3 new alerts" }] };
         assert.equal((yield* run).lastCheck?.outcome, "quiet");
+        state.reply = { content: [{ type: "text", text: "[Build log](https://example.invalid)" }] };
+        assert.equal((yield* run).lastCheck?.outcome, "quiet");
         state.reply = text({ complete: [], incomplete: ["test"], partial: true });
         assert.equal((yield* run).lastCheck?.outcome, "quiet");
         state.reply = {
           structuredContent: { state: "failed", error: "build failed", success: false },
-          content: [{ type: "text", text: "[Build log](https://example.invalid)" }],
+          ...text({ error: "build failed", success: false, state: "failed" }),
         };
         assert.equal((yield* run).lastCheck?.outcome, "wake");
         const sent = yield* world.nextSend;
@@ -1228,6 +1277,45 @@ describe("scheduled MCP reads", () => {
         );
       }),
     ),
+  );
+
+  it.effect(
+    "holds explicit failures and broken JSON even without an advertised output schema",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { state, approve, text } = yield* connected(services, world);
+          const status = {
+            condition: "Check for alerts",
+            reads: [{ server: "mail", tool: "read_status" }],
+            code: 'await tools.read({server:"mail", tool:"read_status"});',
+          };
+          const schedule = yield* approve(status);
+          const run = services.schedules.runNow(schedule.id);
+          for (const reply of [
+            { content: [{ type: "text", text: "Permission denied" }] },
+            { content: [{ type: "text", text: '{"threads":[{"id":"a"},{"id":' }] },
+            text({ code: 403, status: "PERMISSION_DENIED", message: "Insufficient permission" }),
+            text({ error: "invalid_grant", error_description: "private details" }),
+            text({ error: "rate limited", status: 429 }),
+            text({ success: false, error: "quota exceeded", data: null }),
+            text({ errors: [{ message: "Insufficient permission" }] }),
+            text({ error: true }),
+          ]) {
+            state.reply = reply;
+            assert.equal((yield* run).lastCheck?.outcome, "held", JSON.stringify(reply));
+          }
+          state.statusSchema = { type: "string" };
+          const typed = yield* approve({
+            ...status,
+            code: 'if (await tools.read({server:"mail", tool:"read_status"}) !== "12345") throw Error();',
+          });
+          state.reply = { content: [{ type: "text", text: "12345" }] };
+          assert.equal((yield* services.schedules.runNow(typed.id)).lastCheck?.outcome, "quiet");
+          state.reply = { structuredContent: 12345, content: [] };
+          assert.equal((yield* services.schedules.runNow(typed.id)).lastCheck?.outcome, "held");
+        }),
+      ),
   );
 
   it.effect("incomplete or failed reads never become quiet, wake data or a new checkpoint", () =>
@@ -1240,13 +1328,33 @@ describe("scheduled MCP reads", () => {
           code: 'checkpoint("pending"); const data = await tools.read({server:"mail", tool:"search_threads", args:{query:cursor ?? ""}}); checkpoint("good"); if (data.threads?.length) return wake(data);',
         });
         const run = services.schedules.runNow(schedule.id);
+        state.reply = text({ threads: [], omittedContent: {} });
         const initial = yield* run;
         assert.equal(initial.lastCheck?.outcome, "quiet");
         yield* TestClock.adjust(1000);
+        for (const status of [307, 403, 500]) {
+          state.httpStatus = status;
+          assert.equal((yield* run).lastCheck?.outcome, "held", String(status));
+        }
+        state.httpStatus = 200;
+        const structuredContent = { threads: [] };
         for (const reply of [
           { isError: true, ...text("private details") },
           text({ error: "private details" }),
+          text({ code: 403, status: "PERMISSION_DENIED", message: "Insufficient permission" }),
+          text({ detail: "Not authorized" }),
+          text({ threads: "broken" }),
           { content: [] },
+          { structuredContent, content: [{ type: "image", data: "MQ==", mimeType: "image/png" }] },
+          { structuredContent, ...text({ threads: [{ id: "another" }] }) },
+          { structuredContent, content: [{ type: "text", text: "Permission denied" }] },
+          {
+            structuredContent,
+            content: [
+              ...text(structuredContent).content,
+              { type: "text", text: "3 results omitted" },
+            ],
+          },
           { content: [{ type: "text", text: "{truncated" }] },
           { content: [{ type: "text", text: "permission denied" }] },
           text({ nextPageToken: "more" }),
@@ -1254,11 +1362,16 @@ describe("scheduled MCP reads", () => {
           text({ threads: ["match"], next_cursor: "more" }),
           text({ threads: [], has_more: true }),
           text({ threads: [], pageInfo: { hasNextPage: true } }),
+          text({ threads: [], data: { nextPageToken: "more" } }),
+          text({ threads: [], response_metadata: { next_cursor: "more" } }),
+          text({ threads: [], nextToken: "more" }),
+          text({ threads: [], is_truncated: true }),
+          text({ threads: [], omitted_content: { count: 2 } }),
           { ...text({ threads: [] }), _meta: { partial: true } },
           text({ omittedContent: { count: 2 } }),
           { structuredContent: {}, content: [], _meta: { truncated: true } },
           { structuredContent: {}, ...text({ hasMore: true }) },
-          text({ message: "x".repeat(41_000) }),
+          text({ threads: ["x".repeat(41_000)] }),
           ...[token(), "fictional-team-header", "fixture-session"].map((key) =>
             text({ threads: [key] }),
           ),
@@ -1280,7 +1393,7 @@ describe("scheduled MCP reads", () => {
   );
 
   it.effect(
-    "after a host restart a refreshed grant and unchanged decision need no new inference",
+    "a pre-upgrade grant survives refresh and restart without new inference on unchanged data",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -1289,6 +1402,21 @@ describe("scheduled MCP reads", () => {
           const scope = yield* Scope.make();
           const before = yield* world.start(scope);
           const { state, approve, calls } = yield* connected(before, world);
+          // Recreate the previous version's stored sign-ins in this disposable home.
+          const stored = Schema.decodeUnknownEffect(
+            Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+          );
+          assert.isTrue(before.secretsDir.startsWith(world.home + NodePath.sep));
+          const grants = NodeFS.readdirSync(before.secretsDir).filter((file) =>
+            file.startsWith("mcp-client-oauth-"),
+          );
+          assert.lengthOf(grants, 2);
+          for (const grant of grants) {
+            const file = NodePath.join(before.secretsDir, grant);
+            const { grantId, ...legacy } = yield* stored(NodeFS.readFileSync(file, "utf8"));
+            assert.isString(grantId);
+            NodeFS.writeFileSync(file, JSON.stringify(legacy));
+          }
           useClaude(world);
           const schedule = yield* approve({
             ...check,
@@ -1313,38 +1441,55 @@ describe("scheduled MCP reads", () => {
           assert.equal(world.watch.calls, 2);
           assert.equal(world.watch.reads, 0);
           assert.equal(yield* world.pendingSends, 1);
+          const sent = yield* world.nextSend;
+          const start = () =>
+            runThreadRuntimeMode({
+              thread: { id: sent.threadId, projectId: "project-patchy", runtimeMode: "auto" },
+              modelSelection: {
+                instanceId: world.threads.get(sent.threadId)!.modelSelection.instanceId,
+              },
+              messageId: world.runs.get(sent.runId)!.userMessageId,
+            });
+          yield* start();
+          world.settings.current = {
+            ...world.settings.current,
+            mcpToolBlocks: [{ server: "mail", disabled: [mail.tool] }],
+          };
+          assert.equal((yield* Effect.flip(start()))._tag, "RuntimePolicyResolveError");
         }),
       ),
   );
 
-  it.effect("a scheduled check can combine an existing Patchy read with an MCP read", () =>
-    withServer((services, world) =>
-      Effect.gen(function* () {
-        connect();
-        const { approve, calls, patch } = yield* connected(services, world);
-        const app = yield* PatchyApps.makeMcpApp(PatchyApps.PATCHY_APP, patch).pipe(
-          Effect.provide(FetchHttpClient.layer),
-        );
-        world.watch.patch = PatchyApps.fromApps([app]);
-        const schedule = yield* approve({
-          ...check,
-          reads: [{ patch: "pilot", tool: "latest" }, calendar],
-          code: `
-            const { result } = await tools.read_patch({patch: "pilot", tool: "latest"});
+  it.effect.each(["read_patch", "read"])(
+    "tools.%s can combine a Patchy read with an MCP read",
+    (method) =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          connect();
+          const { approve, calls, patch } = yield* connected(services, world);
+          const app = yield* PatchyApps.makeMcpApp(PatchyApps.PATCHY_APP, patch).pipe(
+            Effect.provide(FetchHttpClient.layer),
+          );
+          world.watch.patch = PatchyApps.fromApps([app]);
+          const schedule = yield* approve({
+            ...check,
+            reads: [{ patch: "pilot", tool: "latest" }, calendar],
+            code: `
+            const { result } = await tools.${method}({patch: "pilot", tool: "latest"});
             const event = await tools.read({server: "calendar", tool: "get_event", args: {eventId: result.booking}});
             if (event.status === "confirmed") return wake(event.id);
           `,
-        });
-        const { lastCheck } = yield* services.schedules.runNow(schedule.id);
-        assert.equal(lastCheck?.outcome, "wake", lastCheck?.reason);
-        const reads = [
-          { name: "read_patch", args: { patch: "pilot", tool: "latest", args: {} } },
-          { name: "get_event", args: { eventId: "booking1" } },
-        ];
-        assert.deepEqual(calls, [...reads, ...reads]);
-        assert.equal(yield* world.pendingSends, 1);
-      }).pipe(Effect.ensuring(disconnect)),
-    ),
+          });
+          const { lastCheck } = yield* services.schedules.runNow(schedule.id);
+          assert.equal(lastCheck?.outcome, "wake", lastCheck?.reason);
+          const reads = [
+            { name: "read_patch", args: { patch: "pilot", tool: "latest", args: {} } },
+            { name: "get_event", args: { eventId: "booking1" } },
+          ];
+          assert.deepEqual(calls, [...reads, ...reads]);
+          assert.equal(yield* world.pendingSends, 1);
+        }).pipe(Effect.ensuring(disconnect)),
+      ),
   );
 });
 

@@ -120,6 +120,8 @@ const ListScheduleTools = Tool.make("list_schedule_tools", {
 })
   .annotate(Tool.Title, "Find tools for a scheduled check")
   .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, onlyInAnAssistantsConversation);
 

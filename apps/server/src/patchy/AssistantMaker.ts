@@ -155,6 +155,11 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
     if (!check) continue;
     if (check.reads?.some((read) => read.patch !== undefined) && proposal.patchy === "off")
       return yield* invalid("This schedule needs Patchy read access.");
+    const inaccessible = check.reads?.find(
+      ({ server }) => server !== undefined && !proposal.mcpServers.includes(server),
+    );
+    if (inaccessible)
+      return yield* invalid(`This schedule needs access to ${inaccessible.server}.`);
     if (check.question && !check.reads?.length)
       return yield* invalid("A Watchman question needs an approved read.");
     yield* runScript({ code: check.code, cursor: null, due: false, now: "" }).pipe(
