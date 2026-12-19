@@ -59,13 +59,15 @@ const grouped = (check: AssistantCheck) => {
   return reads;
 };
 
-export const makeConnections = Effect.fn("Watchman.connections")(function* (hash: Hash) {
+export const makeConnections = Effect.fn("WatchmanConnections.makeConnections")(function* (
+  hash: Hash,
+) {
   const relay = Option.getOrUndefined(yield* Effect.serviceOption(McpGateway))?.scheduleRelay;
   const settings = (yield* ServerSettingsService).getSettings.pipe(
     Effect.mapError(() => hold("Couldn’t read connection settings.")),
   );
   const env = yield* HostProcess.Environment;
-  const shape = ({ inputSchema, outputSchema }: McpSchema.Tool) =>
+  const schemaFingerprint = ({ inputSchema, outputSchema }: McpSchema.Tool) =>
     Effect.try({
       try: () => stableStringify([inputSchema, outputSchema]),
       catch: () => hold("Couldn’t read this tool’s schema."),
@@ -73,7 +75,7 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
 
   // The assistant record limits its thread even while switches are being mirrored. A
   // schedule can't turn a disabled project connection back on with a thread override.
-  const routes = Effect.fn("Watchman.routes")(function* (thread: Thread, only?: string) {
+  const routes = Effect.fn("WatchmanConnections.routes")(function* (thread: Thread, only?: string) {
     const current = yield* settings;
     if (
       !relay ||
@@ -111,7 +113,10 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
       ];
     });
   });
-  const bound = Effect.fn("Watchman.bound")(function* (thread: Thread, name: string) {
+  const bindConnection = Effect.fn("WatchmanConnections.bindConnection")(function* (
+    thread: Thread,
+    name: string,
+  ) {
     const [route] = yield* routes(thread, name);
     if (!route || !relay) return yield* inaccessible(name);
     const grant = yield* relay.grantId(route.target);
@@ -122,13 +127,13 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
 
   // Re-run this locally after any wait, including a token refresh. No tool discovery
   // or other remote work takes place under the scheduler's approval lock.
-  const verify = Effect.fn("Watchman.verifyConnections")(function* (
+  const verify = Effect.fn("WatchmanConnections.verify")(function* (
     check: ApprovedAssistantCheck,
     thread: Thread,
   ) {
     for (const [server, names] of grouped(check)) {
       const expected = check.connections?.find((c) => c.server === server);
-      const current = yield* bound(thread, server);
+      const current = yield* bindConnection(thread, server);
       if (current.binding !== expected?.binding) return yield* changed(server);
       for (const tool of names) {
         if (
@@ -142,7 +147,7 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
   });
 
   const authorize = (thread: Thread, server: string, binding: string) =>
-    bound(thread, server).pipe(
+    bindConnection(thread, server).pipe(
       Effect.flatMap((current) =>
         current.binding === binding
           ? Effect.succeed(current.disabled)
@@ -150,7 +155,7 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
       ),
     );
 
-  const list = Effect.fn("Watchman.listTools")(function* (
+  const list = Effect.fn("WatchmanConnections.list")(function* (
     thread: Thread,
     query: typeof ToolQuery.Type,
   ): Effect.fn.Return<typeof ScheduleTools.Type, CheckFailed> {
@@ -163,7 +168,7 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
       }
       return { servers, tools: [] };
     }
-    const current = yield* bound(thread, server);
+    const current = yield* bindConnection(thread, server);
     return yield* current.relay.withTools(
       current.target,
       authorize(thread, server, current.binding),
@@ -185,13 +190,13 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
     );
   });
 
-  const prepare = Effect.fn("Watchman.prepareConnections")(function* (
+  const prepare = Effect.fn("WatchmanConnections.prepare")(function* (
     check: AssistantCheck,
     thread: Thread,
   ) {
     const approved: Binding[] = [];
     for (const [server, names] of grouped(check)) {
-      const { target, binding, origin, disabled, relay } = yield* bound(thread, server);
+      const { target, binding, origin, disabled, relay } = yield* bindConnection(thread, server);
       for (const name of names)
         if (disabled.includes(name)) return yield* unavailable(server, name);
       const tools = yield* relay.withTools(target, authorize(thread, server, binding), (listing) =>
@@ -199,7 +204,7 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
           Effect.gen(function* () {
             const tool = listing.find((t) => t.name === name);
             if (!tool) return yield* unavailable(server, name);
-            return [name, yield* shape(tool)] as const;
+            return [name, yield* schemaFingerprint(tool)] as const;
           }),
         ),
       );
@@ -208,7 +213,7 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
     return approved;
   });
 
-  const read = Effect.fn("Watchman.readConnection")(function* (
+  const read = Effect.fn("WatchmanConnections.read")(function* (
     check: ApprovedAssistantCheck,
     live: Effect.Effect<Thread, CheckFailed>,
     request: ReadInput,
@@ -216,18 +221,21 @@ export const makeConnections = Effect.fn("Watchman.connections")(function* (hash
     const { server, tool, args } = request;
     const approved = check.connections?.find((c) => c.server === server);
     if (!server || !approved?.binding) return yield* hold("This read wasn’t approved.");
-    const current = yield* bound(yield* live, server);
+    const current = yield* bindConnection(yield* live, server);
     if (current.binding !== approved.binding) return yield* changed(server);
     const permitted = Effect.gen(function* () {
       const thread = yield* live;
       yield* verify(check, thread);
+      // This snapshot only filters discovery. verify refuses every newly disabled
+      // approved tool before a call or retry, even if another tool became enabled.
       return current.disabled;
     });
     return yield* current.relay.withTools(current.target, permitted, (tools, call) =>
       Effect.gen(function* () {
         const entry = tools.find((t) => t.name === tool);
         if (!entry) return yield* unavailable(server, tool);
-        if ((yield* shape(entry)) !== approved.tools?.[tool]) return yield* changed(server);
+        if ((yield* schemaFingerprint(entry)) !== approved.tools?.[tool])
+          return yield* hold(`${server}/${tool} changed its schema. Propose this check again.`);
         return yield* call(entry, args);
       }),
     );

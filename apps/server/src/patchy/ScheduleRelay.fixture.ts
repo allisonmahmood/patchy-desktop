@@ -168,6 +168,11 @@ export const workspaceFixture = Effect.gen(function* () {
               annotations: { readOnlyHint: false },
             },
             { name: "unknown", inputSchema: { type: "object" } },
+            {
+              name: "read_status",
+              inputSchema: { type: "object" },
+              annotations: { readOnlyHint: true },
+            },
           ],
         });
       }

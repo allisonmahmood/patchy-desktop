@@ -20,55 +20,70 @@ const failed = (server: string) => hold(`Couldn’t read from ${server}.`);
 const incomplete = (server: string) =>
   hold(`${server} returned an incomplete result. Narrow the read.`);
 
-// An empty page with a continuation or withheld items is not evidence that nothing matched.
 const record = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
 const usableName = Schema.is(AssistantCheckRead.fields.tool);
-const problemIn = (server: string, value: unknown) => {
-  if (!record(value)) return;
-  if (value.error || value.ok === false || value.success === false) return failed(server);
-  if (
-    value.nextPageToken ||
-    value.nextCursor ||
-    value.hasMore ||
-    value.truncated ||
-    value.isTruncated ||
-    value.partial ||
-    value.incomplete ||
-    value.omittedContent
-  )
-    return incomplete(server);
-};
+// A build report can legitimately contain fields named error or success. Only
+// treat an error envelope, MCP failure or transfer metadata as a failed read.
+const errorEnvelope = Schema.decodeUnknownOption(
+  Schema.Struct({
+    error: Schema.Union([Schema.NonEmptyString, Schema.Record(Schema.String, Schema.Unknown)]),
+    code: Schema.optionalKey(Schema.Unknown),
+    message: Schema.optionalKey(Schema.String),
+    ok: Schema.optionalKey(Schema.Literal(false)),
+    success: Schema.optionalKey(Schema.Literal(false)),
+  }),
+  { onExcessProperty: "error" },
+);
+const yes = Schema.Literal(true);
+const pageWithMore = Schema.Struct({ hasNextPage: yes });
+const incompletePage = Schema.is(
+  Schema.Union([
+    Schema.Struct({ nextPageToken: Schema.NonEmptyString }),
+    Schema.Struct({ next_page_token: Schema.NonEmptyString }),
+    Schema.Struct({ nextCursor: Schema.NonEmptyString }),
+    Schema.Struct({ next_cursor: Schema.NonEmptyString }),
+    Schema.Struct({ hasMore: yes }),
+    Schema.Struct({ has_more: yes }),
+    Schema.Struct({ pageInfo: pageWithMore }),
+    Schema.Struct({ truncated: yes }),
+    Schema.Struct({ isTruncated: yes }),
+    Schema.Struct({ omittedContent: Schema.Record(Schema.String, Schema.Unknown) }),
+  ]),
+);
+const requiredKeys = Schema.is(Schema.Array(Schema.String));
 
-const readResult = Effect.fn("ScheduleRelay.result")(function* (
+const readResult = Effect.fn("ScheduleRelay.readResult")(function* (
   server: string,
   tool: McpSchema.Tool,
   result: McpSchema.CallToolResult,
 ) {
-  if (result.isError) return yield* failed(server);
-  const problem = problemIn(server, result._meta) ?? problemIn(server, result.structuredContent);
-  if (problem) return yield* problem;
+  const meta = result._meta;
+  if (result.isError || meta?.error || meta?.ok === false || meta?.success === false)
+    return yield* failed(server);
+  if (meta?.partial === true || meta?.incomplete === true || incompletePage(meta))
+    return yield* incomplete(server);
   let value = result.structuredContent;
   for (const part of result.content) {
     if (part.type !== "text") return yield* incomplete(server);
     const parsed = parse(part.text);
-    if (Option.isNone(parsed) && /^[{[]/.test(part.text.trim())) return yield* incomplete(server);
     const text = Option.getOrElse(parsed, () => part.text);
-    const error = problemIn(server, text);
-    if (error) return yield* error;
+    if (incompletePage(text)) return yield* incomplete(server);
     if (value === undefined) {
       if (result.content.length !== 1 || !part.text.trim()) return yield* incomplete(server);
       value = text;
     }
   }
+  if (Option.isSome(errorEnvelope(value))) return yield* failed(server);
   // Some servers encode the advertised object in a text block. A prose error
   // or a missing required field must never look like an empty search.
   const schema = tool.outputSchema;
   if (
     value === undefined ||
+    incompletePage(value) ||
     (schema?.type === "array" && !Array.isArray(value)) ||
     (schema?.type === "object" &&
       (!record(value) ||
-        (Array.isArray(schema.required) &&
+        (requiredKeys(schema.required) &&
           schema.required.some((key) => !Object.hasOwn(value, key)))))
   )
     return yield* incomplete(server);
@@ -112,9 +127,15 @@ export function makeScheduleRelay(
               : Effect.void,
           ),
         );
+      let refusal: CheckFailed | undefined;
       const relay = HttpClient.transform(http, (_, request) =>
         relayRequest(http, oauth, target, request, Effect.asVoid(authorize), acceptToken).pipe(
-          Effect.catchTags({ CheckFailed: () => Effect.undefined }),
+          Effect.catchTags({
+            CheckFailed: (reason) => {
+              refusal = reason;
+              return Effect.undefined;
+            },
+          }),
           Effect.map((response) => {
             if (!response)
               return HttpClientResponse.fromWeb(request, new Response(null, { status: 403 }));
@@ -124,17 +145,19 @@ export function makeScheduleRelay(
           }),
         ),
       );
-      const problem = ({ reason }: McpClientError.McpClientError) =>
-        reason._tag === "InputRequiredError" ||
+      const connectionError = ({ reason }: McpClientError.McpClientError) =>
+        refusal ??
+        (reason._tag === "InputRequiredError" ||
         (reason._tag === "HttpError" && [401, 403].includes(reason.status))
           ? denied(name)
-          : failed(name);
+          : failed(name));
       const exchange = Effect.gen(function* () {
         bearer = undefined;
         changed = false;
+        refusal = undefined;
         const { client, tools } = yield* openConnection(transport.url).pipe(
           Effect.provideService(HttpClient.HttpClient, relay),
-          Effect.mapError(problem),
+          Effect.mapError(connectionError),
         );
         const disabled = yield* authorize;
         yield* rejectEcho(tools);
@@ -151,7 +174,7 @@ export function makeScheduleRelay(
             if (!available.includes(tool)) return yield* denied(name);
             const result = yield* client
               .callTool({ tool, arguments: args }, { timeout: "10 seconds" })
-              .pipe(Effect.mapError(problem));
+              .pipe(Effect.mapError(connectionError));
             yield* authorize;
             const value = yield* readResult(name, tool, result);
             yield* rejectEcho(value);

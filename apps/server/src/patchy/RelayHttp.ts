@@ -6,7 +6,7 @@ import { FetchHttpClient, HttpClient, type HttpClientError, HttpClientRequest } 
 import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import type { McpGatewayUpstream } from "../mcp/McpGateway.ts";
 
-export const relayRequest = Effect.fn("McpGateway.relayRequest")(function* <E, R>(
+export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>(
   client: HttpClient.HttpClient.With<HttpClientError.HttpClientError, R>,
   oauth: McpClientOAuth["Service"],
   upstream: McpGatewayUpstream,
@@ -14,12 +14,13 @@ export const relayRequest = Effect.fn("McpGateway.relayRequest")(function* <E, R
   authorize: Effect.Effect<void, E>,
   acceptToken?: (secret: string) => boolean,
 ) {
+  // Only the current OAuth grant can supply Authorization, even after a refresh.
   const configured = Object.fromEntries(
     Object.entries(mcpServerVariableRecord(upstream.transport.headers)).filter(
       ([header]) => header.toLowerCase() !== "authorization",
     ),
   );
-  const send = Effect.fn("McpGateway.send")(function* (token: string) {
+  const send = Effect.fn("RelayHttp.send")(function* (token: string) {
     // A token refresh may have waited on the issuer while access changed.
     yield* authorize;
     if (acceptToken && !acceptToken(token)) return undefined;
@@ -27,6 +28,8 @@ export const relayRequest = Effect.fn("McpGateway.relayRequest")(function* <E, R
       HttpClientRequest.setHeaders({ ...configured, ...request.headers }),
       HttpClientRequest.bearerToken(token),
     );
+    // Keep tokens on the configured destination and upstream URLs out of spans.
+    // The caller's scope owns cancellation when a session or schedule stops.
     return yield* client.execute(outgoing).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),

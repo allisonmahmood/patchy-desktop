@@ -968,7 +968,7 @@ describe("scheduled MCP reads", () => {
           const tools = yield* schedules.listTools(owner.id, { server: "mail" });
           assert.deepEqual(
             tools.tools.map((t) => t.name),
-            ["search_threads"],
+            ["search_threads", "read_status"],
           );
           const discover = handleListScheduleTools(calendar).pipe(
             Effect.provideService(AssistantSchedules.AssistantSchedules, schedules),
@@ -1197,6 +1197,39 @@ describe("scheduled MCP reads", () => {
     ),
   );
 
+  it.effect("a status tool can report failures or markdown as ordinary data", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { state, approve, text } = yield* connected(services, world);
+        const schedule = yield* approve({
+          condition: "Read a build report",
+          reads: [{ server: "mail", tool: "read_status" }],
+          code: `
+            const report = await tools.read({ server: "mail", tool: "read_status" });
+            if (report === "[INFO] 3 new alerts" || report.incomplete?.length === 1) return;
+            if (report.state === "failed") return wake(report.error);
+            throw Error();
+          `,
+        });
+        const run = services.schedules.runNow(schedule.id);
+        state.reply = { content: [{ type: "text", text: "[INFO] 3 new alerts" }] };
+        assert.equal((yield* run).lastCheck?.outcome, "quiet");
+        state.reply = text({ complete: [], incomplete: ["test"], partial: true });
+        assert.equal((yield* run).lastCheck?.outcome, "quiet");
+        state.reply = {
+          structuredContent: { state: "failed", error: "build failed", success: false },
+          content: [{ type: "text", text: "[Build log](https://example.invalid)" }],
+        };
+        assert.equal((yield* run).lastCheck?.outcome, "wake");
+        const sent = yield* world.nextSend;
+        assert.include(
+          world.messages.get(world.runs.get(sent.runId)!.userMessageId)?.text,
+          "build failed",
+        );
+      }),
+    ),
+  );
+
   it.effect("incomplete or failed reads never become quiet, wake data or a new checkpoint", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
@@ -1217,6 +1250,11 @@ describe("scheduled MCP reads", () => {
           { content: [{ type: "text", text: "{truncated" }] },
           { content: [{ type: "text", text: "permission denied" }] },
           text({ nextPageToken: "more" }),
+          text({ threads: ["match"], next_page_token: "more" }),
+          text({ threads: ["match"], next_cursor: "more" }),
+          text({ threads: [], has_more: true }),
+          text({ threads: [], pageInfo: { hasNextPage: true } }),
+          { ...text({ threads: [] }), _meta: { partial: true } },
           text({ omittedContent: { count: 2 } }),
           { structuredContent: {}, content: [], _meta: { truncated: true } },
           { structuredContent: {}, ...text({ hasMore: true }) },

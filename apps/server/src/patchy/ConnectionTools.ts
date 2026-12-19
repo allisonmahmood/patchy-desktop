@@ -29,38 +29,36 @@ const failure = (server: string, detail: string) => new ProviderMcpSignInError({
 
 // The picker and unattended reads negotiate exactly the same MCP protocol. Only
 // discovery may try another revision. Never replay a tool call on a protocol error.
-export const openConnection = Effect.fn("ConnectionTools.open")(function* (
+export const openConnection = Effect.fn("ConnectionTools.openConnection")(function* (
   url: string,
   headers?: Readonly<Record<string, string>>,
 ) {
-  const protocols = [
-    McpProtocol.v2025_11_25,
-    McpProtocol.v2025_06_18,
-    McpProtocol.v2025_03_26,
-    McpProtocol.v2026_07_28,
-  ];
-  for (const protocol of protocols) {
-    const opened = yield* McpClient.make({
+  const open = (protocol: McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>) =>
+    McpClient.make({
       name: "patchy-desktop",
       version: "1.0.0",
       timeout: "10 seconds",
     }).pipe(
       Effect.provideServiceEffect(McpClient.Transport, McpClient.http({ url, headers, protocol })),
       Effect.flatMap((client) => Effect.map(client.listTools(), (tools) => ({ client, tools }))),
-      Effect.result,
     );
+  for (const protocol of [
+    McpProtocol.v2025_11_25,
+    McpProtocol.v2025_06_18,
+    McpProtocol.v2025_03_26,
+  ]) {
+    const opened = yield* Effect.result(open(protocol));
     if (opened._tag === "Success") return opened.success;
     const { reason } = opened.failure;
     if (
-      protocol !== protocols.at(-1) &&
-      (reason._tag === "UnsupportedError" ||
-        ((reason._tag === "ProtocolError" || reason._tag === "HttpError") &&
-          reason.code === -32601))
+      reason._tag === "UnsupportedError" ||
+      ((reason._tag === "ProtocolError" || reason._tag === "HttpError") && reason.code === -32601)
     )
       continue;
     return yield* opened.failure;
   }
-  return yield* Effect.die("Missing MCP protocol");
+  // Stateless servers may support only server/discover.
+  return yield* open(McpProtocol.v2026_07_28);
 });
 
 const discover = Effect.fn("ConnectionTools.discover")(
