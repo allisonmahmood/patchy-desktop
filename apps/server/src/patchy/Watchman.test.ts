@@ -156,6 +156,30 @@ describe("a schedule check", () => {
       }),
   );
 
+  it.live("a read failure after a valid answer preserves it without advancing the cursor", () =>
+    Effect.gen(function* () {
+      const fixture = example();
+      let reads = 0;
+      const interrupted = yield* evaluate(
+        example({
+          read: (request) => (++reads === 3 ? Effect.fail(hold("Offline")) : fixture.read(request)),
+        }),
+      );
+      assert.equal(interrupted.state.status.outcome, "held");
+      assert.isNull(interrupted.state.cursor);
+      assert.equal(interrupted.state.status.modelCalls, 1);
+      const recovered = yield* evaluate(
+        example({
+          previous: decodeState(encodeState(interrupted.state)),
+          ask: () => Effect.die("already answered"),
+        }),
+      );
+      assert.equal(recovered.state.status.modelCalls, 1);
+      assert.equal(recovered.state.status.outcome, "wake");
+      assert.equal(recovered.state.cursor, "m2");
+    }),
+  );
+
   it.live("a failed check never consumes a cursor or counts as a negative", () =>
     Effect.gen(function* () {
       for (const overrides of [
@@ -169,6 +193,32 @@ describe("a schedule check", () => {
         assert.isNull(state.cursor);
       }
     }),
+  );
+
+  it.live(
+    "defaults omitted read arguments and explains code errors without copying read data",
+    () =>
+      Effect.gen(function* () {
+        const bad = yield* Effect.flip(
+          runScript(
+            {
+              ...input,
+              code: 'const data = await tools.read_patch({patch:"pilot",tool:"latest"}); throw new TypeError(data)',
+            },
+            (request) => {
+              assert.equal(request.action, "read");
+              if (request.action === "read") assert.deepEqual(request.input.args, {});
+              return Effect.succeed("private text");
+            },
+          ),
+        );
+        assert.include(bad.message, "type error");
+        assert.notInclude(bad.message, "private text");
+        const cursor = yield* Effect.flip(
+          runScript({ ...input, code: "checkpoint(123)" }, () => Effect.void),
+        );
+        assert.include(cursor.message, "checkpoint");
+      }),
   );
 
   it.live("exposes no ambient authority, compiles without actions and bounds work and output", () =>

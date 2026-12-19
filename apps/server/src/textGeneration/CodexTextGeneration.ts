@@ -266,6 +266,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     cwd,
     prompt,
     outputSchema: outputSchemaJson,
+    onDispatch,
     modelSelection,
     attachments,
     investigate,
@@ -424,6 +425,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         forceKillAfter: "1 second",
       });
 
+      if (onDispatch) yield* onDispatch;
       const child = yield* commandSpawner
         .spawn(command)
         .pipe(

@@ -1462,7 +1462,8 @@ exchange, the tool input could be
   `tools.read_patch` calls, use `now` (UTC), `due` (the one-off or final deadline), `cursor` and
   `checkpoint(string)`, ask `watchman(evidence)` once, then return nothing or `wake(data?)`.
   Omit `question` for a code-only decision. A checkpoint starts at null. The patch controls what
-  a cursor means. Request a baseline or a bounded slice explicitly. The host checks the sign-in,
+  a cursor means. Request a baseline or a bounded slice explicitly. Include stable object IDs in
+  the results. A changing timestamp in the reply can prevent a stable reread. The host checks the sign-in,
   reach, read-only annotation, tool switch and exact approved patch/tool pair on use.
   A read grant covers that tool's arguments as the approved program computes them.
 - **Limits** are 8,000 characters of code, 8 MiB of guest heap, 256 KiB of stack, 100 ms of guest
@@ -1478,7 +1479,8 @@ exchange, the tool input could be
   directory, no tools and a fixed JSON decision (`yes`, `no` or `unclear`) keep meaning separate
   from execution. An unavailable route, changed binding or invalid answer holds the check. There
   is no automatic model or account substitution. A failed call with unchanged input waits for
-  fresh input, a deadline or manual retry.
+  fresh input, a deadline or manual retry. A local configuration failure before dispatch does
+  not count as a model call. Claude launch overrides using `--settings` are refused for checks.
 - **Background** is the model and effort for scheduled work. New assistants start with their own
   copy of the chat selection. Existing assistants follow chat until changed. Reset follows chat
   again. Switching agents can make runs Supervised. This never changes the chat picker.
@@ -1487,6 +1489,9 @@ exchange, the tool input could be
   reads or identical evidence. Re-read before a wake, after inference and at a deadline. One
   bounded re-evaluation can catch a reply that overtook the decision. A successful quiet check
   settles the slot without a run. A wake advances the cursor only after dispatch is accepted.
+  If a handoff fails, the answer and count survive for a retry. A queued job rechecks the approved
+  revision and source access before the provider starts. After an offline cutoff, the schedule
+  records a coverage gap and stays stopped.
   The same observation on an interval does not repeatedly wake the assistant. This is polling,
   with no push listener or guarantee of exactly-once external effects. A check failure leaves the
   cursor in place and produces one card while the problem continues.
@@ -1862,18 +1867,22 @@ Watchman schedules
 - `apps/server/src/scheduledTasks/ScheduledTaskService.ts` calls one per-service Patchy gate before
   dispatch. `Schedule.ts` and `packages/contracts/src/scheduledTask.ts` support the final interval
   tick. Only assistant-owned tasks enter the gate. The base shell and webhook paths are unchanged.
+  `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` and `RuntimePolicy.ts` pass the
+  message ID to the existing run policy hook so a queued turn can check its approval revision.
 - `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` store an atomic
   Watchman default. `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`
   place its picker beside text generation and include it in reset and search.
 - `packages/provider-core/src/server/textGeneration.ts` and `textGenerationOperations.ts` define
   the decision operation. `apps/server/src/textGeneration/TextGeneration.ts` skips fallback for it.
   `ClaudeTextGeneration.ts`, `CodexTextGeneration.ts` and `provider/Drivers/CodexManagedProvider.ts`
-  keep the selected account's checks on the existing provider path. The three text generation
+  keep the selected account's checks on the existing provider path. The CLI runners and
+  `TextGenerators.ts` count a request after local validation and credential resolution.
+  The three text generation
   tests exercise selection and isolated CLI arguments. `packages/provider-opencode/src/server/textGeneration.ts`
   includes the operation in its shared error schema only.
 - `apps/server/package.json`, `pnpm-lock.yaml` and `scripts/lib/cli-external-packages.ts` ship the
   QuickJS worker's dependencies with the server, including on WSL. The hook budget includes these
-  adapter changes and their tests. It moves from 193 files (+2,050 / -624) to 208 (+2,341 / -640)
+  adapter changes and their tests. It moves from 193 files (+2,050 / -624) to 209 (+2,391 / -646)
   against `desktop-base`. All new source files live under `patchy/`. The base persistence
   layer has no changes.
 

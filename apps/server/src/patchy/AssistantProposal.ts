@@ -523,6 +523,11 @@ export function assistantCard(plan: Plan): AssistantProposalCard {
   };
 }
 
+/** The route fingerprint contains credential-derived material and stays in the server's frozen plan. */
+export function visibleCheck({ routeKey: _, ...check }: ApprovedAssistantCheck) {
+  return check;
+}
+
 /** The card Allow is pressed on: each schedule, what one run does and when it first runs. */
 export function schedulesCard(
   name: string,
@@ -537,7 +542,7 @@ export function schedulesCard(
     schedules: schedules.map((schedule, index) => ({
       when: schedule.when,
       instruction: schedule.instruction,
-      ...(schedule.check ? { check: schedule.check } : {}),
+      ...(schedule.check ? { check: visibleCheck(schedule.check) } : {}),
       firstRunAt: DateTime.formatIso(DateTime.makeUnsafe(firstRuns[index]!)),
     })),
   };

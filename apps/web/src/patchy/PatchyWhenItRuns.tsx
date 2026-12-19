@@ -8,6 +8,7 @@ import type {
   AssistantMissedRuns,
   AssistantSchedule,
   EnvironmentId,
+  ModelSelection,
 } from "@patchy-desktop/contracts";
 import { ClockIcon, PencilIcon, PlayIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -25,6 +26,7 @@ import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -75,6 +77,7 @@ export function WhenItRuns(props: {
   const gt = useGT();
   const { assistant, environmentId } = props;
   const clock = usePatchyClock();
+  const settings = useEnvironmentSettings(environmentId);
   const listed = useEnvironmentQuery(
     assistantSchedulesQuery({ environmentId, input: { assistantId: assistant.id } }),
   );
@@ -124,6 +127,7 @@ export function WhenItRuns(props: {
               <ScheduleRow
                 key={schedule.id}
                 schedule={schedule}
+                watchman={assistant.watchmanModelSelection ?? settings.watchmanModelSelection}
                 timeZone={timeZone}
                 environmentId={environmentId}
                 archived={archived}
@@ -205,6 +209,7 @@ export function WhenItRuns(props: {
 }
 
 function ScheduleRow(props: {
+  readonly watchman: ModelSelection | null;
   readonly timeZone: string;
   readonly schedule: AssistantSchedule;
   readonly environmentId: EnvironmentId;
@@ -247,6 +252,7 @@ function ScheduleRow(props: {
             check={schedule.check}
             clock={{ ...clock, timeZone: props.timeZone }}
             status={schedule.lastCheck}
+            currentModel={props.watchman}
           />
         ) : null}
       </div>

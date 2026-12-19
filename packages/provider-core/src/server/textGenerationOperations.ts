@@ -35,6 +35,8 @@ export type Operation = keyof ProviderTextGeneration;
 
 export interface Request<S extends Schema.Top> {
   readonly operation: Operation;
+  /** Patchy revalidates the grant only after local setup, immediately before sending evidence. */
+  readonly onDispatch?: Effect.Effect<void, TextGenerationError> | undefined;
   readonly cwd: string;
   readonly prompt: string;
   readonly outputSchema: S;
@@ -251,9 +253,9 @@ export function fromRunner(
   return {
     // Patchy decisions never investigate a checkout or select a tool.
     generateWatchmanDecision: Effect.fn("TextGeneration.watchman")(function* (input) {
-      if (input.onDispatch) yield* input.onDispatch;
       const result = yield* run({
         operation: "generateWatchmanDecision",
+        onDispatch: input.onDispatch,
         cwd: input.cwd,
         modelSelection: input.modelSelection,
         responseTimeout: "25 seconds",

@@ -201,8 +201,12 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         (service) =>
           Effect.gen(function* () {
             const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+            let requests = 0;
             const input = {
               cwd,
+              onDispatch: Effect.sync(() => {
+                requests++;
+              }),
               projectId: ProjectId.make("pilot"),
               question: "Is this open?",
               evidence: "Closed.",
@@ -216,6 +220,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
               }),
             );
             expect(failed.detail).toContain("unavailable");
+            expect(requests).toBe(1);
           }),
       ),
   );

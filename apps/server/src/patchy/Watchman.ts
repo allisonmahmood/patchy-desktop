@@ -4,11 +4,14 @@ import {
   type AssistantCheck,
   AssistantCheckStatus,
   type ModelSelection,
+  type ProjectId,
   TextGenerationError,
   textGeneratorForSelection,
   relayToolsOff,
   type OrchestrationV2AppThread,
 } from "@patchy-desktop/contracts";
+import * as SecretResolver from "@patchy-desktop/secret-provider-core/server/SecretResolver";
+import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -17,6 +20,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
+import { canAskWatchman, routeOptions } from "./WatchmanRoute.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Settings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -131,6 +136,9 @@ export const evaluate = Effect.fn("Watchman.evaluate")(function* (input: Evaluat
               dispatched = source;
             }),
           );
+          // A disconnected or switched account invalidates an answer still in flight.
+          yield* input.verify;
+          dispatched = undefined;
           answer = { input: source, evidence: key, decision };
           return decision;
         }),
@@ -190,6 +198,7 @@ export const evaluate = Effect.fn("Watchman.evaluate")(function* (input: Evaluat
         state: {
           cursor: null,
           ...previous,
+          ...(answer ? { answer } : {}),
           ...(dispatched ? { failedInput: dispatched } : {}),
           status: {
             checkedAt: now,
@@ -227,21 +236,40 @@ export const make = Effect.gen(function* () {
   const account = yield* Effect.serviceOption(PatchyAccount.PatchyAccount);
   const text = yield* Effect.serviceOption(TextGeneration.TextGeneration);
   const models = yield* Semaphore.make(1);
+  const secrets = yield* Effect.serviceOption(SecretResolver.SecretResolver);
+  const credential = (value: Parameters<typeof requireSettingsSecret>[1]) =>
+    typeof value === "string"
+      ? Effect.succeed(value)
+      : Option.isSome(secrets)
+        ? requireSettingsSecret(secrets.value, value).pipe(Effect.mapError(noModel))
+        : Effect.fail(noModel());
 
-  const destination = Effect.fn("Watchman.destination")(function* (selection: ModelSelection) {
+  const destination = Effect.fn("Watchman.destination")(function* (
+    selection: ModelSelection,
+    projectId: ProjectId,
+  ) {
     const current = yield* settings;
     const generator = textGeneratorForSelection(current, selection.instanceId);
     if (generator) {
       if (!generator.enabled) return yield* noModel();
       return {
         destination: generator.baseUrl,
-        routeKey: yield* hash(json([generator.kind, generator.baseUrl, generator.apiKey])),
+        routeKey: yield* hash(
+          json([generator.kind, generator.baseUrl, yield* credential(generator.apiKey)]),
+        ),
       };
     }
     const provider = (yield* providers.getProviders).find(
       (p) => p.instanceId === selection.instanceId,
     );
-    if (!provider || !["codex", "claudeAgent"].includes(provider.driver)) return yield* noModel();
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    if (!provider || !canAskWatchman(provider, selection, current, projectId, now))
+      return yield* noModel();
+    const instance = current.providerInstances[selection.instanceId];
+    const environment = yield* Effect.forEach(instance?.environment ?? [], (variable) =>
+      Effect.map(credential(variable.value), (value) => [variable.name, value]),
+    );
+    // An unrelated catalog or compaction preference is not part of the processing destination.
     const { email, profileId, workspaceId, endpoint } = provider.auth;
     return {
       destination: [provider.displayName ?? selection.instanceId, endpoint, email]
@@ -254,7 +282,8 @@ export const make = Effect.gen(function* () {
           profileId,
           workspaceId,
           endpoint,
-          current.providerInstances[selection.instanceId]?.config,
+          environment,
+          Option.getOrUndefined(routeOptions(instance?.config ?? {})),
         ]),
       ),
     };
@@ -279,6 +308,17 @@ export const make = Effect.gen(function* () {
     return binding;
   });
 
+  // A queued job may outlive the access that let the check read its evidence.
+  const verifySource = Effect.fn("Watchman.verifySource")(function* (
+    check: ApprovedAssistantCheck,
+    thread: CheckThread,
+  ) {
+    if (!check.reads?.length) return undefined;
+    const binding = yield* source(thread);
+    if (!check.account || json(binding.identity) !== json(check.account)) return yield* changed();
+    return binding.generation;
+  });
+
   const prepare = Effect.fn("Watchman.prepare")(function* (
     check: AssistantCheck,
     thread: CheckThread,
@@ -298,7 +338,7 @@ export const make = Effect.gen(function* () {
       ...(question ? { question } : {}),
       ...(reads ? { reads } : {}),
       ...(identity ? { account: identity } : {}),
-      ...(model ? { model, ...(yield* destination(model)) } : {}),
+      ...(model ? { model, ...(yield* destination(model, thread.projectId)) } : {}),
     } satisfies ApprovedAssistantCheck;
   });
 
@@ -309,17 +349,9 @@ export const make = Effect.gen(function* () {
     const { check } = input;
     let generation: number | undefined;
     const verify = Effect.gen(function* () {
-      const current = yield* live;
-      if (check.reads?.length) {
-        const binding = yield* source(current);
-        if (
-          !check.account ||
-          json(binding.identity) !== json(check.account) ||
-          (generation !== undefined && generation !== binding.generation)
-        )
-          return yield* changed();
-        generation = binding.generation;
-      }
+      const current = yield* verifySource(check, yield* live);
+      if (generation !== undefined && generation !== current) return yield* changed();
+      generation = current;
     });
     const read = Effect.fn("Watchman.read")(function* (request: ReadInput) {
       if (Option.isNone(apps) || generation === undefined) return yield* noAccess();
@@ -343,15 +375,17 @@ export const make = Effect.gen(function* () {
         const { model, question } = check;
         const generate = Option.getOrUndefined(text)?.generateWatchmanDecision;
         if (!generate || !model || !question) return yield* noModel();
-        if ((yield* destination(model)).routeKey !== check.routeKey) return yield* changed();
+        const { projectId } = yield* live;
+        if ((yield* destination(model, projectId)).routeKey !== check.routeKey)
+          return yield* changed();
         const cwd = yield* fs
           .makeTempDirectoryScoped({ prefix: "patchy-check-" })
           .pipe(Effect.mapError(noModel));
         yield* verify;
-        const { projectId } = yield* live;
         const onDispatch = Effect.gen(function* () {
           yield* verify;
-          if ((yield* destination(model)).routeKey !== check.routeKey) return yield* changed();
+          if ((yield* destination(model, projectId)).routeKey !== check.routeKey)
+            return yield* changed();
           yield* count;
         }).pipe(
           Effect.mapError(
@@ -370,7 +404,8 @@ export const make = Effect.gen(function* () {
           evidence,
           question,
         }).pipe(Effect.mapError(noModel));
-        if ((yield* destination(model)).routeKey !== check.routeKey) return yield* changed();
+        if ((yield* destination(model, projectId)).routeKey !== check.routeKey)
+          return yield* changed();
         return decision;
       },
       Effect.scoped,
@@ -383,6 +418,7 @@ export const make = Effect.gen(function* () {
   return {
     prepare,
     run,
+    verifySource,
     defaultModel: Effect.map(settings, (current) => current.watchmanModelSelection),
   };
 });

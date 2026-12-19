@@ -93,6 +93,7 @@ export const make = Effect.gen(function* () {
       const driver = TEXT_GENERATOR_DRIVERS[config.kind];
       const label = generatorLabel(config);
       return connect(config).pipe(
+        Effect.tap(() => request.onDispatch ?? Effect.void),
         Effect.flatMap((connection) =>
           driver.generate(connection, request.modelSelection.model, request.prompt),
         ),

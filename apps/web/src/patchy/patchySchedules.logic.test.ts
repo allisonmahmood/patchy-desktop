@@ -52,6 +52,17 @@ describe("an interval check", () => {
       LONDON,
     );
     expect(form).toMatchObject({ minutes: "5", time: "01:30", date: "2027-10-31" });
+    expect(
+      savedDraft(
+        { ...form, instruction: "Only summarize." },
+        new Date("2027-11-01T10:00:00Z"),
+        LONDON,
+      ),
+    ).toMatchObject({
+      ok: true,
+      when: null,
+      instruction: "Only summarize.",
+    });
     expect(savedDraft({ ...form, minutes: "10" }, now, LONDON)).toMatchObject({
       ok: true,
       when: { type: "interval", everyMs: 600_000, until },

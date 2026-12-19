@@ -89,10 +89,11 @@ import {
   runSteps,
   STILL_WORKING,
 } from "./AssistantRunRules.ts";
+import { visibleCheck } from "./AssistantProposal.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import * as Watchman from "./Watchman.ts";
 import { hold } from "./WatchmanSandbox.ts";
-import type { GateResult } from "./ScheduleCheckGate.ts";
+import { checkRevision, type GateResult } from "./ScheduleCheckGate.ts";
 import { setScheduleBoundThreads } from "./PatchyRecent.ts";
 
 /** The base task a schedule's id names: the create's idempotency key, so a replay rewrites it. */
@@ -638,7 +639,9 @@ const make = Effect.gen(function* () {
       assistantId: link.assistant_id,
       title: link.title,
       when,
-      ...(link.check_json === null ? {} : { check: Watchman.decodeCheck(link.check_json) }),
+      ...(link.check_json === null
+        ? {}
+        : { check: visibleCheck(Watchman.decodeCheck(link.check_json)) }),
       ...(lastCheck ? { lastCheck } : {}),
       skill: link.skill,
       instruction: link.instruction,
@@ -993,11 +996,16 @@ const make = Effect.gen(function* () {
         // The scheduler can read a task before an archive pauses it and dispatch after: a run of an
         // archived assistant, first seen here, is cancelled as Cancel does.
         const owner = yield* findAssistant(link.assistant_id);
+        const revision = checkRevision(message.id);
+        const current = revision === undefined ? link : yield* findLink(link.id);
         if (
           row !== undefined &&
           (owner === undefined ||
             owner.archived_at !== null ||
-            (link.check_json !== null && link.enabled !== 1))
+            !current ||
+            current.deleted_at !== null ||
+            (revision !== undefined && String(current.revision) !== revision) ||
+            (current.check_json !== null && current.enabled !== 1))
         ) {
           yield* requestStop(row, "cancelled");
           return;
@@ -1340,14 +1348,16 @@ const make = Effect.gen(function* () {
         if (task === undefined) continue;
         // The base also marks a run that started and then failed: that one has a base run, and its
         // own record and card.
+        // A settled check has already recorded its own handoff failure, if any.
+        const checkedSlot = Watchman.decodeState(link.check_state_json)?.scheduledFor;
         const dispatchFailed =
           link.expected_at !== null &&
+          checkedSlot !== link.expected_at &&
           task.nextRunAt !== link.expected_at &&
           task.lastRunAt !== null &&
           Date.parse(task.lastRunAt) >= Date.parse(link.expected_at) &&
           task.lastRunStatus === "failed" &&
           !(yield* dispatchedSince(link, task.lastRunAt));
-        const checkedSlot = Watchman.decodeState(link.check_state_json)?.scheduledFor;
         const { expectedAt, missed } = missedSince({
           when: decodeWhen(link.when_json),
           expectedAt: checkedSlot === link.expected_at ? null : link.expected_at,
@@ -1427,7 +1437,14 @@ const make = Effect.gen(function* () {
       task.threadId === null ||
       task.threadId !== link.run_thread_id ||
       task.prompt !== renderRunPrompt(jobOf(link)) ||
-      !isSameSchedule(task.schedule, decodeWhen(link.when_json)) ||
+      !isSameSchedule(task.schedule, decodeWhen(link.when_json))
+    ) {
+      return {
+        action: "fail",
+        reason: "The schedule and its trigger differ. Review the schedule.",
+      };
+    }
+    if (
       (trigger === "scheduled" && link.enabled !== 1) ||
       (link.check_json !== null &&
         (!task.enabled ||
@@ -1458,15 +1475,13 @@ const make = Effect.gen(function* () {
       if (occupied) return skip;
       const ready = yield* Effect.result(align);
       if (ready._tag === "Success" && ready.success) return { action: "wake", prompt: task.prompt };
-      yield* recordUnstarted(
-        link,
-        trigger,
-        yield* nowIso,
-        ready._tag === "Failure"
-          ? "Its assistant couldn't be read. Run it again."
-          : "The background model isn’t ready.",
-      );
-      return skip;
+      return {
+        action: "fail",
+        reason:
+          ready._tag === "Failure"
+            ? "Its assistant couldn't be read. Run it again."
+            : "The background model isn’t ready.",
+      };
     }
 
     const when = decodeWhen(link.when_json);
@@ -1543,23 +1558,29 @@ const make = Effect.gen(function* () {
       ));
     const ready = !busy && (yield* align.pipe(Effect.orElseSucceed(() => false)));
     const allowed = yield* Effect.result(verify);
+    // Keep what Watchman spent and learned, but never mark the change handled until a run
+    // actually owns it. A retry can re-read the input and reuse the answer without another call.
+    const undelivered = (reason: string): Watchman.CheckState => ({
+      ...previous,
+      ...(allowed._tag === "Success" && state.answer ? { answer: state.answer } : {}),
+      cursor: previous?.cursor ?? null,
+      status: {
+        ...state.status,
+        outcome: "held",
+        lastSuccessAt: previous?.status.lastSuccessAt ?? null,
+        reason,
+      },
+    });
     if (!ready || allowed._tag === "Failure") {
-      yield* save({
-        ...previous,
-        ...(allowed._tag === "Success" && state.answer ? { answer: state.answer } : {}),
-        cursor: previous?.cursor ?? null,
-        status: {
-          ...state.status,
-          outcome: "held",
-          lastSuccessAt: previous?.status.lastSuccessAt ?? null,
-          reason:
-            allowed._tag === "Failure"
-              ? allowed.failure.message
-              : busy
-                ? "The previous job is still running. This one couldn’t start."
-                : "The background model isn’t ready.",
-        },
-      });
+      yield* save(
+        undelivered(
+          allowed._tag === "Failure"
+            ? allowed.failure.message
+            : busy
+              ? "The previous job is still running. This one couldn’t start."
+              : "The background model isn’t ready.",
+        ),
+      );
       return skip;
     }
     if (!due && cutoff !== undefined && Date.parse(yield* nowIso) >= cutoff) {
@@ -1575,9 +1596,15 @@ const make = Effect.gen(function* () {
     return {
       action: "wake",
       prompt: renderRunPrompt(jobOf(link), data),
-      sent: save(state).pipe(
-        Effect.ignoreCause({ log: true, message: "A schedule checkpoint couldn’t be saved" }),
-      ),
+      revision: link.revision,
+      settle: (accepted) =>
+        save(
+          accepted
+            ? state
+            : undelivered("Background couldn’t start. Check the model and try again."),
+        ).pipe(
+          Effect.ignoreCause({ log: true, message: "A schedule checkpoint couldn’t be saved" }),
+        ),
     };
   });
 
@@ -1860,7 +1887,8 @@ const make = Effect.gen(function* () {
     yield* tasks
       .delete({ id: ScheduledTaskId.make(link.task_id) })
       .pipe(Effect.mapError(failed("The schedule's trigger could not be deleted")));
-    if (link.run_thread_id !== null) yield* archiveThread(link.run_thread_id);
+    // Keep the tombstone for restart recovery if archiving fails. No check can fire meanwhile.
+    yield* archiveForDelete(link);
     yield* sql`DELETE FROM assistant_schedule_links WHERE id = ${link.id}`.pipe(
       Effect.mapError(dbFailed),
     );
@@ -1896,7 +1924,7 @@ const make = Effect.gen(function* () {
     return thread;
   });
 
-  /** Archives a run thread before its schedule is deleted, refused as `threadToArchive` refuses. */
+  /** Recheck delegates immediately before archiving, including on restart. */
   const archiveForDelete = Effect.fn("AssistantSchedules.archiveForDelete")(function* (
     link: LinkRow,
   ) {
@@ -1915,7 +1943,7 @@ const make = Effect.gen(function* () {
     locked(
       Effect.gen(function* () {
         const link = yield* requireLink(id);
-        yield* archiveForDelete(link);
+        yield* threadToArchive(link);
         yield* startDelete(link);
       }),
     ).pipe(Effect.withSpan("AssistantSchedules.remove"));
@@ -1972,6 +2000,7 @@ const make = Effect.gen(function* () {
           }
         }
         const busy =
+          pendingChecks.has(link.id) ||
           runs.some((run) => !TERMINAL_BASE_RUN.has(run.status)) ||
           (yield* activeRuns(sql`r.schedule_id = ${link.id} AND r.stop_requested IS NULL`)).length >
             0;
@@ -2007,13 +2036,20 @@ const make = Effect.gen(function* () {
           if (link.check_json !== null && (yield* findLink(link.id))?.revision !== link.revision) {
             return { link, reason: undefined };
           }
+          if (
+            result._tag === "Failure" &&
+            result.failure.message === ScheduledTasks.TASK_ALREADY_RUNNING
+          )
+            return yield* refused("busy", "This schedule is already running.");
           const reason =
             result._tag === "Failure"
               ? describe(result.failure)
               : result.success.threadId === null && !result.success.skipped
                 ? (result.success.task.lastRunError ?? null)
                 : undefined;
-          if (reason !== undefined) {
+          // A checked dispatch records a refusal with its checkpoint. An earlier scheduler
+          // failure (before a dispatch result exists) still needs a card.
+          if (reason !== undefined && (link.check_json === null || result._tag === "Failure")) {
             yield* recordUnstarted(
               { ...link, run_thread_id: thread.id },
               "manual",
@@ -2256,7 +2292,6 @@ const make = Effect.gen(function* () {
         // Every run thread is asked first: one still working refuses before any thread is archived
         // (which cancels what it has queued) or any schedule removed.
         for (const link of own) yield* threadToArchive(link);
-        for (const link of own) yield* archiveForDelete(link);
         for (const link of own) yield* startDelete(link);
       }),
     ).pipe(Effect.withSpan("AssistantSchedules.removeAll"));
@@ -2388,8 +2423,9 @@ const make = Effect.gen(function* () {
       if (task === undefined || !task.enabled) continue;
       const assistant = yield* findAssistant(link.assistant_id);
       const when = decodeWhen(link.when_json);
-      const late =
-        when.type === "once" && task.nextRunAt !== null && Date.parse(task.nextRunAt) <= nowMs;
+      const cutoff =
+        when.type === "interval" ? when.until : when.type === "once" ? task.nextRunAt : null;
+      const late = task.nextRunAt !== null && cutoff != null && Date.parse(cutoff) <= nowMs;
       if (assistant?.archived_at == null && !late) continue;
       // Paused first; the miss is recorded only once the pause holds. If it fails, nothing is
       // recorded and the base does what it would have.
@@ -2402,7 +2438,7 @@ const make = Effect.gen(function* () {
           yield* recordUnstarted(
             link,
             "scheduled",
-            task.nextRunAt!,
+            cutoff,
             "The check’s time passed while Patchy was offline.",
           );
         } else if (late) {
@@ -2475,7 +2511,10 @@ const make = Effect.gen(function* () {
     beforeRun(task, trigger, occupied).pipe(
       Effect.catchCause(() =>
         Effect.logWarning("An assistant schedule couldn’t be checked", { taskId: task.id }).pipe(
-          Effect.as({ action: "skip" } as const),
+          Effect.as({
+            action: "fail",
+            reason: "The schedule couldn’t be checked. Try again.",
+          } as const),
         ),
       ),
     ),
@@ -2508,8 +2547,33 @@ const make = Effect.gen(function* () {
       if (assistant === undefined || assistant.archived_at !== null) {
         return yield* refuse("Its assistant is archived or gone, so the run didn't start.");
       }
+      const conversation = yield* findThread(assistant.thread_id).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      const revision = checkRevision(input.messageId ?? "");
+      if (revision !== undefined && owner) {
+        const link = yield* requireLink(owner.scheduleId).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (
+          !link ||
+          link.enabled !== 1 ||
+          link.run_thread_id !== input.thread.id ||
+          link.check_json === null ||
+          String(link.revision) !== revision
+        ) {
+          return yield* refuse("This check was changed or stopped before its job started.");
+        }
+        if (
+          !conversation ||
+          !(yield* Effect.isSuccess(
+            watchman.verifySource(Watchman.decodeCheck(link.check_json), conversation),
+          ))
+        ) {
+          return yield* refuse("This check no longer has access to its source.");
+        }
+      }
       refusedStarts.delete(input.thread.id);
-      const conversation = yield* findThread(assistant.thread_id);
       // The same mode names mean different things on different agents (Auto on one writes and
       // reviews by itself, on another it asks before edits), so they are never compared across two.
       const agentId = conversation?.modelSelection.instanceId;

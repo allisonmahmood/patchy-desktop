@@ -3,6 +3,7 @@
 // the app's own card (AssistantProposals.ts) and waits for the person's answer, so it works on every
 // agent; nothing is made without it (AssistantMaker.ts). Registered beside `report` (PatchyMcpTools.ts).
 import {
+  AssistantMissedRuns,
   AssistantScheduleId,
   AssistantScheduleWhen,
   AssistantCheck,
@@ -123,6 +124,8 @@ const InspectSchedulesTool = Tool.make("inspect_schedules", {
         when: AssistantScheduleWhen,
         state: Schema.String,
         nextRunAt: Schema.NullOr(Schema.String),
+        problem: Schema.NullOr(Schema.String),
+        missed: Schema.NullOr(AssistantMissedRuns),
         instruction: Schema.NullOr(Schema.String),
         skill: Schema.NullOr(Schema.String),
         condition: Schema.optionalKey(Schema.String),
@@ -253,6 +256,8 @@ export const handleInspectSchedules = Effect.fn("PatchyMakeAssistantTool.inspect
             skill,
             state,
             nextRunAt,
+            problem,
+            missed,
             check,
             lastCheck,
             lastRun,
@@ -264,6 +269,8 @@ export const handleInspectSchedules = Effect.fn("PatchyMakeAssistantTool.inspect
             skill,
             state,
             nextRunAt,
+            problem,
+            missed,
             ...(check ? { condition: check.condition } : {}),
             ...(check?.model ? { approvedModel: check.model } : {}),
             ...(check && input.id

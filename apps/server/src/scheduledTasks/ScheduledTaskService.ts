@@ -110,6 +110,7 @@ const isOrchestratorDispatchError = Schema.is(OrchestratorDispatchError);
 const isThreadLaunchError = Schema.is(ThreadLaunchService.ThreadLaunchError);
 const isOrchestratorThreadMovedError = Schema.is(OrchestratorThreadMovedError);
 const PROMPT_TOO_LONG = "The filled-in prompt is too long.";
+export const TASK_ALREADY_RUNNING = "Schedule task is already running.";
 const GATE_TIMEOUT = "60 seconds";
 const WEBHOOK_DELIVERY_RETENTION = 50;
 const WEBHOOK_DEDUPE_DELIVERY_RETENTION = 20;
@@ -1473,9 +1474,9 @@ export const layer = Layer.effect(
           }
         }
         // Patchy checks before both manual and timed dispatch. A quiet check creates no turn.
-        const decision = yield* assistantCheck.before(active, trigger);
-        if (decision && decision.action !== "wake") {
-          if (trigger === "scheduled" && decision.action === "skip") {
+        const gate = yield* assistantCheck.before(active, trigger);
+        if (gate && (gate.action === "defer" || gate.action === "skip")) {
+          if (trigger === "scheduled" && gate.action === "skip") {
             yield* rescheduleMissedRun(
               active,
               DateTime.max(startedAt, yield* localNow),
@@ -1484,6 +1485,7 @@ export const layer = Layer.effect(
           }
           return { task: active, threadId: null, dispatchFailed: false, skipped: true };
         }
+        const decision = gate?.action === "wake" ? gate : undefined;
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
         if (trigger === "scheduled" && active.gateScript !== undefined) {
           const gate = yield* checkGate(active, active.gateScript);
@@ -1500,7 +1502,7 @@ export const layer = Layer.effect(
         }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
         if (
-          (decision !== undefined ||
+          (gate !== undefined ||
             checksQueuedRun ||
             (trigger === "scheduled" && active.gateScript !== undefined)) &&
           (yield* findTask(active.id))?.updatedAt !== active.updatedAt
@@ -1545,7 +1547,9 @@ export const layer = Layer.effect(
             ? directRunFireKey(active.id, startedAt, trigger)
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
-        const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
+        const messageId = MessageId.make(
+          `scheduled-task-message:${assistantCheck.messageKey(fireKey, decision?.revision)}`,
+        );
         const prompt = decision?.prompt ?? webhook?.prompt ?? active.prompt;
         const threadMode = scheduledTaskThreadMode(active);
 
@@ -1591,9 +1595,9 @@ export const layer = Layer.effect(
             );
 
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
-        const result =
+        const dispatch =
           boundThreadId === null
-            ? yield* Effect.exit(
+            ? Effect.exit(
                 resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
                   Effect.flatMap((workspaceStrategy) =>
                     threadLaunch.launch({
@@ -1622,7 +1626,7 @@ export const layer = Layer.effect(
                   Effect.map((threadId) => ({ threadId, queued: false })),
                 ),
               )
-            : yield* Effect.exit(
+            : Effect.exit(
                 // The stored selection only seeds fresh threads. A bound run
                 // follows the thread's current provider, so it passes none.
                 sendBound(boundThreadId, active.projectId, 2).pipe(
@@ -1633,8 +1637,10 @@ export const layer = Layer.effect(
                 ),
               );
 
+        const result =
+          gate?.action === "fail" ? Exit.fail(taskError(gate.reason)) : yield* dispatch;
         const runSucceeded = result._tag === "Success";
-        if (runSucceeded && decision?.sent) yield* decision.sent;
+        if (decision?.settle) yield* decision.settle(runSucceeded);
         if (webhook !== undefined && runSucceeded) yield* Ref.set(webhook.dispatched, true);
         const completedAt = yield* localNow;
         const lastRunStatus = runSucceeded ? ("succeeded" as const) : ("failed" as const);
@@ -1745,7 +1751,7 @@ export const layer = Layer.effect(
           reserved
             ? run
             : trigger !== "scheduled"
-              ? Effect.fail(taskError("Schedule task is already running.", { taskId: task.id }))
+              ? Effect.fail(taskError(TASK_ALREADY_RUNNING, { taskId: task.id }))
               : Effect.succeed<Effect.Success<typeof run>>({
                   task,
                   threadId: null,

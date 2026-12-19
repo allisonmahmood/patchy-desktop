@@ -1,5 +1,10 @@
-import type { ApprovedAssistantCheck, AssistantCheckStatus } from "@patchy-desktop/contracts";
+import type {
+  ApprovedAssistantCheck,
+  AssistantCheckStatus,
+  ModelSelection,
+} from "@patchy-desktop/contracts";
 import { getModelSelectionStringOptionValue } from "@patchy-desktop/shared/model";
+import { equals } from "effect/Equal";
 import { T, useGT } from "gt-react";
 import { type Clock, timeOfDay } from "./patchyToday.logic";
 
@@ -17,6 +22,7 @@ export function ScheduleCheck(props: {
   readonly check: ApprovedAssistantCheck;
   readonly clock: Clock;
   readonly approval?: boolean;
+  readonly currentModel?: ModelSelection | null;
   readonly status?: AssistantCheckStatus | undefined;
 }) {
   const { check, clock, status } = props;
@@ -45,6 +51,9 @@ export function ScheduleCheck(props: {
     <div className="mt-1 min-w-0 space-y-0.5 text-xs text-muted-foreground">
       <div className="wrap-anywhere text-foreground">{check.condition}</div>
       {props.approval ? scope : null}
+      {!props.approval && check.model && !equals(props.currentModel, check.model) ? (
+        <div className="wrap-anywhere">{gt`Approved with ${{ model: [check.model.model, effort, check.model.instanceId].filter(Boolean).join(" · ") }}`}</div>
+      ) : null}
       {status ? (
         <div className={status.outcome === "held" ? "text-warning" : undefined}>
           {status.reason} · {checkedAt(status.checkedAt, clock)}

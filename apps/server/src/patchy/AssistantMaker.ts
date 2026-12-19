@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
+import { runScript } from "./WatchmanSandbox.ts";
 import { localTimeZone } from "./AssistantContext.ts";
 import {
   assistantCard,
@@ -151,6 +152,16 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
   if (refusal !== undefined) return yield* invalid(refusal);
   const missing = (yield* firstRunsOf(proposal.schedules)).indexOf(null);
   if (missing !== -1) return yield* invalid(`Schedule ${missing + 1} has no time ahead to run at.`);
+  for (const { check } of proposal.schedules) {
+    if (!check) continue;
+    if (check.reads?.length && proposal.patchy === "off")
+      return yield* invalid("This schedule needs Patchy read access.");
+    if (check.question && !check.reads?.length)
+      return yield* invalid("A Watchman question needs a Patchy read.");
+    yield* runScript({ code: check.code, cursor: null, due: false, now: "" }).pipe(
+      Effect.mapError((error) => invalid(error.message)),
+    );
+  }
   const plan = freezePlan({
     proposal,
     launch: yield* assistants.launchFor(ThreadId.make(threadId)),
@@ -171,7 +182,13 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
   if (proposal.schedules.length === 0) {
     return { made: true, message: `${listed} It runs only when asked.` } satisfies MakeOutcome;
   }
-  const scheduled = yield* askForSchedules(threadId, made, proposal.schedules, ask, timeZone);
+  // Create already committed. A second-card preparation failure must never suggest creating
+  // the assistant a second time.
+  const scheduled = yield* askForSchedules(threadId, made, proposal.schedules, ask, timeZone).pipe(
+    Effect.catch((error) =>
+      Effect.succeed({ made: false, message: `No schedules were made. ${error.message}` }),
+    ),
+  );
   return { ...scheduled, made: true, message: `${listed} ${scheduled.message}` };
 });
 

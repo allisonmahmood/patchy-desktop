@@ -20,6 +20,7 @@ export interface ScheduleDraft {
   readonly date: string;
   /** Only a checked schedule can repeat every few minutes. Preserve an exact cutoff on unrelated edits. */
   readonly minutes?: string;
+  readonly shownMinutes?: number;
   readonly until?: string;
   /** The wall time first shown for an existing one-off. */
   readonly shownOnce?: { readonly date: string; readonly time: string };
@@ -139,6 +140,7 @@ export function draftOf(
       ...what,
       repeat: "interval",
       minutes: String(when.everyMs / 60_000),
+      shownMinutes: when.everyMs / 60_000,
       days: WEEKDAYS,
       date: end?.date ?? "",
       time: end?.time ?? "",
@@ -205,6 +207,8 @@ export function savedDraft(draft: ScheduleDraft, now: Date, timeZone: string): D
     const when = { type: "interval", everyMs: minutes * 60_000 } as const;
     if (!draft.date && !draft.time) return { ok: true, ...what, when };
     const unchanged = draft.shownOnce?.date === draft.date && draft.shownOnce.time === draft.time;
+    if (unchanged && draft.until && minutes === draft.shownMinutes)
+      return { ok: true, ...what, when: null };
     const until =
       unchanged && draft.until
         ? draft.until

@@ -56,7 +56,8 @@ const makeRecordingTextGeneration = (
   options: { readonly investigatesCheckout?: boolean } = {},
 ) => {
   const runner: TextGenerationOperations.Runner = (request) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
+      if (request.onDispatch) yield* request.onDispatch;
       calls.push(request.modelSelection);
     }).pipe(Effect.andThen(TextGenerationOperations.decodeJsonReply(request, "Test", replyJson)));
   return TextGenerationOperations.fromRunner(

@@ -146,7 +146,7 @@ export const AssistantCheck = Schema.Struct({
     ),
   ).annotate({
     description:
-      "Async JavaScript body. const { result } = await tools.read_patch({patch, tool, args}) reads the Patchy MCP result. await watchman(evidence) answers question with 'yes', 'no' or 'unclear'. Return wake(data?) to run instruction with optional JSON, or return nothing. now is ISO UTC, due is true on final check. cursor starts null, checkpoint(string) saves it after success. No imports, shell, files, network or writes. At most 6 reads, 1 model check and 8 KB of wake data. Reads may be repeated to verify freshness.",
+      "Async JavaScript body. const { result } = await tools.read_patch({patch, tool, args}) reads the Patchy MCP result. await watchman(evidence) answers question with 'yes', 'no' or 'unclear'. Return wake(data?) to run instruction with optional JSON, or return nothing. now is ISO UTC, due is true on final check. cursor starts null, checkpoint(string) saves it after success. No imports, shell, files, network or writes. At most 6 reads, 1 model check and 8 KB of wake data. Use stable read results including object IDs. Reads are repeated to verify freshness. Unchanged reads reuse the last answer, so handle time in code. The same observation wakes an interval once.",
   }),
 });
 export type AssistantCheck = typeof AssistantCheck.Type;

@@ -37,6 +37,7 @@ import {
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "../provider/Drivers/ClaudeHome.ts";
+import { hasClaudeSettings } from "../patchy/WatchmanRoute.ts";
 import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
@@ -211,6 +212,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     cwd,
     prompt,
     outputSchema: outputSchemaJson,
+    onDispatch,
     modelSelection,
     investigate,
     attachments,
@@ -267,6 +269,12 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         : undefined;
     const fastMode =
       fastModeDescriptor?.type === "boolean" ? fastModeDescriptor.currentValue : undefined;
+    if (operation === "generateWatchmanDecision" && hasClaudeSettings(claudeSettings.launchArgs)) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: "Watchman requires a Claude instance without --settings.",
+      });
+    }
     const launchArgSettings = yield* readClaudeLaunchArgSettings({
       settings: claudeSettings,
       // The investigated checkout holds the change under review, not the user's files.
@@ -392,6 +400,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         forceKillAfter: "1 second",
       });
 
+      if (onDispatch) yield* onDispatch;
       const child = yield* commandSpawner
         .spawn(command)
         .pipe(

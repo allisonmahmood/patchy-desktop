@@ -30,7 +30,7 @@ const ScheduledTaskIntervalMs = Schema.Int.check(Schema.isGreaterThan(0));
 const ScheduledTaskIntervalSchedule = Schema.Struct({
   type: Schema.Literal("interval"),
   everyMs: ScheduledTaskIntervalMs,
-  // Patchy checks can have one last occurrence between interval slots.
+  // Patchy adds a final check internally. Keep this out of public upsert and schedule_task.
   until: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.makeFilter(isIsoWithOffset))),
 });
 
@@ -218,7 +218,6 @@ export type ScheduledTaskSchedule = typeof ScheduledTaskSchedule.Type;
 export const ScheduledTaskUpsertSchedule = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("interval"),
-    until: ScheduledTaskIntervalSchedule.fields.until,
     everyMs: ScheduledTaskIntervalMs.check(
       Schema.isGreaterThanOrEqualTo(MIN_SCHEDULED_TASK_INTERVAL_MS),
     ).annotate({

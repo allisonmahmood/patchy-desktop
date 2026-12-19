@@ -128,7 +128,7 @@ export interface WatchmanDecisionInput {
   readonly projectId: ProjectId;
   readonly question: string;
   readonly evidence: string;
-  /** Called after provider selection succeeds, just before the runner receives the request. */
+  /** Called after local checks, immediately before the provider request. */
   readonly onDispatch?: Effect.Effect<void, TextGenerationError>;
 }
 

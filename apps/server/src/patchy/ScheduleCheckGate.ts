@@ -1,13 +1,17 @@
 import type { ScheduledTask } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 
+export const checkRevision = (id: string) => /^scheduled-task-message:check-(\d+):/.exec(id)?.[1];
+
 export type GateResult =
   | { readonly action: "defer" | "skip" }
+  | { readonly action: "fail"; readonly reason: string }
   | {
       readonly action: "wake";
       readonly prompt: string;
+      readonly revision?: number;
       /** Commit a cursor only after the scheduler accepted the handoff. */
-      readonly sent?: Effect.Effect<void>;
+      readonly settle?: (accepted: boolean) => Effect.Effect<void>;
     };
 export type CheckGate = (
   task: ScheduledTask,
@@ -19,6 +23,10 @@ export type CheckGate = (
 export function makeScheduleCheckGate() {
   let gate: CheckGate | undefined;
   return {
+    // A queued occurrence must still identify the exact check that authorized it on restart.
+    // The scheduler's receipt key and the trigger suffix used by history stay unchanged.
+    messageKey: (fireKey: string, revision?: number) =>
+      revision === undefined ? fireKey : `check-${revision}:${fireKey}`,
     install: (run: CheckGate | undefined) => {
       gate = run;
     },

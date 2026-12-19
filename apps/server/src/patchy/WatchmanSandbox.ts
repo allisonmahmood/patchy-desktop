@@ -2,7 +2,21 @@ import * as NodeWorkerThreads from "node:worker_threads";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+// Do not copy thrown strings or stacks into history. Either can include material from a read.
+const problems = {
+  syntax: "The check has invalid JavaScript syntax.",
+  order: "Await one read or Watchman call at a time.",
+  cursor: "Use checkpoint with a string of at most 1,024 characters.",
+  result: "Return wake(data) or return without a value.",
+  type: "JavaScript type error. Check the shape of the read result.",
+  name: "The check referenced an unknown variable.",
+  thrown: "The check threw an error.",
+};
 const Request = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("error"),
+    problem: Schema.Literals(["syntax", "order", "cursor", "result", "type", "name", "thrown"]),
+  }),
   Schema.Struct({
     action: Schema.Literal("read"),
     input: Schema.Struct({
@@ -21,7 +35,7 @@ const Request = Schema.Union([
 
 export type CheckRequest = typeof Request.Type;
 export type ReadInput = Extract<CheckRequest, { action: "read" }>["input"];
-export type CheckResult = Exclude<CheckRequest, { action: "ask" | "read" }>;
+export type CheckResult = Exclude<CheckRequest, { action: "ask" | "read" | "error" }>;
 
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Request));
 export class CheckFailed extends Schema.TaggedError<CheckFailed>()("CheckFailed", {
@@ -38,27 +52,38 @@ const guest = String.raw`
   (() => {
     const { code, now, due, cursor, validate } = JSON.parse(input);
     delete globalThis.input;
-    const run = (async () => {}).constructor(
+    let run;
+    try {
+      run = (async () => {}).constructor(
       "tools", "watchman", "wake", "now", "due", "cursor", "checkpoint",
       '"use strict";\n' + code
-    );
-    let next = cursor, send, request, result, failed = false;
+      );
+    } catch {
+      return () => JSON.stringify({ action: "error", problem: "syntax" });
+    }
+    let next = cursor, send, request, result, failed;
     const call = (action) => {
-      if (send) { failed = true; throw Error(); }
+      if (send) { failed = "order"; throw Error(); }
       request = JSON.stringify(action);
       return new Promise(resolve => { send = resolve; });
     };
-    const tools = { read_patch: input => call({ action: "read", input }) };
+    const tools = { read_patch: input => call({ action: "read", input: { args: {}, ...input } }) };
     const watchman = evidence => call({ action: "ask", evidence });
     const wake = data => ({ action: "wake", data });
-    const checkpoint = value => { next = value; };
+    const checkpoint = value => {
+      if (typeof value !== "string" || value.length > 1024) { failed = "cursor"; throw Error(); }
+      next = value;
+    };
     if (validate) result = JSON.stringify({ action: "quiet", cursor: null });
     else run(tools, watchman, wake, now, due, cursor, checkpoint).then(value => {
-      if (send || (value !== undefined && value?.action !== "wake")) { failed = true; return; }
+      if (send) { failed = "order"; return; }
+      if (value !== undefined && value?.action !== "wake") { failed = "result"; return; }
       result = JSON.stringify({ action: value?.action ?? "quiet", data: value?.data, cursor: next });
-    }, () => { failed = true; });
+    }, error => {
+      failed ??= error instanceof TypeError ? "type" : error instanceof ReferenceError ? "name" : "thrown";
+    });
     return reply => {
-      if (failed) throw Error();
+      if (failed) return JSON.stringify({ action: "error", problem: failed });
       if (reply !== undefined) {
         const resolve = send;
         request = send = undefined;
@@ -70,8 +95,8 @@ const guest = String.raw`
   })()
 `;
 
-// Like the speech worker, an inline, fixed entry also works in a single-executable host. Only
-// this constant runs as Node code. The program and every external value travel as data.
+// Only this fixed entry runs as Node code. The program and every external value travel as data.
+// Resolve QuickJS from the server bundle, independently of the assistant’s working directory.
 const entry = String.raw`
   const { parentPort, workerData } = require("node:worker_threads");
   const load = require("node:module").createRequire(workerData.base);
@@ -178,6 +203,7 @@ export const runScript = Effect.fn("Watchman.runScript")(function* (
         let asks = 0;
         for (;;) {
           const request = yield* exchange(worker, text);
+          if (request.action === "error") return yield* hold(problems[request.problem]);
           if (request.action !== "read" && request.action !== "ask") {
             if (request.data !== undefined && bytes(encode(request.data)) > 8192) {
               return yield* hold("The check returned too much data.");

@@ -175,7 +175,9 @@ export function ScheduleModels(props: {
     }
     props.onChange();
   };
-  if (assistant.archivedAt !== null) return null;
+  // An older host doesn't persist either picker.
+  if (assistant.archivedAt !== null || assistant.backgroundModelSelection === undefined)
+    return null;
   return (
     <div className="divide-y divide-border rounded-lg border border-border">
       {(
@@ -194,7 +196,7 @@ export function ScheduleModels(props: {
             selection: watchman,
             targets: checks,
             reset: gt`Use default Watchman`,
-            follows: gt`Uses default`,
+            follows: gt`Default for new checks`,
           },
         ] as const
       ).map(({ key, label, selection, targets, reset, follows }) => (
@@ -211,8 +213,13 @@ export function ScheduleModels(props: {
                   if (!saving) void save(key, null);
                 }}
               />
-            ) : selection ? (
-              <span className="text-xs text-muted-foreground">{follows}</span>
+            ) : null}
+            {key === "watchmanModelSelection" || (!assistant[key] && selection) ? (
+              <span className="text-xs text-muted-foreground">
+                {key === "watchmanModelSelection" && (assistant[key] || !selection)
+                  ? gt`New checks`
+                  : follows}
+              </span>
             ) : null}
           </div>
           <ScheduleModelPicker

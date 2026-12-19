@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { isSlashCommandMessage } from "../orchestration-v2/ContextHandoffDelivery.ts";
+import { checkRevision } from "./ScheduleCheckGate.ts";
 import { cardReplyAsked } from "./AssistantRunRules.ts";
 
 import type { RuntimePolicyResolveError } from "../orchestration-v2/RuntimePolicy.ts";
@@ -216,7 +217,7 @@ export function contextForThread(threadId: string | null | undefined): string {
   const run = runThreadFor(threadId);
   if (run) return `${assistant.context}\n\n${run.instructions}`;
   if (!assistant.context) return "";
-  return `${assistant.context}\n\nFor your own work later, use propose_schedule in this conversation. Give a time and instruction, adding a JavaScript check only when needed. Use inspect_schedules for progress and reports, stop_schedule to stop one job, or replace its plan through propose_schedule. Never install a timer yourself.`;
+  return `${assistant.context}\n\nFor your own work later, even recurring checks, use propose_schedule in this conversation. Use make_assistant only when the person asks for a separate assistant. Give a time and instruction, adding a JavaScript check only when needed. Use inspect_schedules for progress and reports, stop_schedule to stop one job, or replace its plan through propose_schedule. Never install a timer yourself.`;
 }
 
 /**
@@ -339,6 +340,7 @@ export interface AssistantPrompt {
 
 /** What the base resolves a turn's policy from, as far as a run's mode needs it. */
 export interface RunModeInput {
+  readonly messageId?: string;
   readonly thread: {
     readonly id: string;
     readonly projectId: string;
@@ -364,7 +366,9 @@ export function setRunModeHook(hook: typeof runModeHook): void {
 export const runThreadRuntimeMode = (
   input: RunModeInput,
 ): Effect.Effect<RuntimeMode, RuntimePolicyResolveError> =>
-  runModeHook === undefined || runThreadFor(input.thread.id) === undefined
+  runModeHook === undefined ||
+  (runThreadFor(input.thread.id) === undefined &&
+    checkRevision(input.messageId ?? "") === undefined)
     ? Effect.succeed(input.thread.runtimeMode)
     : runModeHook(input);
 

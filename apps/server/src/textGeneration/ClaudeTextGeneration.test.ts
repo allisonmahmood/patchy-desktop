@@ -159,6 +159,29 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
       ),
   );
 
+  it.effect("refuses custom Claude settings before counting or sending a Watchman request", () =>
+    withFakeClaudeEnv(
+      { output: "{}", claudeConfig: { launchArgs: "--settings ./settings.json" } },
+      (service) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(
+            service.generateWatchmanDecision!({
+              cwd: yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+              onDispatch: Effect.die("unexpected model call"),
+              projectId: ProjectId.make("pilot"),
+              question: "Is there a decision?",
+              evidence: "None",
+              modelSelection: createModelSelection(
+                ProviderInstanceId.make("claudeAgent"),
+                SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+              ),
+            }),
+          );
+          expect(error.detail).toContain("without --settings");
+        }),
+    ),
+  );
+
   it.effect("gives a review guide the user's settings without their pre-approved tools", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
