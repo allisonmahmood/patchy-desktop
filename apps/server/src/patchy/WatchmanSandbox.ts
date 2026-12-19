@@ -1,4 +1,5 @@
 import * as NodeWorkerThreads from "node:worker_threads";
+import { AssistantCheckRead } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -20,10 +21,9 @@ const Request = Schema.Union([
   Schema.Struct({
     action: Schema.Literal("read"),
     input: Schema.Struct({
-      patch: Schema.String,
-      tool: Schema.String,
+      ...AssistantCheckRead.fields,
       args: Schema.Record(Schema.String, Schema.Json),
-    }),
+    }).check(Schema.makeFilter(Schema.is(AssistantCheckRead))),
   }),
   Schema.Struct({ action: Schema.Literal("ask"), evidence: Schema.Json }),
   Schema.Struct({
@@ -43,6 +43,7 @@ export class CheckFailed extends Schema.TaggedError<CheckFailed>()("CheckFailed"
 }) {}
 export const hold = (message: string) => new CheckFailed({ message });
 const invalid = () => hold("The check couldn’t finish. Check its code and limits.");
+export const READ_MAX_BYTES = 40_000;
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -67,7 +68,8 @@ const guest = String.raw`
       request = JSON.stringify(action);
       return new Promise(resolve => { send = resolve; });
     };
-    const tools = { read_patch: input => call({ action: "read", input: { args: {}, ...input } }) };
+    const read = ({ args = {}, ...ref } = {}) => call({ action: "read", input: { ...ref, args } });
+    const tools = { read, read_patch: ({ patch, tool, args = {} }) => read({ patch, tool, args }) };
     const watchman = evidence => call({ action: "ask", evidence });
     const wake = data => ({ action: "wake", data });
     const checkpoint = value => {
@@ -214,7 +216,7 @@ export const runScript = Effect.fn("Watchman.runScript")(function* (
             return yield* hold("The check exceeded its call limit.");
           }
           text = encode(yield* answer(request));
-          if (bytes(text) > 40_000)
+          if (bytes(text) > READ_MAX_BYTES)
             return yield* hold("The read was too large. Request fewer fields.");
         }
       }),

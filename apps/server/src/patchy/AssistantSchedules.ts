@@ -92,6 +92,7 @@ import {
 import { visibleCheck } from "./AssistantProposal.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import * as Watchman from "./Watchman.ts";
+import type { ToolQuery, ScheduleTools } from "./WatchmanConnections.ts";
 import { hold } from "./WatchmanSandbox.ts";
 import { checkRevision, type GateResult } from "./ScheduleCheckGate.ts";
 import { setScheduleBoundThreads } from "./PatchyRecent.ts";
@@ -285,6 +286,10 @@ export class AssistantSchedules extends Context.Service<
       assistantId: string,
       check: AssistantCheck,
     ) => Effect.Effect<ApprovedAssistantCheck, PatchyAssistantError>;
+    readonly listTools: (
+      assistantId: string,
+      query: typeof ToolQuery.Type,
+    ) => Effect.Effect<typeof ScheduleTools.Type, PatchyAssistantError>;
     readonly syncModels: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
     /** Without an assistant, every assistant's schedules. */
     readonly list: (
@@ -1401,14 +1406,29 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const prepareCheck = Effect.fn("AssistantSchedules.prepareCheck")(function* (
-    assistantId: string,
-    check: AssistantCheck,
-  ) {
+  const checkOwner = Effect.fn("AssistantSchedules.checkOwner")(function* (assistantId: string) {
     const assistant = yield* requireAssistant(assistantId);
     yield* refuseArchived(assistant);
     const conversation = yield* findThread(assistant.thread_id);
     if (!conversation) return yield* refused("invalid", "The conversation isn’t ready.");
+    return { assistant, conversation };
+  });
+
+  const listTools = Effect.fn("AssistantSchedules.listTools")(function* (
+    assistantId: string,
+    query: typeof ToolQuery.Type,
+  ) {
+    const { conversation } = yield* checkOwner(assistantId);
+    return yield* watchman
+      .listTools(conversation, query)
+      .pipe(Effect.mapError((error) => refused("invalid", error.message)));
+  });
+
+  const prepareCheck = Effect.fn("AssistantSchedules.prepareCheck")(function* (
+    assistantId: string,
+    check: AssistantCheck,
+  ) {
+    const { assistant, conversation } = yield* checkOwner(assistantId);
     return yield* watchman
       .prepare(
         check,
@@ -1426,7 +1446,10 @@ const make = Effect.gen(function* () {
   ) {
     const current = yield* prepareCheck(assistantId, approved);
     if (!Watchman.sameCheck(current, approved))
-      return yield* refused("invalid", "The check’s account or model changed. Propose it again.");
+      return yield* refused(
+        "invalid",
+        "The check’s account, tools or model changed. Propose it again.",
+      );
   });
 
   const recheckApproval = Effect.fn("AssistantSchedules.recheckApproval")(function* (
@@ -2646,6 +2669,7 @@ const make = Effect.gen(function* () {
   return AssistantSchedules.of({
     list,
     prepareCheck,
+    listTools,
     syncModels: syncAssistant,
     create: announcing(create),
     models,

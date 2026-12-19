@@ -7,6 +7,7 @@ import { Toolkit } from "effect/ai";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import {
   handleInspectSchedules,
+  handleListScheduleTools,
   handleStopSchedule,
   handleMakeAssistant,
   handleProposeSchedule,
@@ -22,6 +23,7 @@ export const layer = McpToolAccess.toLayer(PatchyToolkit, {
   report: McpToolAccess.writes(handleReport),
   make_assistant: McpToolAccess.writes(handleMakeAssistant),
   propose_schedule: McpToolAccess.writes(handleProposeSchedule),
+  list_schedule_tools: McpToolAccess.reads(handleListScheduleTools),
   inspect_schedules: McpToolAccess.reads(handleInspectSchedules),
   stop_schedule: McpToolAccess.writes(handleStopSchedule),
   // The door answers only a thread whose route goes through it (its own visibility and checks); a

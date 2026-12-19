@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  AssistantCheckRead,
   AssistantScheduleWhen,
   CreateAssistantScheduleInput,
   ListAssistantRunsInput,
@@ -13,6 +14,15 @@ const decodeRuns = Schema.decodeUnknownOption(ListAssistantRunsInput);
 const decodeCreate = Schema.decodeUnknownOption(CreateAssistantScheduleInput);
 const decodeWhen = Schema.decodeUnknownOption(AssistantScheduleWhen);
 const decodeRunNow = Schema.decodeUnknownOption(RunAssistantScheduleNowInput);
+
+it("identifies each approved tool by exactly one visible patch or connection", () => {
+  const valid = Schema.is(AssistantCheckRead);
+  expect(valid({ patch: "pilot", tool: "latest" })).toBe(true);
+  expect(valid({ server: "mail", tool: "search_threads" })).toBe(true);
+  expect(valid({ tool: "latest" })).toBe(false);
+  expect(valid({ patch: "pilot", server: "mail", tool: "latest" })).toBe(false);
+  expect(valid({ server: "mail", tool: "search\u202ethreads" })).toBe(false);
+});
 
 describe("a window of runs", () => {
   it("starts at a real instant, with any offset a zone can have", () => {

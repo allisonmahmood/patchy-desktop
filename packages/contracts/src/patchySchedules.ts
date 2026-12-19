@@ -5,6 +5,7 @@
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
+import { McpServerName } from "./agentTools.ts";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { RunId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
@@ -113,20 +114,23 @@ const Visible = TrimmedNonEmptyString.check(
       "Use one visible line.",
   ),
 );
+export const AssistantCheckRead = Schema.Struct({
+  patch: Schema.optionalKey(Visible),
+  server: Schema.optionalKey(McpServerName),
+  tool: Visible,
+}).check(
+  Schema.makeFilter(
+    ({ patch, server }) =>
+      (patch !== undefined) !== (server !== undefined) || "Specify either a patch or a server.",
+  ),
+);
 export const AssistantCheck = Schema.Struct({
   condition: Visible.annotate({ description: "When to wake, in one sentence for the person." }),
   reads: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        patch: Visible,
-        tool: Visible,
-      }),
-    )
-      .check(Schema.isMaxLength(6))
-      .annotate({
-        description:
-          "Only these patch read tools may be called. Use stable patch ids from find_patches.",
-      }),
+    Schema.Array(AssistantCheckRead).check(Schema.isMaxLength(6)).annotate({
+      description:
+        "Declare each read as {server, tool} from list_schedule_tools or {patch, tool} with a stable patch id from find_patches. Only these reads are allowed.",
+    }),
   ),
   question: Schema.optionalKey(
     Visible.annotate({
@@ -146,7 +150,7 @@ export const AssistantCheck = Schema.Struct({
     ),
   ).annotate({
     description:
-      "Async JavaScript body. const { result } = await tools.read_patch({patch, tool, args}) reads the Patchy MCP result. await watchman(evidence) answers question with 'yes', 'no' or 'unclear'. Return wake(data?) to run instruction with optional JSON, or return nothing. now is ISO UTC, due is true on final check. cursor starts null, checkpoint(string) saves it after success. No imports, shell, files, network or writes. At most 6 reads, 1 model check and 8 KB of wake data. Use stable read results including object IDs. Reads are repeated to verify freshness. Unchanged reads reuse the last answer, so handle time in code. The same observation wakes an interval once.",
+      "Async JavaScript body. await tools.read({server, tool, args}) returns structured content, parsed JSON or text. For Patchy use const { result } = await tools.read_patch({patch, tool, args}). Await one read at a time. Request narrow results. Check expected fields and throw on unexpected data. Reported errors and partial reads hold the check. await watchman(evidence) answers question with 'yes', 'no' or 'unclear'. Return wake(data?) to run instruction with optional JSON, or return nothing. now is ISO UTC, due is true on final check. cursor starts null, checkpoint(string) saves it after success. No imports, shell, files, network or writes. At most 6 reads, 1 model check and 8 KB of wake data. Reads are repeated to verify freshness. Unchanged reads reuse the last answer, so handle time in code. The same observation wakes an interval once.",
   }),
 });
 export type AssistantCheck = typeof AssistantCheck.Type;
@@ -154,6 +158,17 @@ export type AssistantCheck = typeof AssistantCheck.Type;
 /** Bound on the server before Allow. No credentials, account tokens or source material. */
 export const ApprovedAssistantCheck = Schema.Struct({
   ...AssistantCheck.fields,
+  /** Only the name and origin leave the host. The keys pin the sign-in and tool contracts. */
+  connections: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        server: McpServerName,
+        origin: Schema.String,
+        binding: Schema.optionalKey(Schema.String),
+        tools: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      }),
+    ),
+  ),
   account: Schema.optionalKey(
     Schema.Struct({
       instanceUrl: Schema.String,
