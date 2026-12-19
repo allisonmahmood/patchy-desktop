@@ -1384,6 +1384,11 @@ const make = Effect.gen(function* () {
     Effect.withSpan("AssistantSchedules.checkMisses"),
   );
 
+  const watchmanModel = (owner: AssistantRow) =>
+    owner.watchman_model_json === null
+      ? watchman.defaultModel.pipe(Effect.mapError((error) => refused("invalid", error.message)))
+      : Effect.succeed(decodeModel(owner.watchman_model_json));
+
   const models = Effect.fn("AssistantSchedules.models")(function* (assistantId: string) {
     const owner = yield* requireAssistant(assistantId);
     yield* refuseArchived(owner);
@@ -1392,12 +1397,7 @@ const make = Effect.gen(function* () {
     return {
       chat: chat.modelSelection,
       background: backgroundModel(owner, chat),
-      watchman:
-        owner.watchman_model_json === null
-          ? yield* watchman.defaultModel.pipe(
-              Effect.mapError((error) => refused("invalid", error.message)),
-            )
-          : decodeModel(owner.watchman_model_json),
+      watchman: yield* watchmanModel(owner),
     };
   });
 
@@ -1419,7 +1419,7 @@ const make = Effect.gen(function* () {
   });
 
   // An isolated provider sign-in check can take seconds. Never hold the schedule lock
-  // across it. Recheck ownership, revision and archive state inside the lock below.
+  // across it. Check the live bindings again under the lock without starting another CLI.
   const validateApproval = Effect.fn("AssistantSchedules.validateApproval")(function* (
     assistantId: string,
     approved: ApprovedAssistantCheck,
@@ -1427,6 +1427,21 @@ const make = Effect.gen(function* () {
     const current = yield* prepareCheck(assistantId, approved);
     if (!Watchman.sameCheck(current, approved))
       return yield* refused("invalid", "The check’s account or model changed. Propose it again.");
+  });
+
+  const recheckApproval = Effect.fn("AssistantSchedules.recheckApproval")(function* (
+    assistant: AssistantRow,
+    approved: ApprovedAssistantCheck,
+  ) {
+    if (!approved.model) return;
+    const model = yield* watchmanModel(assistant);
+    if (!model || !sameModel(model, approved.model))
+      return yield* refused("invalid", "The check’s model changed. Propose it again.");
+    const conversation = yield* findThread(assistant.thread_id);
+    if (!conversation) return yield* refused("invalid", "The conversation isn’t ready.");
+    yield* watchman
+      .verifyApproval(approved, conversation)
+      .pipe(Effect.mapError((error) => refused("invalid", error.message)));
   });
 
   const pendingChecks = new Map<string, Deferred.Deferred<void>>();
@@ -1683,6 +1698,7 @@ const make = Effect.gen(function* () {
         // schedule made here is either refused or paused by it.
         const assistant = yield* requireAssistant(input.assistantId);
         yield* refuseArchived(assistant);
+        if (input.check) yield* recheckApproval(assistant, input.check);
         // The row first: a crash after it leaves a schedule the repair finishes.
         yield* sql`
           INSERT INTO assistant_schedule_links (id, assistant_id, task_id, title, when_json, skill,
@@ -1746,18 +1762,24 @@ const make = Effect.gen(function* () {
         "A schedule runs either a skill or an instruction, not both.",
       );
     }
-    if (replacement?.check) yield* validateApproval(replacement.assistantId, replacement.check);
+    const currentLink = requireLink(input.id).pipe(
+      Effect.filterOrFail(
+        (link) =>
+          (input.ifRevision === undefined || link.revision === input.ifRevision) &&
+          (!replacement || replacement.assistantId === link.assistant_id),
+        () => refused("invalid", "This schedule changed. Review it again."),
+      ),
+    );
+    if (replacement?.check) {
+      yield* currentLink;
+      yield* validateApproval(replacement.assistantId, replacement.check);
+    }
     const saved = yield* locked(
       Effect.gen(function* () {
-        const link = yield* requireLink(input.id);
-        if (
-          (input.ifRevision !== undefined && link.revision !== input.ifRevision) ||
-          (replacement && replacement.assistantId !== link.assistant_id)
-        ) {
-          return yield* refused("invalid", "This schedule changed. Review it again.");
-        }
+        const link = yield* currentLink;
         const assistant = yield* requireAssistant(link.assistant_id);
         if (replacement) yield* refuseArchived(assistant);
+        if (replacement?.check) yield* recheckApproval(assistant, replacement.check);
         const check = replacement
           ? replacement.check
             ? Watchman.encodeCheck(replacement.check)

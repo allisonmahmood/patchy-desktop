@@ -133,13 +133,20 @@ export interface WatchmanDecisionInput {
   readonly onDispatch?: Effect.Effect<void, TextGenerationError>;
 }
 
+/** Only the CLI knows which backend the selected sign-in actually uses. */
+export type WatchmanAuth =
+  | { readonly apiProvider?: string }
+  | "signedOut"
+  | "changed"
+  | "unavailable";
+
 export interface ProviderTextGeneration {
   /** Local sign-in under the check's isolation policy. Never receives evidence or calls a model. */
   readonly checkWatchmanAuth?: (input: {
     readonly modelSelection: ModelSelection;
     readonly projectId: ProjectId;
     readonly auth: ServerProviderAuth;
-  }) => Effect.Effect<"ready" | "signedOut" | "changed" | "unavailable", TextGenerationError>;
+  }) => Effect.Effect<WatchmanAuth, TextGenerationError>;
 
   readonly generateWatchmanDecision?: (
     input: WatchmanDecisionInput,

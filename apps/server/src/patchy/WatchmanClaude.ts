@@ -14,11 +14,15 @@ import {
   customClaudeApiEndpointHost,
   readClaudeSettingsEnv,
 } from "../provider/Drivers/ClaudeSkills.ts";
-import { hasClaudeSettings } from "./WatchmanRoute.ts";
 
-// Claude itself resolves the selected user's login, including hub credentials. Safe mode
-// excludes customizations but still has built-in tools, so explicitly turn those off too.
-export const watchmanClaudeSettings = { disableAllHooks: true, autoMemoryEnabled: false };
+// Safe mode preserves the selected user's login and model preferences. A user-configured
+// fallback chain must never forward evidence to a different model.
+export const watchmanClaudeSettings = {
+  disableAllHooks: true,
+  autoMemoryEnabled: false,
+  fallbackModel: [],
+  env: { CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1" },
+};
 export const watchmanClaudeArgs = [
   "--setting-sources",
   "user",
@@ -70,8 +74,7 @@ export const makeWatchmanClaudeAuth = Effect.fn("WatchmanClaude.makeAuth")(funct
     "WatchmanClaude.checkAuth",
   )(
     function* ({ auth }) {
-      if (hasClaudeSettings(settings.launchArgs) || (yield* hasClaudeManagedMcpConfig()))
-        return "unavailable" as const;
+      if (yield* hasClaudeManagedMcpConfig()) return "unavailable" as const;
       const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "patchy-check-" });
       const command = yield* resolveSpawnCommand(settings.binaryPath || "claude", statusArgs, {
         env,
@@ -81,7 +84,6 @@ export const makeWatchmanClaudeAuth = Effect.fn("WatchmanClaude.makeAuth")(funct
           env,
           cwd,
           shell: command.shell,
-          extendEnv: false,
           stdin: "ignore",
           forceKillAfter: "1 second",
         }),
@@ -111,15 +113,17 @@ export const makeWatchmanClaudeAuth = Effect.fn("WatchmanClaude.makeAuth")(funct
       );
       const url = user.ANTHROPIC_BASE_URL ?? env.ANTHROPIC_BASE_URL;
       const endpoint = customClaudeApiEndpointHost(url) ? URL.parse(url ?? "")?.origin : undefined;
+      // Only Bedrock has a distinct auth type in ClaudeProvider. It takes precedence
+      // over ANTHROPIC_BASE_URL. Pin other backends by the CLI's actual report.
+      const bedrock = auth.type === "bedrock";
       if (
-        endpoint !== auth.endpoint ||
-        (status.apiProvider &&
-          status.apiProvider !== (auth.type === "bedrock" ? "bedrock" : "firstParty")) ||
+        (!bedrock && endpoint !== auth.endpoint) ||
+        (status.apiProvider && (status.apiProvider === "bedrock") !== bedrock) ||
         (auth.email && status.email && status.email.toLowerCase() !== auth.email.toLowerCase()) ||
         (auth.workspaceId && status.orgId && auth.workspaceId !== status.orgId)
       )
         return "changed" as const;
-      return "ready" as const;
+      return status.apiProvider ? { apiProvider: status.apiProvider } : {};
     },
     Effect.provideService(FileSystem.FileSystem, fs),
     Effect.provideService(Path.Path, path),

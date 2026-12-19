@@ -391,7 +391,6 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         env: claudeEnvironment,
-        ...(watchman ? { extendEnv: false } : {}),
         cwd: workingDirectory,
         shell: spawnCommand.shell,
         stdin: {

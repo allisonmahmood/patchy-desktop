@@ -230,6 +230,7 @@ const makeWorld = Effect.gen(function* () {
   const watch = {
     entered: yield* Deferred.make<void>(),
     signedIn: true,
+    apiProvider: "firstParty",
     authGate: Effect.void,
     probes: 0,
     calls: 0,
@@ -562,7 +563,7 @@ const makeWorld = Effect.gen(function* () {
               assert.equal(modelSelection.instanceId, "claudeAgent");
               watch.probes++;
               yield* watch.authGate;
-              return watch.signedIn ? ("ready" as const) : ("signedOut" as const);
+              return watch.signedIn ? { apiProvider: watch.apiProvider } : ("signedOut" as const);
             }),
           generateWatchmanDecision: (input) =>
             Effect.gen(function* () {
@@ -1015,7 +1016,7 @@ describe("conditional schedules", () => {
         world.watch.authGate = Deferred.succeed(started, undefined).pipe(
           Effect.andThen(Deferred.await(release)),
         );
-        const pending = yield* schedules
+        const replace = schedules
           .replace(
             owner.id,
             {
@@ -1025,12 +1026,42 @@ describe("conditional schedules", () => {
             },
             check,
           )
-          .pipe(Effect.flip, Effect.forkChild);
+          .pipe(Effect.flip);
+        const pending = yield* replace.pipe(Effect.forkChild);
         yield* Deferred.await(started);
         const stopped = yield* schedules.stop(owner.id, original.id);
         yield* Deferred.succeed(release, undefined);
         assert.equal(stopped.state, "paused");
         assert.include((yield* Fiber.join(pending)).message, "changed");
+        world.watch.authGate = Effect.die("A stale proposal started Claude");
+        assert.include((yield* replace).message, "changed");
+        assert.equal(world.watch.calls, 0);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("rejects a model change or a lost source during the Allow sign-in check", () =>
+    withServer(({ assistants, schedules }, world) =>
+      Effect.gen(function* () {
+        connect();
+        const owner = yield* assistants.create({ name: "Wren" });
+        useClaude(world);
+        const check = yield* schedules.prepareCheck(owner.id, checkInput);
+        const create = schedules.create({
+          assistantId: owner.id,
+          when: daily(9, 0),
+          instruction: "Prepare options",
+          check,
+        });
+        const settings = world.settings.current;
+        world.watch.authGate = Effect.sync(() => {
+          world.settings.current = { ...settings, watchmanModelSelection: null };
+        });
+        assert.include((yield* Effect.flip(create)).message, "changed");
+        world.settings.current = settings;
+        world.watch.authGate = disconnect;
+        assert.include((yield* Effect.flip(create)).message, "access");
+        assert.isEmpty((yield* schedules.list(owner.id)).schedules);
         assert.equal(world.watch.calls, 0);
       }).pipe(Effect.ensuring(disconnect)),
     ),
@@ -1076,13 +1107,17 @@ describe("conditional schedules", () => {
           assert.equal(held.lastCheck?.outcome, "held");
           assert.equal(held.lastCheck?.modelCalls, 0);
           assert.equal(watch.calls, 0);
-          assert.equal(watch.probes, 5);
           watch.signedIn = true;
+          watch.apiProvider = "vertex";
+          assert.equal((yield* schedules.runNow(schedule.id)).lastCheck?.outcome, "held");
+          assert.equal(watch.calls, 0);
+          watch.apiProvider = "firstParty";
           watch.response = "Resolved";
           assert.equal((yield* schedules.runNow(schedule.id)).lastCheck?.outcome, "quiet");
+          const probes = watch.probes;
           yield* schedules.runNow(schedule.id);
           yield* schedules.prepareCheck(assistant.id, { condition: "Exact", code: "return;" });
-          assert.equal(watch.probes, 6);
+          assert.equal(watch.probes, probes);
           assert.equal(watch.calls, 1);
         }).pipe(Effect.ensuring(disconnect)),
       ),

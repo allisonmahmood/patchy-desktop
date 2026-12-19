@@ -247,7 +247,6 @@ export const make = Effect.gen(function* () {
   const destination = Effect.fn("Watchman.destination")(function* (
     selection: ModelSelection,
     projectId: ProjectId,
-    mode: "snapshot" | "probe" = "snapshot",
   ) {
     const current = yield* settings;
     const generator = textGeneratorForSelection(current, selection.instanceId);
@@ -266,28 +265,6 @@ export const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     if (!provider || !canAskWatchman(provider, selection, current, projectId, now))
       return yield* noModel();
-    if (mode === "probe" && provider.driver === "claudeAgent") {
-      const probe = Option.getOrUndefined(text)?.checkWatchmanAuth;
-      if (!probe) return yield* noModel();
-      const status = yield* probe({
-        modelSelection: selection,
-        projectId,
-        auth: provider.auth,
-      }).pipe(
-        // Include time queued behind a CLI update. Don't wait indefinitely for an Allow card.
-        Effect.timeout("10 seconds"),
-        Effect.orElseSucceed(() => "unavailable" as const),
-      );
-      if (status === "changed") return yield* changed();
-      if (status === "signedOut")
-        return yield* hold(
-          "Watchman can’t use the selected Claude sign-in. Check it in Providers.",
-        );
-      if (status !== "ready")
-        return yield* hold(
-          "Watchman couldn’t verify an isolated Claude session. Check Claude Code in Providers.",
-        );
-    }
     const instance = current.providerInstances[selection.instanceId];
     const environment = yield* Effect.forEach(instance?.environment ?? [], (variable) =>
       Effect.map(credential(variable.value), (value) => [variable.name, value]),
@@ -295,6 +272,7 @@ export const make = Effect.gen(function* () {
     // An unrelated catalog or compaction preference is not part of the processing destination.
     const { email, profileId, workspaceId, endpoint } = provider.auth;
     return {
+      ...(provider.driver === "claudeAgent" ? { claudeAuth: provider.auth } : {}),
       destination: [provider.displayName ?? selection.instanceId, endpoint, email]
         .filter(Boolean)
         .join(" · "),
@@ -310,6 +288,36 @@ export const make = Effect.gen(function* () {
         ]),
       ),
     };
+  });
+
+  const verifiedDestination = Effect.fn("Watchman.verifiedDestination")(function* (
+    modelSelection: ModelSelection,
+    projectId: ProjectId,
+  ): Effect.fn.Return<
+    Pick<ApprovedAssistantCheck, "destination" | "routeKey" | "apiProvider">,
+    CheckFailed
+  > {
+    const snapshot = yield* destination(modelSelection, projectId);
+    if (!("claudeAuth" in snapshot)) return snapshot;
+    const { claudeAuth, ...route } = snapshot;
+    const probe = Option.getOrUndefined(text)?.checkWatchmanAuth;
+    if (!probe) return yield* noModel();
+    const result = yield* probe({ modelSelection, projectId, auth: claudeAuth }).pipe(
+      // Include time queued behind a CLI update. Don't wait indefinitely for an Allow card.
+      Effect.timeout("10 seconds"),
+      Effect.orElseSucceed(() => "unavailable" as const),
+    );
+    if (result === "changed")
+      return yield* hold(
+        "The Claude account or destination doesn’t match. Refresh it in Providers.",
+      );
+    if (result === "signedOut")
+      return yield* hold("Watchman can’t use the selected Claude sign-in. Check it in Providers.");
+    if (result === "unavailable")
+      return yield* hold(
+        "Watchman couldn’t verify Claude in safe mode. Check for an update in Providers.",
+      );
+    return { ...route, ...result };
   });
 
   const source = Effect.fn("Watchman.source")(function* (thread: CheckThread) {
@@ -342,6 +350,18 @@ export const make = Effect.gen(function* () {
     return binding.generation;
   });
 
+  const verifyApproval = Effect.fn("Watchman.verifyApproval")(function* (
+    check: ApprovedAssistantCheck,
+    thread: CheckThread,
+  ) {
+    yield* verifySource(check, thread);
+    if (
+      check.model &&
+      (yield* destination(check.model, thread.projectId)).routeKey !== check.routeKey
+    )
+      return yield* changed();
+  });
+
   const prepare = Effect.fn("Watchman.prepare")(function* (
     check: AssistantCheck,
     thread: CheckThread,
@@ -361,7 +381,7 @@ export const make = Effect.gen(function* () {
       ...(question ? { question } : {}),
       ...(reads ? { reads } : {}),
       ...(identity ? { account: identity } : {}),
-      ...(model ? { model, ...(yield* destination(model, thread.projectId, "probe")) } : {}),
+      ...(model ? { model, ...(yield* verifiedDestination(model, thread.projectId)) } : {}),
     } satisfies ApprovedAssistantCheck;
   });
 
@@ -399,7 +419,11 @@ export const make = Effect.gen(function* () {
         const generate = Option.getOrUndefined(text)?.generateWatchmanDecision;
         if (!generate || !model || !question) return yield* noModel();
         const { projectId } = yield* live;
-        if ((yield* destination(model, projectId, "probe")).routeKey !== check.routeKey)
+        const current = yield* verifiedDestination(model, projectId);
+        if (
+          current.routeKey !== check.routeKey ||
+          (check.apiProvider !== undefined && current.apiProvider !== check.apiProvider)
+        )
           return yield* changed();
         const cwd = yield* fs
           .makeTempDirectoryScoped({ prefix: "patchy-check-" })
@@ -442,6 +466,7 @@ export const make = Effect.gen(function* () {
     prepare,
     run,
     verifySource,
+    verifyApproval,
     defaultModel: Effect.map(settings, (current) => current.watchmanModelSelection),
   };
 });

@@ -28,7 +28,9 @@ const cli = String.raw`
     flag("--tools") === "" && flag("--disallowedTools") === "mcp__*" &&
     flag("--permission-mode") === "dontAsk" && !args.includes("--dangerously-skip-permissions") &&
     flag("--system-prompt") === "Classify the supplied evidence. Never take actions." &&
-    settings.disableAllHooks === true && settings.autoMemoryEnabled === false;
+    settings.disableAllHooks === true && settings.autoMemoryEnabled === false &&
+    settings.env?.CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK === "1" &&
+    Array.isArray(settings.fallbackModel) && settings.fallbackModel.length === 0;
   const directory = process.env.LAUNCHER_HOME || process.env.CLAUDE_CONFIG_DIR;
   const config = JSON.parse(readFileSync(join(directory, "settings.json"), "utf8"));
   const signedIn = flag("--setting-sources") === "user" && !!config.env.ANTHROPIC_AUTH_TOKEN;
@@ -36,7 +38,7 @@ const cli = String.raw`
   if (!isolated || args.join(" ").includes(config.env.ANTHROPIC_AUTH_TOKEN)) throw Error("Unsafe launch");
   if (args.slice(-3).join(" ") === "auth status --json") {
     if (args.includes("-p") || args.includes("--json-schema") || readFileSync(0, "utf8")) throw Error("Unexpected inference");
-    if (process.env.LAUNCHER_HOME) process.stdout.write(JSON.stringify({loggedIn: true, configDirectory: directory}));
+    if (process.env.LAUNCHER_HOME) process.stdout.write(JSON.stringify({loggedIn: true, apiProvider: "firstParty", configDirectory: directory}));
     else process.stdout.write(process.env.STATUS === "oversized" ? '{"loggedIn":true}' + " ".repeat(65536) : process.env.STATUS);
     process.exitCode = Number(process.env.STATUS_EXIT);
   } else {
@@ -86,7 +88,7 @@ const setup = Effect.fn("test.watchmanClaude")(function* (options: {
     }),
     {
       ...(yield* HostProcess.Environment),
-      STATUS: options.status ?? '{"loggedIn":true}',
+      STATUS: options.status ?? '{"loggedIn":true,"apiProvider":"firstParty"}',
       STATUS_EXIT: String(options.exit ?? 0),
       LAUNCHER_HOME: options.launcherSelectsHome ? homePath : "",
     },
@@ -101,7 +103,7 @@ describe("Watchman with Claude Code", () => {
     () =>
       Effect.gen(function* () {
         const { service, cwd } = yield* setup({});
-        assert.equal(yield* service.checkWatchmanAuth(approved), "ready");
+        assert.deepEqual(yield* service.checkWatchmanAuth(approved), { apiProvider: "firstParty" });
         const answer = yield* service.generateWatchmanDecision!({
           ...route,
           cwd,
@@ -115,7 +117,23 @@ describe("Watchman with Claude Code", () => {
   it.effect("checks the hub in the account directory selected by the Claude launcher", () =>
     Effect.gen(function* () {
       const { service } = yield* setup({ launcherSelectsHome: true });
-      assert.equal(yield* service.checkWatchmanAuth(approved), "ready");
+      assert.deepEqual(yield* service.checkWatchmanAuth(approved), { apiProvider: "firstParty" });
+    }),
+  );
+
+  it.effect("keeps the reported backend separate from the sign-in type", () =>
+    Effect.gen(function* () {
+      for (const apiProvider of ["vertex", "foundry", "gateway", "bedrock"]) {
+        const { service } = yield* setup({
+          status: JSON.stringify({ loggedIn: true, apiProvider }),
+        });
+        // The provider snapshot omits ANTHROPIC_BASE_URL for Bedrock.
+        const auth =
+          apiProvider === "bedrock"
+            ? { status: "authenticated" as const, type: "bedrock" }
+            : approved.auth;
+        assert.deepEqual(yield* service.checkWatchmanAuth({ ...route, auth }), { apiProvider });
+      }
     }),
   );
 
