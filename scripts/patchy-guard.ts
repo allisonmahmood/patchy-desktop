@@ -25,7 +25,7 @@ export const DEFAULT_BASE = "origin/desktop-base";
 // edited line is one a base merge can conflict on, and every new file outside our own paths is
 // one more place the layer lives. Prefer moving code into a `patchy/` folder.
 // Includes the MCP configuration and Workspace OAuth hooks listed in PATCHY.md.
-export const HOOK_BUDGET: HookBudget = { files: 214, added: 2454, removed: 685, newFiles: 1 };
+export const HOOK_BUDGET: HookBudget = { files: 214, added: 2513, removed: 695, newFiles: 1 };
 
 export interface HookBudget {
   readonly files: number;

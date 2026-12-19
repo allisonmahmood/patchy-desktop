@@ -46,6 +46,7 @@ it.effect(
             "https://mail.google.com/",
             "https://www.googleapis.com/auth/gmail.metadata",
             "https://www.googleapis.com/auth/gmail.modify",
+            "https://www.googleapis.com/auth/gmail.readonly",
             "https://www.googleapis.com/auth/drive",
             "https://www.googleapis.com/auth/drive.file",
             "https://www.googleapis.com/auth/calendar.events",
@@ -88,7 +89,10 @@ it.effect(
       const saved = server(gmail);
       const { authorizationUrl } = yield* client.start(saved);
       const params = new URL(authorizationUrl).searchParams;
-      expect(params.get("scope")).toBe("https://www.googleapis.com/auth/gmail.modify");
+      expect(params.get("scope")?.split(" ")).toEqual([
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.modify",
+      ]);
       expect(params.get("access_type")).toBe("offline");
       expect(params.get("prompt")).toBe("consent");
       const callback = new URL(params.get("redirect_uri")!);
@@ -100,6 +104,15 @@ it.effect(
       expect(
         yield* client.accessToken(server(gmail, { tokenEndpoint: tokenEndpoint + "/" })),
       ).toBeUndefined();
+
+      for (const pinned of [
+        server(gmail, { issuer: issuer + "/" }),
+        server(gmail, { tokenEndpoint }),
+        server("https://third-party.example/mcp", { issuer, tokenEndpoint }),
+      ]) {
+        const { authorizationUrl } = yield* client.start(pinned);
+        expect(new URL(authorizationUrl).origin).toBe(issuer);
+      }
 
       for (const other of [
         server("https://third-party.example/mcp"),

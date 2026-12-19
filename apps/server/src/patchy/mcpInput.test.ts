@@ -40,3 +40,13 @@ it("advertises both OAuth URLs without redundant object constraints", () => {
   expect(schema).toContain('"tokenEndpoint"');
   expect(schema).not.toContain('"allOf"');
 });
+
+it("can read a legacy HTTP issuer even though new remote pins must use HTTPS", () => {
+  const decode = Schema.decodeUnknownSync(
+    Schema.toCodecJson(EnvironmentToolkit.tools.pd_mcp_servers_read.successSchema),
+  );
+  const oauth = { clientId: "old", issuer: "http://login.example.com" };
+  expect(
+    decode({ servers: { docs: { url: "https://docs.example.com", oauth } } }).servers.docs?.oauth,
+  ).toEqual(oauth);
+});
