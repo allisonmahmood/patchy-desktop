@@ -69,6 +69,7 @@ import {
   handleInspectSchedules,
   handleListScheduleTools,
   handleStopSchedule,
+  MakeAssistantToolkit,
 } from "./PatchyMakeAssistantTool.ts";
 import { proposeSchedules } from "./AssistantMaker.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
@@ -977,10 +978,34 @@ describe("scheduled MCP reads", () => {
           );
           yield* Effect.flip(discover.pipe(asCaller(owner.threadId!, true)));
           const shape = yield* discover.pipe(asCaller(owner.threadId!));
-          assert.deepEqual(shape.tools[0]?.inputSchema, {
-            type: "object",
-            properties: { calendarId: { type: "string" }, eventId: { type: "string" } },
-            required: ["eventId"],
+          const encodeDiscovery = Schema.encodeEffect(
+            Schema.toCodecJson(MakeAssistantToolkit.tools.list_schedule_tools.successSchema),
+          );
+          const string = { type: "string" };
+          assert.deepEqual(yield* encodeDiscovery(shape), {
+            servers: ["calendar"],
+            tools: [
+              {
+                name: "get_event",
+                inputSchema: {
+                  type: "object",
+                  properties: { calendarId: string, eventId: string },
+                  required: ["eventId"],
+                },
+                outputSchema: {
+                  type: "object",
+                  properties: { id: string, summary: string, status: string },
+                },
+              },
+            ],
+          });
+          const untyped = yield* schedules.listTools(owner.id, {
+            server: "mail",
+            tool: "read_status",
+          });
+          assert.deepEqual(yield* encodeDiscovery(untyped), {
+            servers: ["mail"],
+            tools: [{ name: "read_status", inputSchema: { type: "object" } }],
           });
           const proposed = yield* proposeSchedules({
             threadId: owner.threadId!,

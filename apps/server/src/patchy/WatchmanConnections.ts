@@ -211,7 +211,8 @@ export const makeConnections = Effect.fn("WatchmanConnections.makeConnections")(
                     : Array.from(t.description).slice(0, 180).join(""),
                 }
               : {}),
-            ...(tool ? { inputSchema: t.inputSchema, outputSchema: t.outputSchema } : {}),
+            ...(tool ? { inputSchema: t.inputSchema } : {}),
+            ...(tool && t.outputSchema !== undefined ? { outputSchema: t.outputSchema } : {}),
           })),
         });
       }),

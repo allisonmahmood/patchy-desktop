@@ -4,7 +4,7 @@ import { advertisedJsonSchema } from "../mcp/advertisedJsonSchema.ts";
 import { EnvironmentToolkit } from "../mcp/toolkits/environment/tools.ts";
 import { MakeAssistantToolkit } from "./PatchyMakeAssistantTool.ts";
 
-it("advertises connection reads to agents and preserves the tool schemas on the wire", () => {
+it("advertises connection reads and accepts the exact server and tool to inspect", () => {
   const { propose_schedule, list_schedule_tools } = MakeAssistantToolkit.tools;
   expect(advertisedJsonSchema(propose_schedule)).toHaveProperty(
     "properties.schedules.items.properties.check.properties.reads.items.properties.server",
@@ -14,22 +14,6 @@ it("advertises connection reads to agents and preserves the tool schemas on the 
   );
   const read = { server: "calendar", tool: "get_event" };
   expect(parameters(read)).toEqual(read);
-  const listing = {
-    servers: [read.server],
-    tools: [
-      {
-        name: read.tool,
-        inputSchema: {
-          type: "object",
-          properties: { eventId: { type: "string" } },
-          required: ["eventId"],
-        },
-        outputSchema: { type: "object", properties: { status: { type: "string" } } },
-      },
-    ],
-  };
-  const encode = Schema.encodeSync(Schema.toCodecJson(list_schedule_tools.successSchema));
-  expect(encode(listing)).toEqual(listing);
 });
 
 it("pd_mcp_server_update decodes OAuth URLs and rejects misspelled or invalid fields", () => {
