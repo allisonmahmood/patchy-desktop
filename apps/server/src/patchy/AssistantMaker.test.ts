@@ -646,6 +646,26 @@ describe("make_assistant", () => {
     ),
   );
 
+  it.effect("shows all six initial schedules together and installs them only on Allow", () =>
+    withWren(({ wren, made, on }) =>
+      Effect.gen(function* () {
+        const schedules = Array.from({ length: 6 }, (_, index) => ({
+          when: WEEKDAYS,
+          instruction: `Review pipeline ${index + 1}.`,
+        }));
+        const yes = person(
+          "accepted",
+          Effect.sync(() => assert.equal(made.size, 0)),
+          1,
+        );
+        yield* make(wren.threadId, { ...deals, schedules }, yes.ask);
+        const card = yes.shown[1];
+        assert.equal(card?.kind === "schedules" && card.schedules.length, 6);
+        assert.equal(on.size, 6);
+      }),
+    ),
+  );
+
   it.effect("leaves the person's own skills as any other assistant has them", () =>
     withWren(({ wren }) =>
       Effect.gen(function* () {
@@ -778,15 +798,6 @@ describe("make_assistant", () => {
         return deals;
       }),
     "There are already 12 assistants, the most there can be.",
-  );
-  refusedBeforeAsking(
-    "a sixth schedule",
-    () =>
-      Effect.succeed({
-        ...deals,
-        schedules: Array.from({ length: 6 }, () => deals.schedules![0]!),
-      }),
-    "That is 6 schedules; an assistant has at most 5.",
   );
   refusedBeforeAsking(
     "a kind of schedule the app doesn't make",
@@ -1485,20 +1496,10 @@ describe("an assistant asking for a schedule of its own", () => {
     ),
   );
 
-  it.effect("is refused past five in all, and anywhere but an assistant's own conversation", () =>
-    withWren(({ wren }) =>
+  it.effect("is refused outside an assistant's own conversation", () =>
+    withWren(() =>
       Effect.gen(function* () {
-        yield* proposeSchedules({
-          threadId: wren.threadId,
-          schedules: Array.from({ length: 5 }, () => daily[0]!),
-          ask: person("accepted").ask,
-          timeZone: ZONE,
-        });
         const asked = person("accepted");
-        const sixth = yield* Effect.flip(
-          proposeSchedules({ threadId: wren.threadId, schedules: daily, ask: asked.ask }),
-        );
-        assert.include(sixth.message, "Wren has 5 schedules; an assistant has at most 5.");
         const elsewhere = yield* Effect.flip(
           proposeSchedules({ threadId: "thread-other-chat", schedules: daily, ask: asked.ask }),
         );

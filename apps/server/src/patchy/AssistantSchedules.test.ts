@@ -1410,6 +1410,52 @@ describe("conditional schedules", () => {
   );
 });
 
+it.effect(
+  "adds a sixth schedule only on Allow after four recurring schedules and a finished one-off",
+  () =>
+    withServer(({ assistants, schedules }, world) =>
+      Effect.gen(function* () {
+        const wren = yield* assistants.create({ name: "Wren" });
+        for (const hour of [11, 12, 13, 14]) {
+          yield* schedules.create({
+            assistantId: wren.id,
+            when: daily(hour, 0),
+            instruction: "Review deals.",
+          });
+        }
+        const once = yield* schedules.create({
+          assistantId: wren.id,
+          when: at(START + 60_000),
+          instruction: "Prepare the meeting.",
+        });
+        yield* advance(65_000);
+        yield* world.moveRun((yield* world.nextSend).runId, "completed");
+        const before = (yield* schedules.list(wren.id)).schedules;
+        assert.equal(before.find((s) => s.id === once.id)?.state, "done");
+
+        const instruction = "Summarize the day.";
+        const result = yield* proposeSchedules({
+          threadId: wren.threadId!,
+          schedules: [{ when: daily(17, 0), instruction }],
+          ask: (request) =>
+            Effect.gen(function* () {
+              assert.equal(request.card.kind, "schedules");
+              assert.lengthOf((yield* schedules.list(wren.id)).schedules, 5);
+              const [value] = yield* request.onCreate;
+              return { answer: "accepted" as const, value };
+            }),
+        }).pipe(
+          Effect.provideService(Assistants.Assistants, assistants),
+          Effect.provideService(AssistantSchedules.AssistantSchedules, schedules),
+        );
+        assert.isTrue(result.made);
+        const after = (yield* schedules.list(wren.id)).schedules;
+        assert.lengthOf(after, 6);
+        assert.equal(after.find((s) => s.instruction === instruction)?.state, "scheduled");
+      }),
+    ),
+);
+
 describe("a scheduled run", () => {
   it.effect("is the assistant, on its own thread, and a quiet report leaves no card", () =>
     withServer((services, world) =>

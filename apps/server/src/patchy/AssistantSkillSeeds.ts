@@ -53,7 +53,7 @@ Each run starts a fresh session that knows only the new assistant's identity and
 - Made: say so in a sentence, that it is under Assistants, and when it first runs (or that it runs only when asked, if they said Not now to its schedules).
 - Declined: say nothing was made and carry on. Offer to change the proposal only if they want.
 - They wrote to you instead of answering: the card closed and nothing was made. Read what they said; if they want changes, propose again with them.
-- Refused: the tool says why (at most 12 assistants and 5 schedules each; Patchy must be connected and the servers must exist; a time must be ahead; each line short). Say it plainly and offer what would work.
+- Refused: the tool says why (at most 12 assistants; Patchy must be connected and the servers must exist; a time must be ahead; each line short). Say it plainly and offer what would work.
 
 Never make an assistant another way, and never say one exists until the tool says it was made.
 `;
