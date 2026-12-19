@@ -30,6 +30,8 @@ const ScheduledTaskIntervalMs = Schema.Int.check(Schema.isGreaterThan(0));
 const ScheduledTaskIntervalSchedule = Schema.Struct({
   type: Schema.Literal("interval"),
   everyMs: ScheduledTaskIntervalMs,
+  // Patchy adds a final check internally. Keep this out of public upsert and schedule_task.
+  until: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.makeFilter(isIsoWithOffset))),
 });
 
 const ScheduledTaskFixedTimeSchedule = Schema.Struct({

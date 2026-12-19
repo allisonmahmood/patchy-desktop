@@ -20,6 +20,7 @@ import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 const GENERATION_TIMEOUT = "3 minutes";
 
 const OpenCodeTextGenerationOperation = Schema.Literals([
+  "generateWatchmanDecision", // Patchy operation schema. This driver is not offered for checks.
   "generateCommitMessage",
   "generatePrContent",
   "generateBranchName",

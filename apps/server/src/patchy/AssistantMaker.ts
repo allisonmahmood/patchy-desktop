@@ -12,6 +12,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
+import { runScript } from "./WatchmanSandbox.ts";
 import { localTimeZone } from "./AssistantContext.ts";
 import {
   assistantCard,
@@ -151,6 +152,16 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
   if (refusal !== undefined) return yield* invalid(refusal);
   const missing = (yield* firstRunsOf(proposal.schedules)).indexOf(null);
   if (missing !== -1) return yield* invalid(`Schedule ${missing + 1} has no time ahead to run at.`);
+  for (const { check } of proposal.schedules) {
+    if (!check) continue;
+    if (check.reads?.length && proposal.patchy === "off")
+      return yield* invalid("This schedule needs Patchy read access.");
+    if (check.question && !check.reads?.length)
+      return yield* invalid("A Watchman question needs a Patchy read.");
+    yield* runScript({ code: check.code, cursor: null, due: false, now: "" }).pipe(
+      Effect.mapError((error) => invalid(error.message)),
+    );
+  }
   const plan = freezePlan({
     proposal,
     launch: yield* assistants.launchFor(ThreadId.make(threadId)),
@@ -171,7 +182,13 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
   if (proposal.schedules.length === 0) {
     return { made: true, message: `${listed} It runs only when asked.` } satisfies MakeOutcome;
   }
-  const scheduled = yield* askForSchedules(threadId, made, proposal.schedules, ask, timeZone);
+  // Create already committed. A second-card preparation failure must never suggest creating
+  // the assistant a second time.
+  const scheduled = yield* askForSchedules(threadId, made, proposal.schedules, ask, timeZone).pipe(
+    Effect.catch((error) =>
+      Effect.succeed({ made: false, message: `No schedules were made. ${error.message}` }),
+    ),
+  );
   return { ...scheduled, made: true, message: `${listed} ${scheduled.message}` };
 });
 
@@ -183,6 +200,7 @@ export const proposeSchedules = Effect.fn("AssistantMaker.proposeSchedules")(fun
   readonly threadId: string;
   readonly runId?: string | null;
   readonly schedules: NonNullable<MakeAssistantInput["schedules"]>;
+  readonly replace?: string;
   readonly ask: Ask;
   readonly timeZone?: string;
 }) {
@@ -194,9 +212,15 @@ export const proposeSchedules = Effect.fn("AssistantMaker.proposeSchedules")(fun
     return yield* invalid("Give at least one schedule: when it runs and what one run does.");
   }
   const assistant = yield* (yield* Assistants.Assistants).get(own.id);
-  const existing = (yield* (yield* AssistantSchedules.AssistantSchedules).list(own.id)).schedules
-    .length;
-  if (existing + normalized.ok.length > MAX_SCHEDULES) {
+  const { schedules } = yield* (yield* AssistantSchedules.AssistantSchedules).list(own.id);
+  const existing = schedules.length;
+  const previous = schedules.find((schedule) => schedule.id === input.replace);
+  if (
+    input.replace !== undefined &&
+    (!previous || previous.revision === undefined || normalized.ok.length !== 1)
+  )
+    return yield* invalid("Replace one of your own schedules with one new schedule.");
+  if (!previous && existing + normalized.ok.length > MAX_SCHEDULES) {
     return yield* invalid(
       `${assistant.name} has ${existing} schedules; an assistant has at most ${MAX_SCHEDULES}. Ask the person which to drop first, on its page under When it runs.`,
     );
@@ -217,6 +241,7 @@ export const proposeSchedules = Effect.fn("AssistantMaker.proposeSchedules")(fun
       normalized.ok,
       ask,
       input.timeZone ?? localTimeZone(),
+      previous,
     ),
   );
 });
@@ -231,8 +256,17 @@ const askForSchedules = Effect.fn("AssistantMaker.askForSchedules")(function* (
   schedules: ReadonlyArray<ProposedSchedule>,
   ask: Ask,
   timeZone: string,
+  previous?: AssistantSchedule,
 ) {
-  const firstRuns = yield* firstRunsOf(schedules);
+  const service = yield* AssistantSchedules.AssistantSchedules;
+  const approved = yield* Effect.forEach(schedules, (schedule) =>
+    schedule.check
+      ? service
+          .prepareCheck(assistant.id, schedule.check)
+          .pipe(Effect.map((check) => ({ ...schedule, check })))
+      : Effect.succeed(schedule),
+  );
+  const firstRuns = yield* firstRunsOf(approved);
   const gone = firstRuns.indexOf(null);
   if (gone !== -1) {
     return {
@@ -243,8 +277,8 @@ const askForSchedules = Effect.fn("AssistantMaker.askForSchedules")(function* (
   const shown = firstRuns.filter((run) => run !== null);
   return yield* ask({
     threadId,
-    card: schedulesCard(assistant.name, schedules, shown),
-    onCreate: Effect.as(createSchedules(assistant, schedules, shown, timeZone), [
+    card: schedulesCard(assistant.name, approved, shown, previous?.title),
+    onCreate: Effect.as(createSchedules(assistant, approved, shown, timeZone, previous), [
       undefined,
       { assistantId: assistant.id },
     ] as const),
@@ -254,9 +288,10 @@ const askForSchedules = Effect.fn("AssistantMaker.askForSchedules")(function* (
         ? {
             made: true,
             message: shown
-              .map(
-                (run, index) =>
-                  `Schedule ${index + 1} (${describeWhen(schedules[index]!.when)}) first runs ${describeMoment(run, timeZone)}.`,
+              .map((run, index) =>
+                schedules[index]!.when.type === "interval"
+                  ? `Schedule ${index + 1}: ${describeWhen(schedules[index]!.when)} starting from Allow.`
+                  : `Schedule ${index + 1} (${describeWhen(schedules[index]!.when)}) first runs ${describeMoment(run, timeZone)}.`,
               )
               .join(" "),
           }
@@ -280,14 +315,35 @@ const createSchedules = Effect.fn("AssistantMaker.createSchedules")(function* (
   schedules: ReadonlyArray<ProposedSchedule>,
   shown: ReadonlyArray<number>,
   timeZone: string,
+  previous?: AssistantSchedule,
 ) {
   const service = yield* AssistantSchedules.AssistantSchedules;
   const now = yield* firstRunsOf(schedules);
-  const moved = now.findIndex((run, index) => run !== shown[index]);
+  const moved = now.findIndex(
+    (run, index) =>
+      run === null || (schedules[index]?.when.type !== "interval" && run !== shown[index]),
+  );
   if (moved !== -1) {
     return yield* invalid(
       `Schedule ${moved + 1} would first run at another time than the card showed, so none was made. Ask for it again.`,
     );
+  }
+  if (previous) {
+    const next = schedules[0];
+    if (!next || previous.revision === undefined)
+      return yield* invalid("Review the schedule again.");
+    yield* service.replace(
+      made.id,
+      {
+        id: previous.id,
+        ifRevision: previous.revision,
+        when: next.when,
+        instruction: next.instruction,
+        title: next.title,
+      },
+      next.check,
+    );
+    return;
   }
   const created: Array<AssistantSchedule> = [];
   yield* Effect.gen(function* () {
@@ -296,6 +352,7 @@ const createSchedules = Effect.fn("AssistantMaker.createSchedules")(function* (
         yield* service.create({
           assistantId: made.id,
           when: schedule.when,
+          ...(schedule.check ? { check: schedule.check } : {}),
           instruction: schedule.instruction,
           title: schedule.title,
           enabled: false,
@@ -332,7 +389,8 @@ const switchOn = (
           Effect.tap(() => Effect.sync(() => on.push(schedule.id))),
           Effect.flatMap((resumed) => {
             const expected = shown[index]!;
-            return resumed.nextRunAt !== null && Date.parse(resumed.nextRunAt) === expected
+            return resumed.nextRunAt !== null &&
+              (schedule.when.type === "interval" || Date.parse(resumed.nextRunAt) === expected)
               ? Effect.void
               : Effect.fail(
                   invalid(

@@ -1412,6 +1412,7 @@ export const layer: Layer.Layer<
         .resolve({
           thread: projection.thread,
           modelSelection: run.modelSelection,
+          messageId: run.userMessageId, // Patchy schedule approval at the point of use.
         })
         .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {

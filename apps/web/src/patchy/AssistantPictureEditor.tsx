@@ -63,14 +63,14 @@ export function AssistantPictureEditor(props: {
   );
   if (!supportsPictures || !canEdit) return mark;
 
-  const save = async (file: File | null) => {
+  const save = (file: File | null) => {
     if (busy) return;
     if (file && file.size > MAX_COMPRESSIBLE_SOURCE_BYTES) {
       toastManager.add({ type: "error", title: gt`Choose a picture smaller than 50 MB` });
       return;
     }
     setBusy(true);
-    try {
+    const savePicture = async () => {
       // The thumbnail worker center-crops and re-encodes even tiny files. Only its static
       // PNG crosses the connection, without the original name, location or other metadata.
       let src: string | null = null;
@@ -94,9 +94,8 @@ export function AssistantPictureEditor(props: {
         setPreview({ src, saved: result.value.avatar });
       }
       refresh();
-    } finally {
-      setBusy(false);
-    }
+    };
+    return savePicture().finally(() => setBusy(false));
   };
 
   const choose = () => input.current?.click();

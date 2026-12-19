@@ -66,6 +66,7 @@ import {
   useFileEditor,
 } from "./patchyFileEditors";
 import { usePatchyStatus } from "./patchyState";
+import { ScheduleModels } from "./PatchyScheduleModels";
 import { WhenItRuns } from "./PatchyWhenItRuns";
 
 export function PatchyAssistantProfile(props: {
@@ -196,6 +197,7 @@ function Profile(props: {
               <Reach {...props} />
             </ProfileSection>
             <ProfileSection id="runs" title={sections.runs}>
+              <ScheduleModels {...props} />
               <WhenItRuns {...props} />
             </ProfileSection>
             {assistant.isDefault ? null : <Lifecycle {...props} />}

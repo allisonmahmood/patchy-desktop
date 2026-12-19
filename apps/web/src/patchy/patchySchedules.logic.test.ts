@@ -38,6 +38,44 @@ describe("a repeating schedule", () => {
   });
 });
 
+describe("an interval check", () => {
+  it("keeps the approved instant when editing the cadence across the second 1:30", () => {
+    const now = new Date("2027-10-28T12:00:00Z");
+    const until = "2027-10-31T01:30:25Z";
+    const form = draftOf(
+      {
+        when: { type: "interval", everyMs: 300_000, until },
+        instruction: "Prepare the options.",
+        skill: null,
+      },
+      now,
+      LONDON,
+    );
+    expect(form).toMatchObject({ minutes: "5", time: "01:30", date: "2027-10-31" });
+    expect(
+      savedDraft(
+        { ...form, instruction: "Only summarize." },
+        new Date("2027-11-01T10:00:00Z"),
+        LONDON,
+      ),
+    ).toMatchObject({
+      ok: true,
+      when: null,
+      instruction: "Only summarize.",
+    });
+    expect(savedDraft({ ...form, minutes: "10" }, now, LONDON)).toMatchObject({
+      ok: true,
+      when: { type: "interval", everyMs: 600_000, until },
+    });
+    expect(savedDraft({ ...form, minutes: "0" }, now, LONDON).ok).toBe(false);
+    expect(savedDraft({ ...form, date: "" }, now, LONDON).ok).toBe(false);
+    expect(savedDraft({ ...form, date: "", time: "" }, now, LONDON)).toMatchObject({
+      ok: true,
+      when: { type: "interval", everyMs: 300_000 },
+    });
+  });
+});
+
 describe("a once schedule", () => {
   it("is the instant the clock shows, and refuses a time the clocks skip", () => {
     const now = new Date("2027-03-01T12:00:00Z");

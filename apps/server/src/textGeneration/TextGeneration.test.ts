@@ -56,7 +56,8 @@ const makeRecordingTextGeneration = (
   options: { readonly investigatesCheckout?: boolean } = {},
 ) => {
   const runner: TextGenerationOperations.Runner = (request) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
+      if (request.onDispatch) yield* request.onDispatch;
       calls.push(request.modelSelection);
     }).pipe(Effect.andThen(TextGenerationOperations.decodeJsonReply(request, "Test", replyJson)));
   return TextGenerationOperations.fromRunner(
@@ -131,7 +132,10 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         auth: { status: "authenticated" },
         version: null,
         checkedAt: "1970-01-01T00:00:00Z",
-        models: [],
+        models:
+          instanceId === primary
+            ? [{ slug: selection.model, name: "Primary", capabilities: null, isCustom: false }]
+            : [],
         slashCommands: [],
         skills: [],
         ...(primaryState === "pending" && instanceId === primary
@@ -176,7 +180,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
         textGeneration: makeRecordingTextGeneration(
           calls,
-          JSON.stringify({ title: "Generated title" }),
+          JSON.stringify({ title: "Generated title", decision: "unclear" }),
         ),
       };
     });
@@ -215,6 +219,27 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
+    // The title path may fall back. The exact same selection for an approved check may not.
+    let dispatched = 0;
+    const decision = yield* service.generateWatchmanDecision!({
+      onDispatch: Effect.sync(() => {
+        dispatched++;
+      }),
+      projectId,
+      cwd: "/tmp",
+      modelSelection: selection,
+      question: "Is there a decision today?",
+      evidence: "I’ll look tomorrow.",
+    }).pipe(Effect.exit);
+    expect(dispatched).toBe(primaryState === "ready" ? 1 : 0);
+    if (primaryState === "ready") {
+      expect(decision).toEqual(Exit.succeed("unclear"));
+      expect(calls).toEqual([selection]);
+    } else {
+      expect(Exit.isFailure(decision)).toBe(true);
+      expect(calls).toEqual([]);
+    }
+    calls.length = 0;
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",

@@ -12,7 +12,7 @@ import * as Scope from "effect/Scope";
 import { createModelSelection } from "@patchy-desktop/shared/model";
 import { expect } from "vite-plus/test";
 
-import { CodexSettings, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { CodexSettings, ProjectId, ProviderInstanceId } from "@patchy-desktop/contracts";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";
@@ -188,6 +188,43 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect(
+    "Watchman disables shell, web search, docs and memory and never substitutes another Codex model",
+    () =>
+      withFakeCodexEnv(
+        {
+          models: [DEFAULT_TEST_MODEL_SELECTION.model],
+          output: JSON.stringify({ decision: "no" }),
+          requireArg:
+            '--config features.shell_tool=false --config web_search="disabled" --config project_doc_max_bytes=0 --config features.memories=false --ephemeral',
+        },
+        (service) =>
+          Effect.gen(function* () {
+            const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+            let requests = 0;
+            const input = {
+              cwd,
+              onDispatch: Effect.sync(() => {
+                requests++;
+              }),
+              projectId: ProjectId.make("pilot"),
+              question: "Is this open?",
+              evidence: "Closed.",
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            };
+            expect(yield* service.generateWatchmanDecision!(input)).toBe("no");
+            const failed = yield* Effect.flip(
+              service.generateWatchmanDecision!({
+                ...input,
+                modelSelection: { ...input.modelSelection, model: "missing" },
+              }),
+            );
+            expect(failed.detail).toContain("unavailable");
+            expect(requests).toBe(1);
+          }),
+      ),
+  );
+
   it.effect("kills a stalled exec CLI when its request is interrupted", () =>
     Effect.gen(function* () {
       const probe = yield* makeProcessProbe;

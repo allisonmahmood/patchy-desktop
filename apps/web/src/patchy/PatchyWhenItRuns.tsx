@@ -8,6 +8,7 @@ import type {
   AssistantMissedRuns,
   AssistantSchedule,
   EnvironmentId,
+  ModelSelection,
 } from "@patchy-desktop/contracts";
 import { ClockIcon, PencilIcon, PlayIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -25,6 +26,7 @@ import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { toastManager } from "~/components/ui/toast";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -40,6 +42,7 @@ import {
   updateAssistantSchedule,
   usePatchyClock,
 } from "./patchyAssistants";
+import { ScheduleCheck } from "./PatchyScheduleCheck";
 import { runResult, scheduleWhen } from "./patchyProfile.logic";
 import {
   draftOf,
@@ -74,6 +77,7 @@ export function WhenItRuns(props: {
   const gt = useGT();
   const { assistant, environmentId } = props;
   const clock = usePatchyClock();
+  const settings = useEnvironmentSettings(environmentId);
   const listed = useEnvironmentQuery(
     assistantSchedulesQuery({ environmentId, input: { assistantId: assistant.id } }),
   );
@@ -123,6 +127,7 @@ export function WhenItRuns(props: {
               <ScheduleRow
                 key={schedule.id}
                 schedule={schedule}
+                watchman={assistant.watchmanModelSelection ?? settings.watchmanModelSelection}
                 timeZone={timeZone}
                 environmentId={environmentId}
                 archived={archived}
@@ -204,6 +209,7 @@ export function WhenItRuns(props: {
 }
 
 function ScheduleRow(props: {
+  readonly watchman: ModelSelection | null;
   readonly timeZone: string;
   readonly schedule: AssistantSchedule;
   readonly environmentId: EnvironmentId;
@@ -231,17 +237,25 @@ function ScheduleRow(props: {
     }
   };
   return (
-    <li className={ROW}>
+    <li className={schedule.check ? `${ROW} items-start [&>button]:mt-0.5 [&>svg]:mt-1` : ROW}>
       <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1">
         <b className="block truncate font-semibold">{schedule.title}</b>
-        <span className="block truncate text-xs text-muted-foreground">
+        <span className="block text-xs text-muted-foreground">
           {scheduleWhen(schedule.when, { ...clock, timeZone: props.timeZone })}
         </span>
         {schedule.problem === null ? null : (
           <span className="block text-xs text-warning">{schedule.problem}</span>
         )}
-      </span>
+        {schedule.check ? (
+          <ScheduleCheck
+            check={schedule.check}
+            clock={{ ...clock, timeZone: props.timeZone }}
+            status={schedule.lastCheck}
+            currentModel={props.watchman}
+          />
+        ) : null}
+      </div>
       {props.onEdit === null ? null : (
         <Button size="icon-xs" variant="ghost" aria-label={gt`Edit`} onClick={props.onEdit}>
           <PencilIcon />
@@ -284,7 +298,7 @@ function MissedLine(props: {
       <Button
         size="xs"
         variant="outline"
-        disabled={starting}
+        disabled={starting || (!!props.schedule.check && props.schedule.state !== "scheduled")}
         onClick={async () => {
           setStarting(true);
           const result = await run({
@@ -292,8 +306,8 @@ function MissedLine(props: {
             input: { id: props.schedule.id, ifMissed: { runId, firstAt, lastAt, count } },
           });
           props.onChange();
+          setStarting(false);
           if (result._tag === "Failure") {
-            setStarting(false);
             toastManager.add({
               type: "error",
               title: gt`Couldn't run it now`,
@@ -360,7 +374,13 @@ function ScheduleForm(props: {
       schedule !== null
         ? await update({
             environmentId,
-            input: { id: schedule.id, title, ...what, ...(when === null ? {} : { when }) },
+            input: {
+              id: schedule.id,
+              title,
+              ...what,
+              ...(when === null ? {} : { when }),
+              ...(schedule.revision === undefined ? {} : { ifRevision: schedule.revision }),
+            },
           })
         : when !== null
           ? await create({
@@ -441,58 +461,95 @@ function ScheduleForm(props: {
         <span className="text-xs font-semibold text-muted-foreground">
           <T>When</T>
         </span>
-        <ToggleGroup
-          aria-label={gt`Repeats or once`}
-          value={[draft.repeat]}
-          onValueChange={(value) => {
-            const repeat = value[0];
-            if (repeat === "days" || repeat === "once") change({ repeat });
-          }}
-        >
-          <Toggle value="days">
-            <T>On days</T>
-          </Toggle>
-          <Toggle value="once">
-            <T>Once</T>
-          </Toggle>
-        </ToggleGroup>
-        <div className="flex flex-wrap items-center gap-2">
-          {draft.repeat === "days" ? (
-            <ToggleGroup
-              multiple
-              variant="default"
-              aria-label={gt`Days`}
-              value={draft.days.map(String)}
-              onValueChange={(value) => change({ days: value.map(Number) })}
-            >
-              {DAY_LETTERS.map((letter, day) => (
-                <Toggle
-                  key={DAY_NAMES[day]}
-                  value={String(day)}
-                  aria-label={DAY_NAMES[day]}
-                  className="w-8"
-                >
-                  {letter}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          ) : (
+        {draft.repeat === "interval" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <T>Every</T>
+            <Input
+              type="number"
+              aria-label={gt`Minutes`}
+              min={1}
+              max={1440}
+              step={1}
+              className="w-20"
+              value={draft.minutes ?? ""}
+              onChange={(event) => change({ minutes: event.currentTarget.value })}
+            />
+            <T>min</T>
+            <T>until</T>
             <Input
               type="date"
-              aria-label={gt`Day`}
+              aria-label={gt`End date`}
               className="w-auto"
               value={draft.date}
               onChange={(event) => change({ date: event.currentTarget.value })}
             />
-          )}
-          <Input
-            type="time"
-            aria-label={gt`Time`}
-            className="w-auto"
-            value={draft.time}
-            onChange={(event) => change({ time: event.currentTarget.value })}
-          />
-        </div>
+            <Input
+              type="time"
+              aria-label={gt`End time`}
+              className="w-auto"
+              value={draft.time}
+              onChange={(event) => change({ time: event.currentTarget.value })}
+            />
+          </div>
+        ) : (
+          <>
+            <ToggleGroup
+              aria-label={gt`Repeats or once`}
+              value={[draft.repeat]}
+              onValueChange={(value) => {
+                const repeat = value[0];
+                if (repeat === "days" || repeat === "once") change({ repeat });
+              }}
+            >
+              <Toggle value="days">
+                <T>On days</T>
+              </Toggle>
+              <Toggle value="once">
+                <T>Once</T>
+              </Toggle>
+            </ToggleGroup>
+            <div className="flex flex-wrap items-center gap-2">
+              {draft.repeat === "days" ? (
+                <ToggleGroup
+                  multiple
+                  variant="default"
+                  aria-label={gt`Days`}
+                  value={draft.days.map(String)}
+                  onValueChange={(value) => change({ days: value.map(Number) })}
+                >
+                  {DAY_LETTERS.map((letter, day) => (
+                    <Toggle
+                      key={DAY_NAMES[day]}
+                      value={String(day)}
+                      aria-label={DAY_NAMES[day]}
+                      className="w-8"
+                    >
+                      {letter}
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              ) : (
+                <Input
+                  type="date"
+                  aria-label={gt`Day`}
+                  className="w-auto"
+                  value={draft.date}
+                  onChange={(event) => change({ date: event.currentTarget.value })}
+                />
+              )}
+              <Input
+                type="time"
+                aria-label={gt`Time`}
+                className="w-auto"
+                value={draft.time}
+                onChange={(event) => change({ time: event.currentTarget.value })}
+              />
+            </div>
+          </>
+        )}
+        {schedule?.check ? (
+          <ScheduleCheck check={schedule.check} clock={{ timeZone }} approval />
+        ) : null}
       </div>
       {problem === null ? null : <p className="text-xs text-destructive">{problem}</p>}
       {confirmingDelete && schedule !== null ? (

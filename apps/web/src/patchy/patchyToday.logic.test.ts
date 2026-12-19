@@ -1,4 +1,4 @@
-import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts";
+import { type AssistantRun, type AssistantSchedule, RunId } from "@patchy-desktop/contracts";
 import {
   derivePendingThreadRequests,
   type ThreadPendingUserInput,
@@ -66,6 +66,23 @@ describe("what waits on the person", () => {
       expect(failedSchedules([schedule("a", again)])).toEqual([]);
     }
     expect(failedSchedules([schedule("a", null)])).toEqual([]);
+    const recovered = {
+      ...schedule("a", { ...failed, baseRunId: null }),
+      lastCheck: {
+        outcome: "quiet" as const,
+        checkedAt: "2026-12-01T08:31:00Z",
+        lastSuccessAt: "2026-12-01T08:31:00Z",
+        reason: "No change",
+        checks: 2,
+        modelCalls: 0,
+      },
+    };
+    expect(failedSchedules([recovered])).toEqual([]);
+    expect(
+      failedSchedules([
+        { ...recovered, lastRun: { ...failed, baseRunId: RunId.make("real-run") } },
+      ]),
+    ).toHaveLength(1);
   });
 
   // The same requests the conversation shows the person, from the same derivation.

@@ -29,6 +29,17 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 /** "Every day at 8:30", "Weekdays at 8:30", "Mon and Thu at 17:00", "Once, Thu 3 Dec at 9:00". */
 export function scheduleWhen(when: AssistantScheduleWhen, clock: Clock = {}): string {
+  if (when.type === "interval") {
+    const interval = m(msg`Every ${{ minutes: when.everyMs / 60_000 }} min`);
+    if (!when.until) return interval;
+    const day = new Date(when.until).toLocaleDateString(clock.locale, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: clock.timeZone,
+    });
+    return m(msg`${{ interval }} until ${{ day }} at ${{ time: timeOfDay(when.until, clock) }}`);
+  }
   // A time stored before the calendar check (29 February of a common year) is shown as written,
   // never as the day a clock would roll it to.
   if (when.type === "once" && !isInstant(when.runAt)) return m(msg`Once, ${{ time: when.runAt }}`);

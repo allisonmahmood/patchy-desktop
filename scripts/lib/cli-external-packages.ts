@@ -15,6 +15,9 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "@koromix/",
   // The dictation cleanup worker requires it from disk and it loads per-platform binaries.
   "onnxruntime-node",
+  // Patchy's check worker loads its private WebAssembly engine from disk.
+  "quickjs-emscripten-core",
+  "@jitl/quickjs-",
   "onnxruntime-common",
   // The local speech worker imports it from disk to encode MP3 off the server's thread.
   "@breezystack/lamejs",

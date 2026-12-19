@@ -145,6 +145,22 @@ const owner = (patchy: ReturnType<typeof fakePatchy>, store: ReturnType<typeof m
   makeCredentials({ endpoint: patchy.endpoint, store: store.store, accepts: () => true });
 
 describe("the one owner of the pair", () => {
+  it.effect("a schedule binding survives token refresh and restart but never a new sign-in", () =>
+    Effect.gen(function* () {
+      const patchy = fakePatchy();
+      const store = memoryStore(pair0(HOUR));
+      const first = yield* owner(patchy, store);
+      const binding = yield* first.bindSchedule(1);
+      assert.isString(binding);
+      yield* first.refreshAfter(yield* accessNow(first));
+      const again = yield* owner(patchy, store);
+      assert.equal(yield* again.bindSchedule(1), binding);
+      const generation = yield* again.connect(pair0(HOUR));
+      assert.isUndefined(yield* again.bindSchedule(1));
+      assert.notEqual(yield* again.bindSchedule(generation), binding);
+    }),
+  );
+
   it.effect("two callers refused at once cause one rotation, and both get its token", () =>
     Effect.gen(function* () {
       const patchy = fakePatchy();

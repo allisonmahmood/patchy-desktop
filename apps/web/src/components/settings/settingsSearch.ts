@@ -1102,6 +1102,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "watchman-model", // Patchy schedules
+    title: msg("Watchman model"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("assistant schedules conditions checks")],
+  },
+  {
     id: "prompt-suggestions",
     title: msg("Suggest next prompt"),
     to: "/settings/threads",

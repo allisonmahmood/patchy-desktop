@@ -15,6 +15,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useOpenThread } from "./openAssistant";
 import { useEnvironmentQueryData } from "~/state/query";
 import { usePatchyClock, useAssistants, assistantSchedulesQuery } from "./patchyAssistants";
+import { ScheduleCheck } from "./PatchyScheduleCheck";
 import { scheduleWhen } from "./patchyProfile.logic";
 import { answerAssistantProposal } from "./patchyProposals";
 import { proposalOutcome } from "./patchyProposals.logic";
@@ -163,9 +164,11 @@ function ScheduleRows(props: {
   return (
     <>
       <b className="font-semibold text-foreground">
-        {card.schedules.length > 1
-          ? gt`Give ${{ name: card.name }} ${{ count: card.schedules.length }} schedules`
-          : gt`Give ${{ name: card.name }} a schedule`}
+        {card.replaces
+          ? gt`Replace “${{ title: card.replaces }}” and turn it on`
+          : card.schedules.length > 1
+            ? gt`Give ${{ name: card.name }} ${{ count: card.schedules.length }} schedules`
+            : gt`Give ${{ name: card.name }} a schedule`}
       </b>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {card.schedules.map((schedule) => (
@@ -174,9 +177,14 @@ function ScheduleRows(props: {
             className="flex flex-col gap-0.5"
           >
             <span className="text-foreground">
-              {gt`${{ schedule: scheduleWhen(schedule.when, clock) }}, first ${{ time: firstRun(schedule.firstRunAt, clock) }}`}
+              {schedule.when.type === "interval"
+                ? scheduleWhen(schedule.when, clock)
+                : gt`${{ schedule: scheduleWhen(schedule.when, clock) }}, first ${{ time: firstRun(schedule.firstRunAt, clock) }}`}
             </span>
             <span className="break-words text-muted-foreground">{schedule.instruction}</span>
+            {schedule.check ? (
+              <ScheduleCheck check={schedule.check} clock={clock} approval />
+            ) : null}
           </li>
         ))}
       </ul>

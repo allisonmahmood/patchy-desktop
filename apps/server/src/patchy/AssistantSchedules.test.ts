@@ -14,6 +14,7 @@ import {
   AuthOrchestrationReadScope,
   CommandId,
   DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
   type OrchestrationV2TurnItem,
   type OrchestrationV2DomainEvent,
   PATCHY_ASSISTANT_RPCS,
@@ -56,6 +57,13 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
+import { handleInspectSchedules, handleStopSchedule } from "./PatchyMakeAssistantTool.ts";
+import { proposeSchedules } from "./AssistantMaker.ts";
+import * as PatchyAccount from "./PatchyAccount.ts";
+import * as PatchyApps from "./PatchyApps.ts";
+import { setPatchyConnection } from "./PatchyConnection.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -189,6 +197,7 @@ const makeWorld = Effect.gen(function* () {
     dequeue: false,
     interrupt: false,
     startFailed: false,
+    modelChange: false,
     reads: false,
   };
   // Work each thread delegated to a worker of its own, as the base records it.
@@ -214,6 +223,20 @@ const makeWorld = Effect.gen(function* () {
   // While set, a launch waits for it, after naming its thread on `launchStarted`.
   const launchGate: { current: Deferred.Deferred<void> | undefined } = { current: undefined };
   const launchStarted = yield* Queue.unbounded<string>();
+  const archive = {
+    entered: yield* Deferred.make<void>(),
+    release: undefined as Deferred.Deferred<void> | undefined,
+  };
+  const watch = {
+    entered: yield* Deferred.make<void>(),
+    calls: 0,
+    reads: 0,
+    generation: 1,
+    offline: false,
+    allowed: true,
+    response: "I’ll look tomorrow",
+    release: undefined as Deferred.Deferred<void> | undefined,
+  };
   const settings = {
     current: {
       ...DEFAULT_SERVER_SETTINGS,
@@ -306,6 +329,10 @@ const makeWorld = Effect.gen(function* () {
         ) {
           return yield* Effect.fail("The thread has running delegated tasks.");
         }
+        if (command.type === "thread.archive" && archive.release) {
+          yield* Deferred.succeed(archive.entered, undefined);
+          yield* Deferred.await(archive.release);
+        }
         if (command.type === "thread.archive") thread.archivedAt = "2026-11-30T00:00:00.000Z";
         if (command.type === "thread.unarchive") thread.archivedAt = null;
         // Settings changes are reported as the orchestration reports them.
@@ -316,6 +343,8 @@ const makeWorld = Effect.gen(function* () {
           "thread.interaction-mode.set": "thread.interaction-mode-updated",
         }[command.type];
         if (command.type === "thread.metadata.update") thread.title = command.title ?? thread.title;
+        if (command.modelSelection !== undefined && refuse.modelChange)
+          return yield* Effect.fail("Model unavailable");
         if (command.modelSelection !== undefined) thread.modelSelection = command.modelSelection;
         if (command.runtimeMode !== undefined) thread.runtimeMode = command.runtimeMode;
         if (command.interactionMode !== undefined) thread.interactionMode = command.interactionMode;
@@ -427,6 +456,7 @@ const makeWorld = Effect.gen(function* () {
           runThreadRuntimeMode({
             thread: { id: thread.id, projectId: thread.projectId, runtimeMode: "auto" },
             modelSelection: { instanceId: thread.modelSelection.instanceId },
+            messageId: input.messageId,
           }),
         );
         if (policy._tag === "Failure") {
@@ -487,6 +517,54 @@ const makeWorld = Effect.gen(function* () {
         Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
         Layer.succeed(ProjectService.ProjectService, projectService),
         Layer.succeed(ServerSettingsService.ServerSettingsService, settingsService),
+        Layer.mock(PatchyAccount.PatchyAccount)({
+          app: undefined,
+          scheduleSource: Effect.sync(() => ({
+            generation: watch.generation,
+            identity: {
+              instanceUrl: "https://example.invalid",
+              person: "agent@example.invalid",
+              company: "Pilot",
+              binding: "sign-in-one",
+            },
+          })),
+        }),
+        Layer.mock(PatchyApps.PatchyApps)({
+          apps: [PatchyApps.PATCHY_APP],
+          tools: () =>
+            Effect.succeed({
+              fetchedAt: 0,
+              tools: [
+                {
+                  name: "read_patch",
+                  inputSchema: {},
+                  annotations: { readOnlyHint: watch.allowed },
+                },
+              ],
+            }),
+          call: (_app, tool, input, generation) =>
+            Effect.gen(function* () {
+              assert.equal(tool.name, "read_patch");
+              assert.equal(input.patch, "pilot");
+              assert.equal(generation, watch.generation);
+              watch.reads++;
+              if (watch.offline)
+                return yield* new PatchyApps.PatchyAppsError({ app: "patchy", message: "offline" });
+              return { isError: false, skipped: 0, texts: [watch.response] };
+            }),
+        }),
+        Layer.mock(TextGeneration.TextGeneration)({
+          generateWatchmanDecision: (input) =>
+            Effect.gen(function* () {
+              assert.equal(input.modelSelection.model, "check-model");
+              assert.notInclude(input.cwd, "assistants/");
+              if (input.onDispatch) yield* input.onDispatch;
+              watch.calls++;
+              yield* Deferred.succeed(watch.entered, undefined);
+              if (watch.release) yield* Deferred.await(watch.release);
+              return input.evidence.includes("tomorrow") ? ("yes" as const) : ("no" as const);
+            }),
+        }),
         Layer.succeed(ProviderRegistry.ProviderRegistry, {
           getProviders: Effect.succeed(providers),
         } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
@@ -577,6 +655,8 @@ const makeWorld = Effect.gen(function* () {
 
   return {
     home,
+    watch,
+    messages,
     threads,
     runs,
     request,
@@ -584,6 +664,7 @@ const makeWorld = Effect.gen(function* () {
     providers,
     delegates,
     launchGate,
+    archive,
     holdRunEvents: () =>
       Effect.sync(() => {
         heldRunEvents.held = true;
@@ -752,6 +833,582 @@ it.effect(
       }),
     ),
 );
+
+describe("conditional schedules", () => {
+  it.effect(
+    "pins the background selection, checks quietly, then wakes at an off-cadence deadline",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const owner = yield* services.assistants.create({ name: "Wren" });
+          const background = { instanceId: ProviderInstanceId.make("codex"), model: "background" };
+          yield* services.assistants.update({ id: owner.id, backgroundModelSelection: background });
+          const schedule = yield* services.schedules.create({
+            assistantId: owner.id,
+            instruction: "Prepare privately",
+            when: { type: "interval", everyMs: 60_000, until: iso(START + 90_000) },
+            check: { condition: "If still due", code: 'if (due) return wake({ref: "D-1"})' },
+          });
+          const thread = world.threads.get(schedule.runThreadId!)!;
+          assert.deepEqual(thread.modelSelection, background);
+          yield* world.dispatch({
+            type: "thread.model-selection.set",
+            threadId: owner.threadId!,
+            commandId: CommandId.make("chat"),
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "chat" },
+          });
+          const list = services.schedules
+            .list(owner.id)
+            .pipe(Effect.map((value) => value.schedules[0]!));
+          yield* TestClock.adjust(60_000);
+          const quiet = yield* waitFor(
+            list,
+            (s) => s.nextRunAt === iso(START + 90_000),
+            "first check",
+          );
+          assert.equal(quiet.lastCheck?.outcome, "quiet");
+          assert.isNull(quiet.missed);
+          assert.isNull(quiet.lastRun);
+          assert.equal(yield* world.pendingSends, 0);
+          assert.deepEqual(yield* services.schedules.listCards({ assistantId: owner.id }), []);
+          yield* TestClock.adjust(30_000);
+          const sent = yield* world.nextSend;
+          assert.equal(sent.threadId, thread.id);
+          assert.deepEqual(thread.modelSelection, background);
+          assert.include(
+            world.messages.get(world.runs.get(sent.runId)!.userMessageId)?.text,
+            '"ref":"D-1"',
+          );
+          const done = yield* waitFor(list, (s) => s.state === "done", "final check");
+          assert.equal(done.lastCheck?.checks, 2);
+          assert.equal(done.lastCheck?.modelCalls, 0);
+        }),
+      ),
+  );
+
+  it.effect("a manual or timed skip is not a missed run, and repeated failures make one card", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const owner = yield* services.assistants.create({ name: "Wren" });
+        const create = (code: string) =>
+          services.schedules.create({
+            assistantId: owner.id,
+            instruction: "Prepare privately",
+            when: daily(10, 1),
+            check: { condition: "If open", code },
+          });
+        const quiet = yield* create("return;");
+        const run = yield* services.schedules.runNow(quiet.id);
+        assert.equal(run.lastCheck?.outcome, "quiet");
+        assert.equal(yield* world.pendingSends, 0);
+        yield* TestClock.adjust(60_000);
+        const list = services.schedules
+          .list(owner.id)
+          .pipe(Effect.map((value) => value.schedules[0]!));
+        const checked = yield* waitFor(
+          list,
+          (s) => s.nextRunAt !== quiet.nextRunAt,
+          "daily skipped",
+        );
+        assert.equal(checked.lastCheck?.checks, 2);
+        assert.isNull(checked.missed);
+        const broken = yield* create("throw Error('private data');");
+        yield* services.schedules.runNow(broken.id);
+        const held = yield* services.schedules.runNow(broken.id);
+        assert.equal(held.lastCheck?.outcome, "held");
+        const cards = yield* services.schedules.listCards({ assistantId: owner.id });
+        assert.lengthOf(cards, 1);
+        assert.notInclude(cards[0]!.error!, "private data");
+      }),
+    ),
+  );
+
+  const checkedSchedule = Effect.fn("test.checkedSchedule")(function* (
+    services: Services,
+    world: World,
+  ) {
+    setPatchyConnection(
+      {
+        source: "file",
+        instanceUrl: "https://example.invalid",
+        homeUrl: "https://example.invalid",
+        mcp: { url: "https://example.invalid/mcp" },
+        person: { name: "A", email: "agent@example.invalid", company: "Pilot" },
+      },
+      1,
+    );
+    const assistant = yield* services.assistants.create({ name: "Wren" });
+    const id = ProviderInstanceId.make("fictional");
+    world.settings.current = {
+      ...world.settings.current,
+      textGenerators: {
+        [id]: {
+          kind: "openaiCompatible",
+          baseUrl: "https://example.invalid",
+          enabled: true,
+          apiKey: "",
+        },
+      },
+      watchmanModelSelection: { instanceId: id, model: "check-model" },
+    };
+    const check = yield* services.schedules.prepareCheck(assistant.id, {
+      condition: "If they still need a decision",
+      question: "Is there a decision due today?",
+      reads: [{ patch: "pilot", tool: "latest" }],
+      code: 'const data = await tools.read_patch({patch:"pilot",tool:"latest",args:{}}); if (await watchman(data) === "yes") return wake(data);',
+    });
+    const schedule = yield* services.schedules.create({
+      assistantId: assistant.id,
+      instruction: "Prepare options",
+      when: { type: "interval", everyMs: 60_000 },
+      check,
+    });
+    return { schedule, assistant };
+  });
+  const disconnect = Effect.sync(() => setPatchyConnection(undefined, 0));
+
+  it.effect(
+    "remembers a handled delivery across a full services restart and a connector outage",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(START);
+          const world = yield* makeWorld;
+          const first = yield* Scope.make();
+          const before = yield* world.start(first);
+          const { schedule } = yield* checkedSchedule(before, world);
+          const initial = yield* before.schedules.runNow(schedule.id);
+          assert.equal(initial.lastCheck?.modelCalls, 1);
+          const sent = yield* world.nextSend;
+          yield* waitFor(
+            runsOf(before, schedule.id),
+            (runs) => runs[0]?.status === "running",
+            "running",
+          );
+          yield* reportForThread(sent.threadId, {
+            summary: "Options prepared.",
+            needsAttention: false,
+          });
+          yield* world.moveRun(sent.runId, "completed");
+          yield* waitFor(
+            runsOf(before, schedule.id),
+            (runs) => runs[0]?.status === "quiet",
+            "finished",
+          );
+          yield* Scope.close(first, Exit.void);
+
+          const next = yield* Scope.make();
+          const after = yield* world.start(next);
+          yield* Effect.gen(function* () {
+            world.watch.offline = true;
+            const held = yield* after.schedules.runNow(schedule.id);
+            assert.equal(held.lastCheck?.outcome, "held");
+            assert.equal(held.lastCheck?.lastSuccessAt, initial.lastCheck?.checkedAt);
+            world.watch.offline = false;
+            const duplicate = yield* after.schedules.runNow(schedule.id);
+            assert.equal(duplicate.lastCheck?.outcome, "quiet");
+            assert.equal(duplicate.lastCheck?.modelCalls, 1);
+            assert.equal(world.watch.calls, 1);
+            assert.equal(yield* world.pendingSends, 0);
+            world.watch.response = "A new decision for tomorrow";
+            assert.equal((yield* after.schedules.runNow(schedule.id)).lastCheck?.outcome, "wake");
+            assert.equal(world.watch.calls, 2);
+          }).pipe(Effect.ensuring(Scope.close(next, Exit.void)));
+        }).pipe(Effect.ensuring(disconnect)),
+      ),
+  );
+
+  it.effect(
+    "a refused handoff keeps the decision for retry, with one warning and no lost call",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { assistant, schedule } = yield* checkedSchedule(services, world);
+          const latest = services.schedules
+            .list(assistant.id)
+            .pipe(Effect.map((s) => s.schedules[0]!));
+          world.refuse.sends = true;
+          const refused = yield* Effect.flip(services.schedules.runNow(schedule.id));
+          assert.equal(refused.reason, "failed");
+          const first = yield* latest;
+          assert.equal(first.lastCheck?.modelCalls, 1);
+          assert.equal(first.lastCheck?.outcome, "held");
+          assert.isNull(first.lastCheck?.lastSuccessAt);
+          yield* TestClock.adjust(60_000);
+          const retry = yield* waitFor(
+            latest,
+            (s) => s.nextRunAt === iso(START + 120_000),
+            "retry",
+          );
+          assert.equal(retry.lastCheck?.checks, 2);
+          assert.equal(retry.lastCheck?.modelCalls, 1);
+          assert.equal(retry.lastCheck?.outcome, "held");
+          assert.equal(
+            (yield* services.schedules.listCards({ assistantId: assistant.id })).length,
+            1,
+          );
+          world.refuse.sends = false;
+          const accepted = yield* services.schedules.runNow(schedule.id);
+          assert.equal(accepted.lastCheck?.outcome, "wake");
+          assert.equal(accepted.lastCheck?.checks, 3);
+          assert.equal(world.watch.calls, 1);
+          assert.equal(yield* world.pendingSends, 1);
+          assert.equal(
+            (yield* services.schedules.listCards({ assistantId: assistant.id })).length,
+            1,
+          );
+        }).pipe(Effect.ensuring(disconnect)),
+      ),
+  );
+
+  it.effect("holds an uncovered cutoff while the previous job is still working", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const owner = yield* services.assistants.create({ name: "Wren" });
+        const schedule = yield* services.schedules.create({
+          assistantId: owner.id,
+          instruction: "Prepare privately",
+          when: { type: "interval", everyMs: 60_000, until: iso(START + 90_000) },
+          check: { condition: "Review at each checkpoint", code: "return wake({due})" },
+        });
+        yield* TestClock.adjust(60_000);
+        const first = yield* world.nextSend;
+        const list = services.schedules
+          .list(owner.id)
+          .pipe(Effect.map((result) => result.schedules[0]!));
+        yield* waitFor(list, (s) => s.nextRunAt === iso(START + 90_000), "next tick");
+        yield* TestClock.adjust(30_000);
+        const last = yield* waitFor(list, (s) => s.state === "done", "cutoff");
+        assert.equal(last.lastCheck?.outcome, "held");
+        assert.include(last.lastCheck?.reason, "still running");
+        assert.equal(yield* world.pendingSends, 0);
+        assert.equal(world.runs.get(first.runId)?.status, "running");
+        assert.equal((yield* services.schedules.listCards({ assistantId: owner.id })).length, 1);
+        assert.equal(last.id, schedule.id);
+      }),
+    ),
+  );
+
+  it.effect("a disabled tool, different account or offline model never sends evidence", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule } = yield* checkedSchedule(services, world);
+        const saved = world.settings.current;
+        const generator = saved.textGenerators[ProviderInstanceId.make("fictional")]!;
+        for (const settings of [
+          { ...saved, mcpToolBlocks: [{ server: "patchy", disabled: ["read_patch"] }] },
+          { ...saved, textGenerators: { fictional: { ...generator, enabled: false } } },
+          { ...saved, textGenerators: { fictional: { ...generator, apiKey: "other-account" } } },
+          {
+            ...saved,
+            textGenerators: { fictional: { ...generator, baseUrl: "https://another.invalid" } },
+          },
+        ]) {
+          world.settings.current = settings;
+          const { lastCheck } = yield* services.schedules.runNow(schedule.id);
+          assert.equal(lastCheck?.outcome, "held");
+          assert.equal(lastCheck?.modelCalls, 0);
+        }
+        assert.equal(yield* world.pendingSends, 0);
+        assert.equal(world.watch.calls, 0);
+        assert.equal(world.watch.reads, 3);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect(
+    "only the owning conversation can inspect and stop its work, without touching other jobs",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { assistant, schedule } = yield* checkedSchedule(services, world);
+          const other = yield* services.assistants.create({ name: "Scout" });
+          const plain = yield* services.schedules.create({
+            assistantId: assistant.id,
+            instruction: "Share the daily summary.",
+            when: daily(17, 0),
+          });
+          const asCaller = (threadId: ThreadId) =>
+            Effect.provideService(McpInvocationContext, {
+              environmentId: EnvironmentId.make("local"),
+              issuedAt: START,
+              requestNamespace: "test",
+              capabilities: new Set<never>(),
+              client: undefined,
+              thread: {
+                threadId,
+                providerSessionId: "test",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+              },
+            });
+          const inspect = handleInspectSchedules({ id: schedule.id }).pipe(
+            Effect.provideService(AssistantSchedules.AssistantSchedules, services.schedules),
+          );
+          const stop = handleStopSchedule({ id: schedule.id }).pipe(
+            Effect.provideService(AssistantSchedules.AssistantSchedules, services.schedules),
+          );
+          yield* services.schedules.runNow(schedule.id);
+          const sent = yield* world.nextSend;
+          const main = asCaller(assistant.threadId!);
+          const active = yield* waitFor(
+            inspect.pipe(main),
+            (result) => result.schedules[0]?.lastRun?.status === "running",
+            "inspect a slow job",
+          );
+          assert.equal(active.watchman?.model, "check-model");
+          assert.equal(active.schedules[0]?.check?.code, schedule.check?.code);
+          assert.notInclude(JSON.stringify(active), "agent@example.invalid");
+          yield* Effect.flip(stop.pipe(asCaller(other.threadId!)));
+          yield* Effect.flip(inspect.pipe(asCaller(schedule.runThreadId!)));
+          assert.equal((yield* inspect.pipe(asCaller(other.threadId!))).schedules.length, 0);
+          yield* stop.pipe(main);
+          yield* world.moveRun(sent.runId, "completed");
+          const done = yield* waitFor(
+            inspect.pipe(main),
+            (result) => result.schedules[0]?.lastRun?.status === "cancelled",
+            "cancelled",
+          );
+          assert.equal(done.schedules[0]?.state, "paused");
+          assert.deepEqual(yield* services.schedules.listCards({ assistantId: assistant.id }), []);
+          const siblings = yield* services.schedules.list(assistant.id);
+          assert.equal(siblings.schedules.find((s) => s.id === plain.id)?.state, "scheduled");
+        }).pipe(Effect.ensuring(disconnect)),
+      ),
+  );
+
+  it.effect(
+    "replacing a schedule needs Allow on the current revision, keeps its id and resets the cursor",
+    () =>
+      withServer((services) =>
+        Effect.gen(function* () {
+          const assistant = yield* services.assistants.create({ name: "Wren" });
+          const original = yield* services.schedules.create({
+            assistantId: assistant.id,
+            when: daily(9, 0),
+            instruction: "Prepare options.",
+            check: { condition: "If still open", code: 'checkpoint("old")' },
+          });
+          yield* services.schedules.runNow(original.id);
+          const propose = (choice: "stale" | "yes" | "no") =>
+            proposeSchedules({
+              threadId: assistant.threadId!,
+              replace: original.id,
+              schedules: [
+                {
+                  when: { type: "interval", everyMinutes: 10 },
+                  instruction: "Only summarize.",
+                  check: {
+                    condition: "If the date changed",
+                    code: "if (cursor === null) return wake()",
+                  },
+                },
+              ],
+              ask: (request) =>
+                Effect.gen(function* () {
+                  assert.equal(
+                    request.card.kind === "schedules" && request.card.replaces,
+                    original.title,
+                  );
+                  if (choice === "no") return { answer: "declined" as const };
+                  if (choice === "stale") yield* services.schedules.pause(original.id);
+                  const [value] = yield* request.onCreate;
+                  return { answer: "accepted" as const, value };
+                }),
+            }).pipe(
+              Effect.provideService(Assistants.Assistants, services.assistants),
+              Effect.provideService(AssistantSchedules.AssistantSchedules, services.schedules),
+            );
+          assert.isFalse((yield* propose("no")).made);
+          assert.isFalse((yield* propose("stale")).made);
+          const before = (yield* services.schedules.list(assistant.id)).schedules[0]!;
+          assert.equal(before.title, original.title);
+          assert.equal(before.state, "paused");
+          assert.isTrue((yield* propose("yes")).made);
+          const { schedules } = yield* services.schedules.list(assistant.id);
+          assert.lengthOf(schedules, 1);
+          assert.equal(schedules[0]?.id, original.id);
+          assert.equal(schedules[0]?.instruction, "Only summarize.");
+          assert.equal(schedules[0]?.state, "scheduled");
+          assert.isUndefined(schedules[0]?.lastCheck);
+          assert.equal((yield* services.schedules.runNow(original.id)).lastCheck?.outcome, "wake");
+        }),
+      ),
+  );
+
+  it.effect("a replacement wins even before the old run reaches the schedule history", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { assistant, schedule } = yield* checkedSchedule(services, world);
+        yield* world.holdRunEvents();
+        yield* services.schedules.runNow(schedule.id);
+        const sent = yield* world.nextSend;
+        const old = world.runs.get(sent.runId)!;
+        yield* services.schedules.replace(
+          assistant.id,
+          {
+            id: schedule.id,
+            ifRevision: schedule.revision!,
+            instruction: "Only prepare a note.",
+            when: daily(9, 0),
+          },
+          undefined,
+        );
+        const mode = yield* Effect.result(
+          runThreadRuntimeMode({
+            thread: { id: sent.threadId, projectId: "project-patchy", runtimeMode: "auto" },
+            modelSelection: {
+              instanceId: world.threads.get(sent.threadId)!.modelSelection.instanceId,
+            },
+            messageId: old.userMessageId,
+          }),
+        );
+        assert.equal(mode._tag, "Failure");
+        yield* Effect.flip(
+          reportForThread(sent.threadId, { summary: "Old answer", needsAttention: true }),
+        );
+        yield* world.releaseRunEvents;
+        yield* world.moveRun(sent.runId, "completed");
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (rows) => rows[0]?.status === "cancelled",
+          "stale result cancelled",
+        );
+        assert.deepEqual(yield* services.schedules.listCards({ assistantId: assistant.id }), []);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("restart after a cutoff reports one coverage gap without waking late", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const world = yield* makeWorld;
+        const first = yield* Scope.make();
+        const before = yield* world.start(first);
+        const owner = yield* before.assistants.create({ name: "Wren" });
+        const until = iso(START + 90_000);
+        const schedule = yield* before.schedules.create({
+          assistantId: owner.id,
+          instruction: "Prepare privately",
+          when: { type: "interval", everyMs: 60_000, until },
+          check: { condition: "Review by the deadline", code: "if (due) return wake()" },
+        });
+        yield* Scope.close(first, Exit.void);
+        yield* TestClock.setTime(START + 86_400_000);
+        const next = yield* Scope.make();
+        const after = yield* world.start(next);
+        yield* Effect.gen(function* () {
+          yield* advance(15_000);
+          assert.equal(yield* world.pendingSends, 0);
+          const row = (yield* after.schedules.list(owner.id)).schedules[0]!;
+          assert.equal(row.state, "done");
+          assert.isNull(row.nextRunAt);
+          const runs = yield* runsOf(after, schedule.id);
+          assert.lengthOf(runs, 1);
+          assert.equal(runs[0]?.startedAt, until);
+          assert.include(runs[0]?.error, "offline");
+        }).pipe(Effect.ensuring(Scope.close(next, Exit.void)));
+      }),
+    ),
+  );
+
+  it.effect("deleting disarms the schedule before the run thread finishes archiving", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { assistant, schedule } = yield* checkedSchedule(services, world);
+        world.watch.release = yield* Deferred.make<void>();
+        world.archive.release = yield* Deferred.make<void>();
+        const pending = yield* services.schedules
+          .runNow(schedule.id)
+          .pipe(Effect.result, Effect.forkChild);
+        yield* Deferred.await(world.watch.entered);
+        const removing = yield* services.schedules.remove(schedule.id).pipe(Effect.forkChild);
+        yield* Deferred.await(world.archive.entered);
+        yield* Deferred.succeed(world.watch.release, undefined);
+        yield* Fiber.join(pending);
+        assert.equal(yield* world.pendingSends, 0);
+        assert.isEmpty((yield* services.tasks.list()).tasks);
+        yield* Deferred.succeed(world.archive.release, undefined);
+        yield* Fiber.join(removing);
+        assert.isEmpty((yield* services.schedules.list(assistant.id)).schedules);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("a queued check cannot start after losing access or after its schedule is gone", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule } = yield* checkedSchedule(services, world);
+        yield* services.schedules.runNow(schedule.id);
+        const sent = yield* world.nextSend;
+        const starting = () =>
+          runThreadRuntimeMode({
+            thread: { id: sent.threadId, projectId: "project-patchy", runtimeMode: "auto" },
+            modelSelection: {
+              instanceId: world.threads.get(sent.threadId)!.modelSelection.instanceId,
+            },
+            messageId: world.runs.get(sent.runId)!.userMessageId,
+          });
+        yield* starting();
+        world.settings.current = {
+          ...world.settings.current,
+          mcpToolBlocks: [{ server: "patchy", disabled: ["read_patch"] }],
+        };
+        assert.equal((yield* Effect.flip(starting()))._tag, "RuntimePolicyResolveError");
+        yield* services.schedules.remove(schedule.id);
+        assert.equal((yield* Effect.flip(starting()))._tag, "RuntimePolicyResolveError");
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("pausing a check releases a blocked provider and suppresses a late result", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, assistant } = yield* checkedSchedule(services, world);
+        world.watch.release = yield* Deferred.make<void>();
+        const pending = yield* services.schedules.runNow(schedule.id).pipe(Effect.forkChild);
+        yield* Deferred.await(world.watch.entered);
+        const busy = yield* Effect.flip(services.schedules.runNow(schedule.id));
+        assert.equal(busy.reason, "busy");
+        assert.deepEqual(yield* runsOf(services, schedule.id), []);
+        const paused = yield* services.schedules.pause(schedule.id);
+        assert.equal(paused.state, "paused");
+        const done = yield* Fiber.join(pending);
+        assert.isUndefined(done.lastCheck);
+        yield* Deferred.succeed(world.watch.release, undefined);
+        yield* Effect.flip(services.schedules.runNow(schedule.id));
+        assert.deepEqual(yield* services.schedules.listCards({ assistantId: assistant.id }), []);
+        assert.equal(yield* world.pendingSends, 0);
+        assert.equal(world.watch.calls, 1);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect(
+    "a real check uses the pinned model and refuses an account change during inference",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { schedule } = yield* checkedSchedule(services, world);
+          world.watch.release = yield* Deferred.make<void>();
+          const pending = yield* services.schedules.runNow(schedule.id).pipe(Effect.forkChild);
+          yield* Deferred.await(world.watch.entered);
+          world.watch.generation++;
+          yield* Deferred.succeed(world.watch.release, undefined);
+          const stale = yield* Fiber.join(pending);
+          assert.equal(stale.lastCheck?.outcome, "held");
+          assert.equal(yield* world.pendingSends, 0);
+          world.watch.allowed = false;
+          assert.equal((yield* services.schedules.runNow(schedule.id)).lastCheck?.outcome, "held");
+          assert.equal(world.watch.reads, 1);
+          world.watch.allowed = true;
+          const ran = yield* services.schedules.runNow(schedule.id);
+          assert.equal(ran.lastCheck?.outcome, "wake");
+          assert.equal(world.watch.calls, 2);
+        }).pipe(Effect.ensuring(disconnect)),
+      ),
+  );
+});
 
 describe("a scheduled run", () => {
   it.effect("is the assistant, on its own thread, and a quiet report leaves no card", () =>
@@ -1336,14 +1993,13 @@ describe("a run's permissions", () => {
           instruction: "Check the calendar.",
         });
         const runThread = schedule.runThreadId!;
-        // The assistants can't be read while the base starts the scheduled run's turn, so whether
-        // it is archived is unknown: the start is refused, and the base fails the run.
-        yield* world.holdRunEvents();
+        // Both pre-dispatch and the final provider policy must refuse an unreadable assistant.
         yield* services.sql`ALTER TABLE assistants RENAME TO assistants_away`;
+        const unavailable = yield* Effect.flip(starting(runThread, "full-access", "codex"));
+        assert.equal(unavailable._tag, "RuntimePolicyResolveError");
         yield* advance(75_000);
-        assert.equal((yield* world.nextSend).threadId, runThread);
+        assert.equal(yield* world.pendingSends, 0);
         yield* services.sql`ALTER TABLE assistants_away RENAME TO assistants`;
-        yield* world.releaseRunEvents;
         // What the person sees: the run as not run, with why, and Run again works.
         const [recorded] = yield* waitFor(
           runsOf(services, schedule.id),
@@ -1352,7 +2008,7 @@ describe("a run's permissions", () => {
         );
         assert.equal(
           recorded?.error,
-          "Its assistant couldn't be read, so the run didn't start. Run it again.",
+          "It couldn't start: Its assistant couldn't be read. Run it again.",
         );
         const listed = (yield* services.schedules.list(scout.id)).schedules[0]!;
         assert.equal(listed.lastRun?.id, recorded?.id);
@@ -1614,6 +2270,40 @@ describe("a once schedule", () => {
 });
 
 describe("no run without a trace", () => {
+  it.effect("a plain schedule refuses a stale worker model without also counting a miss", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const owner = yield* services.assistants.create({ name: "Wren" });
+        const schedule = yield* services.schedules.create({
+          assistantId: owner.id,
+          when: daily(10, 1),
+          instruction: "Summarize.",
+        });
+        const thread = world.threads.get(schedule.runThreadId!)!;
+        world.refuse.modelChange = true;
+        thread.modelSelection = { ...thread.modelSelection, model: "outdated" };
+        const refused = yield* Effect.flip(services.schedules.runNow(schedule.id));
+        assert.equal(refused.reason, "failed");
+        assert.include(refused.message, "background model");
+        yield* advance(65_000);
+        const runs = yield* waitFor(
+          runsOf(services, schedule.id),
+          (rows) => rows.length >= 2,
+          "recorded",
+        );
+        assert.deepEqual(
+          runs.map((r) => [r.trigger, r.status]),
+          [
+            ["scheduled", "failed"],
+            ["manual", "failed"],
+          ],
+        );
+        assert.isNull((yield* services.schedules.list(owner.id)).schedules[0]?.missed);
+        assert.equal(yield* world.pendingSends, 0);
+      }),
+    ),
+  );
+
   it.effect("a run that couldn't start is recorded with a card, and Run now says so", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
@@ -2385,7 +3075,12 @@ describe("a run thread", () => {
         });
         const runThread = () => world.threads.get(schedule.runThreadId!)!;
         assert.equal(runThread().title, "Wren · Check the calendar.");
-        yield* services.assistants.update({ id: wren.id, name: "Robin" });
+        // An existing assistant and a person selecting "Use chat model" both have no override.
+        yield* services.assistants.update({
+          id: wren.id,
+          name: "Robin",
+          backgroundModelSelection: null,
+        });
         yield* world.dispatch({
           type: "thread.model-selection.set",
           threadId: wren.threadId!,

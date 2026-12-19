@@ -11,14 +11,14 @@ export interface SkillSeed {
 
 const makeAnotherAssistant = `---
 name: Make another assistant
-description: When the person wants someone to take on a recurring job (watch, check or write something, often on a schedule), set up a new assistant for it, made only once they approve.
+description: When the person asks for a separate assistant with its own conversation, propose one for them to approve.
 ---
 
 # Make another assistant
 
 A new assistant is another conversation with its own name, job, reach and, if the person wants, times when it runs by itself. You make one with the \`make_assistant\` tool, which shows the person your proposal on a card and makes it only if they press Create. Nothing exists before that, and nothing exists if they press Not now.
 
-A one-off task isn't a new assistant: do it yourself.
+For your own work later, use \`propose_schedule\` in your conversation. A recurring job can stay with you.
 
 ## 1. Ask what you can't work out
 
@@ -26,7 +26,7 @@ Work out what you can from what they said, their patches and your memory. Then a
 
 - what it looks at: whose things, which patch;
 - what is worth telling them, and so when it stays quiet;
-- when it runs: a time on chosen days, once, or only when asked.
+- when it runs, including any condition to check first.
 
 Don't ask for its name or wording: you propose those.
 

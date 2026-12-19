@@ -64,6 +64,8 @@ export type TokenSet = typeof TokenSet.Type;
 export const StoredPair = Schema.Struct({
   ...Grant.fields,
   ...TokenSet.fields,
+  /** A non-secret identifier for this sign-in, created lazily on the first schedule grant. */
+  scheduleBinding: Schema.optionalKey(Schema.String),
   person: Schema.NullOr(Schema.String),
   company: Schema.NullOr(Schema.String),
 });
@@ -157,6 +159,7 @@ export interface PairStore {
 export interface Credentials {
   readonly sealedUnavailable: boolean;
   readonly held: Effect.Effect<Held>;
+  readonly bindSchedule: (generation: number) => Effect.Effect<string | undefined>;
   /**
    * A token to call Patchy with now, for a caller bound to generation `bound`: refused before
    * anything is read or refreshed when that isn't the generation held; refreshed first when about
@@ -325,6 +328,20 @@ export const makeCredentials = Effect.fn("PatchyCredentials.make")(function* (in
   return {
     sealedUnavailable: saved.sealedUnavailable === true,
     held: Ref.get(state),
+    // Names and companies are not unique. Pin the sign-in across refresh and restart without
+    // disclosing the pair. A subsequent sign-in, even with the same display name, needs Allow.
+    bindSchedule: (generation) =>
+      committing.withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* Ref.get(state);
+          if (current.generation !== generation || current.kind !== "pair") return undefined;
+          if (current.pair.scheduleBinding) return current.pair.scheduleBinding;
+          const pair = { ...current.pair, scheduleBinding: NodeCrypto.randomUUID() };
+          if (!(yield* store.save(pair))) return undefined;
+          yield* set({ ...current, pair });
+          return pair.scheduleBinding;
+        }),
+      ),
     access,
     refreshAfter: refreshFrom,
     endAfter: (rejected) =>

@@ -120,6 +120,14 @@ export function failedSchedules<S extends AssistantSchedule>(
     .flatMap((schedule) => {
       // Absent (an older server) is unknown: never counted as failed.
       const last = schedule.lastRun ?? null;
+      // A quiet recovery makes no new run. Retire only the failed check, never a failed job.
+      const check = schedule.lastCheck;
+      if (
+        last?.baseRunId === null &&
+        check?.outcome === "quiet" &&
+        Date.parse(check.checkedAt) >= Date.parse(last.startedAt)
+      )
+        return [];
       return last !== null && (last.status === "failed" || last.status === "timed_out")
         ? [{ ...schedule, lastRun: last }]
         : [];

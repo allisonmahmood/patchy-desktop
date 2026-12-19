@@ -1316,15 +1316,15 @@ Its screens are below (Today and the assistant screens); the calls follow.
   `report`, offered only to sessions of the default assistant's own conversation and refused anywhere
   else (another assistant, a run thread, a worker or another chat). It takes the proposal: a name, its
   job, what it must never do, when it stays quiet, which of the servers Patchy adds it uses, and up to
-  five schedules, each a time of day on chosen days or once, with an instruction. Patchy is its own
+  five schedules with instructions and optional checks. Patchy is its own
   field, `patchy`: `"read"`, `"all"` or `"off"` (off when left out; a `patchy` switch among the
   servers still means everything or off, and saying it both ways differently is refused). The skill
   asks for read-only whenever the job only looks, checks or reports. It doesn't touch
   skills: the person's own agent's skills are left as for an assistant made through the RPC.
 - **Checked before asking, and again when acting** (`AssistantProposal.ts`), with a plain reason the
   agent relays: no assistant already has the name (archived ones included, compared ignoring case
-  and the space around it), at most 12 assistants in all (archived ones count), 5 schedules each, only
-  `fixed_time` or `once`, a once time that exists, is on the minute and is still ahead, the name as
+  and the space around it), at most 12 assistants in all (archived ones count), 5 schedules each,
+  `fixed_time`, `once` or a checked `interval`, a once time that exists, is on the minute and is still ahead, the name as
   `createAssistant` takes it with at least one letter or digit, every server named must be one Patchy adds (an unknown one is refused, never dropped),
   and each text short enough to read (job 400 characters, never 300, stays quiet 200, each
   instruction 500). Every text is made well formed and kept as one paragraph: whitespace collapsed,
@@ -1364,9 +1364,9 @@ Its screens are below (Today and the assistant screens); the calls follow.
   conversation on the card's agent, model and mode. The limits are checked again then; a refusal is
   the card's outcome ("Not created: …") and the agent's answer.
 - **Its schedules are a card of their own**, asked once it exists (`schedulesCard`): each one's days
-  and time, its first run as the scheduler has it now, and what one run does. On Allow they are made
+  and time, the first run for a fixed time or one-off, what one run does and any check. On Allow they are made
   paused and switched on only once all exist, in one step nothing interrupts, each checked to start
-  when the card said (one that would start at another time, because the person answered late, makes
+  when the card said (intervals count from Allow, and a late answer that moves a fixed time makes
   none); if any part fails, the ones made so far are removed and the assistant stays, with no
   schedule. Not now leaves it running only when asked.
 - **Any assistant asks for its own schedules the same way.** `propose_schedule` (beside
@@ -1385,11 +1385,11 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 - `patchy.listAssistants`, `patchy.getAssistant {id}`: `id`, `name`, `avatar`, `isDefault`,
   `threadId` (null only while it is being made or repaired), `folder`, `createdAt`, `archivedAt`,
   `problem` (why a repair failed, in a few plain words; null when fine), `idleResetMinutes` (null:
-  never) and `freshStartArmed`;
+  never), `backgroundModelSelection`, `watchmanModelSelection` and `freshStartArmed`;
 - `patchy.createAssistant {name, avatar?, modelSelection?, asDefault?}` (`asDefault`: the first-open
   way; made the default when none exists, otherwise nothing is made and the existing default is
   answered, decided under the lifecycle lock), `patchy.updateAssistant {id, name?,
-  avatar?, idleResetMinutes?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`,
+  avatar?, idleResetMinutes?, backgroundModelSelection?, watchmanModelSelection?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`,
   `patchy.deleteAssistant {id}`;
 - When the list advertises `supportsPictures`, update accepts `avatar: {png}` (base64, up to 256 px)
   or `null` to remove it. The list carries only the host's version key.
@@ -1413,7 +1413,7 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 - `patchy.listAssistantProposals {threadId?, waiting?}` (`packages/contracts/src/patchyProposals.ts`):
   `{proposals}`, oldest first, each with `id`, `threadId`, `card` (`assistant`: `name`, `job`,
   `never`, `quietWhen`, `reach` lines, `agent` line and `runs`; or `schedules`: `name` and each
-  schedule's `when`, `instruction` and `firstRunAt`), `state` (`waiting`, `created`, `declined`,
+  schedule's `when`, `instruction`, optional `check` and `firstRunAt`), `state` (`waiting`, `created`, `declined`,
   `replaced`, `stopped`, `failed`), `outcome` (why it failed or stopped), `assistantId` (made or
   scheduled), `createdAt` and `decidedAt`; with `waiting`, every card still waiting.
   `patchy.answerAssistantProposal {id, create}`: Create or Not now, answered with the card once Create
@@ -1422,12 +1422,88 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 
 ## Schedules
 
-A schedule is a time trigger on an assistant (`apps/server/src/patchy/AssistantSchedules.ts`): a time
-of day on chosen days (`fixed_time`), or once. It runs one of the assistant's skills, or a short
-instruction the person wrote. Nothing else comes through our calls: no webhook or interval schedules
-(the base's own automations keep them, in Developer mode). The profile makes, edits, pauses,
-resumes and deletes them and offers Run now for missed ones; Today shows their runs; cards land in
-the assistant's conversation. Every change to a schedule, a run or a card is announced
+A schedule runs a skill or an instruction in the background. Ordinary schedules use a local time
+on chosen days (`fixed_time`) or a single instant (`once`). An assistant can add a JavaScript
+`check` to either. Only a checked schedule can use `interval`. The host checks every 1 to 1,440
+whole minutes after Allow and once at an optional `until` instant, even between ticks. The agent
+chooses the cadence and any lead time. There is no implicit interpretation of "by five".
+The profile keeps the ordinary Add form, with cadence editing on existing interval checks.
+Today shows runs and cards land in the assistant's conversation.
+
+### A check before a run
+
+The assistant proposes a schedule through Desktop MCP. The person sees the timing, instruction,
+condition, approved Patchy reads and account, and any Watchman question, model and destination.
+**View check** opens the exact code on the Allow card and in the assistant profile.
+For example, with a fictional patch whose `latest` read returns an authoritative status and an
+exchange, the tool input could be
+
+```js
+{
+  schedules: [{
+    when: { type: "interval", everyMinutes: 15, until: "2027-04-06T17:00:00-04:00" },
+    instruction: "Prepare the decision, options and cutoff here. Never send.",
+    check: {
+      condition: "If the offer still needs a decision today",
+      reads: [{ patch: "pilot", tool: "latest" }],
+      question: "Does the buyer still need a decision today?",
+      code: `
+        const { result } = await tools.read_patch({ patch: "pilot", tool: "latest", args: {} });
+        if (result.resolved) return;
+        if (due || await watchman(result.exchange) === "yes") return wake({ id: result.id });
+      `,
+    },
+  }],
+}
+```
+
+- **Code** runs as an async JavaScript body in a fresh QuickJS WebAssembly context on a disposable
+  Node worker (`WatchmanSandbox.ts`). Only the fixed bridge runs in Node. The script can chain
+  `tools.read_patch` calls, use `now` (UTC), `due` (the one-off or final deadline), `cursor` and
+  `checkpoint(string)`, ask `watchman(evidence)` once, then return nothing or `wake(data?)`.
+  Omit `question` for a code-only decision. A checkpoint starts at null. The patch controls what
+  a cursor means. Request a baseline or a bounded slice explicitly. Include stable object IDs in
+  the results. A changing timestamp in the reply can prevent a stable reread. The host checks the sign-in,
+  reach, read-only annotation, tool switch and exact approved patch/tool pair on use.
+  A read grant covers that tool's arguments as the approved program computes them.
+- **Limits** are 8,000 characters of code, 8 MiB of guest heap, 256 KiB of stack, 100 ms of guest
+  execution per step, 3 seconds per exchange, 40 seconds overall, six scripted reads, 40 KB per
+  reply, 16 KiB per request and 8 KiB of wake data. No ambient files, network, processes, imports,
+  credentials or writes are exposed. A wake adds escaped JSON evidence to the approved instruction.
+  Only the check is sandboxed. The regular job still has the assistant's existing workspace and
+  runtime policy.
+- **Watchman** is a separate host selection in Settings alongside text generation. It starts unset.
+  Each assistant can override it under When it runs. The question and effective route are frozen
+  at approval. Changing a default affects future approvals. The operation uses the existing Codex
+  or Claude text generation path, or a text generator explicitly selected by the person. A neutral
+  directory, no tools and a fixed JSON decision (`yes`, `no` or `unclear`) keep meaning separate
+  from execution. An unavailable route, changed binding or invalid answer holds the check. There
+  is no automatic model or account substitution. A failed call with unchanged input waits for
+  fresh input, a deadline or manual retry. A local configuration failure before dispatch does
+  not count as a model call. Claude launch overrides using `--settings` are refused for checks.
+- **Background** is the model and effort for scheduled work. New assistants start with their own
+  copy of the chat selection. Existing assistants follow chat until changed. Reset follows chat
+  again. Switching agents can make runs Supervised. This never changes the chat picker.
+- **Recovery** uses migration 9 of `assistants.sqlite`. The link keeps the approved plan, revision,
+  latest outcome, counts, last success, cursor and fingerprints. Reuse an answer for unchanged
+  reads or identical evidence. Re-read before a wake, after inference and at a deadline. One
+  bounded re-evaluation can catch a reply that overtook the decision. A successful quiet check
+  settles the slot without a run. A wake advances the cursor only after dispatch is accepted.
+  If a handoff fails, the answer and count survive for a retry. A queued job rechecks the approved
+  revision and source access before the provider starts. After an offline cutoff, the schedule
+  records a coverage gap and stays stopped.
+  The same observation on an interval does not repeatedly wake the assistant. This is polling,
+  with no push listener or guarantee of exactly-once external effects. A check failure leaves the
+  cursor in place and produces one card while the problem continues.
+- **In conversation** the main assistant uses `inspect_schedules` for effective selections, current
+  work and the latest report. Pass one id to see its check. `stop_schedule` pauses that schedule
+  and requests cancellation. To change it the agent supplies `replace` and a complete proposal.
+  Allow checks the revision again, stops old work, clears the cursor and enables the replacement.
+  A run thread or delegated worker cannot manage those schedules.
+
+### Runs and history
+
+Every change to a schedule, a run or a card is announced
 (`changes`, `patchy.subscribeActivity`): each write moves a number clients follow, so a window asks
 again on change and never on a timer. The server's own 15-second check of time limits announces only
 a run it moves.
@@ -1435,11 +1511,9 @@ a run it moves.
 - **Three parts.** A row in `assistant_schedule_links`; a base scheduled task that fires it, in
   `fresh_session` mode, its id derived from the row's (`patchy-schedule:<id>`) and recorded before it
   is made; and one hidden **run thread** per schedule, a base thread in the assistant's project,
-  launched idle with its conversation's model, modes and mirrored reach, and bound to the task. Each
-  occurrence starts a new provider session on that thread. While idle, a run thread follows its
-  assistant's conversation: the same model and modes, and a title with the assistant's current name;
-  a busy one catches up when its run ends. One sync runs at a time, so the latest settings land last;
-  a run dispatched in the instant its thread's model or modes are being set may start on either.
+  bound to the task with its assistant's Background selection, conversation modes and mirrored reach.
+  Each run starts a new provider session. Idle threads follow model, name and mode changes. A busy
+  thread catches up when its run ends. Dispatch rechecks the effective model before handoff.
 - **A run is the assistant.** Run threads join the registry (`AssistantRegistry.ts`) by thread id
   before they are launched, so every seam treats them as the assistant: identity, memory and skills in
   the standing context, reach enforced where tools resolve, the turn header ("From: a schedule").
@@ -1455,7 +1529,7 @@ a run it moves.
   The conversation's mode is what its agent can actually run (an agent without Auto runs a
   conversation set to Auto Supervised, as the base does; one that lists no modes runs them all, as
   the base reads it). Modes are compared only on one agent: a run on another agent than its
-  conversation's (the conversation moved and the run thread hasn't followed), on an agent the base
+  conversation's (including a separate Background provider), on an agent the base
   doesn't know, or whose conversation can't be read, starts Supervised, since the same name means
   different things on different agents. An archived assistant's run is refused there, so its prompt
   never reaches the agent (the observer's cancel stays as a second line), and so is one whose
@@ -1520,7 +1594,7 @@ a run it moves.
   shorten a run in flight. A skill that takes long needs a longer limit on its schedule. A fixed-time
   schedule's occurrences are a day or more apart, so a stuck run is gone before the next one. Run now
   is refused (`busy`) while a run of the schedule is going, in our history or in the base's queue on
-  its run thread; it holds the schedules' lock through the dispatch.
+  its run thread. Checked work releases the schedules' lock before reads or generation.
 - **Missed occurrences.** The base keeps one next run per task. When it wakes more than ten minutes
   past a fixed-time occurrence, it skips to the next future one and runs nothing, so a backlog never
   fires. Each change to the base's tasks is compared with the next run the schedule expected: if it
@@ -1528,8 +1602,8 @@ a run it moves.
   `missed` record per schedule (first, last, count) until a run starts after it (by time); the record
   and the new expectation are written in one transaction. A once schedule whose time came while
   Patchy wasn't running, however recently, is paused at start before the scheduler can fire it, then
-  recorded as missed (nothing is recorded if the pause fails), and offered as Run now, like any other
-  missed run. The client words a missed record; nothing says why Patchy wasn't
+  recorded as missed and offered as Run now. A spent one-off with a check instead reports the
+  coverage gap and stays stopped. The client words a missed record; nothing says why Patchy wasn't
   running.
 - **Clock changes.** On the night clocks go back, a daily schedule fires once (the base resolves the
   repeated hour to its first instant, and its next run is the next day; a test holds this). After the
@@ -1560,13 +1634,13 @@ The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssi
 `reason` can also be `archived`, `busy` or `invalid`):
 
 - `patchy.listAssistantSchedules {assistantId?}` (without one, every assistant's): `{schedules,
-  timeZone}`, each with `id`, `title`, `when`, `skill`, `instruction`, `timeoutMinutes`, `enabled`,
+  timeZone}`, each with `id`, `revision`, `title`, `when`, optional `check` and `lastCheck`, `skill`, `instruction`, `timeoutMinutes`, `enabled`,
   `state` (`scheduled`, `paused`, `done`), `nextRunAt`, `runThreadId`, `missed`, `lastRun` (its
   newest run, going or ended, never a missed record; null before it first runs; absent from older
   servers, read as unknown) and `problem`; every schedule's newest run and missed record come from
   two queries, however many schedules there are;
 - `patchy.createAssistantSchedule {assistantId, when, skill or instruction, title?, timeoutMinutes?,
-  enabled?}`, `patchy.updateAssistantSchedule {id, ...}`, `patchy.pauseAssistantSchedule`,
+  enabled?, check?}`, `patchy.updateAssistantSchedule {id, ifRevision?, ...}`, `patchy.pauseAssistantSchedule`,
   `patchy.resumeAssistantSchedule`, `patchy.deleteAssistantSchedule` (a once time set by a create or
   an update must be a real instant; one stored before that check, such as 29 February of a common
   year, is listed as written with a `problem` saying it may run on another day, logged once, and
@@ -1576,7 +1650,7 @@ The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssi
   schedule's newest run, in our history or the base's, is no longer `ifLastRun`, or its open missed
   record is no longer exactly `ifMissed` or the base already holds a run of the schedule since its
   first occurrence; of the base's runs only those of the schedule's own messages count, so another
-  message's run on the run thread never holds a card back; a paused schedule still runs by hand);
+  message's run on the run thread never holds a card back; only an ordinary paused schedule runs by hand);
 - `patchy.listAssistantRuns {assistantId?, scheduleId?, active?, since?, limit?}`: `{runs, missed}`,
   newest first, the last ten by default, each run with its `baseRunId` and `timeLimitMinutes`;
   `active` keeps every run still going; `since` (an instant that exists, with an offset a zone can
@@ -1787,6 +1861,30 @@ Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
 `packages/contracts/src/patchy*.ts`, `packages/provider-core/src/server/patchy.ts`,
 `apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
 marked `Patchy` in a comment where they are not a plain rename.
+
+Watchman schedules
+
+- `apps/server/src/scheduledTasks/ScheduledTaskService.ts` calls one per-service Patchy gate before
+  dispatch. `Schedule.ts` and `packages/contracts/src/scheduledTask.ts` support the final interval
+  tick. Only assistant-owned tasks enter the gate. The base shell and webhook paths are unchanged.
+  `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` and `RuntimePolicy.ts` pass the
+  message ID to the existing run policy hook so a queued turn can check its approval revision.
+- `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` store an atomic
+  Watchman default. `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`
+  place its picker beside text generation and include it in reset and search.
+- `packages/provider-core/src/server/textGeneration.ts` and `textGenerationOperations.ts` define
+  the decision operation. `apps/server/src/textGeneration/TextGeneration.ts` skips fallback for it.
+  `ClaudeTextGeneration.ts`, `CodexTextGeneration.ts` and `provider/Drivers/CodexManagedProvider.ts`
+  keep the selected account's checks on the existing provider path. The CLI runners and
+  `TextGenerators.ts` count a request after local validation and credential resolution.
+  The three text generation
+  tests exercise selection and isolated CLI arguments. `packages/provider-opencode/src/server/textGeneration.ts`
+  includes the operation in its shared error schema only.
+- `apps/server/package.json`, `pnpm-lock.yaml` and `scripts/lib/cli-external-packages.ts` ship the
+  QuickJS worker's dependencies with the server, including on WSL. The hook budget includes these
+  adapter changes and their tests. It moves from 193 files (+2,050 / -624) to 209 (+2,391 / -646)
+  against `desktop-base`. All new source files live under `patchy/`. The base persistence
+  layer has no changes.
 
 Identity (stage 1)
 

@@ -263,6 +263,19 @@ const migrations = [
       yield* sql`PRAGMA user_version = 8`;
     }),
   ],
+  [
+    9,
+    "ScheduleChecks",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`ALTER TABLE assistants ADD COLUMN background_model_json TEXT`;
+      yield* sql`ALTER TABLE assistants ADD COLUMN watchman_model_json TEXT`;
+      yield* sql`ALTER TABLE assistant_schedule_links ADD COLUMN check_json TEXT`;
+      yield* sql`ALTER TABLE assistant_schedule_links ADD COLUMN check_state_json TEXT`;
+      yield* sql`ALTER TABLE assistant_schedule_links ADD COLUMN revision INTEGER NOT NULL DEFAULT 0`;
+      yield* sql`PRAGMA user_version = 9`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

@@ -5,7 +5,7 @@
 import type { AssistantSchedule, AssistantScheduleWhen } from "@patchy-desktop/contracts";
 import { isInstant } from "@patchy-desktop/contracts";
 
-export type ScheduleRepeat = "days" | "once";
+export type ScheduleRepeat = "days" | "once" | "interval";
 
 export interface ScheduleDraft {
   /** A skill's slug, or null for an instruction the person writes. */
@@ -18,7 +18,11 @@ export interface ScheduleDraft {
   readonly time: string;
   /** YYYY-MM-DD, the day a once schedule runs. */
   readonly date: string;
-  /** A once schedule being edited: the day and time it showed, saved back as stored if unchanged. */
+  /** Only a checked schedule can repeat every few minutes. Preserve an exact cutoff on unrelated edits. */
+  readonly minutes?: string;
+  readonly shownMinutes?: number;
+  readonly until?: string;
+  /** The wall time first shown for an existing one-off. */
   readonly shownOnce?: { readonly date: string; readonly time: string };
 }
 
@@ -130,6 +134,19 @@ export function draftOf(
 ): ScheduleDraft {
   const what = { skill: schedule.skill, instruction: schedule.instruction ?? "" };
   const { when } = schedule;
+  if (when.type === "interval") {
+    const end = when.until ? wallClock(new Date(when.until), timeZone) : null;
+    return {
+      ...what,
+      repeat: "interval",
+      minutes: String(when.everyMs / 60_000),
+      shownMinutes: when.everyMs / 60_000,
+      days: WEEKDAYS,
+      date: end?.date ?? "",
+      time: end?.time ?? "",
+      ...(when.until && end ? { until: when.until, shownOnce: end } : {}),
+    };
+  }
   if (when.type === "fixed_time") {
     const days =
       when.weekdays === undefined || when.weekdays.length === 0 ? EVERY_DAY : when.weekdays;
@@ -179,11 +196,28 @@ export function savedDraft(draft: ScheduleDraft, now: Date, timeZone: string): D
   if (draft.skill === null && instruction.length > INSTRUCTION_MAX_CHARS) {
     return { ok: false, problem: "That's too long. Keep it under 4,000 characters." };
   }
-  if (!TIME.test(draft.time)) return { ok: false, problem: "Pick a time." };
   const what = {
     skill: draft.skill,
     instruction: draft.skill === null ? instruction : null,
   };
+  if (draft.repeat === "interval") {
+    const minutes = Number(draft.minutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
+      return { ok: false, problem: "Use 1 to 1,440 whole minutes." };
+    const when = { type: "interval", everyMs: minutes * 60_000 } as const;
+    if (!draft.date && !draft.time) return { ok: true, ...what, when };
+    const unchanged = draft.shownOnce?.date === draft.date && draft.shownOnce.time === draft.time;
+    if (unchanged && draft.until && minutes === draft.shownMinutes)
+      return { ok: true, ...what, when: null };
+    const until =
+      unchanged && draft.until
+        ? draft.until
+        : localInstant(draft.date, draft.time, timeZone)?.toISOString();
+    if (!until || Date.parse(until) <= now.getTime())
+      return { ok: false, problem: "Choose an end date and time in the future." };
+    return { ok: true, ...what, when: { ...when, until } };
+  }
+  if (!TIME.test(draft.time)) return { ok: false, problem: "Pick a time." };
   if (draft.repeat === "days") {
     const days = [...new Set(draft.days)].filter((day) => day >= 0 && day <= 6).toSorted();
     if (days.length === 0) return { ok: false, problem: "Pick at least one day." };

@@ -71,6 +71,7 @@ const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknow
 type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "installedVersion">;
 // Codex's own snake_case feature names; Codex special-cases an ephemeral "thread_title".
 const CODEX_THREAD_SOURCE = {
+  generateWatchmanDecision: "thread_title", // Same ephemeral, non-chat path as generated titles.
   generateThreadTitle: "thread_title",
   generateCommitMessage: "commit_message",
   generatePrContent: "pr_content",
@@ -265,6 +266,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     cwd,
     prompt,
     outputSchema: outputSchemaJson,
+    onDispatch,
     modelSelection,
     attachments,
     investigate,
@@ -313,6 +315,13 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         listed[0]?.slug ??
         requestedModel;
       // The selection's options were chosen for the requested model and may not fit a fallback.
+      // Patchy checks cannot substitute a different model.
+      if (operation === "generateWatchmanDecision" && model !== requestedModel) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "The chosen Watchman model is unavailable.",
+        });
+      }
       const fellBack = matchedModel === undefined && model !== requestedModel;
       const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
       const reasoningEffort =
@@ -369,6 +378,18 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           ...(mcpServersOff && launchArgsSetMcpTable ? ["--config", mcpServersOff] : []),
           // After launch args, so a launch arg's enabled=true cannot turn a server back on.
           ...codexMcpServerOffFlags(enabledMcpServers),
+          ...(operation === "generateWatchmanDecision"
+            ? [
+                "--config",
+                "features.shell_tool=false",
+                "--config",
+                'web_search="disabled"',
+                "--config",
+                "project_doc_max_bytes=0",
+                "--config",
+                "features.memories=false",
+              ]
+            : []),
           "--ephemeral",
           ...codexThreadSourceArgs(snapshot, operation),
           "--skip-git-repo-check",
@@ -404,6 +425,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         forceKillAfter: "1 second",
       });
 
+      if (onDispatch) yield* onDispatch;
       const child = yield* commandSpawner
         .spawn(command)
         .pipe(

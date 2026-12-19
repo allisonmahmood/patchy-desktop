@@ -4,6 +4,8 @@
 // made comes from the one frozen plan its card was built from, so what is shown is what is made.
 import {
   AssistantName,
+  AssistantCheck,
+  type ApprovedAssistantCheck,
   type AssistantProposalCard,
   type AssistantReachLevel,
   AssistantScheduleWhen,
@@ -31,7 +33,20 @@ const INSTRUCTION_MAX = 500;
 /** One schedule as a tool gives it, loosely typed like the rest (`normalizeSchedules`). */
 export const ScheduleInput = Schema.Struct({
   when: Schema.Struct({
-    type: Schema.String.annotate({ description: '"fixed_time" or "once".' }),
+    type: Schema.String.annotate({
+      description: '"fixed_time", "once", or "interval" with a check.',
+    }),
+    everyMinutes: Schema.optionalKey(
+      Schema.Number.annotate({
+        description: "interval: 1 to 1440 whole minutes, starting after Allow.",
+      }),
+    ),
+    until: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "interval: optional ISO deadline with offset. Final check then, even between ticks.",
+      }),
+    ),
     timeOfDay: Schema.optionalKey(
       Schema.String.annotate({ description: "fixed_time: HH:MM, this computer's time." }),
     ),
@@ -45,6 +60,10 @@ export const ScheduleInput = Schema.Struct({
         description: "once: an ISO date and time to the minute, with an offset, in the future.",
       }),
     ),
+  }),
+  check: Schema.optionalKey(AssistantCheck).annotate({
+    description:
+      "Optional check before running. Only for conditional work. The instruction is the approved prompt, wake(data) attaches evidence.",
   }),
   instruction: Schema.String.annotate({
     description: `What one run does, written to the assistant that runs it. At most ${INSTRUCTION_MAX} characters.`,
@@ -85,6 +104,7 @@ export const MakeAssistantInput = Schema.Struct({
 export type MakeAssistantInput = typeof MakeAssistantInput.Type;
 
 export interface ProposedSchedule {
+  readonly check?: ApprovedAssistantCheck;
   readonly when: AssistantScheduleWhen;
   readonly instruction: string;
   readonly title: string;
@@ -197,19 +217,30 @@ const normalizeSchedule = (
 ): Checked<ProposedSchedule> => {
   const which = `Schedule ${index + 1}`;
   const { type } = schedule.when;
-  if (type !== "fixed_time" && type !== "once") {
+  if (type === "interval" && !schedule.check) {
     return {
-      refused: `${which} is "${type}". A schedule is a time of day on chosen days (fixed_time) or once.`,
+      refused: `${which} needs a check to repeat every few minutes. Use fixed_time or once for an ordinary schedule.`,
+    };
+  }
+  if (type !== "fixed_time" && type !== "once" && type !== "interval") {
+    return {
+      refused: `${which} is "${type}". Use fixed_time, once, or interval with a check.`,
     };
   }
   const decoded = decodeWhen(
-    type === "once"
-      ? { type, runAt: schedule.when.runAt }
-      : {
+    type === "interval"
+      ? {
           type,
-          timeOfDay: schedule.when.timeOfDay,
-          ...(schedule.when.weekdays === undefined ? {} : { weekdays: schedule.when.weekdays }),
-        },
+          everyMs: (schedule.when.everyMinutes ?? 0) * 60_000,
+          ...(schedule.when.until !== undefined ? { until: schedule.when.until } : {}),
+        }
+      : type === "once"
+        ? { type, runAt: schedule.when.runAt }
+        : {
+            type,
+            timeOfDay: schedule.when.timeOfDay,
+            ...(schedule.when.weekdays === undefined ? {} : { weekdays: schedule.when.weekdays }),
+          },
   );
   if (
     Option.isSome(decoded) &&
@@ -225,9 +256,11 @@ const normalizeSchedule = (
   ) {
     return {
       refused:
-        type === "once"
-          ? `${which} needs runAt: a real date and time with an offset, such as 2026-12-01T08:30:00+00:00.`
-          : `${which} needs timeOfDay as HH:MM, and weekdays from 0 (Sunday) to 6 (Saturday).`,
+        type === "interval"
+          ? `${which} needs everyMinutes from 1 to 1440 and an optional until with an offset.`
+          : type === "once"
+            ? `${which} needs runAt: a real date and time with an offset, such as 2026-12-01T08:30:00+00:00.`
+            : `${which} needs timeOfDay as HH:MM, and weekdays from 0 (Sunday) to 6 (Saturday).`,
     };
   }
   const when: AssistantScheduleWhen =
@@ -248,6 +281,7 @@ const normalizeSchedule = (
   return {
     ok: {
       when,
+      ...(schedule.check ? { check: schedule.check } : {}),
       instruction: instruction.ok,
       title: defaultTitle({ skillName: null, instruction: instruction.ok }),
     },
@@ -290,7 +324,7 @@ export function normalizeSchedules(
     if ("refused" in checked) return checked;
     schedules.push(checked.ok);
   }
-  return { ok: schedules };
+  return { ok: deepFreeze(schedules) };
 }
 
 /** The checks that don't depend on what exists, and the frozen proposal they leave. */
@@ -422,6 +456,7 @@ export function describeMoment(epochMs: number, timeZone: string): string {
 /** How often a schedule runs, in words; a once schedule's moment is its first run. */
 export function describeWhen(when: AssistantScheduleWhen): string {
   if (when.type === "once") return "Once";
+  if (when.type === "interval") return `Check every ${when.everyMs / 60_000} min`;
   const [hours, minutes] = when.timeOfDay.split(":");
   const time = `${hours!.padStart(2, "0")}:${minutes}`;
   const days = when.weekdays ?? [];
@@ -488,18 +523,26 @@ export function assistantCard(plan: Plan): AssistantProposalCard {
   };
 }
 
+/** The route fingerprint contains credential-derived material and stays in the server's frozen plan. */
+export function visibleCheck({ routeKey: _, ...check }: ApprovedAssistantCheck) {
+  return check;
+}
+
 /** The card Allow is pressed on: each schedule, what one run does and when it first runs. */
 export function schedulesCard(
   name: string,
   schedules: ReadonlyArray<ProposedSchedule>,
   firstRuns: ReadonlyArray<number>,
+  replaces?: string,
 ): AssistantProposalCard {
   return {
     kind: "schedules",
+    ...(replaces ? { replaces } : {}),
     name,
     schedules: schedules.map((schedule, index) => ({
       when: schedule.when,
       instruction: schedule.instruction,
+      ...(schedule.check ? { check: visibleCheck(schedule.check) } : {}),
       firstRunAt: DateTime.formatIso(DateTime.makeUnsafe(firstRuns[index]!)),
     })),
   };

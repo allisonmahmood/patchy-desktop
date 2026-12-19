@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { ThreadId } from "./baseSchemas.ts";
 import { AssistantId, PatchyAssistantError } from "./patchyAssistants.ts";
-import { AssistantScheduleWhen } from "./patchySchedules.ts";
+import { ApprovedAssistantCheck, AssistantScheduleWhen } from "./patchySchedules.ts";
 
 export const PATCHY_PROPOSAL_WS_METHODS = {
   listAssistantProposals: "patchy.listAssistantProposals",
@@ -37,6 +37,8 @@ export const AssistantProposalCardAssistant = Schema.Struct({
 /** An assistant's schedules as Allow makes them, each with its first run as the scheduler has it. */
 export const AssistantProposalCardSchedules = Schema.Struct({
   kind: Schema.Literal("schedules"),
+  /** The previous schedule's title, when Allow replaces and enables that one schedule. */
+  replaces: Schema.optionalKey(Schema.String),
   /** The assistant they are for. */
   name: Schema.String,
   schedules: Schema.Array(
@@ -44,6 +46,7 @@ export const AssistantProposalCardSchedules = Schema.Struct({
       when: AssistantScheduleWhen,
       instruction: Schema.String,
       firstRunAt: Schema.String,
+      check: Schema.optionalKey(ApprovedAssistantCheck),
     }),
   ),
 });

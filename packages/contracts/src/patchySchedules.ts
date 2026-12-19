@@ -1,5 +1,5 @@
 // Patchy prototype: the wire contract for an assistant's schedules. A schedule is a time trigger on an
-// assistant: a time of day on chosen days, or once. Each run is a quiet session that is the assistant,
+// assistant: once, a time of day on chosen days, or an interval with a check. Each run is a quiet session that is the assistant,
 // on the schedule's own run thread (a base thread no listing shows as a conversation), and ends by
 // reporting. The server keeps schedules, runs and cards in `assistants.sqlite` (apps/server/src/patchy).
 import * as Rpc from "effect/rpc/Rpc";
@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { RunId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
 import { AssistantId, PatchyAssistantError } from "./patchyAssistants.ts";
 
 export const PATCHY_SCHEDULE_WS_METHODS = {
@@ -93,11 +94,101 @@ export const AssistantScheduleOnce = Schema.Struct({
   runAt: TrimmedNonEmptyString.check(Schema.isPattern(INSTANT)),
 });
 
-export const AssistantScheduleWhen = Schema.Union([AssistantScheduleDaily, AssistantScheduleOnce]);
+/** A check can repeat until a final check at an exact instant, even between two ticks. */
+export const AssistantCheckInterval = Schema.Struct({
+  type: Schema.Literal("interval"),
+  everyMs: Schema.Int.check(
+    Schema.isBetween({ minimum: 60_000, maximum: 86_400_000 }),
+    Schema.makeFilter((ms) => ms % 60_000 === 0 || "Use whole minutes."),
+  ),
+  until: Schema.optionalKey(Instant),
+});
+
+const Visible = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(200),
+  Schema.makeFilter(
+    (s) =>
+      (!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\p{Co}\u2800]/u.test(s) &&
+        s.isWellFormed()) ||
+      "Use one visible line.",
+  ),
+);
+export const AssistantCheck = Schema.Struct({
+  condition: Visible.annotate({ description: "When to wake, in one sentence for the person." }),
+  reads: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        patch: Visible,
+        tool: Visible,
+      }),
+    )
+      .check(Schema.isMaxLength(6))
+      .annotate({
+        description:
+          "Only these patch read tools may be called. Use stable patch ids from find_patches.",
+      }),
+  ),
+  question: Schema.optionalKey(
+    Visible.annotate({
+      description: "Optional fixed yes/no question for Watchman. Omit for a code-only check.",
+    }),
+  ),
+  code: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(8000),
+    Schema.makeFilter(
+      (s) =>
+        (!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\p{Co}\u2800]/u.test(
+          s.replaceAll(/[\r\n\t]/g, ""),
+        ) &&
+          !/[^\S\r\n\t ]/u.test(s) &&
+          s.isWellFormed()) ||
+        "Use visible JavaScript.",
+    ),
+  ).annotate({
+    description:
+      "Async JavaScript body. const { result } = await tools.read_patch({patch, tool, args}) reads the Patchy MCP result. await watchman(evidence) answers question with 'yes', 'no' or 'unclear'. Return wake(data?) to run instruction with optional JSON, or return nothing. now is ISO UTC, due is true on final check. cursor starts null, checkpoint(string) saves it after success. No imports, shell, files, network or writes. At most 6 reads, 1 model check and 8 KB of wake data. Use stable read results including object IDs. Reads are repeated to verify freshness. Unchanged reads reuse the last answer, so handle time in code. The same observation wakes an interval once.",
+  }),
+});
+export type AssistantCheck = typeof AssistantCheck.Type;
+
+/** Bound on the server before Allow. No credentials, account tokens or source material. */
+export const ApprovedAssistantCheck = Schema.Struct({
+  ...AssistantCheck.fields,
+  account: Schema.optionalKey(
+    Schema.Struct({
+      instanceUrl: Schema.String,
+      person: Schema.String,
+      company: Schema.String,
+      binding: Schema.String,
+    }),
+  ),
+  model: Schema.optionalKey(ModelSelection),
+  /** The approved provider instance and account, without its credentials. */
+  destination: Schema.optionalKey(Schema.String),
+  routeKey: Schema.optionalKey(Schema.String),
+});
+export type ApprovedAssistantCheck = typeof ApprovedAssistantCheck.Type;
+
+export const AssistantCheckStatus = Schema.Struct({
+  checkedAt: Schema.String,
+  lastSuccessAt: Schema.NullOr(Schema.String),
+  outcome: Schema.Literals(["quiet", "wake", "held"]),
+  reason: Schema.String,
+  modelCalls: Schema.Int,
+  checks: Schema.Int,
+});
+export type AssistantCheckStatus = typeof AssistantCheckStatus.Type;
+
+export const AssistantScheduleWhen = Schema.Union([
+  AssistantScheduleDaily,
+  AssistantScheduleOnce,
+  AssistantCheckInterval,
+]);
 export type AssistantScheduleWhen = typeof AssistantScheduleWhen.Type;
 
 /** When a create or an update sets: a once schedule's time must be a real instant. */
 const AssistantScheduleWhenInput = Schema.Union([
+  AssistantCheckInterval,
   AssistantScheduleDaily,
   Schema.Struct({ type: Schema.Literal("once"), runAt: Instant }),
 ]);
@@ -180,9 +271,12 @@ export type AssistantRun = typeof AssistantRun.Type;
 
 export const AssistantSchedule = Schema.Struct({
   id: AssistantScheduleId,
+  revision: Schema.optionalKey(Schema.Int),
   assistantId: AssistantId,
   title: Schema.String,
   when: AssistantScheduleWhen,
+  check: Schema.optionalKey(ApprovedAssistantCheck),
+  lastCheck: Schema.optionalKey(AssistantCheckStatus),
   /** The skill a run does (its folder under skills/); null when it follows `instruction`. */
   skill: Schema.NullOr(Schema.String),
   instruction: Schema.NullOr(Schema.String),
@@ -239,6 +333,7 @@ export type RunAssistantScheduleNowInput = typeof RunAssistantScheduleNowInput.T
 export const CreateAssistantScheduleInput = Schema.Struct({
   assistantId: AssistantId,
   when: AssistantScheduleWhenInput,
+  check: Schema.optionalKey(ApprovedAssistantCheck),
   title: Schema.optionalKey(Title),
   skill: Schema.optionalKey(SkillSlug),
   instruction: Schema.optionalKey(Instruction),
@@ -251,6 +346,7 @@ export type CreateAssistantScheduleInput = typeof CreateAssistantScheduleInput.T
 /** Fields left out keep their value; a skill replaces the instruction and the other way round. */
 export const UpdateAssistantScheduleInput = Schema.Struct({
   id: AssistantScheduleId,
+  ifRevision: Schema.optionalKey(Schema.Int),
   when: Schema.optionalKey(AssistantScheduleWhenInput),
   title: Schema.optionalKey(Title),
   skill: Schema.optionalKey(SkillSlug),

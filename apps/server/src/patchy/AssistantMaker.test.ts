@@ -76,6 +76,7 @@ import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { DEFAULT_ASSISTANT_SKILLS } from "./AssistantSkillSeeds.ts";
+import { setPatchyConnection } from "./PatchyConnection.ts";
 import { MakeAssistantToolkit } from "./PatchyMakeAssistantTool.ts";
 
 const NOW = Date.parse("2026-11-30T10:00:00Z");
@@ -243,6 +244,13 @@ const makeWorld = Effect.gen(function* () {
     problem: null,
   });
   const schedules = Layer.mock(AssistantSchedules.AssistantSchedules)({
+    prepareCheck: () =>
+      Effect.fail(
+        new PatchyAssistantError({
+          reason: "invalid",
+          message: "Choose a Watchman model first.",
+        }),
+      ),
     create: (input) =>
       Effect.gen(function* () {
         const number = made.size + 1;
@@ -455,6 +463,49 @@ const waitingCard = (threadId: string, announced: Queue.Queue<void>) =>
 
 const make = (threadId: string, proposal: MakeAssistantInput, ask: Ask) =>
   makeFromProposal({ threadId, proposal, ask, timeZone: ZONE });
+
+it.effect("reports the assistant already created when a check cannot be prepared", () =>
+  withWren(({ wren, made }) =>
+    Effect.gen(function* () {
+      setPatchyConnection(
+        {
+          source: "file",
+          instanceUrl: "https://example.invalid",
+          homeUrl: "https://example.invalid",
+          mcp: { url: "https://example.invalid/mcp" },
+          person: { name: "Jordan", email: "agent@example.invalid", company: "Pilot" },
+        },
+        1,
+      );
+      const { ask, shown } = person("accepted");
+      const result = yield* make(
+        wren.threadId,
+        {
+          ...deals,
+          patchy: "read",
+          schedules: [
+            {
+              when: WEEKDAYS,
+              instruction: "Prepare privately",
+              check: {
+                condition: "If still open",
+                reads: [{ patch: "pilot", tool: "latest" }],
+                question: "Is there a decision?",
+                code: "if (due) return wake()",
+              },
+            },
+          ],
+        },
+        ask,
+      );
+      assert.isTrue(result.made);
+      assert.include(result.message, "Deal Watch is made");
+      assert.include(result.message, "Choose a Watchman model");
+      assert.lengthOf(shown, 1);
+      assert.equal(made.size, 0);
+    }).pipe(Effect.ensuring(Effect.sync(() => setPatchyConnection(undefined, 0)))),
+  ),
+);
 
 const reachOf = (id: string) =>
   Effect.gen(function* () {
@@ -744,7 +795,7 @@ describe("make_assistant", () => {
         ...deals,
         schedules: [{ when: { type: "interval" }, instruction: "Look every hour." }],
       }),
-    'Schedule 1 is "interval". A schedule is a time of day on chosen days (fixed_time) or once.',
+    "Schedule 1 needs a check to repeat every few minutes. Use fixed_time or once for an ordinary schedule.",
   );
   refusedBeforeAsking(
     "a time in the past",

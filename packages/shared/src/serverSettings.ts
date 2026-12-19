@@ -666,6 +666,10 @@ export function applyServerSettingsPatch(
     ...(patch.fallbackModelSelection !== undefined
       ? { fallbackModelSelection: patch.fallbackModelSelection }
       : {}),
+    // Patchy: a complete selection, including an explicit reset to null.
+    ...(patch.watchmanModelSelection !== undefined
+      ? { watchmanModelSelection: patch.watchmanModelSelection }
+      : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
       : {}),
