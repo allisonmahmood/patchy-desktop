@@ -167,6 +167,10 @@ const layerEnvironment = (
 };
 
 it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
+  const endpoints = {
+    issuer: "https://login.example.com",
+    tokenEndpoint: "https://tokens.example.com/token",
+  };
   const ref = SecretRef.make("secret-ref:linear");
   const clientRef = SecretRef.make("secret-ref:linear-client");
   return Effect.gen(function* () {
@@ -181,7 +185,7 @@ it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it
             Authorization: { secretRef: ref, prefix: "Bearer " },
             "X-Team": "${LINEAR_TEAM}",
           },
-          oauth: { clientId: "lin-client", clientSecret: { secretRef: clientRef } },
+          oauth: { ...endpoints, clientId: "lin-client", clientSecret: { secretRef: clientRef } },
         },
       })
       .pipe(Stream.unwrap, Stream.runCollect);
@@ -192,10 +196,14 @@ it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it
           enabled: true,
           url: "https://mcp.linear.app/mcp",
           headers: { Authorization: { stored: true }, "X-Team": "${LINEAR_TEAM}" },
-          oauth: { clientId: "lin-client", clientSecret: { stored: true } },
+          oauth: { ...endpoints, clientId: "lin-client", clientSecret: { stored: true } },
         },
       },
     });
+    const read = yield* toolkit
+      .handle("pd_mcp_servers_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(read.at(-1)?.result).toEqual(result.at(-1)?.result);
     const saved = yield* settings.getSettings;
     expect(saved.mcpServers).toEqual({
       linear: {
@@ -208,6 +216,7 @@ it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it
             { name: "X-Team", value: "${LINEAR_TEAM}", sensitive: false },
           ],
           oauth: {
+            ...endpoints,
             clientId: "lin-client",
             clientSecret: { value: "client-secret", sensitive: true },
           },
@@ -271,6 +280,14 @@ it.effect("pd_mcp_server_update with projectId switches the environment's server
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const settings = yield* Settings.ServerSettingsService;
+    const invalid = yield* toolkit
+      .handle("pd_mcp_server_update", {
+        projectId,
+        name: "docs",
+        server: { oauth: { clientId: "test", issuer: "https://login.example.com" } },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(invalid.at(-1)?.result).toMatchObject({ code: "invalid_request" });
     const result = yield* toolkit
       .handle("pd_mcp_server_update", { projectId, name: "docs", server: { enabled: false } })
       .pipe(Stream.unwrap, Stream.runCollect);

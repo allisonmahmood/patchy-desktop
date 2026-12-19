@@ -2174,6 +2174,11 @@ Making another assistant and `@` (stage 1C)
 
 Connections (stage 2)
 
+- `apps/server/src/mcp/toolkits/environment/tools.ts` and `handlers.ts` let agents set and read the
+  same OAuth issuer and token endpoint as Settings. Server updates reject unknown fields before
+  using a secret reference. `mcp/McpClientOAuth.ts` applies Google’s endpoints at sign-in and
+  refresh for registered Workspace clients on the Gmail, Calendar, Drive, Docs and Sheets servers.
+  Explicit settings take precedence and existing saved clients need no migration.
 - `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` keep tool
   choices separate from replaceable server entries and merge individual changes under the settings lock.
 - `apps/server/src/ws.ts` and `mcpApps/McpSignIn.ts` expose the picker using the environment’s

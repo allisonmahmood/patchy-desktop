@@ -19,6 +19,7 @@ import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import { mcpInput, OAuthUrl } from "../../../patchy/mcpInput.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
@@ -100,11 +101,13 @@ const EnvironmentPreferencesTool = Tool.make("pd_environment_preferences_update"
 const McpValueRead = Schema.Union([Schema.String, Schema.Struct({ stored: Schema.Boolean })]);
 const McpValueWrite = Schema.Union([
   Schema.String,
-  Schema.Struct({ secretRef: SecretRef, prefix: Schema.optionalKey(Schema.String) }),
-  Schema.Struct({ stored: Schema.Literal(true) }),
+  mcpInput({ secretRef: SecretRef, prefix: Schema.optionalKey(Schema.String) }),
+  mcpInput({ stored: Schema.Literal(true) }),
 ]);
-const mcpServerFields = <Value extends Schema.Top>(value: Value) =>
-  Schema.Struct({
+const mcpServerFields = <Value extends Schema.Top>(value: Value, mode: "read" | "write") => {
+  const struct = mode === "write" ? mcpInput : Schema.Struct;
+  const endpoint = mode === "write" ? OAuthUrl : TrimmedNonEmptyString;
+  return struct({
     enabled: Schema.optionalKey(Schema.Boolean),
     command: Schema.optionalKey(TrimmedNonEmptyString),
     args: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -112,12 +115,15 @@ const mcpServerFields = <Value extends Schema.Top>(value: Value) =>
     url: Schema.optionalKey(TrimmedNonEmptyString),
     headers: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, value)),
     oauth: Schema.optionalKey(
-      Schema.Struct({
+      struct({
         clientId: TrimmedNonEmptyString,
+        issuer: Schema.optionalKey(endpoint),
+        tokenEndpoint: Schema.optionalKey(endpoint),
         clientSecret: Schema.optionalKey(value),
       }),
     ),
   });
+};
 const mcpShared = {
   ...shared,
   dependencies: [...shared.dependencies, SecretRequests.SecretRequests, Project.ProjectService],
@@ -131,23 +137,26 @@ const McpServersReadTool = Tool.make("pd_mcp_servers_read", {
     projectId: Schema.optional(ProjectId),
   }),
   success: Schema.Struct({
-    servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
+    servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead, "read")),
   }),
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false);
+const McpServerInput = mcpServerFields(McpValueWrite, "write");
+export type McpServerInput = typeof McpServerInput.Type;
+
 const McpServerUpdateTool = Tool.make("pd_mcp_server_update", {
   ...mcpShared,
   description:
-    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Live full-access or default caller only. `command` (+ `args`, `env`) or `url` (+ `headers`, `oauth` for a client the user registered with a server that needs one, such as Google's). Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. With `projectId`, that project only; there `{ enabled }` alone switches the environment's server.",
+    "Add, replace or remove (`server: null`) an MCP server this environment gives agents. Live full-access or default caller only. `command` (+ `args`, `env`) or `url` (+ `headers`, `oauth` for a registered client, with optional `issuer` and exact `tokenEndpoint` URLs for cross-origin sign-in). Values are saved as written, so a secret is `${ENV_VAR}`, `{ secretRef, prefix? }` from `request_secret`, or `{ stored: true }` to keep one. With `projectId`, that project only; there `{ enabled }` alone switches the environment's server.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: Schema.optional(ProjectId),
     name: McpServerName,
-    server: Schema.NullOr(mcpServerFields(McpValueWrite)),
+    server: Schema.NullOr(McpServerInput),
   }),
   success: Schema.Struct({
-    servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
+    servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead, "read")),
   }),
 }).annotate(Tool.Destructive, true);
 export const EnvironmentToolkit = Toolkit.make(

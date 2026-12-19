@@ -19,6 +19,7 @@ import * as Stream from "effect/Stream";
 import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { workspaceOAuth } from "../patchy/GoogleWorkspaceOAuth.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 
 /** Safe to show: never carries a URL with a code, a token or a secret. */
@@ -153,14 +154,11 @@ const sameIdentifier = (left: string, right: string) =>
   left.replace(/\/$/, "") === right.replace(/\/$/, "");
 
 const configuredOAuth = (server: ResolvedMcpServer) =>
-  server.transport.type === "http" ? server.transport.oauth : undefined;
+  server.transport.type === "http" ? workspaceOAuth(server.transport) : undefined;
 const configuredSecret = (server: ResolvedMcpServer) =>
   configuredOAuth(server)?.clientSecret?.value || undefined;
 
-/**
- * Where a client from settings may sign in: the issuer pinned in settings, else, when it has a
- * secret, only the server's own origin. Discovery alone never decides where a secret goes.
- */
+// Without an explicit or preset issuer, a configured secret stays on the server's origin.
 const configuredIssuerAllowed = (server: ResolvedMcpServer, issuer: string) => {
   const pinned = configuredOAuth(server)?.issuer;
   if (pinned !== undefined) return sameIdentifier(pinned, issuer);
@@ -169,10 +167,9 @@ const configuredIssuerAllowed = (server: ResolvedMcpServer, issuer: string) => {
 };
 
 /**
- * A client secret from settings goes only to the issuer's own origin or the exact endpoint pinned
- * in settings. Without one, everything sent there (codes, verifiers, a secret the issuer itself
- * issued, refresh tokens) came from that issuer, so the token endpoint its verified metadata
- * names is trusted: providers such as PlanetScale serve it from another host.
+ * A configured secret goes only to the pinned token URL or, without a pin, the issuer's origin.
+ * A dynamically registered client can use the verified issuer's own choice of token endpoint,
+ * even on another host, since that issuer supplied its credentials.
  */
 const tokenEndpointTrusted = (server: ResolvedMcpServer, issuer: string, endpoint: string) => {
   const pinned = configuredOAuth(server)?.tokenEndpoint;

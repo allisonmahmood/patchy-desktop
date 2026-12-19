@@ -6,11 +6,11 @@ import {
   type McpServerVariable,
   OrchestratorMcpFailure,
   type ProjectId,
-  type SecretRef,
   type ServerSettings,
 } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Struct from "effect/Struct";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
@@ -21,7 +21,7 @@ import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
-import { EnvironmentToolkit } from "./tools.ts";
+import { EnvironmentToolkit, type McpServerInput } from "./tools.ts";
 
 const MARK = /^\p{M}/u;
 
@@ -95,7 +95,7 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
                   ? {}
                   : {
                       oauth: {
-                        clientId: transport.oauth.clientId,
+                        ...Struct.pick(transport.oauth, ["clientId", "issuer", "tokenEndpoint"]),
                         ...(transport.oauth.clientSecret === undefined
                           ? {}
                           : {
@@ -111,19 +111,6 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
   };
 }
 
-type McpValue =
-  | string
-  | { readonly secretRef: SecretRef; readonly prefix?: string }
-  | { readonly stored: true };
-interface McpServerInput {
-  readonly enabled?: boolean;
-  readonly command?: string;
-  readonly args?: ReadonlyArray<string>;
-  readonly env?: { readonly [name: string]: McpValue };
-  readonly url?: string;
-  readonly headers?: { readonly [name: string]: McpValue };
-  readonly oauth?: { readonly clientId: string; readonly clientSecret?: McpValue };
-}
 const invalid = (message: string) =>
   new OrchestratorMcpFailure({ code: "invalid_request", message });
 
@@ -217,7 +204,7 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
       ? {}
       : {
           oauth: {
-            clientId: server.oauth.clientId,
+            ...Struct.pick(server.oauth, ["clientId", "issuer", "tokenEndpoint"]),
             ...(clientSecret === undefined ? {} : { clientSecret }),
           },
         };
@@ -245,7 +232,12 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
   if (server.command !== undefined || server.url !== undefined) {
     return yield* mcpServerConfig(server, existing, projectId);
   }
-  if (server.args !== undefined || server.env !== undefined || server.headers !== undefined) {
+  if (
+    server.args !== undefined ||
+    server.env !== undefined ||
+    server.headers !== undefined ||
+    server.oauth !== undefined
+  ) {
     return yield* invalid(
       "Give `command` or `url`, or only `enabled` to switch the environment's.",
     );
