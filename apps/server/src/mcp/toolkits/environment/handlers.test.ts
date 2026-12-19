@@ -119,7 +119,12 @@ const layerEnvironment = (
     },
     ...(overrides.settings === undefined ? {} : { settings: overrides.settings }),
   });
-  const layerSupport = seedState.pipe(Layer.provideMerge(layerBase));
+  // Use the real secret store for round trips. Seeded settings use the in-memory service.
+  const settings =
+    overrides.settings === undefined
+      ? Settings.layer.pipe(Layer.provideMerge(layerBase))
+      : layerBase;
+  const layerSupport = seedState.pipe(Layer.provideMerge(settings));
   const layerSecrets =
     overrides.consumeSecret === undefined
       ? layerSupport
@@ -167,11 +172,31 @@ const layerEnvironment = (
 };
 
 it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
+  const endpoints = {
+    issuer: "https://login.example.com",
+    tokenEndpoint: "https://tokens.example.com/token",
+  };
   const ref = SecretRef.make("secret-ref:linear");
   const clientRef = SecretRef.make("secret-ref:linear-client");
+  const oauth = { ...endpoints, clientId: "lin-client", clientSecret: { secretRef: clientRef } };
+  const secrets = new Map([
+    [ref, "lin-secret"],
+    [clientRef, "client-secret"],
+  ]);
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const settings = yield* Settings.ServerSettingsService;
+    const rejected = yield* toolkit
+      .handle("pd_mcp_server_update", {
+        name: "linear",
+        server: {
+          url: "https://mcp.linear.app/mcp",
+          oauth: { ...oauth, tokenEndPoint: endpoints.tokenEndpoint },
+        },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(rejected.at(-1)?.failureOrigin).toBe("parameters");
+    expect(secrets.has(clientRef)).toBe(true);
     const result = yield* toolkit
       .handle("pd_mcp_server_update", {
         name: "linear",
@@ -181,7 +206,7 @@ it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it
             Authorization: { secretRef: ref, prefix: "Bearer " },
             "X-Team": "${LINEAR_TEAM}",
           },
-          oauth: { clientId: "lin-client", clientSecret: { secretRef: clientRef } },
+          oauth,
         },
       })
       .pipe(Stream.unwrap, Stream.runCollect);
@@ -192,10 +217,14 @@ it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it
           enabled: true,
           url: "https://mcp.linear.app/mcp",
           headers: { Authorization: { stored: true }, "X-Team": "${LINEAR_TEAM}" },
-          oauth: { clientId: "lin-client", clientSecret: { stored: true } },
+          oauth: { ...endpoints, clientId: "lin-client", clientSecret: { stored: true } },
         },
       },
     });
+    const read = yield* toolkit
+      .handle("pd_mcp_servers_read", {})
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(read.at(-1)?.result).toEqual(result.at(-1)?.result);
     const saved = yield* settings.getSettings;
     expect(saved.mcpServers).toEqual({
       linear: {
@@ -204,25 +233,54 @@ it.effect("pd_mcp_server_update saves a secretRef as a secret and never shows it
           type: "http",
           url: "https://mcp.linear.app/mcp",
           headers: [
-            { name: "Authorization", value: "Bearer lin-secret", sensitive: true },
+            {
+              name: "Authorization",
+              value: "Bearer lin-secret",
+              sensitive: true,
+              valueRedacted: true,
+            },
             { name: "X-Team", value: "${LINEAR_TEAM}", sensitive: false },
           ],
           oauth: {
+            ...endpoints,
             clientId: "lin-client",
-            clientSecret: { value: "client-secret", sensitive: true },
+            clientSecret: { value: "client-secret", sensitive: true, valueRedacted: true },
           },
         },
       },
     });
+
+    const newEndpoint = "https://tokens.example.com/v2/token";
+    const updated = yield* toolkit
+      .handle("pd_mcp_server_update", {
+        name: "linear",
+        server: {
+          url: "https://mcp.linear.app/mcp",
+          oauth: {
+            clientId: "lin-client",
+            clientSecret: { stored: true },
+            issuer: endpoints.issuer,
+            tokenEndpoint: newEndpoint,
+          },
+        },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(updated.at(-1)?.result).toMatchObject({
+      servers: {
+        linear: { oauth: { clientSecret: { stored: true }, tokenEndpoint: newEndpoint } },
+      },
+    });
+    expect((yield* settings.getSettings).mcpServers.linear?.transport).toMatchObject({
+      oauth: { clientSecret: { value: "client-secret", sensitive: true } },
+    });
   }).pipe(
     Effect.provide(
       layerEnvironment({
-        consumeSecret: (input) =>
-          input.ref === ref
-            ? Effect.succeed("lin-secret")
-            : input.ref === clientRef
-              ? Effect.succeed("client-secret")
-              : Effect.die("unexpected secretRef"),
+        consumeSecret: ({ ref }) => {
+          const value = secrets.get(ref);
+          secrets.delete(ref);
+          return value === undefined ? Effect.die("unexpected secretRef") : Effect.succeed(value);
+        },
       }),
     ),
   );
@@ -271,6 +329,14 @@ it.effect("pd_mcp_server_update with projectId switches the environment's server
   return Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const settings = yield* Settings.ServerSettingsService;
+    const invalid = yield* toolkit
+      .handle("pd_mcp_server_update", {
+        projectId,
+        name: "docs",
+        server: { oauth: { clientId: "test", issuer: "https://login.example.com" } },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(invalid.at(-1)?.result).toMatchObject({ code: "invalid_request" });
     const result = yield* toolkit
       .handle("pd_mcp_server_update", { projectId, name: "docs", server: { enabled: false } })
       .pipe(Stream.unwrap, Stream.runCollect);
