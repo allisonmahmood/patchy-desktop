@@ -1279,6 +1279,34 @@ describe("scheduled MCP reads", () => {
     ),
   );
 
+  it.effect("accepts matching scalar and list result blocks and holds conflicting ones", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { state, approve } = yield* connected(services, world);
+        const schedule = yield* approve({
+          condition: "Read a status",
+          reads: [{ server: "mail", tool: "read_status" }],
+          code: `
+              const { result } = await tools.read({ server: "mail", tool: "read_status" });
+              if (result === 42 || result.join() === "a,b") return;
+              throw Error();
+            `,
+        });
+        const run = services.schedules.runNow(schedule.id);
+        const block = (text: string) => ({ type: "text", text });
+        state.reply = { structuredContent: { result: 42 }, content: [block("42")] };
+        assert.equal((yield* run).lastCheck?.outcome, "quiet");
+        const structuredContent = { result: ["a", "b"] };
+        state.reply = { structuredContent, content: [block("a"), block("b")] };
+        assert.equal((yield* run).lastCheck?.outcome, "quiet");
+        state.reply = { structuredContent, content: [block("a"), block("Permission denied")] };
+        const conflict = (yield* run).lastCheck;
+        assert.equal(conflict?.outcome, "held");
+        assert.include(conflict?.reason, "conflicting");
+      }),
+    ),
+  );
+
   it.effect(
     "holds explicit failures and broken JSON even without an advertised output schema",
     () =>
@@ -1295,11 +1323,13 @@ describe("scheduled MCP reads", () => {
           for (const reply of [
             { content: [{ type: "text", text: "Permission denied" }] },
             { content: [{ type: "text", text: '{"threads":[{"id":"a"},{"id":' }] },
+            { content: [{ type: "text", text: "[1, 2, 3" }] },
             text({ code: 403, status: "PERMISSION_DENIED", message: "Insufficient permission" }),
             text({ error: "invalid_grant", error_description: "private details" }),
             text({ error: "rate limited", status: 429 }),
             text({ success: false, error: "quota exceeded", data: null }),
             text({ errors: [{ message: "Insufficient permission" }] }),
+            text({ data: { issues: { nodes: [] } }, errors: [{ message: "Forbidden" }] }),
             text({ error: true }),
           ]) {
             state.reply = reply;

@@ -78,9 +78,11 @@ function hasMore(value: unknown) {
   );
 }
 function incompletePage(value: unknown) {
-  return (
-    record(value) && (hasMore(value) || hasMore(value.data) || hasMore(value.response_metadata))
-  );
+  if (!record(value)) return false;
+  // GraphQL can return a successful subset alongside errors from other fields.
+  if (Object.hasOwn(value, "data") && Array.isArray(value.errors) && value.errors.length)
+    return true;
+  return hasMore(value) || hasMore(value.data) || hasMore(value.response_metadata);
 }
 
 // Check the advertised root and top-level fields. Leave complex constraints
@@ -128,6 +130,35 @@ function matchesOutput(value: unknown, schema: McpSchema.Tool["outputSchema"]) {
   });
 }
 
+// FastMCP wraps scalars and lists in {result} and also emits a block per
+// item. Keep the structured shape for the script and account for every block.
+function payload(value: unknown) {
+  return record(value) && Object.hasOwn(value, "result") && Object.keys(value).length === 1
+    ? value.result
+    : value;
+}
+function mirrors(value: unknown, parts: McpSchema.CallToolResult["content"]) {
+  const matches = (part: (typeof parts)[number], expected: unknown) => {
+    if (part.type !== "text") return false;
+    if (part.text === expected) return true;
+    const parsed = parse(part.text);
+    return Option.isSome(parsed) && Equal.equals(expected, parsed.value);
+  };
+  const inner = payload(value);
+  const [first] = parts;
+  if (
+    first &&
+    parts.length === 1 &&
+    (matches(first, value) || (inner !== value && matches(first, inner)))
+  )
+    return true;
+  return (
+    Array.isArray(inner) &&
+    parts.length === inner.length &&
+    parts.every((part, i) => matches(part, inner[i]))
+  );
+}
+
 export const readResult = Effect.fn("ScheduleRelay.readResult")(function* (
   server: string,
   tool: McpSchema.Tool,
@@ -140,25 +171,32 @@ export const readResult = Effect.fn("ScheduleRelay.readResult")(function* (
     return yield* incomplete(server);
   let value = result.structuredContent;
   const [part] = result.content;
-  if (part) {
+  if (part && value !== undefined) {
+    const consistent = yield* Effect.try({
+      try: () => mirrors(value, result.content),
+      catch: () => incomplete(server),
+    });
+    if (!consistent) return yield* hold(`${server} returned conflicting or unsupported content.`);
+  } else if (part) {
     if (result.content.length !== 1 || part.type !== "text" || !part.text.trim())
       return yield* incomplete(server);
-    const parsed = parse(part.text);
-    if (value !== undefined) {
-      // MCP recommends a JSON mirror for clients without structured content.
-      if (Option.isNone(parsed) || !Equal.equals(value, parsed.value))
-        return yield* incomplete(server);
-    } else if (tool.outputSchema?.type === "string") {
+    if (tool.outputSchema?.type === "string") {
       value = part.text;
     } else {
       // Admit Markdown and [INFO] logs, but don't treat cut-off JSON as prose.
-      if (Option.isNone(parsed) && /^\s*(?:\{\s*"|\[\s*[{"[])/.test(part.text))
+      const parsed = parse(part.text);
+      if (
+        Option.isNone(parsed) &&
+        (/^\s*(?:\{\s*"|\[\s*[{"[])/.test(part.text) ||
+          (!part.text.includes("]") && /^\s*\[\s*(?:-?\d|true|false|null)/.test(part.text)))
+      )
         return yield* incomplete(server);
       value = Option.getOrElse(parsed, () => part.text);
     }
   }
-  if (reportedFailure(value)) return yield* failed(server);
-  if (value === undefined || incompletePage(value) || !matchesOutput(value, tool.outputSchema))
+  const data = payload(value);
+  if (reportedFailure(data)) return yield* failed(server);
+  if (value === undefined || incompletePage(data) || !matchesOutput(value, tool.outputSchema))
     return yield* incomplete(server);
   return value;
 });

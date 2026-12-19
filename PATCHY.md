@@ -1490,11 +1490,11 @@ names. For example, with connections named `mail` and `calendar`, the same sched
   requires a new proposal. Provider-only, unsigned and stdio servers aren't offered. A server's
   read-only declaration is a trust boundary. Only allow servers you trust with the arguments.
 - **Results** use structured content or one JSON or text block. If the server sends both forms,
-  the text must be a matching JSON copy. Denied access, a request for human input, tool errors,
-  conflicting replies, non-text attachments and explicit signs of pagination, truncation or
-  omissions hold the check. Narrow a paginated search. Check expected fields in code and throw
-  if a reply is ambiguous. Desktop checks basic output types and common error and paging formats.
-  It can't infer every failure from prose or validate arbitrary application data. An upstream
+  the text must match the value or each item of a list in order. Denied access, a request for
+  human input, tool errors, conflicting replies, non-text attachments and explicit signs of
+  pagination, truncation or omissions hold the check. Narrow a paginated search. Check expected
+  fields in code and throw if a reply is ambiguous. Desktop checks basic output types and common
+  error and paging formats. It can't infer every failure from prose. An upstream
   can still exclude data without signaling it, for example [filtered Gmail threads](https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/search_threads).
   Discovery doesn't grant OAuth scopes or answer a server's confirmation prompt.
 - **Code** runs as an async JavaScript body in a fresh QuickJS WebAssembly context on a disposable
@@ -1511,8 +1511,8 @@ names. For example, with connections named `mail` and `calendar`, the same sched
   execution per step, 3 seconds per exchange, 40 seconds overall, six scripted reads, 40 KB per
   reply (including rereads), 16 KiB per request and 8 KiB of wake data. Gateway discovery allows
   4 MiB of tool definitions per connection and returns at most 100 KB per discovery request.
-  No ambient files, network, processes, imports,
-  credentials or writes are exposed. A wake adds escaped JSON evidence to the approved instruction.
+  No ambient files, network, processes, imports, credentials or writes are exposed.
+  A wake adds escaped JSON evidence to the approved instruction.
   Only the check is sandboxed. The regular job still has the assistant's existing workspace and
   runtime policy.
 - **Watchman** is a separate host selection in Settings alongside text generation. It starts unset.
