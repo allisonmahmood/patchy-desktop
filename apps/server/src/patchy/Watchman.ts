@@ -309,10 +309,14 @@ export const make = Effect.gen(function* () {
     );
     if (result === "changed")
       return yield* hold(
-        "The Claude account or destination doesn’t match. Refresh it in Providers.",
+        "Watchman couldn’t match the Claude account or hub. Check the provider and its managed settings.",
       );
     if (result === "signedOut")
       return yield* hold("Watchman can’t use the selected Claude sign-in. Check it in Providers.");
+    if (result === "managedMcp")
+      return yield* hold(
+        "Watchman can’t run an isolated check with Claude’s managed tools enabled.",
+      );
     if (result === "unavailable")
       return yield* hold(
         "Watchman couldn’t verify Claude in safe mode. Check for an update in Providers.",

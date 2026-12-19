@@ -1488,9 +1488,11 @@ exchange, the tool input could be
   Project settings, instructions, memory, user hooks, skills, tools, MCP, model fallback and
   session persistence stay off. New approvals pin the backend when the CLI reports it.
   Watchman compares the hub origin and reported account with the selected provider. Claude
-  still owns credentials, proxy settings and managed policy. An unsupported CLI or a sign-in
-  that cannot be verified holds the check. The local probe sends no evidence and cannot
-  establish whether the hub will accept a request.
+  still owns credentials, proxy settings and managed policy. Watchman holds a check if the
+  CLI is unsupported or the sign-in or destination cannot be verified. This includes a hub
+  set solely by OS or server policy when its origin is absent from the provider environment
+  and local Claude settings. The probe sends no evidence and cannot establish whether the
+  hub will accept a request.
   Code-only checks and cached answers skip the probe.
 - **Background** is the model and effort for scheduled work. New assistants start with their own
   copy of the chat selection. Existing assistants follow chat until changed. Reset follows chat

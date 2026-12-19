@@ -1433,10 +1433,12 @@ const make = Effect.gen(function* () {
     assistant: AssistantRow,
     approved: ApprovedAssistantCheck,
   ) {
-    if (!approved.model) return;
-    const model = yield* watchmanModel(assistant);
-    if (!model || !sameModel(model, approved.model))
-      return yield* refused("invalid", "The check’s model changed. Propose it again.");
+    if (!approved.reads?.length) return;
+    if (approved.model) {
+      const model = yield* watchmanModel(assistant);
+      if (!model || !sameModel(model, approved.model))
+        return yield* refused("invalid", "The check’s model changed. Propose it again.");
+    }
     const conversation = yield* findThread(assistant.thread_id);
     if (!conversation) return yield* refused("invalid", "The conversation isn’t ready.");
     yield* watchman

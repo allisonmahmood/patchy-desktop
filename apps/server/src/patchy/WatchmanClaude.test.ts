@@ -163,7 +163,7 @@ describe("Watchman with Claude Code", () => {
   it.effect("holds managed MCP and never retries a check with session persistence", () =>
     Effect.gen(function* () {
       const managed = yield* setup({ managedMcp: true });
-      assert.equal(yield* managed.service.checkWatchmanAuth(approved), "unavailable");
+      assert.equal(yield* managed.service.checkWatchmanAuth(approved), "managedMcp");
       const { service, cwd } = yield* setup({ rejectPersistence: true });
       let attempts = 0;
       const error = yield* Effect.flip(

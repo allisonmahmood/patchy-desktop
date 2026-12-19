@@ -67,7 +67,7 @@ export const makeWatchmanClaudeAuth = Effect.fn("WatchmanClaude.makeAuth")(funct
     "WatchmanClaude.checkAuth",
   )(
     function* ({ auth }) {
-      if (yield* hasClaudeManagedMcpConfig()) return "unavailable" as const;
+      if (yield* hasClaudeManagedMcpConfig()) return "managedMcp" as const;
       const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "patchy-check-" });
       const command = yield* resolveSpawnCommand(settings.binaryPath || "claude", statusArgs, {
         env,

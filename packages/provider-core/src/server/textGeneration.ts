@@ -137,6 +137,7 @@ export interface WatchmanDecisionInput {
 export type WatchmanAuth =
   | { readonly apiProvider?: string }
   | "signedOut"
+  | "managedMcp"
   | "changed"
   | "unavailable";
 
