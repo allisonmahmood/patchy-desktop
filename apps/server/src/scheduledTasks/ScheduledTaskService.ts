@@ -95,6 +95,7 @@ import {
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { withLocalTracing } from "@patchy-desktop/shared/relayTracing";
+import { type CheckGate, makeScheduleCheckGate } from "../patchy/ScheduleCheckGate.ts";
 import { routineSpan } from "@patchy-desktop/shared/observability";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
@@ -295,6 +296,7 @@ interface WebhookDeliveryRow {
 export class ScheduledTaskService extends Context.Service<
   ScheduledTaskService,
   {
+    readonly setAssistantCheck?: (gate: CheckGate | undefined) => void;
     readonly list: () => Effect.Effect<ScheduledTaskListResult, ScheduledTaskError>;
     readonly find: (id: ScheduledTaskId) => Effect.Effect<ScheduledTask | null, ScheduledTaskError>;
     /** Like `find`, but waits out a run in progress so `nextRunAt` reflects its completion. */
@@ -319,10 +321,11 @@ export class ScheduledTaskService extends Context.Service<
       readonly projectId: ProjectId;
     }) => Effect.Effect<void, ScheduledTaskError>;
     /** The dispatched thread, or null if dispatch failed; leaves the task's binding unchanged. */
-    readonly runNow: (
-      input: ScheduledTaskRunNowInput,
-    ) => Effect.Effect<
-      ScheduledTaskRunNowResult & { readonly threadId: ThreadId | null },
+    readonly runNow: (input: ScheduledTaskRunNowInput) => Effect.Effect<
+      ScheduledTaskRunNowResult & {
+        readonly threadId: ThreadId | null;
+        readonly skipped?: boolean;
+      },
       ScheduledTaskError
     >;
     readonly rotateWebhookToken: (
@@ -603,6 +606,7 @@ export const layer = Layer.effect(
     const webhookFilteredLogWindows = yield* Ref.make<
       ReadonlyMap<ScheduledTaskId, ReadonlyArray<number>>
     >(new Map());
+    const assistantCheck = makeScheduleCheckGate();
     const activeRuns = yield* Ref.make<ReadonlySet<ScheduledTaskId>>(new Set());
     // Notifications re-emit the full list; slow subscribers need only the newest dirty signal.
     const changesPubSub = yield* PubSub.sliding<void>(1);
@@ -1451,6 +1455,10 @@ export const layer = Layer.effect(
                     }).pipe(Effect.as(false)),
                   ),
                 ));
+            // A checked deadline needs a visible decision even if the previous job is still queued.
+            if ((yield* assistantCheck.before(active, trigger, true))?.action === "defer") {
+              return { task: active, threadId: null, dispatchFailed: false };
+            }
             yield* rescheduleMissedRun(
               active,
               startedAt,
@@ -1463,6 +1471,18 @@ export const layer = Layer.effect(
             );
             return { task: active, threadId: null, dispatchFailed: false };
           }
+        }
+        // Patchy checks before both manual and timed dispatch. A quiet check creates no turn.
+        const decision = yield* assistantCheck.before(active, trigger);
+        if (decision && decision.action !== "wake") {
+          if (trigger === "scheduled" && decision.action === "skip") {
+            yield* rescheduleMissedRun(
+              active,
+              DateTime.max(startedAt, yield* localNow),
+              "assistant check",
+            );
+          }
+          return { task: active, threadId: null, dispatchFailed: false, skipped: true };
         }
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
         if (trigger === "scheduled" && active.gateScript !== undefined) {
@@ -1480,7 +1500,9 @@ export const layer = Layer.effect(
         }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
         if (
-          (checksQueuedRun || (trigger === "scheduled" && active.gateScript !== undefined)) &&
+          (decision !== undefined ||
+            checksQueuedRun ||
+            (trigger === "scheduled" && active.gateScript !== undefined)) &&
           (yield* findTask(active.id))?.updatedAt !== active.updatedAt
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
@@ -1524,7 +1546,7 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const prompt = decision?.prompt ?? webhook?.prompt ?? active.prompt;
         const threadMode = scheduledTaskThreadMode(active);
 
         const boundThreadId = active.threadId === null ? null : ThreadId.make(active.threadId);
@@ -1612,6 +1634,7 @@ export const layer = Layer.effect(
               );
 
         const runSucceeded = result._tag === "Success";
+        if (runSucceeded && decision?.sent) yield* decision.sent;
         if (webhook !== undefined && runSucceeded) yield* Ref.set(webhook.dispatched, true);
         const completedAt = yield* localNow;
         const lastRunStatus = runSucceeded ? ("succeeded" as const) : ("failed" as const);
@@ -1723,7 +1746,11 @@ export const layer = Layer.effect(
             ? run
             : trigger !== "scheduled"
               ? Effect.fail(taskError("Schedule task is already running.", { taskId: task.id }))
-              : Effect.succeed({ task, threadId: null, dispatchFailed: false }),
+              : Effect.succeed<Effect.Success<typeof run>>({
+                  task,
+                  threadId: null,
+                  dispatchFailed: false,
+                }),
         (reserved) =>
           reserved
             ? Ref.update(activeRuns, (active) => {
@@ -3267,6 +3294,7 @@ export const layer = Layer.effect(
     yield* scheduler.register("webhook-coalescing", dispatchPending());
 
     return ScheduledTaskService.of({
+      setAssistantCheck: assistantCheck.install,
       list,
       find: findTask,
       findSettled,

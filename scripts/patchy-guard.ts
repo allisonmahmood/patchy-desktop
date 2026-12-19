@@ -24,7 +24,8 @@ export const DEFAULT_BASE = "origin/desktop-base";
 // Our reach into the base, exactly as it stands. Raising this is a decision, not a fix: every
 // edited line is one a base merge can conflict on, and every new file outside our own paths is
 // one more place the layer lives. Prefer moving code into a `patchy/` folder.
-export const HOOK_BUDGET: HookBudget = { files: 193, added: 2050, removed: 624, newFiles: 1 };
+// Includes the scheduler and text generation hooks for Watchman, listed in PATCHY.md.
+export const HOOK_BUDGET: HookBudget = { files: 208, added: 2341, removed: 640, newFiles: 1 };
 
 export interface HookBudget {
   readonly files: number;

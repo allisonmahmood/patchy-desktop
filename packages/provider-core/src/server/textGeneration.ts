@@ -121,7 +121,22 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+/** Patchy schedule checks use an explicit route, outside an agent session. */
+export interface WatchmanDecisionInput {
+  readonly cwd: string;
+  readonly modelSelection: ModelSelection;
+  readonly projectId: ProjectId;
+  readonly question: string;
+  readonly evidence: string;
+  /** Called after provider selection succeeds, just before the runner receives the request. */
+  readonly onDispatch?: Effect.Effect<void, TextGenerationError>;
+}
+
 export interface ProviderTextGeneration {
+  readonly generateWatchmanDecision?: (
+    input: WatchmanDecisionInput,
+  ) => Effect.Effect<"yes" | "no" | "unclear", TextGenerationError>;
+
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

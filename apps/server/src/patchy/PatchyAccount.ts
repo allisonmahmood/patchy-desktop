@@ -198,6 +198,19 @@ export function adminsOf(message: string): string | null {
 export class PatchyAccount extends Context.Service<
   PatchyAccount,
   {
+    /** Binds scheduled reads to this sign-in. No bearer or refresh token crosses this boundary. */
+    readonly scheduleSource: Effect.Effect<
+      | {
+          readonly generation: number;
+          readonly identity: {
+            readonly instanceUrl: string;
+            readonly person: string;
+            readonly company: string;
+            readonly binding: string;
+          };
+        }
+      | undefined
+    >;
     /** Where the connection stands, for the UI. */
     readonly status: Effect.Effect<PatchyStatus>;
     /** The status now, then again whenever it changes (patchy.subscribeStatus); quiet otherwise. */
@@ -1044,7 +1057,27 @@ const make = Effect.gen(function* () {
     Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
   );
 
+  const scheduleSource = Effect.gen(function* () {
+    const held = yield* credentials.held;
+    const link = connectionOf(held);
+    const person = link?.person.email ?? link?.person.name;
+    if (!link || !person || !link.person.company) return undefined;
+    const binding =
+      held.kind === "file" ? "development file" : yield* credentials.bindSchedule(held.generation);
+    if (!binding) return undefined;
+    return {
+      generation: held.generation,
+      identity: {
+        instanceUrl: link.instanceUrl,
+        person,
+        company: link.person.company,
+        binding,
+      },
+    };
+  });
+
   return PatchyAccount.of({
+    scheduleSource,
     setUpBuilding: building === undefined ? Effect.void : building.setUp,
     cancelBuildingSetup: building === undefined ? Effect.void : building.cancel,
     recheckBuilding: Effect.andThen(

@@ -42,6 +42,7 @@ export class TextGeneration extends Context.Service<TextGeneration, ProviderText
 ) {}
 
 type TextGenerationOp =
+  | "generateWatchmanDecision"
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
@@ -115,6 +116,38 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
+    // A Patchy check only sends its evidence to the exact route the schedule approved.
+    if (
+      operation === "generateWatchmanDecision" &&
+      (!selected ||
+        unusable ||
+        !isProviderAvailable(selected) ||
+        !selected.installed ||
+        selected.status === "error" ||
+        selected.auth.status === "unauthenticated" ||
+        !["codex", "claudeAgent"].includes(selected.driver) ||
+        !selected.models.some((candidate) => candidate.slug === selection.model) ||
+        exhaustedUsageWindow(selected, now, selection.model) ||
+        !resolveProjectProviderInstanceEnabled(
+          yield* serverSettings.getSettings.pipe(
+            Effect.mapError(
+              (cause) =>
+                new TextGenerationError({
+                  operation,
+                  detail: "Couldn’t read Watchman settings.",
+                  cause,
+                }),
+            ),
+          ),
+          projectId ?? null,
+          selection.instanceId,
+        ))
+    ) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: "The chosen Watchman model is unavailable.",
+      });
+    }
     if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
@@ -174,6 +207,21 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
+    generateWatchmanDecision: Effect.fn("TextGeneration.generateWatchmanDecision")((input) =>
+      generate(
+        "generateWatchmanDecision",
+        input.modelSelection,
+        input.projectId,
+        (service) =>
+          service.generateWatchmanDecision?.(input) ??
+          Effect.fail(
+            new TextGenerationError({
+              operation: "generateWatchmanDecision",
+              detail: "This provider does not support Watchman.",
+            }),
+          ),
+      ),
+    ),
     generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
       return generate(
         "generateCommitMessage",

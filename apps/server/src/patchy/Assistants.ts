@@ -19,7 +19,7 @@ import {
   DEFAULT_MODEL,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
-  type ModelSelection,
+  ModelSelection,
   type ProviderInteractionMode,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
@@ -154,7 +154,14 @@ interface RequestedLaunch {
   readonly interactionMode?: ProviderInteractionMode;
 }
 
+const encodeModel = Schema.encodeSync(Schema.fromJsonString(ModelSelection));
+const decodeModel = Schema.decodeUnknownSync(Schema.fromJsonString(ModelSelection));
+const editedModel = (current: string | null, change: ModelSelection | null | undefined) =>
+  change === undefined ? current : change === null ? null : encodeModel(change);
+
 interface AssistantRow {
+  readonly background_model_json: string | null;
+  readonly watchman_model_json: string | null;
   readonly id: string;
   readonly name: string;
   readonly avatar: string | null;
@@ -468,6 +475,10 @@ export const make = Effect.gen(function* () {
     archivedAt: row.archived_at,
     problem: problems.get(row.id) ?? null,
     idleResetMinutes: row.idle_reset_minutes,
+    backgroundModelSelection:
+      row.background_model_json === null ? null : decodeModel(row.background_model_json),
+    watchmanModelSelection:
+      row.watchman_model_json === null ? null : decodeModel(row.watchman_model_json),
     freshStartArmed: row.fresh_start_armed_at !== null,
   });
 
@@ -907,6 +918,11 @@ export const make = Effect.gen(function* () {
           announced_identity: "",
           announced_memory: "",
           idle_reset_minutes: DEFAULT_IDLE_RESET_MINUTES,
+          // A new assistant starts with its own selection. Migrated assistants follow chat until edited.
+          background_model_json: encodeModel(
+            (yield* launchSettingsFor(null, input.launch)).modelSelection,
+          ),
+          watchman_model_json: null,
           fresh_start_armed_at: null,
         };
         const known = yield* knownTools(row, null);
@@ -943,10 +959,10 @@ export const make = Effect.gen(function* () {
           .withTransaction(
             Effect.gen(function* () {
               yield* sql`
-                INSERT INTO assistants (id, name, avatar, is_default, created_at, idle_reset_minutes)
+                INSERT INTO assistants (id, name, avatar, is_default, created_at, idle_reset_minutes, background_model_json)
                 VALUES (
                   ${row.id}, ${row.name}, ${row.avatar}, ${row.is_default}, ${row.created_at},
-                  ${row.idle_reset_minutes}
+                  ${row.idle_reset_minutes}, ${row.background_model_json}
                 )
               `;
               for (const scope of scopes) {
@@ -1124,7 +1140,9 @@ export const make = Effect.gen(function* () {
               : input.idleResetMinutes;
           yield* sql`
             UPDATE assistants
-            SET name = ${input.name ?? current.name}, avatar = ${key}, idle_reset_minutes = ${idle}
+            SET name = ${input.name ?? current.name}, avatar = ${key}, idle_reset_minutes = ${idle},
+                background_model_json = ${editedModel(current.background_model_json, input.backgroundModelSelection)},
+                watchman_model_json = ${editedModel(current.watchman_model_json, input.watchmanModelSelection)}
             WHERE id = ${current.id}
           `;
           if (avatar?.png) {
@@ -1139,6 +1157,9 @@ export const make = Effect.gen(function* () {
         }),
       )
       .pipe(Effect.mapError((error) => (isAssistantError(error) ? error : dbFailed(error))));
+    if (input.backgroundModelSelection !== undefined) {
+      yield* withSchedules((service) => service.syncModels(row.id));
+    }
     const name = input.name ?? row.name;
     if (name !== row.name) {
       yield* refreshContext({ ...row, name });

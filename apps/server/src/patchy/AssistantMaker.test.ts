@@ -744,7 +744,7 @@ describe("make_assistant", () => {
         ...deals,
         schedules: [{ when: { type: "interval" }, instruction: "Look every hour." }],
       }),
-    'Schedule 1 is "interval". A schedule is a time of day on chosen days (fixed_time) or once.',
+    "Schedule 1 needs a check to repeat every few minutes. Use fixed_time or once for an ordinary schedule.",
   );
   refusedBeforeAsking(
     "a time in the past",

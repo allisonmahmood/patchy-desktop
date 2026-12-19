@@ -79,6 +79,9 @@ export const Assistant = Schema.Struct({
    * the same conversation; null never does.
    */
   idleResetMinutes: Schema.NullOr(Schema.Int),
+  /** A null override follows the conversation for work or the host's Watchman for checks. */
+  backgroundModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  watchmanModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   /**
    * The person asked to start fresh (`startAssistantFresh`) and no message has used it yet. Their
    * next message that can start fresh claims it; a claim whose run never reaches the agent gives it
@@ -109,6 +112,8 @@ export const UpdateAssistantInput = Schema.Struct({
   name: Schema.optionalKey(AssistantName),
   avatar: Schema.optionalKey(Schema.NullOr(Schema.Union([AssistantAvatar, AssistantPicture]))),
   idleResetMinutes: Schema.optionalKey(Schema.NullOr(AssistantIdleResetMinutes)),
+  backgroundModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  watchmanModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
 });
 export type UpdateAssistantInput = typeof UpdateAssistantInput.Type;
 

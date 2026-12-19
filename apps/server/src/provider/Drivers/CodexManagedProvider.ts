@@ -379,6 +379,9 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       ),
     );
   const textGeneration: ProviderInstance["textGeneration"] = {
+    // Patchy checks keep the managed account gate.
+    generateWatchmanDecision: (value) =>
+      protect("generateWatchmanDecision", nativeGeneration.generateWatchmanDecision!(value)),
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
     generatePrContent: (value) =>

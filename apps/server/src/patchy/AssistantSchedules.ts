@@ -4,6 +4,8 @@
 // from its events here; each change is announced (`changes`), so clients never ask on a timer.
 import {
   type AssistantCard,
+  type AssistantCheck,
+  type ApprovedAssistantCheck,
   type AssistantRun,
   type AssistantRunStep,
   type AssistantSchedule,
@@ -59,6 +61,7 @@ import {
 } from "../orchestration-v2/RuntimePolicy.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import { isSameSchedule } from "../scheduledTasks/Schedule.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { ASSISTANTS_DIR, assistantFolder, readAssistantSkills } from "./AssistantContext.ts";
@@ -87,6 +90,9 @@ import {
   STILL_WORKING,
 } from "./AssistantRunRules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
+import * as Watchman from "./Watchman.ts";
+import { hold } from "./WatchmanSandbox.ts";
+import type { GateResult } from "./ScheduleCheckGate.ts";
 import { setScheduleBoundThreads } from "./PatchyRecent.ts";
 
 /** The base task a schedule's id names: the create's idempotency key, so a replay rewrites it. */
@@ -94,6 +100,10 @@ const TASK_COMMAND_PREFIX = "patchy-schedule:";
 const taskIdOf = (scheduleId: string) =>
   ScheduledTasks.scheduledTaskIdForCommand(CommandId.make(`${TASK_COMMAND_PREFIX}${scheduleId}`));
 const OUR_TASK_PREFIX = taskIdOf("");
+// Only an explicit check from this service can run an approved script by hand.
+class ManualCheckRevision extends Context.Reference<number | null>("patchy/ManualCheckRevision", {
+  defaultValue: () => null,
+}) {}
 const DEFAULT_RUNS_LISTED = 10;
 /** Runs kept per schedule; a card not yet acknowledged is kept whatever its age. */
 const KEPT_RUNS = 200;
@@ -109,10 +119,18 @@ const LATE_RUN_CHECK = "15 seconds";
 
 const isTaskError = Schema.is(ScheduledTaskError);
 const sameModel = Schema.toEquivalence(ModelSelection);
+const decodeModel = Schema.decodeUnknownSync(Schema.fromJsonString(ModelSelection));
+const backgroundModel = (row: AssistantRow, conversation: OrchestrationV2AppThread) =>
+  row.background_model_json === null
+    ? conversation.modelSelection
+    : decodeModel(row.background_model_json);
 const decodeWhen = Schema.decodeUnknownSync(Schema.fromJsonString(AssistantScheduleWhen));
 const encodeWhen = Schema.encodeSync(Schema.fromJsonString(AssistantScheduleWhen));
 
 interface LinkRow {
+  readonly check_json: string | null;
+  readonly check_state_json: string | null;
+  readonly revision: number;
   readonly id: string;
   readonly assistant_id: string;
   readonly task_id: string;
@@ -153,6 +171,8 @@ interface RunRow {
 
 /** What the schedules read of an assistant's own row. */
 interface AssistantRow {
+  readonly background_model_json: string | null;
+  readonly watchman_model_json: string | null;
   readonly id: string;
   readonly name: string;
   readonly project_id: string | null;
@@ -243,6 +263,28 @@ const jobOf = (link: Pick<LinkRow, "title" | "skill" | "instruction" | "timeout_
 export class AssistantSchedules extends Context.Service<
   AssistantSchedules,
   {
+    readonly models: (assistantId: string) => Effect.Effect<
+      {
+        readonly chat: ModelSelection;
+        readonly background: ModelSelection;
+        readonly watchman: ModelSelection | null;
+      },
+      PatchyAssistantError
+    >;
+    readonly stop: (
+      assistantId: string,
+      id: string,
+    ) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
+    readonly replace: (
+      assistantId: string,
+      input: UpdateAssistantScheduleInput & { readonly ifRevision: number },
+      check: ApprovedAssistantCheck | undefined,
+    ) => Effect.Effect<AssistantSchedule, PatchyAssistantError>;
+    readonly prepareCheck: (
+      assistantId: string,
+      check: AssistantCheck,
+    ) => Effect.Effect<ApprovedAssistantCheck, PatchyAssistantError>;
+    readonly syncModels: (assistantId: string) => Effect.Effect<void, PatchyAssistantError>;
     /** Without an assistant, every assistant's schedules. */
     readonly list: (
       assistantId?: string,
@@ -335,6 +377,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const tasks = yield* ScheduledTasks.ScheduledTaskService;
+  const watchman = yield* Watchman.make;
   const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -403,7 +446,7 @@ const make = Effect.gen(function* () {
     );
   const findAssistant = (id: string) =>
     sql<AssistantRow>`
-      SELECT id, name, project_id, thread_id, archived_at FROM assistants WHERE id = ${id}
+      SELECT id, name, project_id, thread_id, archived_at, background_model_json, watchman_model_json FROM assistants WHERE id = ${id}
     `.pipe(
       Effect.mapError(dbFailed),
       Effect.map((found) => found[0]),
@@ -487,8 +530,9 @@ const make = Effect.gen(function* () {
 
   /** Whether a once schedule's time has come and gone: past, and nothing armed for it any more. */
   const isDone = (when: AssistantScheduleWhen, task: ScheduledTask | undefined, nowMs: number) =>
-    when.type === "once" &&
-    Date.parse(when.runAt) <= nowMs &&
+    (when.type === "once"
+      ? Date.parse(when.runAt) <= nowMs
+      : when.type === "interval" && when.until !== undefined && Date.parse(when.until) <= nowMs) &&
     (task === undefined || task.nextRunAt === null);
 
   /** A schedule's newest run, going or ended, never a missed record. */
@@ -502,7 +546,10 @@ const make = Effect.gen(function* () {
       Effect.map((found) => (found[0] === undefined ? null : toRun(found[0]))),
     );
 
-  const latestMissed = (scheduleId: string) =>
+  // A quiet check can cover a missed occurrence without starting a run. Keep its history.
+  const covered = (missedAt: string, lastSuccess: string | null | undefined) =>
+    lastSuccess != null && Date.parse(lastSuccess) >= Date.parse(missedAt);
+  const latestMissed = (scheduleId: string, lastSuccess: string | null | undefined) =>
     sql<RunRow>`
       SELECT r.*, '' AS title FROM assistant_runs r WHERE r.schedule_id = ${scheduleId}
       ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1
@@ -510,7 +557,9 @@ const make = Effect.gen(function* () {
       Effect.mapError(dbFailed),
       Effect.map((found) => {
         const row = found[0];
-        return row === undefined || row.status !== "missed"
+        return row === undefined ||
+          row.status !== "missed" ||
+          covered(row.missed_last_at ?? row.started_at, lastSuccess)
           ? null
           : {
               runId: row.id,
@@ -581,11 +630,16 @@ const make = Effect.gen(function* () {
     }
     const enabled = task?.enabled ?? link.enabled === 1;
     const done = isDone(when, task, DateTime.toEpochMillis(yield* DateTime.now));
+    const lastCheck = Watchman.decodeState(link.check_state_json)?.status;
+    const missed = newest.missed.get(link.id);
     return {
       id: link.id,
+      revision: link.revision,
       assistantId: link.assistant_id,
       title: link.title,
       when,
+      ...(link.check_json === null ? {} : { check: Watchman.decodeCheck(link.check_json) }),
+      ...(lastCheck ? { lastCheck } : {}),
       skill: link.skill,
       instruction: link.instruction,
       timeoutMinutes: link.timeout_minutes,
@@ -594,7 +648,7 @@ const make = Effect.gen(function* () {
       nextRunAt: task?.nextRunAt ?? null,
       runThreadId: link.run_thread_id === null ? null : ThreadId.make(link.run_thread_id),
       createdAt: link.created_at,
-      missed: newest.missed.get(link.id) ?? null,
+      missed: missed && !covered(missed.lastAt, lastCheck?.lastSuccessAt) ? missed : null,
       lastRun: newest.lastRuns.get(link.id) ?? null,
       problem:
         problems.get(link.id) ??
@@ -660,7 +714,7 @@ const make = Effect.gen(function* () {
         projectId,
         title: runThreadTitle(assistant, link),
         titleRenamed: true,
-        modelSelection: conversation.modelSelection,
+        modelSelection: backgroundModel(assistant, conversation),
         runtimeMode: conversation.runtimeMode,
         interactionMode: conversation.interactionMode,
         ...(conversation.toolOverrides === undefined
@@ -939,7 +993,12 @@ const make = Effect.gen(function* () {
         // The scheduler can read a task before an archive pauses it and dispatch after: a run of an
         // archived assistant, first seen here, is cancelled as Cancel does.
         const owner = yield* findAssistant(link.assistant_id);
-        if (row !== undefined && (owner === undefined || owner.archived_at !== null)) {
+        if (
+          row !== undefined &&
+          (owner === undefined ||
+            owner.archived_at !== null ||
+            (link.check_json !== null && link.enabled !== 1))
+        ) {
           yield* requestStop(row, "cancelled");
           return;
         }
@@ -999,8 +1058,7 @@ const make = Effect.gen(function* () {
     });
 
   /**
-   * Keeps a run thread in step with its assistant's conversation while it is idle: the same model,
-   * modes and a title with the assistant's current name. A busy one catches up when its run ends.
+   * While idle, follows the assistant's Background model, conversation modes and current name. A busy one catches up when its run ends.
    */
   // One sync at a time, each reading its assistant fresh, so the latest settings land last. A run
   // dispatched in the instant its thread's model or modes are being set may start on either.
@@ -1019,13 +1077,13 @@ const make = Effect.gen(function* () {
       if (shell?.activeRunId != null) return;
       const send = <E>(dispatch: Effect.Effect<unknown, E>) =>
         dispatch.pipe(Effect.ignoreCause({ log: true, message: "A run thread kept its settings" }));
-      if (!sameModel(thread.modelSelection, conversation.modelSelection)) {
+      if (!sameModel(thread.modelSelection, backgroundModel(assistant, conversation))) {
         yield* send(
           orchestrator.dispatch({
             type: "thread.model-selection.set",
             commandId: yield* command("model"),
             threadId: thread.id,
-            modelSelection: conversation.modelSelection,
+            modelSelection: backgroundModel(assistant, conversation),
           }),
         );
       }
@@ -1210,7 +1268,10 @@ const make = Effect.gen(function* () {
     link: LinkRow,
     missed: { readonly firstAt: string; readonly lastAt: string; readonly count: number },
   ) {
-    const open = yield* latestMissed(link.id);
+    const open = yield* latestMissed(
+      link.id,
+      Watchman.decodeState(link.check_state_json)?.status.lastSuccessAt,
+    );
     if (open !== null) {
       yield* sql`
         UPDATE assistant_runs SET missed_count = missed_count + ${missed.count},
@@ -1286,9 +1347,10 @@ const make = Effect.gen(function* () {
           Date.parse(task.lastRunAt) >= Date.parse(link.expected_at) &&
           task.lastRunStatus === "failed" &&
           !(yield* dispatchedSince(link, task.lastRunAt));
+        const checkedSlot = Watchman.decodeState(link.check_state_json)?.scheduledFor;
         const { expectedAt, missed } = missedSince({
           when: decodeWhen(link.when_json),
-          expectedAt: link.expected_at,
+          expectedAt: checkedSlot === link.expected_at ? null : link.expected_at,
           nextRunAt: task.nextRunAt,
           lastRunAt: task.lastRunAt,
           now,
@@ -1312,6 +1374,213 @@ const make = Effect.gen(function* () {
     Effect.withSpan("AssistantSchedules.checkMisses"),
   );
 
+  const models = Effect.fn("AssistantSchedules.models")(function* (assistantId: string) {
+    const owner = yield* requireAssistant(assistantId);
+    yield* refuseArchived(owner);
+    const chat = yield* findThread(owner.thread_id);
+    if (!chat) return yield* refused("invalid", "The conversation isn’t ready.");
+    return {
+      chat: chat.modelSelection,
+      background: backgroundModel(owner, chat),
+      watchman:
+        owner.watchman_model_json === null
+          ? yield* watchman.defaultModel.pipe(
+              Effect.mapError((error) => refused("invalid", error.message)),
+            )
+          : decodeModel(owner.watchman_model_json),
+    };
+  });
+
+  const prepareCheck = Effect.fn("AssistantSchedules.prepareCheck")(function* (
+    assistantId: string,
+    check: AssistantCheck,
+  ) {
+    const assistant = yield* requireAssistant(assistantId);
+    yield* refuseArchived(assistant);
+    const conversation = yield* findThread(assistant.thread_id);
+    if (!conversation) return yield* refused("invalid", "The conversation isn’t ready.");
+    return yield* watchman
+      .prepare(
+        check,
+        conversation,
+        assistant.watchman_model_json === null ? null : decodeModel(assistant.watchman_model_json),
+      )
+      .pipe(Effect.mapError((error) => refused("invalid", error.message)));
+  });
+
+  const pendingChecks = new Map<string, Deferred.Deferred<void>>();
+  const interruptCheck = (id: string) => {
+    const pending = pendingChecks.get(id);
+    return pending ? Deferred.succeed(pending, undefined) : Effect.void;
+  };
+
+  // One owner for both Check now and timer ticks. No bookkeeping lock across a read or a model
+  // call. A pause, edit, deletion or archive wins even while the check is waiting on a provider.
+  const beforeRun = Effect.fn("AssistantSchedules.beforeRun")(function* (
+    task: ScheduledTask,
+    trigger: "manual" | "scheduled",
+    occupied: boolean,
+  ): Effect.fn.Return<GateResult, PatchyAssistantError> {
+    const skip = { action: "skip" } as const;
+    const link = yield* requireLink(task.id.slice(OUR_TASK_PREFIX.length));
+    if (
+      task.threadId === null ||
+      task.threadId !== link.run_thread_id ||
+      task.prompt !== renderRunPrompt(jobOf(link)) ||
+      !isSameSchedule(task.schedule, decodeWhen(link.when_json)) ||
+      (trigger === "scheduled" && link.enabled !== 1) ||
+      (link.check_json !== null &&
+        (!task.enabled ||
+          link.enabled !== 1 ||
+          (trigger === "manual" && (yield* ManualCheckRevision) !== link.revision)))
+    )
+      return skip;
+    const live = Effect.gen(function* () {
+      const current = yield* requireLink(link.id);
+      if (current.revision !== link.revision || current.run_thread_id !== link.run_thread_id) {
+        return yield* refused("invalid", "That schedule changed.");
+      }
+      const owner = yield* requireAssistant(link.assistant_id);
+      yield* refuseArchived(owner);
+      const conversation = yield* findThread(owner.thread_id);
+      if (!conversation) return yield* refused("invalid", "The conversation isn’t ready.");
+      return { owner, conversation };
+    });
+    const align = Effect.gen(function* () {
+      yield* syncRunThread(link);
+      const { owner, conversation } = yield* live;
+      const thread = yield* findThread(link.run_thread_id);
+      return (
+        thread !== null && sameModel(thread.modelSelection, backgroundModel(owner, conversation))
+      );
+    });
+    if (link.check_json === null) {
+      if (occupied) return skip;
+      const ready = yield* Effect.result(align);
+      if (ready._tag === "Success" && ready.success) return { action: "wake", prompt: task.prompt };
+      yield* recordUnstarted(
+        link,
+        trigger,
+        yield* nowIso,
+        ready._tag === "Failure"
+          ? "Its assistant couldn't be read. Run it again."
+          : "The background model isn’t ready.",
+      );
+      return skip;
+    }
+
+    const when = decodeWhen(link.when_json);
+    const now = yield* nowIso;
+    const cutoff = when.type === "interval" && when.until ? Date.parse(when.until) : undefined;
+    if (trigger === "manual" && isDone(when, task, Date.parse(now))) return skip;
+    const due =
+      when.type === "once"
+        ? Date.parse(now) >= Date.parse(when.runAt)
+        : cutoff !== undefined &&
+          task.nextRunAt !== null &&
+          Date.parse(task.nextRunAt) >= cutoff &&
+          Date.parse(now) >= cutoff;
+    // A late intermediate tick has a final tick waiting, so let that one read the current state.
+    if (trigger === "scheduled" && cutoff !== undefined && !due && Date.parse(now) >= cutoff)
+      return skip;
+    const previous = Watchman.decodeState(link.check_state_json);
+    if (trigger === "scheduled" && previous?.scheduledFor === task.nextRunAt) return skip;
+    const stop = yield* Deferred.make<void>();
+    pendingChecks.set(link.id, stop);
+    const result = yield* watchman
+      .run(
+        {
+          check: Watchman.decodeCheck(link.check_json),
+          previous,
+          now,
+          due,
+          repeat: when.type === "interval",
+          manual: trigger === "manual",
+        },
+        live.pipe(
+          Effect.map(({ conversation }) => conversation),
+          Effect.mapError(() => hold("The schedule changed.")),
+        ),
+      )
+      .pipe(
+        Effect.raceFirst(Deferred.await(stop)),
+        Effect.ensuring(Effect.sync(() => pendingChecks.delete(link.id))),
+      );
+    if (!result) return skip;
+    const { state, data, verify } = result;
+
+    const save = (next: Watchman.CheckState) => {
+      const committed =
+        trigger === "scheduled" && task.nextRunAt
+          ? { ...next, scheduledFor: task.nextRunAt }
+          : next;
+      return sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const written = yield* sql`
+              UPDATE assistant_schedule_links SET check_state_json = ${Watchman.encodeState(committed)}
+              WHERE id = ${link.id} AND revision = ${link.revision} AND deleted_at IS NULL
+              RETURNING id
+            `;
+            if (!written.length) return;
+            if (next.status.outcome === "held" && previous?.status.outcome !== "held") {
+              yield* recordUnstarted(link, trigger, now, next.status.reason);
+            }
+          }),
+        )
+        .pipe(Effect.mapError(dbFailed), announced);
+    };
+
+    if (state.status.outcome !== "wake") {
+      yield* save(state);
+      return skip;
+    }
+    const busy =
+      occupied ||
+      (yield* orchestrator.getThreadShell(ThreadId.make(link.run_thread_id)).pipe(
+        Effect.map((shell) => shell?.activeRunId != null),
+        Effect.orElseSucceed(() => true),
+      ));
+    const ready = !busy && (yield* align.pipe(Effect.orElseSucceed(() => false)));
+    const allowed = yield* Effect.result(verify);
+    if (!ready || allowed._tag === "Failure") {
+      yield* save({
+        ...previous,
+        ...(allowed._tag === "Success" && state.answer ? { answer: state.answer } : {}),
+        cursor: previous?.cursor ?? null,
+        status: {
+          ...state.status,
+          outcome: "held",
+          lastSuccessAt: previous?.status.lastSuccessAt ?? null,
+          reason:
+            allowed._tag === "Failure"
+              ? allowed.failure.message
+              : busy
+                ? "The previous job is still running. This one couldn’t start."
+                : "The background model isn’t ready.",
+        },
+      });
+      return skip;
+    }
+    if (!due && cutoff !== undefined && Date.parse(yield* nowIso) >= cutoff) {
+      // The final tick will re-read from the same cursor. Keep what this check spent and learned.
+      yield* save({
+        ...previous,
+        ...(state.answer ? { answer: state.answer } : {}),
+        cursor: previous?.cursor ?? null,
+        status: { ...state.status, outcome: "quiet", reason: "Checking the deadline" },
+      });
+      return skip;
+    }
+    return {
+      action: "wake",
+      prompt: renderRunPrompt(jobOf(link), data),
+      sent: save(state).pipe(
+        Effect.ignoreCause({ log: true, message: "A schedule checkpoint couldn’t be saved" }),
+      ),
+    };
+  });
+
   const create = Effect.fn("AssistantSchedules.create")(function* (
     input: CreateAssistantScheduleInput,
   ) {
@@ -1320,6 +1589,21 @@ const make = Effect.gen(function* () {
         "invalid",
         "A schedule runs either a skill or an instruction, not both or neither.",
       );
+    }
+    if (input.when.type === "interval" && !input.check) {
+      return yield* refused("invalid", "A repeating interval needs a check.");
+    }
+    if (
+      input.when.type === "interval" &&
+      input.when.until &&
+      Date.parse(input.when.until) <= DateTime.toEpochMillis(yield* DateTime.now)
+    ) {
+      return yield* refused("invalid", "That deadline has passed.");
+    }
+    if (input.check) {
+      const current = yield* prepareCheck(input.assistantId, input.check);
+      if (!Watchman.sameCheck(current, input.check))
+        return yield* refused("invalid", "The check’s account or model changed. Propose it again.");
     }
     // Refused before a run thread is made for it; the base checks again when the task is saved.
     if (
@@ -1348,6 +1632,9 @@ const make = Effect.gen(function* () {
         input.title ??
         defaultTitle({ skillName: skill?.name ?? null, instruction: input.instruction ?? null }),
       when_json: encodeWhen(input.when),
+      check_json: input.check ? Watchman.encodeCheck(input.check) : null,
+      check_state_json: null,
+      revision: 0,
       skill: input.skill ?? null,
       instruction: input.instruction ?? null,
       timeout_minutes: input.timeoutMinutes ?? DEFAULT_RUN_TIMEOUT_MINUTES,
@@ -1365,10 +1652,10 @@ const make = Effect.gen(function* () {
         // The row first: a crash after it leaves a schedule the repair finishes.
         yield* sql`
           INSERT INTO assistant_schedule_links (id, assistant_id, task_id, title, when_json, skill,
-            instruction, timeout_minutes, enabled, created_at)
+            instruction, timeout_minutes, enabled, created_at, check_json)
           VALUES (${link.id}, ${link.assistant_id}, ${link.task_id}, ${link.title}, ${link.when_json},
             ${link.skill}, ${link.instruction}, ${link.timeout_minutes}, ${link.enabled},
-            ${link.created_at})
+            ${link.created_at}, ${link.check_json})
         `.pipe(Effect.mapError(dbFailed));
         return yield* Effect.gen(function* () {
           const thread = yield* ensureRunThread(link, assistant);
@@ -1414,6 +1701,10 @@ const make = Effect.gen(function* () {
 
   const update = Effect.fn("AssistantSchedules.update")(function* (
     input: UpdateAssistantScheduleInput,
+    replacement?: {
+      readonly assistantId: string;
+      readonly check: ApprovedAssistantCheck | undefined;
+    },
   ) {
     if (input.skill !== undefined && input.instruction !== undefined) {
       return yield* refused(
@@ -1424,15 +1715,51 @@ const make = Effect.gen(function* () {
     const saved = yield* locked(
       Effect.gen(function* () {
         const link = yield* requireLink(input.id);
+        if (
+          (input.ifRevision !== undefined && link.revision !== input.ifRevision) ||
+          (replacement && replacement.assistantId !== link.assistant_id)
+        ) {
+          return yield* refused("invalid", "This schedule changed. Review it again.");
+        }
         const assistant = yield* requireAssistant(link.assistant_id);
+        if (replacement) {
+          yield* refuseArchived(assistant);
+          if (replacement.check) {
+            const current = yield* prepareCheck(assistant.id, replacement.check);
+            if (!Watchman.sameCheck(current, replacement.check))
+              return yield* refused(
+                "invalid",
+                "The check’s account or model changed. Propose it again.",
+              );
+          }
+        }
+        const check = replacement
+          ? replacement.check
+            ? Watchman.encodeCheck(replacement.check)
+            : null
+          : link.check_json;
         if (
           input.skill !== undefined &&
           !(yield* skillNames(assistant.id)).some((skill) => skill.slug === input.skill)
         ) {
           return yield* refused("invalid", `The assistant has no skill in skills/${input.skill}.`);
         }
+        if ((input.when ?? decodeWhen(link.when_json)).type === "interval" && check === null) {
+          return yield* refused("invalid", "A repeating interval needs a check.");
+        }
+        if (
+          input.when?.type === "interval" &&
+          input.when.until &&
+          Date.parse(input.when.until) <= DateTime.toEpochMillis(yield* DateTime.now)
+        ) {
+          return yield* refused("invalid", "That deadline has passed.");
+        }
         const next: LinkRow = {
           ...link,
+          revision: link.revision + 1,
+          check_json: check,
+          check_state_json: replacement ? null : link.check_state_json,
+          enabled: replacement ? 1 : link.enabled,
           title: input.title ?? link.title,
           when_json: input.when === undefined ? link.when_json : encodeWhen(input.when),
           skill: input.instruction !== undefined ? null : (input.skill ?? link.skill),
@@ -1447,15 +1774,19 @@ const make = Effect.gen(function* () {
           assistant,
           thread,
           existing,
-          existing?.enabled ?? link.enabled === 1,
+          replacement ? true : (existing?.enabled ?? link.enabled === 1),
         );
         yield* sql`
           UPDATE assistant_schedule_links
-          SET title = ${next.title}, when_json = ${next.when_json}, skill = ${next.skill},
+          SET check_json = ${next.check_json}, enabled = ${next.enabled},
+              check_state_json = CASE WHEN ${replacement !== undefined} THEN NULL ELSE check_state_json END,
+              title = ${next.title}, when_json = ${next.when_json}, skill = ${next.skill},
               instruction = ${next.instruction}, timeout_minutes = ${next.timeout_minutes},
-              expected_at = ${task.nextRunAt}
+              expected_at = ${task.nextRunAt}, revision = revision + 1
           WHERE id = ${link.id}
         `.pipe(Effect.mapError(dbFailed));
+        yield* interruptCheck(link.id);
+        if (replacement) yield* cancelActive(link.id);
         yield* publish;
         yield* syncRunThread({ ...next, run_thread_id: thread.id });
         return { ...next, run_thread_id: thread.id, expected_at: task.nextRunAt };
@@ -1464,11 +1795,13 @@ const make = Effect.gen(function* () {
     return yield* present(saved);
   });
 
-  const setEnabled = (id: string, enabled: boolean) =>
+  const setEnabled = (id: string, enabled: boolean, stopFor?: string) =>
     locked(
       Effect.gen(function* () {
         const link = yield* requireLink(id);
         const assistant = yield* requireAssistant(link.assistant_id);
+        if (stopFor !== undefined && link.assistant_id !== stopFor)
+          return yield* refused("not_found", "That schedule isn’t yours.");
         if (enabled) yield* refuseArchived(assistant);
         const existing = yield* taskOf(link);
         if (
@@ -1490,10 +1823,18 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(taskFailed))).task.nextRunAt;
         }
         yield* sql`
-          UPDATE assistant_schedule_links SET enabled = ${enabled ? 1 : 0}, expected_at = ${nextRunAt}
+          UPDATE assistant_schedule_links SET enabled = ${enabled ? 1 : 0}, revision = revision + 1, expected_at = ${nextRunAt}
           WHERE id = ${link.id}
         `.pipe(Effect.mapError(dbFailed));
-        return { ...link, enabled: enabled ? 1 : 0, expected_at: nextRunAt };
+        yield* interruptCheck(link.id);
+        if (!enabled && (link.check_json !== null || stopFor !== undefined))
+          yield* cancelActive(link.id);
+        return {
+          ...link,
+          revision: link.revision + 1,
+          enabled: enabled ? 1 : 0,
+          expected_at: nextRunAt,
+        };
       }),
     ).pipe(Effect.flatMap((link) => present(link)));
 
@@ -1503,8 +1844,15 @@ const make = Effect.gen(function* () {
       WHERE r.status IN ('running', 'waiting') AND ${where}
     `.pipe(Effect.mapError(dbFailed));
 
+  const cancelActive = Effect.fn("AssistantSchedules.cancelActive")(function* (id: string) {
+    for (const row of yield* activeRuns(sql`r.schedule_id = ${id}`)) {
+      yield* requestStop(row, "cancelled");
+    }
+  });
+
   /** Finishes a delete: runs stopped, the task deleted, the run thread archived, the rows gone. */
   const finishDelete = Effect.fn("AssistantSchedules.finishDelete")(function* (link: LinkRow) {
+    yield* interruptCheck(link.id);
     // Its rows go with it, so its runs are asked to stop without waiting to record how they ended.
     for (const row of yield* activeRuns(sql`r.schedule_id = ${link.id}`)) {
       yield* stopBaseRun(row, "Schedule deleted");
@@ -1573,15 +1921,14 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.withSpan("AssistantSchedules.remove"));
 
   /**
-   * Runs a schedule now, all under the lock: refused while a run of it is going, by our record or the
-   * base's queue on its run thread. A dispatch the base couldn't make is recorded, with a card, and
-   * the caller is told.
+   * Validate against both histories under the lock. A checked run releases it before waiting on
+   * a connector or provider. The scheduler owns the run slot and the gate revalidates the revision.
    */
   const runNow = Effect.fn("AssistantSchedules.runNow")(function* (
     id: string,
     seen: RunNowSeen = {},
   ) {
-    const outcome = yield* locked(
+    const dispatch = yield* locked(
       Effect.gen(function* () {
         const link = yield* requireLink(id);
         const assistant = yield* requireAssistant(link.assistant_id);
@@ -1604,7 +1951,10 @@ const make = Effect.gen(function* () {
           }
         }
         if (seen.ifMissed !== undefined) {
-          const open = yield* latestMissed(link.id);
+          const open = yield* latestMissed(
+            link.id,
+            Watchman.decodeState(link.check_state_json)?.status.lastSuccessAt,
+          );
           // A run since the record's first occurrence settles it, though our history may not say yet;
           // that occurrence is read from our record, which matched what was seen.
           const firstAt =
@@ -1633,31 +1983,50 @@ const make = Effect.gen(function* () {
         }
         // A once task the base removed after its run is made again, paused, to run by hand.
         const existing = yield* taskOf(link);
+        if (
+          link.check_json !== null &&
+          (link.enabled !== 1 ||
+            !existing?.enabled ||
+            isDone(
+              decodeWhen(link.when_json),
+              existing,
+              DateTime.toEpochMillis(yield* DateTime.now),
+            ))
+        ) {
+          return yield* refused("invalid", "This check is paused or has ended.");
+        }
         if (existing === undefined) yield* saveTask(link, assistant, thread, undefined, false);
         else if (existing.threadId !== thread.id) {
           yield* saveTask(link, assistant, thread, existing, existing.enabled);
         }
-        const startedAt = yield* nowIso;
-        const result = yield* tasks
-          .runNow({ id: ScheduledTaskId.make(link.task_id) })
-          .pipe(Effect.result);
-        const reason =
-          result._tag === "Failure"
-            ? describe(result.failure)
-            : result.success.threadId === null
-              ? (result.success.task.lastRunError ?? null)
-              : undefined;
-        if (reason !== undefined) {
-          yield* recordUnstarted(
-            { ...link, run_thread_id: thread.id },
-            "manual",
-            startedAt,
-            reason,
-          );
-        }
-        return { link, reason };
+        const start = Effect.gen(function* () {
+          const startedAt = yield* nowIso;
+          const result = yield* tasks
+            .runNow({ id: ScheduledTaskId.make(link.task_id) })
+            .pipe(Effect.provideService(ManualCheckRevision, link.revision), Effect.result);
+          if (link.check_json !== null && (yield* findLink(link.id))?.revision !== link.revision) {
+            return { link, reason: undefined };
+          }
+          const reason =
+            result._tag === "Failure"
+              ? describe(result.failure)
+              : result.success.threadId === null && !result.success.skipped
+                ? (result.success.task.lastRunError ?? null)
+                : undefined;
+          if (reason !== undefined) {
+            yield* recordUnstarted(
+              { ...link, run_thread_id: thread.id },
+              "manual",
+              startedAt,
+              reason,
+            );
+          }
+          return { link, reason };
+        });
+        return link.check_json === null ? Effect.succeed(yield* start) : start;
       }),
     );
+    const outcome = yield* dispatch;
     if (outcome.reason !== undefined) {
       return yield* new PatchyAssistantError({
         reason: "failed",
@@ -1704,13 +2073,16 @@ const make = Effect.gen(function* () {
       ...(input.assistantId === undefined ? [] : [sql`assistant_id = ${input.assistantId}`]),
       ...(input.scheduleId === undefined ? [] : [sql`id = ${input.scheduleId}`]),
     ];
-    const schedules = yield* sql<{ readonly id: string }>`
-      SELECT id FROM assistant_schedule_links
+    const schedules = yield* sql<Pick<LinkRow, "id" | "check_state_json">>`
+      SELECT id, check_state_json FROM assistant_schedule_links
       WHERE deleted_at IS NULL AND ${scheduleFilter.length === 0 ? sql`1 = 1` : sql.and(scheduleFilter)}
     `.pipe(Effect.mapError(dbFailed));
     const missed: Array<AssistantMissedFor> = [];
     for (const schedule of schedules) {
-      const open = yield* latestMissed(schedule.id);
+      const open = yield* latestMissed(
+        schedule.id,
+        Watchman.decodeState(schedule.check_state_json)?.status.lastSuccessAt,
+      );
       if (open !== null) missed.push({ scheduleId: schedule.id, ...open });
     }
     return { runs: runs.map(toRun), missed };
@@ -1858,8 +2230,9 @@ const make = Effect.gen(function* () {
               .pipe(Effect.mapError(taskFailed));
           }
           yield* sql`
-            UPDATE assistant_schedule_links SET enabled = 0, expected_at = NULL WHERE id = ${link.id}
+            UPDATE assistant_schedule_links SET enabled = 0, revision = revision + 1, expected_at = NULL WHERE id = ${link.id}
           `.pipe(Effect.mapError(dbFailed));
+          yield* interruptCheck(link.id);
         }
         // Nothing of an archived assistant keeps working or waiting on the person.
         for (const row of yield* activeRuns(sql`r.assistant_id = ${assistantId}`)) {
@@ -2023,9 +2396,16 @@ const make = Effect.gen(function* () {
       yield* Effect.gen(function* () {
         yield* tasks.setEnabled({ id: task.id, enabled: false }).pipe(Effect.mapError(taskFailed));
         yield* sql`
-          UPDATE assistant_schedule_links SET enabled = 0, expected_at = NULL WHERE id = ${link.id}
+          UPDATE assistant_schedule_links SET enabled = 0, revision = revision + 1, expected_at = NULL WHERE id = ${link.id}
         `.pipe(Effect.mapError(dbFailed));
-        if (late) {
+        if (late && link.check_json !== null) {
+          yield* recordUnstarted(
+            link,
+            "scheduled",
+            task.nextRunAt!,
+            "The check’s time passed while Patchy was offline.",
+          );
+        } else if (late) {
           yield* recordMissed(link, {
             firstAt: task.nextRunAt!,
             lastAt: task.nextRunAt!,
@@ -2091,6 +2471,15 @@ const make = Effect.gen(function* () {
       ? syncAssistant(assistant.id)
       : Effect.void;
   });
+  tasks.setAssistantCheck?.((task, trigger, occupied) =>
+    beforeRun(task, trigger, occupied).pipe(
+      Effect.catchCause(() =>
+        Effect.logWarning("An assistant schedule couldn’t be checked", { taskId: task.id }).pipe(
+          Effect.as({ action: "skip" } as const),
+        ),
+      ),
+    ),
+  );
   setReportHook(report);
   setReplyHooks({ attach: attachReply, settle: settleReply });
   // Where the base resolves a run's policy, before the agent gets the prompt: an archived or
@@ -2143,6 +2532,7 @@ const make = Effect.gen(function* () {
   );
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
+      tasks.setAssistantCheck?.(undefined);
       setReportHook(undefined);
       setReplyHooks(undefined);
       setRunModeHook(undefined);
@@ -2169,8 +2559,19 @@ const make = Effect.gen(function* () {
 
   return AssistantSchedules.of({
     list,
+    prepareCheck,
+    syncModels: syncAssistant,
     create: announcing(create),
-    update: announcing(update),
+    models,
+    update: announcing((input: UpdateAssistantScheduleInput) => update(input)),
+    replace: announcing(
+      (
+        assistantId: string,
+        input: UpdateAssistantScheduleInput,
+        check: ApprovedAssistantCheck | undefined,
+      ) => update(input, { assistantId, check }),
+    ),
+    stop: announcing((assistantId: string, id: string) => setEnabled(id, false, assistantId)),
     pause: announcing(Effect.fn("AssistantSchedules.pause")((id: string) => setEnabled(id, false))),
     resume: announcing(
       Effect.fn("AssistantSchedules.resume")((id: string) => setEnabled(id, true)),

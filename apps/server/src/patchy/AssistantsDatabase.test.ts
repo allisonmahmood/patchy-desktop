@@ -30,6 +30,7 @@ const KNOWN_LEDGER = [
   "6_RunTitles",
   "7_Proposals",
   "8_AssistantPictures",
+  "9_ScheduleChecks",
 ];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
@@ -120,7 +121,7 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
 it.effect("moves Patchy's switch into the reach table: on is everything, off stays off", () =>
   withTempDatabase((filename) =>
     Effect.gen(function* () {
-      // A home the previous build left at schema 4, with only what migrations 5 and 6 read.
+      // A home at schema 4, with only the tables later migrations need.
       const before = new NodeSqlite.DatabaseSync(filename);
       before.exec(`
         CREATE TABLE assistants_migrations (migration_id integer PRIMARY KEY NOT NULL, created_at datetime NOT NULL DEFAULT current_timestamp, name VARCHAR(255) NOT NULL);
@@ -135,6 +136,7 @@ it.effect("moves Patchy's switch into the reach table: on is everything, off sta
         CREATE TABLE assistant_schedule_links (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL);
         CREATE TABLE assistant_runs (id TEXT PRIMARY KEY NOT NULL, schedule_id TEXT NOT NULL);
         INSERT INTO assistants (id) VALUES ('wren'), ('scout'), ('pip');
+        INSERT INTO assistant_schedule_links VALUES ('daily', 'Daily summary');
         INSERT INTO assistant_scopes VALUES
           ('wren', 'mcp', 'patchy', 1), ('wren', 'mcp', 'github', 1),
           ('scout', 'mcp', 'patchy', 0), ('scout', 'skill', 'patchy', 1);
@@ -155,7 +157,20 @@ it.effect("moves Patchy's switch into the reach table: on is everything, off sta
         .prepare("SELECT assistant_id, kind, name, enabled FROM assistant_scopes ORDER BY 1, 2")
         .all()
         .map((row) => `${String(row.assistant_id)} ${String(row.kind)} ${String(row.name)}`);
+      // Existing assistants keep following chat, with their ordinary schedules unchanged.
+      const model = after
+        .prepare(
+          "SELECT background_model_json, watchman_model_json FROM assistants WHERE id='wren'",
+        )
+        .get();
+      const schedule = after
+        .prepare(
+          "SELECT check_json, check_state_json, revision FROM assistant_schedule_links WHERE id='daily'",
+        )
+        .get();
       after.close();
+      assert.deepEqual({ ...model }, { background_model_json: null, watchman_model_json: null });
+      assert.deepEqual({ ...schedule }, { check_json: null, check_state_json: null, revision: 0 });
       // An assistant with no switch gets no row: the default follows its thread, others are off.
       assert.deepEqual(reach, ["scout patchy off", "wren patchy all"]);
       // Only Patchy's server switch moves; other servers, and a skill that shares its name, stay.

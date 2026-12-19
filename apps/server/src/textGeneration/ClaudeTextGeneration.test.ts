@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import {
   ClaudeSettings,
+  ProjectId,
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   ProviderInstanceId,
 } from "@patchy-desktop/contracts";
@@ -129,6 +130,35 @@ const reviewGuideInput = {
 };
 
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
+  it.effect(
+    "asks Watchman with the selected effort, no tools, hooks, user settings or session",
+    () =>
+      withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { decision: "yes" } }),
+          argsMustContain: "--effort low --settings",
+          stdinMustContain: "I’ll look tomorrow.",
+          cwdMustNotBe: process.cwd(),
+        },
+        (service) =>
+          Effect.gen(function* () {
+            const cwd = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+            const answer = yield* service.generateWatchmanDecision!({
+              cwd,
+              projectId: ProjectId.make("pilot"),
+              question: "Is the decision still open?",
+              evidence: JSON.stringify(["The offer expires today.", "I’ll look tomorrow."]),
+              modelSelection: createModelSelection(
+                ProviderInstanceId.make("claudeAgent"),
+                SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+                [{ id: "effort", value: "low" }],
+              ),
+            });
+            expect(answer).toBe("yes");
+          }),
+      ),
+  );
+
   it.effect("gives a review guide the user's settings without their pre-approved tools", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

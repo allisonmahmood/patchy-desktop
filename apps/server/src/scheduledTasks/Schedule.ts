@@ -33,12 +33,18 @@ export function nextScheduledRunAt(
   if (schedule.type === "interval") {
     // Intervals advance elapsed time, including across daylight-saving changes.
     const interval = effectiveIntervalMs(schedule.everyMs);
-    if (intervalDueAt === undefined) return DateTime.addDuration(from, interval);
+    // A final Patchy check may fall between slots. Don't lose it if a prior check crossed the cutoff.
+    const until = schedule.until === undefined ? undefined : DateTime.makeUnsafe(schedule.until);
+    if (until && DateTime.isLessThanOrEqualTo(until, from)) {
+      return intervalDueAt && DateTime.isLessThan(intervalDueAt, until) ? until : null;
+    }
+    const bounded = (at: DateTime.DateTime) => (until ? DateTime.min(at, until) : at);
+    if (intervalDueAt === undefined) return bounded(DateTime.addDuration(from, interval));
     // Count from the slot that was due, so a late poll or a slow dispatch does not push
     // every later occurrence back; slots that already passed are skipped.
     const elapsed = DateTime.toEpochMillis(from) - DateTime.toEpochMillis(intervalDueAt);
-    if (elapsed < 0) return intervalDueAt;
-    return DateTime.addDuration(from, interval - (elapsed % interval));
+    if (elapsed < 0) return bounded(intervalDueAt);
+    return bounded(DateTime.addDuration(from, interval - (elapsed % interval)));
   }
 
   const time = parseTimeOfDay(schedule.timeOfDay);
@@ -70,7 +76,9 @@ function weekdayKey(weekdays: ReadonlyArray<number> | undefined): string {
 export function isSameSchedule(a: ScheduledTaskSchedule, b: ScheduledTaskSchedule): boolean {
   if (a.type === "interval") {
     return (
-      b.type === "interval" && effectiveIntervalMs(a.everyMs) === effectiveIntervalMs(b.everyMs)
+      b.type === "interval" &&
+      a.until === b.until &&
+      effectiveIntervalMs(a.everyMs) === effectiveIntervalMs(b.everyMs)
     );
   }
   if (a.type === "webhook") return b.type === "webhook";

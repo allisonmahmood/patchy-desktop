@@ -7,12 +7,18 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { beforeEach, vi } from "vite-plus/test";
 
+import { ThreadId, ProjectId, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { layerEmpty } from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as Watchman from "./Watchman.ts";
 import * as ServerConfig from "../config.ts";
-import { layer, PatchyAccount } from "./PatchyAccount.ts";
+import { layer, layerApps, PatchyAccount } from "./PatchyAccount.ts";
 import { readConnectionFile } from "./PatchyConnection.ts";
 import { discover, isDevInstance } from "./PatchySignIn.ts";
 
 const services = Layer.mergeAll(
+  layerEmpty,
+  ServerSettings.layerTest(),
   FetchHttpClient.layer,
   NodeCrypto.layer,
   NodeServices.layer,
@@ -74,5 +80,40 @@ it.effect.skipIf(!connection)(
       assert.isFalse(result.isError);
       const page = yield* Schema.decodeUnknownEffect(deals)(result.structured);
       assert.isAbove(page.result.deals.length, 0);
-    }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(services)))),
+
+      // Exercise the scheduled read through the real MCP client and sandbox as well. This
+      // account and all the deals are local fixtures. There is no model or run dispatch here.
+      const watchman = yield* Watchman.make;
+      const thread = {
+        id: ThreadId.make("local"),
+        projectId: ProjectId.make("brightline"),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "fixture" },
+      };
+      const ref = { patch: sales.address, tool: "listDeals" };
+      const check = yield* watchman.prepare(
+        {
+          condition: "Prepare a list when deals are available.",
+          reads: [ref],
+          code: `const { result } = await tools.read_patch(${JSON.stringify({ ...ref, args: {} })});
+               if (result.deals.length) return wake({ count: result.deals.length })`,
+        },
+        thread,
+        null,
+      );
+      const { state, data } = yield* watchman.run(
+        {
+          check,
+          previous: undefined,
+          now: "2026-10-12T16:30:00Z",
+          due: false,
+          repeat: true,
+        },
+        Effect.succeed(thread),
+      );
+      assert.equal(state.status.outcome, "wake", state.status.reason);
+      assert.equal(state.status.modelCalls, 0);
+      assert.equal(data, JSON.stringify({ count: page.result.deals.length }));
+    }).pipe(
+      Effect.provide(layerApps.pipe(Layer.provideMerge(layer), Layer.provideMerge(services))),
+    ),
 );

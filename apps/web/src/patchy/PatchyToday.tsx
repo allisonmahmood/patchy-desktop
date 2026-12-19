@@ -599,22 +599,32 @@ function FailedRun(props: {
         {props.schedule.title}: {why}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={starting}
-          onClick={async () => {
-            setStarting(true);
-            if (!(await runNow(props.schedule.id, { ifLastRun: run.id }))) setStarting(false);
-          }}
-        >
-          <PlayIcon className="size-3" />
-          {starting ? gt`Running` : gt`Run again`}
-        </Button>
+        {!props.schedule.check || props.schedule.state === "scheduled" ? (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={starting}
+            onClick={async () => {
+              setStarting(true);
+              await runNow(props.schedule.id, { ifLastRun: run.id });
+              setStarting(false);
+            }}
+          >
+            <PlayIcon className="size-3" />
+            {starting ? gt`Running` : props.schedule.check ? gt`Check again` : gt`Run again`}
+          </Button>
+        ) : null}
         <Button
           size="xs"
           variant="ghost"
-          onClick={() => openThread(props.schedule.environmentId, run.runThreadId)}
+          onClick={() =>
+            openThread(
+              props.schedule.environmentId,
+              props.schedule.check && run.baseRunId === null
+                ? (props.assistant?.threadId ?? run.runThreadId)
+                : run.runThreadId,
+            )
+          }
         >
           <T>Open</T>
         </Button>
@@ -749,14 +759,13 @@ function MissedRow(props: {
       <Button
         size="xs"
         variant="outline"
-        disabled={starting}
+        disabled={starting || (!!props.schedule.check && props.schedule.state !== "scheduled")}
         onClick={async () => {
           setStarting(true);
           const { runId, firstAt, lastAt, count } = props.missed;
           const ifMissed = { runId, firstAt, lastAt, count };
-          if (!(await runNow(props.schedule.id, { ifMissed }))) {
-            setStarting(false);
-          }
+          await runNow(props.schedule.id, { ifMissed });
+          setStarting(false);
         }}
       >
         <PlayIcon className="size-3" />

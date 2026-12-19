@@ -214,7 +214,9 @@ export function contextForThread(threadId: string | null | undefined): string {
   const assistant = assistantForThread(threadId);
   if (assistant === undefined) return "";
   const run = runThreadFor(threadId);
-  return run === undefined ? assistant.context : `${assistant.context}\n\n${run.instructions}`;
+  if (run) return `${assistant.context}\n\n${run.instructions}`;
+  if (!assistant.context) return "";
+  return `${assistant.context}\n\nFor your own work later, use propose_schedule in this conversation. Give a time and instruction, adding a JavaScript check only when needed. Use inspect_schedules for progress and reports, stop_schedule to stop one job, or replace its plan through propose_schedule. Never install a timer yourself.`;
 }
 
 /**
