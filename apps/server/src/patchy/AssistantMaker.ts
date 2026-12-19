@@ -20,7 +20,6 @@ import {
   describeWhen,
   freezePlan,
   type MakeAssistantInput,
-  MAX_SCHEDULES,
   normalizeProposal,
   normalizeSchedules,
   type ProposedSchedule,
@@ -194,7 +193,7 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
 
 /**
  * An assistant asks the person for schedules of its own, from its conversation `threadId`: the
- * schedules card, made only on Allow. Its existing schedules count toward the cap.
+ * schedules card, made only on Allow.
  */
 export const proposeSchedules = Effect.fn("AssistantMaker.proposeSchedules")(function* (input: {
   readonly threadId: string;
@@ -212,18 +211,13 @@ export const proposeSchedules = Effect.fn("AssistantMaker.proposeSchedules")(fun
     return yield* invalid("Give at least one schedule: when it runs and what one run does.");
   }
   const assistant = yield* (yield* Assistants.Assistants).get(own.id);
-  const { schedules } = yield* (yield* AssistantSchedules.AssistantSchedules).list(own.id);
-  const existing = schedules.length;
-  const previous = schedules.find((schedule) => schedule.id === input.replace);
-  if (
-    input.replace !== undefined &&
-    (!previous || previous.revision === undefined || normalized.ok.length !== 1)
-  )
-    return yield* invalid("Replace one of your own schedules with one new schedule.");
-  if (!previous && existing + normalized.ok.length > MAX_SCHEDULES) {
-    return yield* invalid(
-      `${assistant.name} has ${existing} schedules; an assistant has at most ${MAX_SCHEDULES}. Ask the person which to drop first, on its page under When it runs.`,
-    );
+  let previous: AssistantSchedule | undefined;
+  if (input.replace !== undefined) {
+    const { schedules } = yield* (yield* AssistantSchedules.AssistantSchedules).list(own.id);
+    previous = schedules.find((schedule) => schedule.id === input.replace);
+    if (previous?.revision === undefined || normalized.ok.length !== 1) {
+      return yield* invalid("Replace one of your own schedules with one new schedule.");
+    }
   }
   const now = DateTime.toEpochMillis(yield* DateTime.now);
   const passed = normalized.ok.findIndex(

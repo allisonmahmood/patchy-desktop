@@ -86,7 +86,7 @@ const ProposeScheduleTool = Tool.make("propose_schedule", {
         "To correct a schedule, give its id from inspect_schedules and one complete replacement. Allow stops the old work and enables the new schedule.",
     }),
     schedules: Schema.Array(ScheduleInput).annotate({
-      description: "One or more; an assistant has at most 5 schedules in all.",
+      description: "Propose one or more schedules together.",
     }),
   }),
   success: Outcome,

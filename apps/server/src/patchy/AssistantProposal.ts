@@ -23,7 +23,6 @@ import { defaultTitle } from "./AssistantRunRules.ts";
 
 /** Every assistant counts, archived ones and the default included. */
 const MAX_ASSISTANTS = 12;
-export const MAX_SCHEDULES = 5;
 /** Sized for a person to read on one card, in code points. The name's is the RPC's own (60). */
 const JOB_MAX = 400;
 const NEVER_MAX = 300;
@@ -98,7 +97,7 @@ export const MakeAssistantInput = Schema.Struct({
       "Other servers Patchy adds that it may use, by name, true for on; any left out is off. Patchy itself is `patchy`.",
   }),
   schedules: Schema.optionalKey(Schema.Array(ScheduleInput)).annotate({
-    description: "When it runs by itself; leave out for only when asked. At most 5.",
+    description: "When it runs by itself. Omit to run only when asked.",
   }),
 });
 export type MakeAssistantInput = typeof MakeAssistantInput.Type;
@@ -309,15 +308,9 @@ const patchyLevel = (input: MakeAssistantInput): Checked<AssistantReachLevel> =>
   return { ok: level ?? switches[0] ?? "off" };
 };
 
-/** Schedules as a proposal gives them, each checked; at most `MAX_SCHEDULES` of them. */
 export function normalizeSchedules(
   given: NonNullable<MakeAssistantInput["schedules"]>,
 ): Checked<ReadonlyArray<ProposedSchedule>> {
-  if (given.length > MAX_SCHEDULES) {
-    return {
-      refused: `That is ${given.length} schedules; an assistant has at most ${MAX_SCHEDULES}.`,
-    };
-  }
   const schedules: Array<ProposedSchedule> = [];
   for (const [index, schedule] of given.entries()) {
     const checked = normalizeSchedule(schedule, index);

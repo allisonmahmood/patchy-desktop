@@ -1315,15 +1315,15 @@ Its screens are below (Today and the assistant screens); the calls follow.
 - **`make_assistant`** (`PatchyMakeAssistantTool.ts`) is a tool of the app's own MCP server, beside
   `report`, offered only to sessions of the default assistant's own conversation and refused anywhere
   else (another assistant, a run thread, a worker or another chat). It takes the proposal: a name, its
-  job, what it must never do, when it stays quiet, which of the servers Patchy adds it uses, and up to
-  five schedules with instructions and optional checks. Patchy is its own
+  job, what it must never do, when it stays quiet, which of the servers Patchy adds it uses, and
+  any schedules with their instructions and optional checks. Patchy is its own
   field, `patchy`: `"read"`, `"all"` or `"off"` (off when left out; a `patchy` switch among the
   servers still means everything or off, and saying it both ways differently is refused). The skill
   asks for read-only whenever the job only looks, checks or reports. It doesn't touch
   skills: the person's own agent's skills are left as for an assistant made through the RPC.
 - **Checked before asking, and again when acting** (`AssistantProposal.ts`), with a plain reason the
   agent relays: no assistant already has the name (archived ones included, compared ignoring case
-  and the space around it), at most 12 assistants in all (archived ones count), 5 schedules each,
+  and the space around it), at most 12 assistants in all (archived ones count),
   `fixed_time`, `once` or a checked `interval`, a once time that exists, is on the minute and is still ahead, the name as
   `createAssistant` takes it with at least one letter or digit, every server named must be one Patchy adds (an unknown one is refused, never dropped),
   and each text short enough to read (job 400 characters, never 300, stays quiet 200, each
@@ -1372,7 +1372,7 @@ Its screens are below (Today and the assistant screens); the calls follow.
 - **Any assistant asks for its own schedules the same way.** `propose_schedule` (beside
   `make_assistant`, offered only in an assistant's own conversation, never a run or a worker) takes
   schedules as `make_assistant` does and shows the same schedules card in that conversation, made
-  for that assistant only on Allow; its existing schedules count toward the 5.
+  for that assistant only on Allow.
 - **The base's own scheduling tools never go around Allow** (`PatchyScheduleGate.ts`, hooked in
   `OrchestratorMcpService.ts`): `schedule_task`, `update_scheduled_task` and `delete_scheduled_task`
   refuse an assistant's conversation, its run threads and work launched from them ("call
