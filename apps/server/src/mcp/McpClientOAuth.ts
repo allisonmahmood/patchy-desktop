@@ -37,6 +37,8 @@ export class McpClientOAuthError extends Schema.TaggedError<McpClientOAuthError>
 
 const StoredToken = Schema.fromJsonString(
   Schema.Struct({
+    /** Patchy schedules follow refreshes of this grant, never a new sign-in at the same URL. */
+    grantId: Schema.optionalKey(Schema.String),
     accessToken: Schema.String,
     refreshToken: Schema.optional(Schema.String),
     /** Epoch milliseconds. */
@@ -261,6 +263,7 @@ export class McpClientOAuth extends Context.Service<
       refused?: string,
     ) => Effect.Effect<string | undefined>;
     readonly holdsToken: (server: ResolvedMcpServer) => Effect.Effect<boolean>;
+    readonly grantId: (server: ResolvedMcpServer) => Effect.Effect<string | undefined>;
     /** Forgets Patchy's sign-in to the server, and any sign-in still waiting for its address. */
     readonly signOut: (server: ResolvedMcpServer) => Effect.Effect<void, McpClientOAuthError>;
   }
@@ -633,6 +636,7 @@ const make = Effect.gen(function* () {
     );
     const grant: StoredToken = {
       ...granted,
+      grantId: yield* randomText(24),
       tokenEndpoint: attempt.discovery.tokenEndpoint,
       clientId: attempt.clientId,
       issuer: attempt.discovery.issuer,
@@ -662,6 +666,13 @@ const make = Effect.gen(function* () {
     );
     yield* keepFresh(key, server, grant);
   });
+
+  // Patchy: existing sign-ins need no migration or interactive prompt. Carry this opaque
+  // identifier across the first refresh, even if the issuer rotates both tokens.
+  const identity = (token: StoredToken) =>
+    token.grantId !== undefined
+      ? Effect.succeed(token.grantId)
+      : digest.digestHex(Digest.sha256, new TextEncoder().encode(token.accessToken));
 
   /**
    * A token good for a few more minutes, refreshed when it isn't or when the upstream just
@@ -730,6 +741,7 @@ const make = Effect.gen(function* () {
               const next: StoredToken = {
                 ...kept,
                 ...refreshed.success,
+                grantId: yield* identity(token),
                 refreshToken: refreshed.success.refreshToken ?? token.refreshToken,
               };
               // The issuer may already have retired the old refresh token: until the new grant is
@@ -821,16 +833,20 @@ const make = Effect.gen(function* () {
   });
 
   /** Whether Patchy holds a sign-in for this server at its current URL; reads only the store. */
-  const holdsToken = Effect.fn("McpClientOAuth.holdsToken")(function* (server: ResolvedMcpServer) {
+  const grantId = Effect.fn("McpClientOAuth.grantId")(function* (server: ResolvedMcpServer) {
     const stored = yield* readStored(server);
-    if (Option.isNone(stored)) return false;
+    if (Option.isNone(stored)) return undefined;
     const { expiresAt, refreshToken } = stored.value;
-    return (
-      refreshToken !== undefined ||
-      expiresAt === undefined ||
-      expiresAt > (yield* Clock.currentTimeMillis)
-    );
+    if (
+      refreshToken === undefined &&
+      expiresAt !== undefined &&
+      expiresAt <= (yield* Clock.currentTimeMillis)
+    )
+      return undefined;
+    return yield* identity(stored.value);
   });
+  const holdsToken = (server: ResolvedMcpServer) =>
+    Effect.map(grantId(server), (id) => id !== undefined);
 
   const signOut = Effect.fn("McpClientOAuth.signOut")(function* (server: ResolvedMcpServer) {
     const key = yield* keyOf(server);
@@ -851,7 +867,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return McpClientOAuth.of({ start, complete, status, accessToken, holdsToken, signOut });
+  return McpClientOAuth.of({ start, complete, status, accessToken, holdsToken, grantId, signOut });
 });
 
 export const layer = Layer.effect(McpClientOAuth, make);

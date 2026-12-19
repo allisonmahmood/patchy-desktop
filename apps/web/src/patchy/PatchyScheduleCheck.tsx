@@ -27,6 +27,7 @@ export function ScheduleCheck(props: {
 }) {
   const { check, clock, status } = props;
   const gt = useGT();
+  const reads = check.reads ?? [];
   const effort =
     check.model &&
     (getModelSelectionStringOptionValue(check.model, "effort") ??
@@ -35,10 +36,21 @@ export function ScheduleCheck(props: {
     <>
       {check.account ? (
         <div className="wrap-anywhere">
-          {gt`Reads ${{ tools: check.reads?.map((read) => `${read.patch}/${read.tool}`).join(", ") ?? "" }}`}
+          {gt`Reads ${{ tools: reads.flatMap((read) => (read.patch ? [`${read.patch}/${read.tool}`] : [])).join(", ") }}`}
           {` · ${check.account.company} · ${check.account.person} · ${check.account.instanceUrl}`}
         </div>
       ) : null}
+      {check.connections?.map(({ server, origin }) => (
+        <div key={server} className="wrap-anywhere">
+          {gt`Reads ${{
+            tools: reads
+              .filter((read) => read.server === server)
+              .map((read) => `${server}/${read.tool}`)
+              .join(", "),
+          }}`}
+          {` · ${origin}`}
+        </div>
+      ))}
       {check.model ? (
         <div className="wrap-anywhere">
           {gt`Watchman asks “${{ question: check.question }}”`}

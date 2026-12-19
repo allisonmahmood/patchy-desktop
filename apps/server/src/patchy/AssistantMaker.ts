@@ -153,10 +153,10 @@ const propose = Effect.fn("AssistantMaker.propose")(function* (
   if (missing !== -1) return yield* invalid(`Schedule ${missing + 1} has no time ahead to run at.`);
   for (const { check } of proposal.schedules) {
     if (!check) continue;
-    if (check.reads?.length && proposal.patchy === "off")
+    if (check.reads?.some((read) => read.patch !== undefined) && proposal.patchy === "off")
       return yield* invalid("This schedule needs Patchy read access.");
     if (check.question && !check.reads?.length)
-      return yield* invalid("A Watchman question needs a Patchy read.");
+      return yield* invalid("A Watchman question needs an approved read.");
     yield* runScript({ code: check.code, cursor: null, due: false, now: "" }).pipe(
       Effect.mapError((error) => invalid(error.message)),
     );

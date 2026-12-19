@@ -11,6 +11,7 @@ import {
   type OrchestrationV2AppThread,
 } from "@patchy-desktop/contracts";
 import * as SecretResolver from "@patchy-desktop/secret-provider-core/server/SecretResolver";
+import { stableStringify } from "@patchy-desktop/shared/relaySigning";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -29,6 +30,7 @@ import * as PatchyAccount from "./PatchyAccount.ts";
 import * as PatchyApps from "./PatchyApps.ts";
 import { routeNow } from "./PatchyAgentTools.ts";
 import { isRead, reachesPatchy } from "./PatchyReach.ts";
+import { makeConnections } from "./WatchmanConnections.ts";
 import { type CheckFailed, hold, type ReadInput, runScript } from "./WatchmanSandbox.ts";
 
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -86,8 +88,15 @@ export const evaluate = Effect.fn("Watchman.evaluate")(function* (input: Evaluat
   let requested = false;
   let dispatched: string | undefined;
   let remainingReads = 6;
+  // Keep existing patch checkpoints valid. MCP object key order can vary between reads.
   const fingerprint = (request: ReadInput, reply: unknown) =>
-    hash(json([request.patch, request.tool, reply]));
+    Effect.try({
+      try: () =>
+        request.server === undefined
+          ? json([request.patch, request.tool, reply])
+          : stableStringify(["server", request.server, request.tool, reply]),
+      catch: () => hold("Couldn’t compare the read. Request a smaller result."),
+    }).pipe(Effect.flatMap(hash));
   const attempt = Effect.gen(function* () {
     const observations: string[] = [];
     const reads: ReadInput[] = [];
@@ -104,12 +113,16 @@ export const evaluate = Effect.fn("Watchman.evaluate")(function* (input: Evaluat
         Effect.gen(function* () {
           yield* input.verify;
           if (request.action === "read") {
-            const { patch, tool, args } = request.input;
-            if (!check.reads?.some((ref) => ref.patch === patch && ref.tool === tool)) {
+            const { patch, server, tool } = request.input;
+            if (
+              !check.reads?.some(
+                (ref) => ref.patch === patch && ref.server === server && ref.tool === tool,
+              )
+            ) {
               return yield* hold("The check asked for a read outside its approved tools.");
             }
             if (--remainingReads < 0) return yield* hold("The check exceeded its read limit.");
-            const reply = yield* input.read({ patch, tool, args });
+            const reply = yield* input.read(request.input);
             reads.push(request.input);
             observations.push(yield* fingerprint(request.input, reply));
             return reply;
@@ -233,6 +246,7 @@ export const make = Effect.gen(function* () {
       .digest(Digest.sha256, new TextEncoder().encode(value))
       .pipe(Effect.map(Hex.encode), Effect.orDie);
   const apps = yield* Effect.serviceOption(PatchyApps.PatchyApps);
+  const connections = yield* makeConnections(hash);
   const account = yield* Effect.serviceOption(PatchyAccount.PatchyAccount);
   const text = yield* Effect.serviceOption(TextGeneration.TextGeneration);
   const models = yield* Semaphore.make(1);
@@ -348,7 +362,8 @@ export const make = Effect.gen(function* () {
     check: ApprovedAssistantCheck,
     thread: CheckThread,
   ) {
-    if (!check.reads?.length) return undefined;
+    yield* connections.verify(check, thread);
+    if (!check.reads?.some((read) => read.patch !== undefined)) return undefined;
     const binding = yield* source(thread);
     if (!check.account || json(binding.identity) !== json(check.account)) return yield* changed();
     return binding.generation;
@@ -373,18 +388,22 @@ export const make = Effect.gen(function* () {
   ) {
     const { code, question, condition, reads } = check;
     yield* runScript({ code, now: "", due: false, cursor: null });
-    const identity = reads?.length ? (yield* source(thread)).identity : undefined;
-    if (question && !identity)
+    const identity = reads?.some((read) => read.patch !== undefined)
+      ? (yield* source(thread)).identity
+      : undefined;
+    if (question && !reads?.length)
       return yield* hold("A Watchman question needs at least one approved read.");
     const model = question ? (override ?? (yield* settings).watchmanModelSelection) : null;
     if (question && !model)
       return yield* hold("Choose a Watchman model in Settings or on the assistant first.");
+    const approved = yield* connections.prepare(check, thread);
     return {
       code,
       condition,
       ...(question ? { question } : {}),
       ...(reads ? { reads } : {}),
       ...(identity ? { account: identity } : {}),
+      ...(approved.length ? { connections: approved } : {}),
       ...(model ? { model, ...(yield* verifiedDestination(model, thread.projectId)) } : {}),
     } satisfies ApprovedAssistantCheck;
   });
@@ -401,6 +420,7 @@ export const make = Effect.gen(function* () {
       generation = current;
     });
     const read = Effect.fn("Watchman.read")(function* (request: ReadInput) {
+      if (request.server !== undefined) return yield* connections.read(check, live, request);
       if (Option.isNone(apps) || generation === undefined) return yield* noAccess();
       const service = apps.value;
       const listing = yield* service
@@ -468,6 +488,7 @@ export const make = Effect.gen(function* () {
 
   return {
     prepare,
+    listTools: connections.list,
     run,
     verifySource,
     verifyApproval,

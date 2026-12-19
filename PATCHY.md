@@ -1433,7 +1433,8 @@ Today shows runs and cards land in the assistant's conversation.
 ### A check before a run
 
 The assistant proposes a schedule through Desktop MCP. The person sees the timing, instruction,
-condition, approved Patchy reads and account, and any Watchman question, model and destination.
+condition, exact approved reads (server and tool with the connection origin, or patch and tool
+with the Patchy account), and any Watchman question, model and destination.
 **View check** opens the exact code on the Allow card and in the assistant profile.
 For example, with a fictional patch whose `latest` read returns an authoritative status and an
 exchange, the tool input could be
@@ -1457,14 +1458,51 @@ exchange, the tool input could be
 }
 ```
 
+In the assistant's main conversation, call `list_schedule_tools({})` for signed-in gateway
+connections, `list_schedule_tools({server})` for enabled reads, then
+`list_schedule_tools({server, tool})` for the input and output schemas. Use the actual connection
+names. For example, with connections named `mail` and `calendar`, the same schedule could use
+
+```js
+{
+  condition: "If the offer is open and the booking is confirmed",
+  reads: [
+    { server: "mail", tool: "search_threads" },
+    { server: "calendar", tool: "get_event" },
+  ],
+  code: `
+    const page = await tools.read({
+      server: "mail", tool: "search_threads", args: { query: "label:open-offer", pageSize: 5 }
+    });
+    if (!page.threads?.length) return;
+    const event = await tools.read({
+      server: "calendar", tool: "get_event", args: { eventId: "booking1" }
+    });
+    if (event.status === "confirmed") return wake({ thread: page.threads[0].id, booking: event.id });
+  `,
+}
+```
+
+- **Connections** use the Desktop gateway's existing HTTP OAuth sign-in, even with no provider
+  session. The host checks the project, assistant, thread and tool switches and requires a fresh
+  `readOnlyHint: true` listing. Allow binds the connection, current grant and tool schemas.
+  Refresh keeps the grant. Signing in again or changing the approved connection or tool contract
+  requires a new proposal. Provider-only, unsigned and stdio servers aren't offered. A server's
+  read-only declaration is a trust boundary. Only allow servers you trust with the arguments.
+- **Results** use structured content or one JSON or text block. Denied access, a request for
+  human input, tool errors, missing data blocks, non-text attachments and explicit signs of
+  pagination, truncation or omissions hold the check. Narrow a paginated search. An upstream
+  can still exclude data without signaling it, for example [filtered Gmail threads](https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/search_threads).
+  Discovery doesn't grant OAuth scopes or answer a server's confirmation prompt.
 - **Code** runs as an async JavaScript body in a fresh QuickJS WebAssembly context on a disposable
   Node worker (`WatchmanSandbox.ts`). Only the fixed bridge runs in Node. The script can chain
-  `tools.read_patch` calls, use `now` (UTC), `due` (the one-off or final deadline), `cursor` and
+  `tools.read` calls, use `now` (UTC), `due` (the one-off or final deadline), `cursor` and
   `checkpoint(string)`, ask `watchman(evidence)` once, then return nothing or `wake(data?)`.
-  Omit `question` for a code-only decision. A checkpoint starts at null. The patch controls what
+  `tools.read({patch, tool, args})` and the existing `tools.read_patch` use the built-in Patchy
+  route. Omit `question` for a code-only decision. A checkpoint starts at null. The source controls what
   a cursor means. Request a baseline or a bounded slice explicitly. Include stable object IDs in
   the results. A changing timestamp in the reply can prevent a stable reread. The host checks the sign-in,
-  reach, read-only annotation, tool switch and exact approved patch/tool pair on use.
+  reach, read-only annotation, tool switch and exact approved source/tool pair on use.
   A read grant covers that tool's arguments as the approved program computes them.
 - **Limits** are 8,000 characters of code, 8 MiB of guest heap, 256 KiB of stack, 100 ms of guest
   execution per step, 3 seconds per exchange, 40 seconds overall, six scripted reads, 40 KB per
@@ -1877,6 +1915,12 @@ marked `Patchy` in a comment where they are not a plain rename.
 
 Watchman schedules
 
+- `apps/server/src/mcp/McpGateway.ts` exposes a host-only read path with the gateway's revocation
+  signals. `McpGatewayHttp.ts` and `patchy/ScheduleRelay.ts` share the final authenticated hop in
+  `patchy/RelayHttp.ts`. `McpClientOAuth.ts` keeps a grant identifier across refreshes, including
+  existing sign-ins. Its two test doubles in `mcpApps/McpSignIn.test.ts` expose the same operation.
+  Sharing the relay removes the duplicated send and refresh logic from the base. The hook budget
+  moves from 214 files (+2,513 / -695) to 215 (+2,569 / -753). No new base files or persistence edits.
 - `apps/server/src/scheduledTasks/ScheduledTaskService.ts` calls one per-service Patchy gate before
   dispatch. `Schedule.ts` and `packages/contracts/src/scheduledTask.ts` support the final interval
   tick. Only assistant-owned tasks enter the gate. The base shell and webhook paths are unchanged.

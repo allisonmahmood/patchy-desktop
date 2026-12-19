@@ -6,7 +6,8 @@ import {
   relayMessage,
   relayResponse,
 } from "../patchy/RelayTools.ts";
-import { relayToolsOff, mcpServerVariableRecord, type ThreadId } from "@patchy-desktop/contracts";
+import { relayRequest } from "../patchy/RelayHttp.ts";
+import { relayToolsOff, type ThreadId } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -174,39 +175,21 @@ const makeHandler = Effect.gen(function* () {
       if (value !== undefined && isForwardedRequestHeader(header)) forwarded[header] = value;
     }
     if (sessionId !== undefined) forwarded[SESSION_HEADER] = sessionId;
-    // Header names are case-insensitive; the configured Authorization must not outlive the token.
-    const configured = Object.fromEntries(
-      Object.entries(mcpServerVariableRecord(upstream.transport.headers)).filter(
-        ([header]) => header.toLowerCase() !== "authorization",
-      ),
-    );
     const message = body && relayMessage(body);
     const refused = () =>
       body && blockedTools && checkToolRequest(name, blockedTools, message, forwarded);
     const blocked = refused();
     if (blocked) return blocked;
-    // Scoped to this request, so an agent that hangs up cancels the upstream call too.
-    const http = HttpClient.withScope(client);
-    const send = (token: string) => {
-      let outgoing = HttpClientRequest.make(method)(upstream.transport.url).pipe(
-        HttpClientRequest.setHeaders({ ...configured, ...forwarded }),
-        HttpClientRequest.bearerToken(token),
+    let outgoing = HttpClientRequest.make(method)(upstream.transport.url).pipe(
+      HttpClientRequest.setHeaders(forwarded),
+    );
+    if (body !== undefined) {
+      outgoing = HttpClientRequest.bodyUint8Array(
+        outgoing,
+        body,
+        request.headers["content-type"] ?? "application/json",
       );
-      if (body !== undefined) {
-        outgoing = HttpClientRequest.bodyUint8Array(
-          outgoing,
-          body,
-          request.headers["content-type"] ?? "application/json",
-        );
-      }
-      return http.execute(outgoing).pipe(
-        // A redirect would carry the token to an address nobody configured.
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-        Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-        // Span attributes would record the upstream URL.
-        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-      );
-    };
+    }
 
     // Startup failures live in Settings. Only a failed call mid-turn needs a chat prompt.
     const handshake =
@@ -235,34 +218,22 @@ const makeHandler = Effect.gen(function* () {
       blockedTools = yield* stillAllowed(scope.thread.threadId, upstream);
       return blockedTools === undefined ? revokedResponse : refused();
     });
-    /** Runs `work` unless the route ends first; undefined when it did. */
-    const whileRouted = <A, E, R>(work: Effect.Effect<A, E, R>) =>
-      Effect.raceFirst(
-        work.pipe(Effect.map((value) => ({ value }))),
-        route.ended.pipe(Effect.as(undefined)),
-      );
-
-    const token = yield* whileRouted(oauth.accessToken(upstream));
-    if (token === undefined) return revokedResponse;
-    if (token.value === undefined) return yield* signInRequired;
-    const denied = yield* refusal;
-    if (denied) return denied;
-    const sent = yield* whileRouted(send(token.value));
-    if (sent === undefined) return revokedResponse;
-    let response = sent.value;
-    if (response.status === 401) {
-      // The upstream may have revoked it early: refresh once, then ask for a new sign-in.
-      const next = yield* whileRouted(oauth.accessToken(upstream, token.value));
-      if (next === undefined) return revokedResponse;
-      if (next.value === undefined || next.value === token.value) return yield* signInRequired;
-      // Anything may have changed while the refresh waited.
-      const retryDenied = yield* refusal;
-      if (retryDenied) return retryDenied;
-      const retried = yield* whileRouted(send(next.value));
-      if (retried === undefined) return revokedResponse;
-      response = retried.value;
-      if (response.status === 401) return yield* signInRequired;
-    }
+    // Patchy: share the last hop, keeping session credentials and notices here.
+    const authorize = refusal.pipe(
+      Effect.flatMap((denied) => (denied ? Effect.fail(denied) : Effect.void)),
+    );
+    const response = yield* relayRequest(
+      HttpClient.withScope(client),
+      oauth,
+      upstream,
+      outgoing,
+      authorize,
+    ).pipe(
+      Effect.raceFirst(Effect.as(route.ended, revokedResponse)),
+      Effect.catchIf(HttpServerResponse.isHttpServerResponse, Effect.succeed),
+    );
+    if (HttpServerResponse.isHttpServerResponse(response)) return response;
+    if (!response) return yield* signInRequired;
     if (response.status >= 300 && response.status < 400) {
       yield* Effect.logWarning("mcp-gateway.refused", {
         threadId: scope.thread.threadId,

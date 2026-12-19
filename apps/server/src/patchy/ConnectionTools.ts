@@ -27,20 +27,45 @@ import type { ServerSettingsService } from "../serverSettings.ts";
 type Target = { readonly server: ResolvedMcpServer; readonly oauth: McpClientOAuth["Service"] };
 const failure = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
 
-const discover = Effect.fn("ConnectionTools.discover")(
-  function* (
-    url: string,
-    headers: Readonly<Record<string, string>>,
-    protocol: McpProtocol.ProtocolAdapter<McpClient.ProtocolVersion>,
-  ) {
-    const client = yield* McpClient.make({
+// The picker and unattended reads negotiate exactly the same MCP protocol. Only
+// discovery may try another revision. Never replay a tool call on a protocol error.
+export const openConnection = Effect.fn("ConnectionTools.open")(function* (
+  url: string,
+  headers?: Readonly<Record<string, string>>,
+) {
+  const protocols = [
+    McpProtocol.v2025_11_25,
+    McpProtocol.v2025_06_18,
+    McpProtocol.v2025_03_26,
+    McpProtocol.v2026_07_28,
+  ];
+  for (const protocol of protocols) {
+    const opened = yield* McpClient.make({
       name: "patchy-desktop",
       version: "1.0.0",
       timeout: "10 seconds",
     }).pipe(
       Effect.provideServiceEffect(McpClient.Transport, McpClient.http({ url, headers, protocol })),
+      Effect.flatMap((client) => Effect.map(client.listTools(), (tools) => ({ client, tools }))),
+      Effect.result,
     );
-    const tools = yield* client.listTools();
+    if (opened._tag === "Success") return opened.success;
+    const { reason } = opened.failure;
+    if (
+      protocol !== protocols.at(-1) &&
+      (reason._tag === "UnsupportedError" ||
+        ((reason._tag === "ProtocolError" || reason._tag === "HttpError") &&
+          reason.code === -32601))
+    )
+      continue;
+    return yield* opened.failure;
+  }
+  return yield* Effect.die("Missing MCP protocol");
+});
+
+const discover = Effect.fn("ConnectionTools.discover")(
+  function* (url: string, headers: Readonly<Record<string, string>>) {
+    const { tools } = yield* openConnection(url, headers);
     return tools.map((tool) => {
       const title = tool.title || tool.annotations?.title;
       return {
@@ -85,26 +110,10 @@ export const connectionTools = (
     );
     const load = Effect.fnUntraced(function* (bearer: string) {
       const auth = { ...headers, authorization: `Bearer ${bearer}` };
-      // Effect selects one revision per client and rejects a different initialize response.
-      for (const protocol of [
-        McpProtocol.v2025_11_25,
-        McpProtocol.v2025_06_18,
-        McpProtocol.v2025_03_26,
-        McpProtocol.v2026_07_28,
-      ]) {
-        const result = yield* discover(transport.url, auth, protocol).pipe(Effect.result);
-        if (result._tag === "Success") return result.success;
-        const reason = result.failure.reason;
-        if (reason._tag === "HttpError" && reason.status === 401) return;
-        if (reason._tag === "UnsupportedError") continue;
-        // Stateless servers may only speak server/discover.
-        if (
-          (reason._tag === "ProtocolError" || reason._tag === "HttpError") &&
-          reason.code === -32601
-        )
-          continue;
-        break;
-      }
+      const result = yield* discover(transport.url, auth).pipe(Effect.result);
+      if (result._tag === "Success") return result.success;
+      const { reason } = result.failure;
+      if (reason._tag === "HttpError" && reason.status === 401) return;
       return yield* failure(input.server, `Couldn’t load tools from ${input.server}. Try again.`);
     });
     const first = yield* load(token);

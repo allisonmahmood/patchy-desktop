@@ -1,0 +1,236 @@
+import {
+  type ApprovedAssistantCheck,
+  type AssistantCheck,
+  AssistantCheckRead,
+  McpServerName,
+  type OrchestrationV2AppThread,
+  relayConnection,
+  relayToolsOff,
+} from "@patchy-desktop/contracts";
+import { isOwnPatchyName } from "@patchy-desktop/provider-core/server/patchy";
+import * as HostProcess from "@patchy-desktop/shared/HostProcess";
+import { stableStringify } from "@patchy-desktop/shared/relaySigning";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import type { McpSchema } from "effect/ai";
+
+import { McpGateway } from "../mcp/McpGateway.ts";
+import { expandEnvironmentReferences } from "../mcp/mcpEnvironmentReferences.ts";
+import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
+import { resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { assistantForThread, overridesWithReach } from "./AssistantRegistry.ts";
+import { type CheckFailed, hold, type ReadInput } from "./WatchmanSandbox.ts";
+
+export const ToolQuery = Schema.Struct({
+  server: Schema.optionalKey(McpServerName),
+  tool: Schema.optionalKey(AssistantCheckRead.fields.tool),
+});
+export const ScheduleTools = Schema.Struct({
+  servers: Schema.Array(Schema.String),
+  tools: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      description: Schema.optionalKey(Schema.String),
+      inputSchema: Schema.optionalKey(Schema.Unknown),
+      outputSchema: Schema.optionalKey(Schema.Unknown),
+    }),
+  ),
+});
+type Thread = Pick<OrchestrationV2AppThread, "id" | "projectId" | "toolOverrides">;
+type Binding = NonNullable<ApprovedAssistantCheck["connections"]>[number];
+type Hash = (text: string) => Effect.Effect<string>;
+const inaccessible = (server: string) =>
+  hold(`Can’t access ${server}. Check its sign-in and the assistant’s connections.`);
+const changed = (server: string) =>
+  hold(`${server} or its sign-in changed. Propose this check again.`);
+const unavailable = (server: string, tool: string) =>
+  hold(`${server}/${tool} must be enabled and marked read-only.`);
+
+const grouped = (check: AssistantCheck) => {
+  const reads = new Map<string, Set<string>>();
+  for (const { server, tool } of check.reads ?? []) {
+    if (!server) continue;
+    const names = reads.get(server) ?? new Set();
+    names.add(tool);
+    reads.set(server, names);
+  }
+  return reads;
+};
+
+export const makeConnections = Effect.fn("Watchman.connections")(function* (hash: Hash) {
+  const relay = Option.getOrUndefined(yield* Effect.serviceOption(McpGateway))?.scheduleRelay;
+  const settings = (yield* ServerSettingsService).getSettings.pipe(
+    Effect.mapError(() => hold("Couldn’t read connection settings.")),
+  );
+  const env = yield* HostProcess.Environment;
+  const shape = ({ inputSchema, outputSchema }: McpSchema.Tool) =>
+    Effect.try({
+      try: () => stableStringify([inputSchema, outputSchema]),
+      catch: () => hold("Couldn’t read this tool’s schema."),
+    }).pipe(Effect.flatMap(hash));
+
+  // The assistant record limits its thread even while switches are being mirrored. A
+  // schedule can't turn a disabled project connection back on with a thread override.
+  const routes = Effect.fn("Watchman.routes")(function* (thread: Thread, only?: string) {
+    const current = yield* settings;
+    if (
+      !relay ||
+      !current.mcpGatewayEnabled ||
+      assistantForThread(thread.id)?.threadId !== thread.id
+    )
+      return [];
+    const servers = resolveAgentTools(current, thread.projectId).servers;
+    const toolOverrides = overridesWithReach(
+      thread,
+      thread.toolOverrides,
+      servers.map((s) => s.name),
+    );
+    return servers.flatMap((candidate) => {
+      const { name } = candidate;
+      if (
+        (only && name !== only) ||
+        candidate.transport.type !== "http" ||
+        isOwnPatchyName(name) ||
+        thread.toolOverrides?.mcpServers?.[name] === false ||
+        toolOverrides?.mcpServers?.[name] === false
+      )
+        return [];
+      const [server] = expandEnvironmentReferences([candidate], (key) => env[key]).servers;
+      if (server?.transport.type !== "http") return [];
+      const url = parseCredentialDestination(server.transport.url);
+      if (!url) return [];
+      return [
+        {
+          target: { name, transport: server.transport },
+          origin: url.origin,
+          connection: relayConnection(current, thread.projectId, name),
+          disabled: relayToolsOff(current, thread.projectId, name),
+        },
+      ];
+    });
+  });
+  const bound = Effect.fn("Watchman.bound")(function* (thread: Thread, name: string) {
+    const [route] = yield* routes(thread, name);
+    if (!route || !relay) return yield* inaccessible(name);
+    const grant = yield* relay.grantId(route.target);
+    if (!grant) return yield* inaccessible(name);
+    const binding = yield* hash(stableStringify([route.connection, route.target, grant]));
+    return { ...route, binding, relay };
+  });
+
+  // Re-run this locally after any wait, including a token refresh. No tool discovery
+  // or other remote work takes place under the scheduler's approval lock.
+  const verify = Effect.fn("Watchman.verifyConnections")(function* (
+    check: ApprovedAssistantCheck,
+    thread: Thread,
+  ) {
+    for (const [server, names] of grouped(check)) {
+      const expected = check.connections?.find((c) => c.server === server);
+      const current = yield* bound(thread, server);
+      if (current.binding !== expected?.binding) return yield* changed(server);
+      for (const tool of names) {
+        if (
+          current.disabled.includes(tool) ||
+          !expected.tools ||
+          !Object.hasOwn(expected.tools, tool)
+        )
+          return yield* unavailable(server, tool);
+      }
+    }
+  });
+
+  const authorize = (thread: Thread, server: string, binding: string) =>
+    bound(thread, server).pipe(
+      Effect.flatMap((current) =>
+        current.binding === binding
+          ? Effect.succeed(current.disabled)
+          : Effect.fail(changed(server)),
+      ),
+    );
+
+  const list = Effect.fn("Watchman.listTools")(function* (
+    thread: Thread,
+    query: typeof ToolQuery.Type,
+  ): Effect.fn.Return<typeof ScheduleTools.Type, CheckFailed> {
+    const { server, tool } = query;
+    if (!server) {
+      if (tool) return yield* hold("Give the server name to inspect a tool.");
+      const servers: string[] = [];
+      for (const { target } of yield* routes(thread)) {
+        if (relay && (yield* relay.grantId(target))) servers.push(target.name);
+      }
+      return { servers, tools: [] };
+    }
+    const current = yield* bound(thread, server);
+    return yield* current.relay.withTools(
+      current.target,
+      authorize(thread, server, current.binding),
+      (tools) =>
+        Effect.gen(function* () {
+          const matches = tools.filter((t) => !tool || t.name === tool);
+          if (tool && !matches.length) return yield* unavailable(server, tool);
+          return {
+            servers: [server],
+            tools: matches.map((t) => ({
+              name: t.name,
+              ...(t.description
+                ? { description: tool ? t.description : t.description.slice(0, 180) }
+                : {}),
+              ...(tool ? { inputSchema: t.inputSchema, outputSchema: t.outputSchema } : {}),
+            })),
+          };
+        }),
+    );
+  });
+
+  const prepare = Effect.fn("Watchman.prepareConnections")(function* (
+    check: AssistantCheck,
+    thread: Thread,
+  ) {
+    const approved: Binding[] = [];
+    for (const [server, names] of grouped(check)) {
+      const { target, binding, origin, disabled, relay } = yield* bound(thread, server);
+      for (const name of names)
+        if (disabled.includes(name)) return yield* unavailable(server, name);
+      const tools = yield* relay.withTools(target, authorize(thread, server, binding), (listing) =>
+        Effect.forEach(names, (name) =>
+          Effect.gen(function* () {
+            const tool = listing.find((t) => t.name === name);
+            if (!tool) return yield* unavailable(server, name);
+            return [name, yield* shape(tool)] as const;
+          }),
+        ),
+      );
+      approved.push({ server, binding, origin, tools: Object.fromEntries(tools) });
+    }
+    return approved;
+  });
+
+  const read = Effect.fn("Watchman.readConnection")(function* (
+    check: ApprovedAssistantCheck,
+    live: Effect.Effect<Thread, CheckFailed>,
+    request: ReadInput,
+  ) {
+    const { server, tool, args } = request;
+    const approved = check.connections?.find((c) => c.server === server);
+    if (!server || !approved?.binding) return yield* hold("This read wasn’t approved.");
+    const current = yield* bound(yield* live, server);
+    if (current.binding !== approved.binding) return yield* changed(server);
+    const permitted = Effect.gen(function* () {
+      const thread = yield* live;
+      yield* verify(check, thread);
+      return current.disabled;
+    });
+    return yield* current.relay.withTools(current.target, permitted, (tools, call) =>
+      Effect.gen(function* () {
+        const entry = tools.find((t) => t.name === tool);
+        if (!entry) return yield* unavailable(server, tool);
+        if ((yield* shape(entry)) !== approved.tools?.[tool]) return yield* changed(server);
+        return yield* call(entry, args);
+      }),
+    );
+  });
+  return { prepare, verify, list, read };
+});

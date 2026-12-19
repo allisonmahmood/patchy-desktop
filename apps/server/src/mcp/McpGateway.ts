@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
+import { makeScheduleRelay } from "../patchy/ScheduleRelay.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
@@ -76,6 +77,8 @@ export class McpGateway extends Context.Service<
      * for pointed at the gateway. Servers with disabled tools require a route even after sign-out.
      */
     readonly route: (input: McpGatewayRouteInput) => Effect.Effect<McpProviderSessionTools>;
+    /** Patchy: scoped reads without creating an agent session. */
+    readonly scheduleRelay: ReturnType<typeof makeScheduleRelay>;
     /** A server Patchy itself signs in to for this thread's gateway sessions on this provider. */
     readonly signInTarget: (
       threadId: ThreadId,
@@ -273,6 +276,14 @@ const make = Effect.gen(function* () {
   });
 
   return McpGateway.of({
+    scheduleRelay: makeScheduleRelay(
+      oauth,
+      Effect.fnUntraced(function* (name: string) {
+        const policy = yield* Ref.get(policyEpoch);
+        const server = yield* serverEpoch(name);
+        return Effect.raceFirst(Deferred.await(policy), Deferred.await(server));
+      }),
+    ),
     route,
     signInTarget,
     upstream,

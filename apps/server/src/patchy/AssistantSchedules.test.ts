@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 
 import {
   ASSISTANT_CARD_REPLY_KIND,
+  type AssistantCheck,
   AssistantPictureKey,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -55,11 +56,20 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { FetchHttpClient } from "effect/http";
+import * as McpGateway from "../mcp/McpGateway.ts";
+import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { workspaceFixture } from "./ScheduleRelay.fixture.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { McpInvocationContext } from "../mcp/McpInvocationContext.ts";
-import { handleInspectSchedules, handleStopSchedule } from "./PatchyMakeAssistantTool.ts";
+import {
+  handleInspectSchedules,
+  handleListScheduleTools,
+  handleStopSchedule,
+} from "./PatchyMakeAssistantTool.ts";
 import { proposeSchedules } from "./AssistantMaker.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
 import * as PatchyApps from "./PatchyApps.ts";
@@ -235,6 +245,7 @@ const makeWorld = Effect.gen(function* () {
     probes: 0,
     calls: 0,
     reads: 0,
+    patch: undefined as PatchyApps.PatchyApps["Service"] | undefined,
     generation: 1,
     offline: false,
     allowed: true,
@@ -535,7 +546,8 @@ const makeWorld = Effect.gen(function* () {
         }),
         Layer.mock(PatchyApps.PatchyApps)({
           apps: [PatchyApps.PATCHY_APP],
-          tools: () =>
+          tools: (app, age, generation) =>
+            watch.patch?.tools(app, age, generation) ??
             Effect.succeed({
               fetchedAt: 0,
               tools: [
@@ -546,7 +558,8 @@ const makeWorld = Effect.gen(function* () {
                 },
               ],
             }),
-          call: (_app, tool, input, generation) =>
+          call: (app, tool, input, generation) =>
+            watch.patch?.call(app, tool, input, generation) ??
             Effect.gen(function* () {
               assert.equal(tool.name, "read_patch");
               assert.equal(input.patch, "pilot");
@@ -579,6 +592,12 @@ const makeWorld = Effect.gen(function* () {
         Layer.succeed(ProviderRegistry.ProviderRegistry, {
           getProviders: Effect.succeed(providers),
         } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
+        McpGateway.layer.pipe(
+          Layer.provideMerge(McpClientOAuth.layer),
+          Layer.provide(ServerSecretStore.layer),
+          Layer.provide(ServerConfig.layerTest(home, home)),
+          Layer.provide(FetchHttpClient.layer),
+        ),
         AssistantsDatabase.layerFromPath(NodePath.join(home, "assistants.sqlite")),
         IdAllocator.layer,
         ServerConfig.layerTest(home, home),
@@ -611,6 +630,8 @@ const makeWorld = Effect.gen(function* () {
       return {
         assistants,
         schedules,
+        gateway: Context.get(context, McpGateway.McpGateway),
+        oauth: Context.get(context, McpClientOAuth.McpClientOAuth),
         tasks: Context.get(context, ScheduledTasks.ScheduledTaskService),
         /** Our own database, to set up history the base wouldn't produce on cue. */
         sql: Context.get(context, AssistantsDatabase.AssistantsDatabase).sql,
@@ -708,7 +729,9 @@ type World = Effect.Success<typeof makeWorld>;
 type Services = Effect.Success<ReturnType<World["start"]>>;
 
 /** Runs `use` with the server started over a fresh home, at 10:00 local time. */
-const withServer = <A, E>(use: (services: Services, world: World) => Effect.Effect<A, E>) =>
+const withServer = <A, E>(
+  use: (services: Services, world: World) => Effect.Effect<A, E, Scope.Scope>,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       yield* TestClock.setTime(START);
@@ -845,6 +868,448 @@ it.effect(
     ),
 );
 
+const asCaller = (threadId: ThreadId, subagent = false) =>
+  Effect.provideService(McpInvocationContext, {
+    environmentId: EnvironmentId.make("local"),
+    issuedAt: START,
+    requestNamespace: "test",
+    capabilities: new Set<never>(),
+    client: undefined,
+    thread: {
+      threadId,
+      subagent,
+      providerSessionId: "test",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+    },
+  });
+
+const connect = () =>
+  setPatchyConnection(
+    {
+      source: "file",
+      instanceUrl: "https://example.invalid",
+      homeUrl: "https://example.invalid",
+      mcp: { url: "https://example.invalid/mcp" },
+      person: { name: "A", email: "agent@example.invalid", company: "Pilot" },
+    },
+    1,
+  );
+const disconnect = Effect.sync(() => setPatchyConnection(undefined, 0));
+
+const useClaude = (world: World) => {
+  const instanceId = ProviderInstanceId.make("claudeAgent");
+  const ready = {
+    instanceId,
+    driver: "claudeAgent",
+    enabled: true,
+    installed: true,
+    status: "ready",
+    auth: { status: "authenticated" },
+    models: [{ slug: "check-model" }],
+  };
+  world.providers.push(ready);
+  world.settings.current = {
+    ...world.settings.current,
+    watchmanModelSelection: { instanceId, model: "check-model" },
+  };
+};
+
+describe("scheduled MCP reads", () => {
+  const mail = { server: "mail", tool: "search_threads" };
+  const calendar = { server: "calendar", tool: "get_event" };
+  const check = {
+    condition: "Review open offers before the booking",
+    reads: [mail, calendar],
+    code: `
+      const page = await tools.read({ server: "mail", tool: "search_threads", args: { query: "subject:offer", pageSize: 5 } });
+      if (!page.threads?.length) return;
+      const item = await tools.read({ server: "calendar", tool: "get_event", args: { eventId: "booking1" } });
+      if (item.status === "confirmed") return wake({ thread: page.threads[0].id, booking: item.id });
+    `,
+  };
+  const connected = Effect.fn("test.connections")(function* (services: Services, world: World) {
+    const fixture = yield* workspaceFixture;
+    world.settings.current = {
+      ...world.settings.current,
+      mcpGatewayEnabled: true,
+      mcpServers: {
+        mail: { enabled: true, transport: fixture.mail.transport },
+        calendar: { enabled: true, transport: fixture.calendar.transport },
+        local: server(),
+      },
+    };
+    yield* fixture.signIn(services.oauth, fixture.mail);
+    yield* fixture.signIn(services.oauth, fixture.calendar);
+    const owner = yield* services.assistants.create({ name: "Wren" });
+    const approve = Effect.fnUntraced(function* (input: AssistantCheck = check) {
+      const prepared = yield* services.schedules.prepareCheck(owner.id, input);
+      return yield* services.schedules.create({
+        assistantId: owner.id,
+        instruction: "Prepare privately",
+        when: { type: "interval", everyMs: 60_000 },
+        check: prepared,
+      });
+    });
+    return { ...fixture, owner, approve };
+  });
+
+  it.effect(
+    "discovers, approves and runs Gmail and Calendar on the timer without an agent session",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { schedules, assistants, gateway } = services;
+          const { owner, state, calls, base } = yield* connected(services, world);
+          assert.isEmpty(yield* gateway.threadsOffering("mail"));
+          assert.deepEqual((yield* schedules.listTools(owner.id, {})).servers, [
+            "calendar",
+            "mail",
+          ]);
+          const tools = yield* schedules.listTools(owner.id, { server: "mail" });
+          assert.deepEqual(
+            tools.tools.map((t) => t.name),
+            ["search_threads"],
+          );
+          const discover = handleListScheduleTools(calendar).pipe(
+            Effect.provideService(AssistantSchedules.AssistantSchedules, schedules),
+          );
+          yield* Effect.flip(discover.pipe(asCaller(owner.threadId!, true)));
+          const shape = yield* discover.pipe(asCaller(owner.threadId!));
+          assert.deepEqual(shape.tools[0]?.inputSchema, {
+            type: "object",
+            properties: { calendarId: { type: "string" }, eventId: { type: "string" } },
+            required: ["eventId"],
+          });
+          const proposed = yield* proposeSchedules({
+            threadId: owner.threadId!,
+            schedules: [
+              {
+                when: { type: "interval", everyMinutes: 1 },
+                instruction: "Prepare privately",
+                check,
+              },
+            ],
+            ask: (request) =>
+              Effect.gen(function* () {
+                if (request.card.kind !== "schedules") return assert.fail("Expected schedules");
+                const shown = request.card.schedules[0]!.check!;
+                assert.deepEqual(shown.reads, [mail, calendar]);
+                assert.deepEqual(shown.connections, [
+                  { server: "mail", origin: base },
+                  { server: "calendar", origin: base },
+                ]);
+                assert.isUndefined(shown.account);
+                assert.isEmpty(calls);
+                const [value] = yield* request.onCreate;
+                return { answer: "accepted" as const, value };
+              }),
+          }).pipe(
+            Effect.provideService(Assistants.Assistants, assistants),
+            Effect.provideService(AssistantSchedules.AssistantSchedules, schedules),
+          );
+          assert.isTrue(proposed.made, proposed.message);
+          const list = schedules.list(owner.id).pipe(Effect.map((result) => result.schedules[0]!));
+          const tick = (n: number) =>
+            TestClock.adjust(60_000).pipe(
+              Effect.andThen(
+                waitFor(
+                  list,
+                  (s) => s.lastCheck?.checks === n && s.nextRunAt === iso(START + (n + 1) * 60_000),
+                  "scheduled read",
+                ),
+              ),
+            );
+          const quiet = yield* tick(1);
+          yield* Effect.flip(discover.pipe(asCaller(quiet.runThreadId!)));
+          assert.equal(quiet.lastCheck?.outcome, "quiet", quiet.lastCheck?.reason);
+          assert.equal(yield* world.pendingSends, 0);
+          assert.deepEqual(calls, [
+            { name: "search_threads", args: { query: "subject:offer", pageSize: 5 } },
+          ]);
+          state.resolved = false;
+          state.rejectOnce = true;
+          const wake = yield* tick(2);
+          assert.equal(wake.lastCheck?.outcome, "wake", wake.lastCheck?.reason);
+          assert.equal(state.refreshes, 1);
+          const sent = yield* world.nextSend;
+          const message = world.messages.get(world.runs.get(sent.runId)!.userMessageId)!;
+          assert.include(message.text, "thread1");
+          assert.include(message.text, "booking1");
+          assert.notInclude(message.text, "synthetic-bearer");
+          assert.equal(sent.threadId, wake.runThreadId);
+          yield* reportForThread(sent.threadId, { summary: "Ready", needsAttention: false });
+          yield* world.moveRun(sent.runId, "completed");
+          yield* waitFor(
+            runsOf(services, wake.id),
+            (runs) => runs[0]?.status === "quiet",
+            "finished",
+          );
+          state.reorder = true;
+          const duplicate = yield* tick(3);
+          assert.equal(duplicate.lastCheck?.reason, "No change");
+          assert.isNull(duplicate.missed);
+          assert.equal(duplicate.lastCheck?.modelCalls, 0);
+          assert.equal(world.watch.calls, 0);
+          assert.equal(world.watch.reads, 0);
+          assert.equal(yield* world.pendingSends, 0);
+          assert.equal(world.runs.size, 1);
+          assert.isEmpty(yield* gateway.threadsOffering("calendar"));
+        }),
+      ),
+  );
+
+  it.effect("rejects writes and unknown tools before Allow, and undeclared calls in code", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { owner, calls, approve } = yield* connected(services, world);
+        const { schedules } = services;
+        for (const read of [
+          { ...mail, tool: "send_message" },
+          { ...calendar, tool: "delete_event" },
+          { ...mail, tool: "unknown" },
+          { ...mail, server: "local" },
+          { ...mail, server: "patchy" },
+        ]) {
+          yield* Effect.flip(schedules.prepareCheck(owner.id, { ...check, reads: [read] }));
+          yield* Effect.flip(schedules.listTools(owner.id, read));
+        }
+        for (const read of [calendar, { ...mail, tool: "send_message" }]) {
+          const schedule = yield* approve({
+            ...check,
+            reads: [mail],
+            code: `try { await tools.read(${JSON.stringify(read)}); } catch {} return wake();`,
+          });
+          const held = yield* schedules.runNow(schedule.id);
+          assert.equal(held.lastCheck?.outcome, "held");
+          assert.include(held.lastCheck?.reason, "outside its approved tools");
+        }
+        assert.isEmpty(calls);
+        assert.equal(yield* world.pendingSends, 0);
+      }),
+    ),
+  );
+
+  it.effect("pins the grant and tool contracts from proposal through each check", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const fixture = yield* connected(services, world);
+        const { owner, state, calls, approve } = fixture;
+        const { schedules, assistants, oauth } = services;
+        const proposed = yield* schedules.prepareCheck(owner.id, check);
+        const schedule = yield* approve();
+        const held = Effect.gen(function* () {
+          const result = yield* schedules.runNow(schedule.id);
+          assert.equal(result.lastCheck?.outcome, "held", result.lastCheck?.reason);
+          assert.isNull(result.lastCheck?.lastSuccessAt);
+        });
+        const saved = world.settings.current;
+        const { projectId } = world.threads.get(owner.threadId!)!;
+        for (const settings of [
+          { ...saved, mcpGatewayEnabled: false },
+          { ...saved, mcpToolBlocks: [{ server: "mail", disabled: [mail.tool] }] },
+          {
+            ...saved,
+            projectSettingsOverrides: { [projectId]: { mcpServers: { mail: { enabled: false } } } },
+          },
+        ]) {
+          world.settings.current = settings;
+          yield* Effect.flip(schedules.listTools(owner.id, mail));
+          yield* held;
+        }
+        world.settings.current = {
+          ...saved,
+          projectSettingsOverrides: {
+            [projectId]: { mcpServers: { mail: saved.mcpServers.mail! } },
+          },
+        };
+        yield* held;
+        world.settings.current = saved;
+        yield* assistants.setReach({ id: owner.id, mcpServers: { mail: false } });
+        yield* Effect.flip(schedules.listTools(owner.id, mail));
+        yield* held;
+        yield* assistants.setReach({ id: owner.id, mcpServers: { mail: true } });
+        yield* schedules.listTools(owner.id, mail);
+        state.readOnly = false;
+        yield* held;
+        state.readOnly = true;
+        state.changeShape = true;
+        yield* held;
+        state.changeShape = false;
+        yield* oauth.signOut(fixture.mail);
+        yield* held;
+        yield* fixture.signIn(oauth, fixture.mail);
+        yield* held;
+        const refused = yield* Effect.flip(
+          schedules.create({
+            assistantId: owner.id,
+            instruction: "Review",
+            when: daily(12, 0),
+            check: proposed,
+          }),
+        );
+        assert.include(refused.message, "changed");
+        assert.isEmpty(calls);
+        assert.lengthOf(yield* schedules.listCards({ assistantId: owner.id }), 1);
+        assert.equal(yield* world.pendingSends, 0);
+      }),
+    ),
+  );
+
+  it.effect("revocation during refresh or a read stops retries and evidence delivery", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { state, calls, approve } = yield* connected(services, world);
+        useClaude(world);
+        const schedule = yield* approve({
+          ...check,
+          reads: [mail],
+          question: "Still open?",
+          code: 'const data = await tools.read({server:"mail", tool:"search_threads"}); if (await watchman(data) === "yes") return wake();',
+        });
+        const saved = world.settings.current;
+        const block = () => {
+          world.settings.current = {
+            ...saved,
+            mcpToolBlocks: [{ server: "mail", disabled: [mail.tool] }],
+          };
+        };
+        state.rejectOnce = true;
+        state.resolved = false;
+        state.onRefresh = block;
+        const run = services.schedules.runNow(schedule.id);
+        assert.equal((yield* run).lastCheck?.outcome, "held");
+        assert.isEmpty(calls);
+        assert.equal(state.refreshes, 1);
+        world.settings.current = saved;
+        state.rejectOnce = true;
+        state.onRefresh = () => {
+          state.readOnly = false;
+        };
+        assert.equal((yield* run).lastCheck?.outcome, "held");
+        assert.isEmpty(calls);
+        state.readOnly = true;
+        state.onCall = block;
+        assert.equal((yield* run).lastCheck?.outcome, "held");
+        assert.lengthOf(calls, 1);
+        assert.equal(world.watch.calls, 0);
+        assert.equal(yield* world.pendingSends, 0);
+      }),
+    ),
+  );
+
+  it.effect("incomplete or failed reads never become quiet, wake data or a new checkpoint", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { state, owner, approve, text, token } = yield* connected(services, world);
+        const schedule = yield* approve({
+          ...check,
+          reads: [mail],
+          code: 'checkpoint("pending"); const data = await tools.read({server:"mail", tool:"search_threads", args:{query:cursor ?? ""}}); checkpoint("good"); if (data.threads?.length) return wake(data);',
+        });
+        const run = services.schedules.runNow(schedule.id);
+        const initial = yield* run;
+        assert.equal(initial.lastCheck?.outcome, "quiet");
+        yield* TestClock.adjust(1000);
+        for (const reply of [
+          { isError: true, ...text("private details") },
+          text({ error: "private details" }),
+          { content: [] },
+          { content: [{ type: "text", text: "{truncated" }] },
+          { content: [{ type: "text", text: "permission denied" }] },
+          text({ nextPageToken: "more" }),
+          text({ omittedContent: { count: 2 } }),
+          { structuredContent: {}, content: [], _meta: { truncated: true } },
+          { structuredContent: {}, ...text({ hasMore: true }) },
+          text({ message: "x".repeat(41_000) }),
+          ...[token(), "fictional-team-header", "fixture-session"].map((key) =>
+            text({ threads: [key] }),
+          ),
+        ]) {
+          state.reply = reply;
+          const { lastCheck } = yield* run;
+          assert.equal(lastCheck?.outcome, "held", JSON.stringify(reply).slice(0, 80));
+          assert.equal(lastCheck?.lastSuccessAt, initial.lastCheck?.checkedAt);
+          assert.notInclude(lastCheck!.reason, "private details");
+        }
+        assert.lengthOf(yield* services.schedules.listCards({ assistantId: owner.id }), 1);
+        const [row] = yield* services.sql<{ check_state_json: string }>`
+          SELECT check_state_json FROM assistant_schedule_links WHERE id = ${schedule.id}
+        `;
+        assert.include(row!.check_state_json, '"cursor":"good"');
+        assert.equal(yield* world.pendingSends, 0);
+      }),
+    ),
+  );
+
+  it.effect(
+    "after a host restart a refreshed grant and unchanged decision need no new inference",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(START);
+          const world = yield* makeWorld;
+          const scope = yield* Scope.make();
+          const before = yield* world.start(scope);
+          const { state, approve, calls } = yield* connected(before, world);
+          useClaude(world);
+          const schedule = yield* approve({
+            ...check,
+            reads: [mail],
+            question: "Is there a decision?",
+            code: 'const page = await tools.read({server:"mail",tool:"search_threads"}); if (await watchman(page) === "yes") return wake();',
+          });
+          state.rejectOnce = true;
+          const first = yield* before.schedules.runNow(schedule.id);
+          assert.equal(first.lastCheck?.outcome, "quiet", first.lastCheck?.reason);
+          assert.equal(world.watch.calls, 1);
+          assert.equal(state.refreshes, 1);
+          yield* Scope.close(scope, Exit.void);
+          const after = yield* world.start(yield* Effect.scope);
+          const duplicate = yield* after.schedules.runNow(schedule.id);
+          assert.equal(duplicate.lastCheck?.reason, "No change");
+          assert.equal(world.watch.calls, 1);
+          assert.lengthOf(calls, 3);
+          state.resolved = false;
+          const changed = yield* after.schedules.runNow(schedule.id);
+          assert.equal(changed.lastCheck?.outcome, "wake", changed.lastCheck?.reason);
+          assert.equal(world.watch.calls, 2);
+          assert.equal(world.watch.reads, 0);
+          assert.equal(yield* world.pendingSends, 1);
+        }),
+      ),
+  );
+
+  it.effect("a scheduled check can combine an existing Patchy read with an MCP read", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        connect();
+        const { approve, calls, patch } = yield* connected(services, world);
+        const app = yield* PatchyApps.makeMcpApp(PatchyApps.PATCHY_APP, patch).pipe(
+          Effect.provide(FetchHttpClient.layer),
+        );
+        world.watch.patch = PatchyApps.fromApps([app]);
+        const schedule = yield* approve({
+          ...check,
+          reads: [{ patch: "pilot", tool: "latest" }, calendar],
+          code: `
+            const { result } = await tools.read_patch({patch: "pilot", tool: "latest"});
+            const event = await tools.read({server: "calendar", tool: "get_event", args: {eventId: result.booking}});
+            if (event.status === "confirmed") return wake(event.id);
+          `,
+        });
+        const { lastCheck } = yield* services.schedules.runNow(schedule.id);
+        assert.equal(lastCheck?.outcome, "wake", lastCheck?.reason);
+        const reads = [
+          { name: "read_patch", args: { patch: "pilot", tool: "latest", args: {} } },
+          { name: "get_event", args: { eventId: "booking1" } },
+        ];
+        assert.deepEqual(calls, [...reads, ...reads]);
+        assert.equal(yield* world.pendingSends, 1);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+});
+
 describe("conditional schedules", () => {
   it.effect(
     "pins the background selection, checks quietly, then wakes at an off-cadence deadline",
@@ -934,17 +1399,6 @@ describe("conditional schedules", () => {
     ),
   );
 
-  const connect = () =>
-    setPatchyConnection(
-      {
-        source: "file",
-        instanceUrl: "https://example.invalid",
-        homeUrl: "https://example.invalid",
-        mcp: { url: "https://example.invalid/mcp" },
-        person: { name: "A", email: "agent@example.invalid", company: "Pilot" },
-      },
-      1,
-    );
   const checkInput = {
     condition: "If they still need a decision",
     question: "Is there a decision due today?",
@@ -979,26 +1433,6 @@ describe("conditional schedules", () => {
     });
     return { schedule, assistant };
   });
-  const disconnect = Effect.sync(() => setPatchyConnection(undefined, 0));
-
-  const useClaude = (world: World) => {
-    const instanceId = ProviderInstanceId.make("claudeAgent");
-    const ready = {
-      instanceId,
-      driver: "claudeAgent",
-      enabled: true,
-      installed: true,
-      status: "ready",
-      auth: { status: "authenticated" },
-      models: [{ slug: "check-model" }],
-    };
-    world.providers.push(ready);
-    world.settings.current = {
-      ...world.settings.current,
-      watchmanModelSelection: { instanceId, model: "check-model" },
-    };
-  };
-
   it.effect("stopping a schedule wins while a replacement is checking Claude sign-in", () =>
     withServer(({ assistants, schedules }, world) =>
       Effect.gen(function* () {
@@ -1284,19 +1718,6 @@ describe("conditional schedules", () => {
             instruction: "Share the daily summary.",
             when: daily(17, 0),
           });
-          const asCaller = (threadId: ThreadId) =>
-            Effect.provideService(McpInvocationContext, {
-              environmentId: EnvironmentId.make("local"),
-              issuedAt: START,
-              requestNamespace: "test",
-              capabilities: new Set<never>(),
-              client: undefined,
-              thread: {
-                threadId,
-                providerSessionId: "test",
-                providerInstanceId: ProviderInstanceId.make("codex"),
-              },
-            });
           const inspect = handleInspectSchedules({ id: schedule.id }).pipe(
             Effect.provideService(AssistantSchedules.AssistantSchedules, services.schedules),
           );

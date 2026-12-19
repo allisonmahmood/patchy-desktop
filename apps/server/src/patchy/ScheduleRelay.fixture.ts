@@ -1,0 +1,240 @@
+// oxlint-disable effecttsgo/node-builtin-import -- real loopback transport with no outside access
+import * as NodeHttp from "node:http";
+import type { ResolvedMcpServer } from "@patchy-desktop/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
+
+// The public Google Workspace MCP contracts. OAuth, tools and all their data are local.
+// developers.google.com/workspace/gmail/api/reference/mcp/tools_list/search_threads
+// developers.google.com/workspace/calendar/api/v3/reference/mcp/tools_list/get_event
+const string = { type: "string" };
+const search = {
+  name: "search_threads",
+  description: "Search Gmail threads",
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: string,
+      pageSize: { type: "integer" },
+      pageToken: string,
+      includeTrash: { type: "boolean" },
+      view: string,
+    },
+  },
+  outputSchema: {
+    type: "object",
+    properties: {
+      threads: { type: "array", items: { type: "object" } },
+      nextPageToken: string,
+      resultCountEstimate: string,
+      omittedContent: { type: "object" },
+    },
+  },
+};
+const event = {
+  name: "get_event",
+  inputSchema: {
+    type: "object",
+    properties: { calendarId: string, eventId: string },
+    required: ["eventId"],
+  },
+  outputSchema: { type: "object", properties: { id: string, summary: string, status: string } },
+};
+const rpc = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.optionalKey(Schema.Number),
+      method: Schema.String,
+      params: Schema.optionalKey(
+        Schema.Struct({
+          name: Schema.optionalKey(Schema.String),
+          arguments: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+        }),
+      ),
+    }),
+  ),
+);
+const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const text = (value: unknown) => ({ content: [{ type: "text", text: encode(value) }] });
+
+export const workspaceFixture = Effect.gen(function* () {
+  const calls: { name: string; args: unknown }[] = [];
+  const state = {
+    readOnly: true,
+    changeShape: false,
+    rejectOnce: false,
+    refreshes: 0,
+    onRefresh: () => {},
+    onCall: () => {},
+    reply: undefined as unknown,
+    resolved: true,
+    reorder: false,
+    issued: 0,
+  };
+  const secret = "fictional-team-header";
+  const tokens = new Map<string, string>();
+  const patchToken = "fixture-patchy-login";
+  tokens.set("/patchy", patchToken);
+  const token = (path = "/mail/mcp/v1") => tokens.get(path);
+  let base = "";
+  const server = NodeHttp.createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk));
+    request.on("end", () => {
+      const send = (status: number, value: unknown) => {
+        response.writeHead(status, { "content-type": "application/json" });
+        response.end(encode(value));
+      };
+      const path = request.url ?? "";
+      const metadata = "/.well-known/oauth-protected-resource";
+      if (path.startsWith(metadata))
+        return send(200, {
+          resource: base + path.slice(metadata.length),
+          authorization_servers: [base],
+        });
+      if (path === "/.well-known/oauth-authorization-server")
+        return send(200, {
+          issuer: base,
+          authorization_endpoint: base + "/approve",
+          token_endpoint: base + "/token",
+        });
+      if (path === "/token") {
+        if (new URLSearchParams(body).get("grant_type") === "refresh_token") {
+          state.refreshes++;
+          state.onRefresh();
+        }
+        state.issued++;
+        const resource = new URL(new URLSearchParams(body).get("resource")!);
+        tokens.set(resource.pathname, `synthetic-bearer-${state.issued}`);
+        return send(200, {
+          access_token: token(resource.pathname),
+          refresh_token: "offline-test",
+          expires_in: 3600,
+        });
+      }
+      if (
+        !token(path) ||
+        request.headers.authorization !== `Bearer ${token(path)}` ||
+        (path !== "/patchy" && request.headers["x-team"] !== secret)
+      )
+        return send(403, {});
+      if (request.method === "DELETE") return send(200, {});
+      const { id, method, params } = rpc(body);
+      if (id === undefined) {
+        response.writeHead(202);
+        return response.end();
+      }
+      const result = (value: unknown) => send(200, { jsonrpc: "2.0", id, result: value });
+      if (method === "initialize") {
+        response.setHeader("mcp-session-id", "fixture-session");
+        return result({
+          protocolVersion: "2025-11-25",
+          capabilities: { tools: {} },
+          serverInfo: { name: "fixture", version: "1" },
+        });
+      }
+      if (request.headers["mcp-session-id"] !== "fixture-session") return send(404, {});
+      const mail = path === "/mail/mcp/v1";
+      if (method === "tools/list") {
+        if (path === "/patchy")
+          return result({
+            tools: [
+              {
+                name: "read_patch",
+                inputSchema: { type: "object" },
+                annotations: { readOnlyHint: true },
+              },
+            ],
+          });
+        const tool = mail ? search : event;
+        return result({
+          tools: [
+            {
+              ...tool,
+              annotations: {
+                readOnlyHint: state.readOnly,
+                destructiveHint: false,
+                idempotentHint: true,
+                openWorldHint: false,
+              },
+              ...(state.changeShape
+                ? { inputSchema: { type: "object", properties: { changed: string } } }
+                : {}),
+            },
+            {
+              name: mail ? "send_message" : "delete_event",
+              inputSchema: { type: "object" },
+              annotations: { readOnlyHint: false },
+            },
+            { name: "unknown", inputSchema: { type: "object" } },
+          ],
+        });
+      }
+      if (method !== "tools/call" || !params?.name) return send(400, {});
+      if (state.rejectOnce) {
+        state.rejectOnce = false;
+        return send(401, {});
+      }
+      calls.push({ name: params.name, args: params.arguments });
+      if (path === "/patchy") return result(text({ result: { booking: "booking1" } }));
+      state.onCall();
+      if (state.reply !== undefined) return result(state.reply);
+      if (mail) {
+        const threads = state.resolved
+          ? []
+          : [{ id: "thread1", messages: [{ id: "message1", snippet: "I'll look tomorrow" }] }];
+        const resultCountEstimate = String(threads.length);
+        return result(
+          text(state.reorder ? { resultCountEstimate, threads } : { threads, resultCountEstimate }),
+        );
+      }
+      const item = { id: "booking1", summary: "Offer expires", status: "confirmed" };
+      return result({ ...text(item), structuredContent: item });
+    });
+  });
+  yield* Effect.acquireRelease(
+    Effect.promise(() => new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))),
+    () =>
+      Effect.sync(() => {
+        server.closeAllConnections();
+        server.close();
+      }),
+  );
+  const address = server.address();
+  if (!address || typeof address === "string") return yield* Effect.die("Missing loopback port");
+  base = `http://127.0.0.1:${address.port}`;
+  const connection = (name: string) =>
+    ({
+      name,
+      transport: {
+        type: "http",
+        url: `${base}/${name}/mcp/v1`,
+        headers: [{ name: "X-Team", value: secret, sensitive: true }],
+        oauth: { clientId: "fictional-client" },
+      },
+    }) satisfies ResolvedMcpServer;
+  const mail = connection("mail");
+  const calendar = connection("calendar");
+  const signIn = Effect.fn("fixture.signIn")(function* (
+    oauth: McpClientOAuth["Service"],
+    target: ResolvedMcpServer,
+  ) {
+    const auth = new URL((yield* oauth.start(target)).authorizationUrl);
+    const callback = new URL(auth.searchParams.get("redirect_uri")!);
+    callback.searchParams.set("code", "fixture");
+    callback.searchParams.set("state", auth.searchParams.get("state")!);
+    yield* oauth.complete(target, callback.toString());
+  });
+  return {
+    calls,
+    state,
+    mail,
+    calendar,
+    signIn,
+    token,
+    text,
+    base,
+    patch: { url: base + "/patchy", token: patchToken },
+  };
+});
