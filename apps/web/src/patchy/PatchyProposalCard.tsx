@@ -13,6 +13,7 @@ import type { EnvironmentId } from "@patchy-desktop/contracts";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useOpenThread } from "./openAssistant";
+import { serverEnvironment } from "~/state/server";
 import { useEnvironmentQueryData } from "~/state/query";
 import { usePatchyClock, useAssistants, assistantSchedulesQuery } from "./patchyAssistants";
 import { ScheduleCheck } from "./PatchyScheduleCheck";
@@ -34,7 +35,9 @@ export function ProposalCard(props: {
     assistantSchedulesQuery({ environmentId, input: {} }),
   )?.timeZone;
   const clock = { ...usePatchyClock(), timeZone };
-  const canManage = useAtomValue(answerConnectionAccess.permissionAtom(environmentId));
+  const canManage = useAtomValue(
+    serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
+  );
   const canAnswer = proposal.card.kind !== "connection-access" || canManage;
   const answer = useAtomCommand(
     proposal.card.kind === "connection-access" ? answerConnectionAccess : answerAssistantProposal,

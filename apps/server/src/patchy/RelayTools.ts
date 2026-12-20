@@ -18,17 +18,26 @@ const stringify = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const json = (text: string) => Option.getOrUndefined(parse(text));
 // Don't re-encode tool arguments. A number such as a 64-bit message ID could silently round.
 // Check duplicate keys once, only when this request first encounters a restriction.
-function uniqueKeys(text: string) {
+const fields = new Set(["jsonrpc", "id", "method", "params", "name", "arguments", "task", "_meta"]);
+function uniqueKeys(text: string, call: boolean) {
   const keys: Set<string>[] = [];
   let valid = true;
   visit(text, {
     onObjectBegin() {
       keys.push(new Set());
     },
-    onObjectProperty(name) {
+    onObjectProperty(name, _offset, _length, _line, _column, path) {
+      // Some upstream decoders match field names without regard to case. Fold the long s
+      // and Kelvin sign too, as Go does for ASCII field names.
+      const key = name.toLowerCase().replaceAll("ſ", "s");
       const current = keys.at(-1);
-      if (current?.has(name)) valid = false;
-      current?.add(name);
+      if (current?.has(key)) valid = false;
+      current?.add(key);
+      if (name !== key && fields.has(key)) {
+        const parent = path();
+        if (!parent.length || (call && parent.length === 1 && parent[0] === "params"))
+          valid = false;
+      }
     },
     onObjectEnd() {
       keys.pop();
@@ -51,7 +60,7 @@ export function relayMessage(body: Uint8Array) {
     method: message.method,
     params: message.params,
     id: message.id,
-    unique: () => (unique ??= uniqueKeys(text)),
+    unique: () => (unique ??= uniqueKeys(text, message.method === "tools/call")),
   };
 }
 type Message = ReturnType<typeof relayMessage>;
@@ -71,6 +80,18 @@ const methods = new Set([
   "notifications/progress",
 ]);
 
+function taskOptIn(params: unknown) {
+  if (!Predicate.isObject(params)) return;
+  if ("task" in params) return "params.task";
+  const meta = params._meta;
+  if (!Predicate.isObject(meta)) return;
+  const capabilities = meta["io.modelcontextprotocol/clientCapabilities"];
+  if (!Predicate.isObject(capabilities)) return;
+  const extensions = capabilities.extensions;
+  if (Predicate.isObject(extensions) && "io.modelcontextprotocol/tasks" in extensions)
+    return "the tasks extension";
+}
+
 export function checkToolRequest(
   server: string,
   policy: ToolPolicy,
@@ -88,8 +109,7 @@ export function checkToolRequest(
     return invalid();
   if (policy.kind === "allow") {
     const { method, id } = message;
-    const task =
-      method === "tools/call" && Predicate.isObject(message.params) && "task" in message.params;
+    const task = method === "tools/call" && taskOptIn(message.params);
     if (task || typeof method !== "string" || !methods.has(method)) {
       return HttpServerResponse.jsonUnsafe(
         {
@@ -98,7 +118,7 @@ export function checkToolRequest(
           error: {
             code: -32601,
             message: task
-              ? "Connection access does not allow tools/call with params.task."
+              ? `Connection access does not allow tools/call with ${task}.`
               : `Connection access does not allow ${typeof method === "string" ? method : "messages without a method"}.`,
           },
         },

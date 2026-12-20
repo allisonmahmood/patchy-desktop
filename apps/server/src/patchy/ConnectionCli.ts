@@ -1,13 +1,15 @@
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import { McpServerName } from "@patchy-desktop/contracts";
 import { isLocalLoopbackHost } from "@patchy-desktop/shared/hostClassification";
 import * as BigDecimal from "effect/BigDecimal";
+import * as Sse from "effect/encoding/Sse";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Predicate from "effect/Predicate";
 import * as Option from "effect/Option";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { visit } from "jsonc-parser";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
@@ -18,8 +20,9 @@ import { projectLocationFlags, resolveCliAuthConfig } from "../cli/config.ts";
 import { openConnection } from "./ConnectionTools.ts";
 import { unknownResult } from "./PatchyApps.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
-import { GRANT_PREFIX } from "./ConnectionBinding.ts";
+import { GRANT_PREFIX, NOT_SENT } from "./ConnectionBinding.ts";
 
+const DEFAULT_TIMEOUT_SECONDS = 180;
 const flags = {
   ...projectLocationFlags,
   connection: Argument.String("connection"),
@@ -36,11 +39,11 @@ const Refusal = Schema.Struct({ error: Schema.String, message: Schema.String });
 const refusal = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal));
 
 // The MCP client serializes JS numbers. Reject a rounded id before even opening a connection.
-function exactNumbers(input: string) {
+function exactNumbers(input: string, resultOnly = false) {
   let exact = true;
   visit(input, {
-    onLiteralValue(value: unknown, offset, length) {
-      if (typeof value !== "number") return;
+    onLiteralValue(value: unknown, offset, length, _line, _column, path) {
+      if (typeof value !== "number" || (resultOnly && path()[0] !== "result")) return;
       const before = BigDecimal.fromString(input.slice(offset, offset + length));
       const after = BigDecimal.fromString(String(value));
       if (Option.isNone(before) || Option.isNone(after)) {
@@ -55,11 +58,58 @@ function exactNumbers(input: string) {
   return exact;
 }
 
+// Inspect the original numbers as the MCP client consumes its bounded JSON or SSE response.
+// Only a completed result can trigger the precision warning, never a progress notification.
+function checkResult(response: HttpClientResponse.HttpClientResponse, imprecise: () => void) {
+  const check = (text: string) => {
+    if (!exactNumbers(text, true)) imprecise();
+  };
+  const decoder = new TextDecoder();
+  const events =
+    response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() === "text/event-stream"
+      ? Sse.makeParser(
+          (event) => {
+            if (event._tag === "Event") check(event.data);
+          },
+          { maxEventSize: 16 * 1024 * 1024 },
+        )
+      : undefined;
+  let json = "";
+  const stream = response.stream.pipe(
+    Stream.tap((bytes) =>
+      Effect.sync(() => {
+        const chunk = decoder.decode(bytes, { stream: true });
+        if (events) events.feed(chunk);
+        else json += chunk;
+      }),
+    ),
+    Stream.onEnd(
+      Effect.sync(() => {
+        if (!events) check(json + decoder.decode());
+      }),
+    ),
+  );
+  return HttpClientResponse.fromWeb(
+    response.request,
+    new Response(Stream.toReadableStream(stream), {
+      status: response.status,
+      headers: response.headers,
+    }),
+  );
+}
+
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const error = (message: string) => ({ code: 1, output: { error: message } });
 
 export const useConnection = Effect.fn("ConnectionCli.useConnection")(
-  function* (runtimeFile: string, grantFile: string, server: string, tool?: string, json = "{}") {
+  function* (
+    runtimeFile: string,
+    grantFile: string,
+    server: string,
+    tool?: string,
+    json = "{}",
+    timeoutSeconds = DEFAULT_TIMEOUT_SECONDS,
+  ) {
     if (!isServer(server)) return error("Invalid connection name.");
     const running = yield* readLiveServerRuntimeState(runtimeFile);
     if (Option.isNone(running)) return error("No running Patchy server in this home.");
@@ -77,17 +127,25 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
     if (!exactNumbers(input)) return error("A number would lose precision. Pass it as a string.");
     let calling = false;
     let sent = false;
-    let refusalBody: typeof Refusal.Type | undefined;
-    let status = 0;
-    // The MCP transport understands JSON-RPC errors. Preserve Desktop's own small HTTP errors too.
+    let imprecise = false;
+    let refused: typeof Refusal.Type | undefined;
     const http = HttpClient.transform(yield* HttpClient.HttpClient, (execute, request) =>
       Effect.gen(function* () {
-        // A timeout can send a cancellation. Its response says nothing about the call.
+        // Only the first POST after discovery is the call. A deadline can send a cancellation too.
         if (request.method !== "POST" || sent) return yield* execute;
-        refusalBody = undefined;
-        if (calling) sent = true;
+        sent = calling;
         const response = yield* execute;
-        if (response.status < 300) return response;
+        if (response.status < 300)
+          return sent && response.status !== 204 && response.status !== 205
+            ? checkResult(response, () => {
+                imprecise = true;
+              })
+            : response;
+        if (response.headers[NOT_SENT] !== "1") return response;
+        refused = {
+          error: "connection_request_refused",
+          message: `Desktop refused the request before sending it (HTTP ${response.status}).`,
+        };
         let size = 0;
         const body = yield* response.stream.pipe(
           Stream.takeWhile((bytes) => (size += bytes.byteLength) <= 16 * 1024),
@@ -95,15 +153,10 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
           Stream.mkString,
           Effect.orElseSucceed(() => ""),
         );
-        const text = size <= 16 * 1024 ? body : "";
-        status = response.status;
-        refusalBody = Option.getOrUndefined(refusal(text));
+        if (size <= 16 * 1024) refused = Option.getOrUndefined(refusal(body)) ?? refused;
         return HttpClientResponse.fromWeb(
           request,
-          new Response(text || null, {
-            status: response.status,
-            headers: response.headers,
-          }),
+          new Response(null, { status: response.status, headers: response.headers }),
         );
       }),
     );
@@ -115,7 +168,19 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
       const descriptor = tools.find((t) => t.name === tool);
       if (!descriptor) return error(`Connection access does not allow ${tool} on ${server}.`);
       calling = true;
-      const output = yield* client.callTool({ tool: descriptor, arguments: args.value });
+      const output = yield* client.callTool(
+        { tool: descriptor, arguments: args.value },
+        { timeout: timeoutSeconds * 1000 },
+      );
+      if (imprecise)
+        return {
+          code: 4,
+          output: {
+            error: "result_precision_loss",
+            message:
+              "The call completed. A result number would lose precision. Do not retry the call.",
+          },
+        };
       const unknown =
         output.isError &&
         Predicate.isObject(output.structuredContent) &&
@@ -124,18 +189,14 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
       Effect.catch(({ reason }) => {
-        if (refusalBody && (!sent || (status >= 400 && status < 500)))
-          return Effect.succeed({ code: 1, output: refusalBody });
-        const rpcError =
-          (reason._tag === "ProtocolError" || reason._tag === "HttpError") &&
-          reason.code !== undefined;
+        if (refused) return Effect.succeed({ code: 1, output: refused });
+        const rpcError = reason._tag === "ProtocolError" && reason.code !== undefined;
         if (sent && !rpcError)
           return Effect.succeed({
             code: 3,
             output: {
               error: "outcome_unknown",
               message: unknownResult(server, tool ?? "", false),
-              ...(refusalBody && { gateway: refusalBody }),
             },
           });
         return Effect.succeed(error(reason.message));
@@ -143,8 +204,8 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
     );
   },
   Effect.scoped,
-  Effect.provide(FetchHttpClient.layer),
-  Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+  // A private Node agent bypasses global fetch and its environment proxy. Never follow redirects.
+  Effect.provide(NodeHttpClient.layerNodeHttp),
   Effect.provideService(HttpClient.TracerPropagationEnabled, false),
   Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
   Effect.provideService(References.MinimumLogLevel, "None"),
@@ -157,6 +218,7 @@ const run = Effect.fn("ConnectionCli.run")(function* (input: {
   grant: Option.Option<string>;
   tool?: string;
   json?: string;
+  timeoutSeconds?: number;
 }) {
   const config = yield* resolveCliAuthConfig(input, yield* GlobalFlag.LogLevel, {
     quietLogs: true,
@@ -172,23 +234,30 @@ const run = Effect.fn("ConnectionCli.run")(function* (input: {
         input.connection,
         input.tool,
         input.json,
+        input.timeoutSeconds,
       )
     : error("Pass --grant <file> or set PATCHY_DESKTOP_GRANT.");
   yield* Console.log(encode(result.output));
   process.exitCode = result.code;
 });
 
-export const connectionToolsCommand = Command.make("tools", flags).pipe(
+export const connectionToolsCommand = Command.withHandler(Command.make("tools", flags), run).pipe(
   Command.withDescription("List approved tools on a connection as JSON."),
-  Command.withHandler((input) => run(input)),
 );
-export const connectionCallCommand = Command.make("call", {
-  ...flags,
-  tool: Argument.String("tool"),
-  json: Argument.String("json").pipe(Argument.withDefault("{}")),
-}).pipe(
+export const connectionCallCommand = Command.withHandler(
+  Command.make("call", {
+    ...flags,
+    timeoutSeconds: Flag.Int("timeout-seconds").pipe(
+      Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483 }))),
+      Flag.withDefault(DEFAULT_TIMEOUT_SECONDS),
+      Flag.withDescription("Seconds to wait for the tool call (default 180)."),
+    ),
+    tool: Argument.String("tool"),
+    json: Argument.String("json").pipe(Argument.withDefault("{}")),
+  }),
+  run,
+).pipe(
   Command.withDescription(
-    "Call an approved tool with a JSON object or - for stdin. Exit 3 means the outcome is unknown.",
+    "Call an approved tool with a JSON object or - for stdin. Exit 3 means outcome unknown. Exit 4 means the call completed but its result would lose precision.",
   ),
-  Command.withHandler((input) => run(input)),
 );

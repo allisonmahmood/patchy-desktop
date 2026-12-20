@@ -71,14 +71,16 @@ export function GrantRows({
   server?: string;
   enabled?: (name: string) => boolean;
 }) {
-  const canManage = useAtomValue(removeGrant.permissionAtom(environmentId));
+  const canManage = useAtomValue(
+    serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
+  );
   const query = useEnvironmentQuery(canManage ? grants({ environmentId, input: {} }) : null);
   const rows = query.data?.filter((row) =>
-    server === undefined ? row.state === "removed" : row.server === server,
+    server === undefined ? row.state === "removed" || row.server === null : row.server === server,
   );
   return rows?.map((row) => (
     <GrantRow
-      key={row.id + row.server}
+      key={row.id + (row.server ?? "")}
       row={row}
       canRenew={!!enabled && row.tools.every(enabled)}
       environmentId={environmentId}
@@ -105,7 +107,7 @@ function GrantRow({
   const { id, label, renewal, server } = row;
   const update = async (binding: string | null) => {
     setBusy(true);
-    const result = await (binding
+    const result = await (binding && server
       ? renew({ environmentId, input: { id, server, binding } })
       : remove({ environmentId, input: { id } }));
     if (result._tag === "Failure")

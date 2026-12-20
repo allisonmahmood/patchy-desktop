@@ -95,6 +95,16 @@ it("refuses ambiguous method or tool headers and invalid calls on customized rou
   assert.strictEqual(check({ "mcp-name": "send_message" })?.status, 400);
   assert.strictEqual(check({ "mcp-method": "tools/list" })?.status, 400);
   assert.isUndefined(check({ "mcp-name": "read", "mcp-method": "tools/call" }));
+  const restricted = (params: string) =>
+    checkToolRequest(
+      "gmail",
+      { kind: "block", names: ["send_message"] },
+      relayMessage(bytes.encode(`{"method":"tools/call","params":${params}}`)),
+      {},
+    );
+  assert.equal(restricted('{"name":"read","Name":"send_message"}')?.status, 400);
+  assert.equal(restricted('{"name":"read","arguments":{"ID":1,"id":2}}')?.status, 400);
+  assert.isUndefined(restricted('{"name":"read","arguments":{"Name":"custom field"}}'));
   assert.strictEqual(
     checkToolRequest("gmail", { kind: "block", names: ["send_message"] }, undefined, {})?.status,
     400,

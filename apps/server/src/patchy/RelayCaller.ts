@@ -1,4 +1,5 @@
 import type { ThreadId } from "@patchy-desktop/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -6,16 +7,39 @@ import {
   HttpClient,
   type HttpClientRequest,
   HttpServerResponse,
-  type HttpServerRequest,
+  HttpServerRequest,
 } from "effect/http";
 import { hasLoopbackPeer } from "../auth/utils.ts";
 import type { McpGatewayRoute } from "../mcp/McpGateway.ts";
-import { GRANT_PREFIX } from "./ConnectionBinding.ts";
+import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
+import { GRANT_PREFIX, NOT_SENT } from "./ConnectionBinding.ts";
 import { ConnectionGrants } from "./ConnectionGrants.ts";
 import { unknownResult } from "./PatchyApps.ts";
 import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import { relayRequest } from "./RelayHttp.ts";
 import { checkToolRequest, type ToolPolicy, type relayMessage } from "./RelayTools.ts";
+
+// Upstream response headers are restricted to content-type and mcp-*. Only Desktop can mark
+// a refusal as safe to retry, and only until the first send (including a send answered with 401).
+export const withDelivery = Effect.fn("RelayCaller.withDelivery")(function* <E, R>(
+  handle: (
+    bearer: string,
+    sent: () => void,
+  ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+  recover: (
+    effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+  ) => Effect.Effect<HttpServerResponse.HttpServerResponse, never, R>,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const bearer = parseBearerToken(request) ?? "";
+  let sent = false;
+  const response = yield* handle(bearer, () => {
+    sent = true;
+  }).pipe(recover);
+  return !sent && bearer.startsWith(GRANT_PREFIX)
+    ? HttpServerResponse.setHeader(response, NOT_SENT, "1")
+    : response;
+});
 
 export const refuse = (status: number, error: string, message: string) =>
   HttpServerResponse.jsonUnsafe(
@@ -122,6 +146,7 @@ export const dispatch = Effect.fn("RelayCaller.dispatch")(function* (
   oauth: McpClientOAuth["Service"],
   outgoing: HttpClientRequest.HttpClientRequest,
   message: ReturnType<typeof relayMessage>,
+  sent: () => void,
 ) {
   const { upstream } = caller.route;
   let policy = caller.policy;
@@ -149,10 +174,14 @@ export const dispatch = Effect.fn("RelayCaller.dispatch")(function* (
     outgoing,
     authorize,
     undefined,
-    interruption.waiting,
+    (pending) => {
+      if (pending) sent();
+      interruption.waiting(pending);
+    },
   ).pipe(
     Effect.raceFirst(interruption.ended),
     Effect.catchCause((cause) => {
+      if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
       const lost = interruption.lost();
       return lost ? Effect.succeed(lost) : Effect.failCause(cause);
     }),
@@ -186,17 +215,19 @@ function relayInterruption(caller: Caller, message: ReturnType<typeof relayMessa
       { headers: { "cache-control": "no-store" } },
     );
   return {
-    waiting: change
-      ? (value: boolean) => {
-          pending = value;
-        }
-      : undefined,
+    waiting: (value: boolean) => {
+      pending = change && value;
+    },
     lost: () => (pending ? unknown() : undefined),
     ended: Effect.andThen(route.ended, () => {
       if (pending) return Effect.succeed(unknown());
       return policy.kind === "block"
         ? Effect.succeed(expired)
-        : caller.check.pipe(Effect.as(expired), Effect.catch(Effect.succeed));
+        : caller.check.pipe(
+            Effect.as(expired),
+            Effect.catch(Effect.succeed),
+            Effect.map((response) => (pending ? unknown() : response)),
+          );
     }),
   };
 }

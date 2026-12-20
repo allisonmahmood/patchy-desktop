@@ -1,9 +1,18 @@
 // Sessions, scheduled reads and connection grants share this authenticated last hop.
 import { mcpServerVariableRecord } from "@patchy-desktop/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient, type HttpClientError, HttpClientRequest } from "effect/http";
 import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import type { McpGatewayUpstream } from "../mcp/McpGateway.ts";
+
+/** Sample the same signals synchronously after a grant's live authorization check. */
+export function gatewaySignal(policy: Deferred.Deferred<void>, server: Deferred.Deferred<void>) {
+  return {
+    ended: Effect.raceFirst(Deferred.await(policy), Deferred.await(server)),
+    changed: () => Deferred.isDoneUnsafe(policy) || Deferred.isDoneUnsafe(server),
+  };
+}
 
 export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>(
   client: HttpClient.HttpClient.With<HttpClientError.HttpClientError, R>,
@@ -16,8 +25,14 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
 ) {
   // Only the current OAuth grant can supply Authorization, even after a refresh.
   const configured = Object.fromEntries(
-    Object.entries(mcpServerVariableRecord(upstream.transport.headers)).filter(
-      ([header]) => header.toLowerCase() !== "authorization",
+    Object.entries(mcpServerVariableRecord(upstream.transport.headers))
+      .filter(([header]) => header.toLowerCase() !== "authorization")
+      .map(([header, value]) => [header.toLowerCase(), value] as const),
+  );
+  // A routing header such as Mcp-Tenant can be part of the approved destination.
+  const forwarded = Object.fromEntries(
+    Object.entries(request.headers).filter(
+      ([key]) => !key.startsWith("mcp-") || !(key in configured),
     ),
   );
   const send = Effect.fn("RelayHttp.send")(function* (token: string) {
@@ -25,7 +40,7 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
     yield* authorize;
     if (acceptToken && !acceptToken(token)) return undefined;
     const outgoing = request.pipe(
-      HttpClientRequest.setHeaders({ ...configured, ...request.headers }),
+      HttpClientRequest.setHeaders({ ...configured, ...forwarded }),
       HttpClientRequest.bearerToken(token),
     );
     // Keep tokens on the configured destination and upstream URLs out of spans.

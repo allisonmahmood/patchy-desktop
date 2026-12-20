@@ -1,5 +1,5 @@
-// Access cards in any conversation. An assistant's conversation also has run cards with Reply
-// and View run, a waiting run answered in place, and the line where it started fresh. Hooks:
+// Access cards in any conversation. Assistants also show assistant and schedule proposals,
+// run cards with Reply and View run, waiting runs and fresh starts. Hooks:
 // MessagesTimeline.tsx, ChatView.tsx (Replying and starts-fresh banners), useComposerSend.ts (the
 // card and @ mentions on the message), UserMessageContextChips.tsx (chips).
 import { mSource as m, T, msg, useGT } from "gt-react";

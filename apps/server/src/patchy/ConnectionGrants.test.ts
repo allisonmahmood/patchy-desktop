@@ -2,7 +2,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { CommandId, EventId, EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
+import {
+  ServerSettingsError,
+  CommandId,
+  EventId,
+  EnvironmentId,
+  ThreadId,
+} from "@patchy-desktop/contracts";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import { McpSchema } from "effect/ai";
 import * as Context from "effect/Context";
@@ -62,7 +68,8 @@ it.effect(
       const enabled = Context.getOrUndefined(
         MakeAssistantToolkit.tools.propose_connection_access.annotations,
         McpSchema.EnabledWhen,
-      )!;
+      );
+      if (!enabled) return assert.fail("Expected a conversation-only tool");
       const chat = {
         threadId,
         providerSessionId: "session",
@@ -134,14 +141,26 @@ const setup = Effect.gen(function* () {
   );
   const core = yield* Layer.build(shared);
   const oauth = Context.get(core, OAuth.McpClientOAuth);
-  const hook = { onIdentity: (): Effect.Effect<void> => Effect.void };
+  const settings = Context.get(core, Settings.ServerSettingsService);
+  const hook = {
+    onIdentity: (): Effect.Effect<void> => Effect.void,
+    onSettings: (): Effect.Effect<void, ServerSettingsError> => Effect.void,
+  };
   const makeGrants = Grants.layer.pipe(
     Layer.provide(
       Layer.succeedContext(
-        Context.add(core, OAuth.McpClientOAuth, {
-          ...oauth,
-          grantId: (server) => oauth.grantId(server).pipe(Effect.tap(() => hook.onIdentity())),
-        }),
+        core.pipe(
+          Context.add(OAuth.McpClientOAuth, {
+            ...oauth,
+            grantId: (server) => oauth.grantId(server).pipe(Effect.tap(() => hook.onIdentity())),
+          }),
+          Context.add(Settings.ServerSettingsService, {
+            ...settings,
+            getSettings: Effect.suspend(() => hook.onSettings()).pipe(
+              Effect.andThen(settings.getSettings),
+            ),
+          }),
+        ),
       ),
     ),
   );
@@ -209,13 +228,12 @@ const setup = Effect.gen(function* () {
   }).pipe(Effect.provide(services));
   yield* fixture.signIn(oauth, mail);
   const fs = Context.get(services, FileSystem.FileSystem);
-  const settings = Context.get(services, Settings.ServerSettingsService);
   const prepare = (server: string, ...tools: string[]) =>
     grants.prepare(threadId, prepareInput({ label: "Inbox", connections: [{ server, tools }] }));
   const toggle = (tool: string, enabled: boolean) =>
     settings.updateSettings({ setConnectionTool: { server: "mail", tool, enabled } });
-  const cli = (file: string, tool?: string, json?: string) =>
-    useConnection(runtime, file, "mail", tool, json).pipe(Effect.provide(services));
+  const cli = (file: string, tool?: string, json?: string, timeoutSeconds?: number) =>
+    useConnection(runtime, file, "mail", tool, json, timeoutSeconds).pipe(Effect.provide(services));
 
   const send = Effect.fnUntraced(function* (
     token: string,
@@ -234,12 +252,14 @@ const setup = Effect.gen(function* () {
       status: res.status,
       text: yield* res.text,
       challenge: res.headers["www-authenticate"],
+      notSent: res.headers["x-patchy-not-sent"],
     };
   });
   return {
     ...fixture,
     restart,
     hook,
+    gateway: Context.get(services, Gateway.McpGateway),
     client,
     config,
     services,
@@ -309,9 +329,10 @@ it.live("builds the whole approval from live tools and binds each connection ind
       token_hash: string;
       connections: string;
     }>`SELECT token_hash, connections FROM connection_grants`;
-    assert.match(row!.token_hash, /^[0-9a-f]{64}$/);
+    if (!row) return assert.fail("Missing grant");
+    assert.match(row.token_hash, /^[0-9a-f]{64}$/);
     assert.notInclude(JSON.stringify(row), token);
-    assert.notInclude(row!.connections, base);
+    assert.notInclude(row.connections, base);
     assert.lengthOf(yield* grants.list(), 2);
     yield* oauth.signOut(mail);
     assert.equal((yield* grants.list())[0]?.state, "signed-out");
@@ -321,7 +342,8 @@ it.live("builds the whole approval from live tools and binds each connection ind
     assert.equal(other?.state, "active");
     const pending = yield* grants.resolve(token, "calendar", true);
     if (!pending || typeof pending === "string") return assert.fail("Expected calendar access");
-    const renew = grants.renew({ id, server: "mail", binding: changed!.renewal! });
+    if (!changed?.renewal) return assert.fail("Expected renewal");
+    const renew = grants.renew({ id, server: "mail", binding: changed.renewal });
     assert.isTrue(yield* Effect.isFailure(grants.renew({ id, server: "mail", binding: "old" })));
     state.readOnly = false;
     assert.isTrue(yield* Effect.isFailure(renew));
@@ -347,6 +369,30 @@ it.live("builds the whole approval from live tools and binds each connection ind
     assert.equal(yield* grants.resolve(token, "calendar", true), "revoked");
   }).pipe(Effect.scoped),
 );
+
+const tasksRequest = (name: string) =>
+  JSON.stringify({
+    jsonrpc: "2.0",
+    method: "tools/call",
+    id: 11,
+    params: {
+      name,
+      _meta: {
+        "io.modelcontextprotocol/clientCapabilities": {
+          extensions: { "io.modelcontextprotocol/tasks": {} },
+        },
+      },
+    },
+  });
+
+const assertUnknown = (response: { status: number; text: string; notSent: string | undefined }) => {
+  assert.equal(response.status, 200);
+  assert.isUndefined(response.notSent);
+  assert.deepInclude(JSON.parse(response.text).result, {
+    isError: true,
+    structuredContent: { error: "outcome_unknown" },
+  });
+};
 
 const rpc = (method: string, name?: string) =>
   JSON.stringify({ jsonrpc: "2.0", id: 10, method, params: { name, arguments: {} } });
@@ -402,6 +448,18 @@ it.live("restricts the real gateway and one-shot CLI even after sign-in changes"
       }),
     );
     assert.include(task.text, "params.task");
+    const extension = tasksRequest("search_threads");
+    assert.include((yield* post(extension)).text, "tasks extension");
+    for (const body of [
+      '{"method":"tools/call","params":{"name":"search_threads","Name":"send_message"}}',
+      '{"method":"ping","Method":"tools/call","params":{"name":"send_message"}}',
+      '{"method":"tools/call","params":{"name":"search_threads","Task":{}}}',
+      '{"method":"tools/call","params":{"name":"search_threads"},"Params":{"name":"send_message"}}',
+    ]) {
+      const invalid = yield* post('{"jsonrpc":"2.0","id":1,' + body.slice(1));
+      assert.equal(invalid.status, 400);
+      assert.equal(invalid.notSent, "1");
+    }
     assert.equal((yield* post(rpc("initialize"))).status, 200);
     const end = send(token, "", { "mcp-session-id": "fixture-session" }, "DELETE");
     assert.equal((yield* end).status, 200);
@@ -421,19 +479,19 @@ it.live(
   "revoking a dispatched change before headers returns an unknown outcome and never retries",
   () =>
     Effect.gen(function* () {
-      const { prepare, send, fs, cli, calls, grants, state } = yield* setup;
+      const { prepare, send, fs, calls, grants, state } = yield* setup;
+      state.stateless = true;
       const [{ id, tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
       const token = yield* fs.readFileString(tokenFile);
       state.pending = true;
       const arrived = Promise.withResolvers<void>();
       state.onCall = () => arrived.resolve();
-      const writing = yield* Effect.forkChild(cli(tokenFile, "send_message"));
+      const writing = yield* Effect.forkChild(send(token, rpc("tools/call", "send_message")));
       yield* Effect.promise(() => arrived.promise).pipe(Effect.timeout("3 seconds"));
       yield* grants.remove(id);
       const lost = yield* Fiber.join(writing);
-      assert.equal(lost.code, 3);
-      assert.include(JSON.stringify(lost.output), "outcome_unknown");
-      assert.include(JSON.stringify(lost.output), "may already have happened");
+      assertUnknown(lost);
+      assert.include(lost.text, "may already have happened");
       assert.lengthOf(calls, 1);
       const revoked = yield* send(token, rpc("initialize"));
       assert.equal(revoked.status, 403);
@@ -444,17 +502,21 @@ it.live(
 
 it.live("a lost response after any dispatched call is unknown", () =>
   Effect.gen(function* () {
-    const { prepare, cli, state, calls } = yield* setup;
+    const { prepare, cli, state, calls, fs, send } = yield* setup;
+    state.stateless = true;
     const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message", "search_threads"))
       .onCreate;
     state.disconnect = true;
+    assertUnknown(
+      yield* send(yield* fs.readFileString(tokenFile), rpc("tools/call", "send_message")),
+    );
     const lost = yield* cli(tokenFile, "send_message");
     assert.equal(lost.code, 3);
     assert.include(JSON.stringify(lost.output), "outcome_unknown");
     assert.equal((yield* cli(tokenFile, "search_threads")).code, 3);
     assert.deepEqual(
       calls.map((c) => c.name),
-      ["send_message", "search_threads"],
+      ["send_message", "send_message", "search_threads"],
     );
   }).pipe(Effect.scoped),
 );
@@ -544,32 +606,64 @@ it.live(
 
 it.live("reports an unreadable grant as unavailable without challenging the key", () =>
   Effect.gen(function* () {
-    const { prepare, send, fs, sql } = yield* setup;
-    const [{ tokenFile }] = yield* (yield* prepare("mail", "search_threads")).onCreate;
+    const { prepare, send, fs, sql, grants, cli } = yield* setup;
+    const [{ id, tokenFile }] = yield* (yield* prepare("mail", "search_threads")).onCreate;
     const token = yield* fs.readFileString(tokenFile);
-    yield* sql`UPDATE connection_grants SET connections = 'bad'`;
+    yield* (yield* prepare("mail", "send_message")).onCreate;
+    yield* sql`UPDATE connection_grants SET connections = 'bad' WHERE id = ${id}`;
     const response = yield* send(token, rpc("initialize"));
     assert.equal(response.status, 503);
     assert.include(response.text, "connection_access_unavailable");
     assert.isUndefined(response.challenge);
+    assert.equal(response.notSent, "1");
+    assert.equal((yield* cli(tokenFile, "search_threads")).code, 1);
+    const rows = yield* grants.list();
+    assert.equal(rows.find((r) => r.id === id)?.state, "changed");
+    assert.equal(rows.find((r) => r.id !== id)?.state, "active");
+    yield* grants.remove(id);
+    assert.lengthOf(yield* grants.list(), 1);
+    assert.isFalse(yield* fs.exists(tokenFile));
   }).pipe(Effect.scoped),
 );
 
-it.live("keeps a dispatched change alive across an unrelated policy signal", () =>
+it.live("ignores unrelated settings and stays armed for a later gateway shutdown", () =>
   Effect.gen(function* () {
-    const { prepare, state, cli, hook, settings } = yield* setup;
+    const { prepare, state, fs, send, hook, settings, gateway } = yield* setup;
+    state.stateless = true;
     const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
-    const arrived = Promise.withResolvers<void>();
-    const checked = Promise.withResolvers<void>();
+    const token = yield* fs.readFileString(tokenFile);
     state.pending = true;
-    state.onCall = () => arrived.resolve();
-    const response = yield* Effect.forkChild(cli(tokenFile, "send_message"));
-    yield* Effect.promise(() => arrived.promise).pipe(Effect.timeout("3 seconds"));
-    hook.onIdentity = () => Effect.sync(() => checked.resolve());
-    yield* settings.updateSettings({ threadGroupsEnabled: true });
-    yield* Effect.promise(() => checked.promise).pipe(Effect.timeout("3 seconds"));
-    state.finish();
-    assert.equal((yield* Fiber.join(response)).code, 0);
+    for (const finish of [true, false]) {
+      const arrived = Promise.withResolvers<void>();
+      const checked = Promise.withResolvers<void>();
+      state.onCall = () => arrived.resolve();
+      const response = yield* Effect.forkChild(send(token, rpc("tools/call", "send_message")));
+      yield* Effect.promise(() => arrived.promise).pipe(Effect.timeout("3 seconds"));
+      const failed = Promise.withResolvers<void>();
+      hook.onSettings = () => {
+        hook.onSettings = () => Effect.void;
+        failed.resolve();
+        return Effect.fail(
+          new ServerSettingsError({
+            settingsPath: "<memory>",
+            operation: "normalize",
+            cause: "transient",
+          }),
+        );
+      };
+      yield* gateway.policyChanged;
+      yield* Effect.promise(() => failed.promise).pipe(Effect.timeout("3 seconds"));
+      hook.onIdentity = () => Effect.sync(() => checked.resolve());
+      yield* settings.updateSettings({ threadGroupsEnabled: finish });
+      yield* Effect.promise(() => checked.promise).pipe(Effect.timeout("3 seconds"));
+      if (finish) {
+        state.finish();
+        assert.include((yield* Fiber.join(response)).text, "ok");
+      } else {
+        yield* settings.updateSettings({ mcpGatewayEnabled: false });
+        assertUnknown(yield* Fiber.join(response).pipe(Effect.timeout("3 seconds")));
+      }
+    }
   }).pipe(Effect.scoped),
 );
 
@@ -633,4 +727,104 @@ it.live(
       assert.equal((yield* call).code, 3);
       assert.equal(state.attempts, 4);
     }).pipe(Effect.scoped),
+);
+
+it.live.each([false, true])("blocks sign-out during dispatch (after 401: %s)", (retry) =>
+  Effect.gen(function* () {
+    const { state, prepare, send, hook, fs, oauth, gateway, mail, calls } = yield* setup;
+    state.stateless = true;
+    const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
+    const token = yield* fs.readFileString(tokenFile);
+    state.rejectOnce = retry;
+    let checks = retry ? 3 : 2;
+    hook.onIdentity = () =>
+      --checks === 0
+        ? oauth.signOut(mail).pipe(Effect.orDie, Effect.andThen(gateway.serverChanged("mail")))
+        : Effect.void;
+    const response = yield* send(token, rpc("tools/call", "send_message"));
+    assert.include(response.text, "mcp_sign_in_required");
+    assert.equal(response.notSent, retry ? undefined : "1");
+    assert.equal(state.attempts, retry ? 1 : 0);
+    assert.isEmpty(calls);
+  }).pipe(Effect.scoped),
+);
+
+it.live("keeps configured MCP routing headers on a granted call", () =>
+  Effect.gen(function* () {
+    const { state, mail, settings, signIn, oauth, prepare, send, fs } = yield* setup;
+    state.stateless = true;
+    const transport = {
+      ...mail.transport,
+      headers: [
+        ...mail.transport.headers,
+        { name: "Mcp-Tenant", value: "fixed", sensitive: false },
+      ],
+    };
+    yield* settings.updateSettings({ mcpServers: { mail: { enabled: true, transport } } });
+    yield* signIn(oauth, { ...mail, transport });
+    const [{ tokenFile }] = yield* (yield* prepare("mail", "search_threads")).onCreate;
+    const response = yield* send(
+      yield* fs.readFileString(tokenFile),
+      rpc("tools/call", "search_threads"),
+      { "mcp-tenant": "other" },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(state.tenant, "fixed");
+  }).pipe(Effect.scoped),
+);
+
+it.live("distinguishes upstream errors after a change from Desktop refusing to send", () =>
+  Effect.gen(function* () {
+    const { state, prepare, cli, hook, sql, calls } = yield* setup;
+    const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
+    const call = cli(tokenFile, "send_message");
+    for (const status of [409, 500]) {
+      state.changeStatus = status;
+      const response = yield* call;
+      assert.equal(response.code, 3);
+      assert.include(JSON.stringify(response.output), "outcome_unknown");
+    }
+    state.changeStatus = 200;
+    const large = yield* cli(
+      tokenFile,
+      "send_message",
+      JSON.stringify({ body: "x".repeat(8 * 1024 * 1024) }),
+    );
+    assert.equal(large.code, 1);
+    assert.include(JSON.stringify(large.output), "413");
+    // Make the row unreadable between resolving the call and authorizing its first send.
+    let listed = false;
+    state.onList = () => {
+      listed = true;
+    };
+    hook.onIdentity = () =>
+      listed
+        ? sql`UPDATE connection_grants SET connections = 'bad'`.pipe(Effect.orDie, Effect.asVoid)
+        : Effect.void;
+    const failure = yield* call;
+    assert.equal(failure.code, 1);
+    assert.include(JSON.stringify(failure.output), "connection_access_unavailable");
+    assert.lengthOf(calls, 2);
+  }).pipe(Effect.scoped),
+);
+
+it.live("reports a completed call with unsafe result numbers separately from a deadline", () =>
+  Effect.gen(function* () {
+    const { state, prepare, cli, calls } = yield* setup;
+    const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
+    state.largeId = true;
+    for (const stream of [false, true]) {
+      state.stream = stream;
+      const result = yield* cli(tokenFile, "send_message");
+      assert.equal(result.code, 4);
+      assert.include(JSON.stringify(result.output), "Do not retry");
+      assert.notInclude(JSON.stringify(result.output), "9007199254740992");
+    }
+    state.largeId = false;
+    state.stream = false;
+    state.pending = true;
+    const result = yield* cli(tokenFile, "send_message", "{}", 1);
+    assert.equal(result.code, 3);
+    assert.lengthOf(calls, 3);
+  }).pipe(Effect.scoped),
 );

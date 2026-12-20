@@ -1059,7 +1059,8 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   own answer is on its way the buttons are off and read "Creating…" (no spinner). Then one line:
   "<name> joined your assistants" with Open (its conversation, while it exists), "Not created", "Not
   created: you replied instead", "Not created: <why>"; "Scheduled", "Not scheduled", "Not scheduled:
-  <why>". A connection access card can come up in any conversation (Connections, below).
+  <why>". A waiting card has the mock's shadow.
+  A connection access card can come up in any conversation (Connections, below).
 - **`@` in the composer** (`PatchyMentions.tsx`, `patchyMentions.logic.ts`, outside developer mode)
   lists the person's assistants (not archived, never the one whose conversation this is) and their
   company's patches (by title or the name Patchy gives them) first, best match first, before the
@@ -1428,9 +1429,14 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   scheduled), `createdAt` and `decidedAt`; with `waiting`, every card still waiting.
   `patchy.answerAssistantProposal {id, create}`: Create or Not now, answered with the card once Create
   has finished, refused (`invalid`) once it no longer waits. Connection access instead takes
-  `patchy.answerConnectionAccess` with the same input and the right to manage credentials.
-  A change to a card is announced on
+  `patchy.answerConnectionAccess {id, create}`. A change to a card is announced on
   `patchy.subscribeActivity`.
+- Answering connection access and all three Settings commands require the credentials scope.
+  `patchy.listConnectionGrants {}` returns one row per connection in each grant, with its tools,
+  status and last use. If the connections can't be read, a single row with no server still
+  allows removal. `patchy.removeConnectionGrant {id}` ends the whole grant.
+  `patchy.renewConnectionGrant {id, server, binding}` uses the binding returned in `renewal`
+  to approve the same tools under a new sign-in.
 
 ## Schedules
 
@@ -1802,8 +1808,9 @@ connection grant. No model runs and the script never gets the mail account's cre
   `patchy-desktop mcp call mail search_threads '{"query":"subject:offer"}' --grant <file>`.
   Both print JSON, including the gateway's error code and message on refusal. Use `-` for JSON
   on stdin, `PATCHY_DESKTOP_GRANT` for the file and `--base-dir` or `PATCHY_DESKTOP_HOME` to
-  choose a different home. The CLI refuses numbers that would change in transit. Pass large
-  identifiers as strings.
+  choose a different home. The CLI refuses arguments with numbers it would round. Pass large
+  identifiers as strings. A tool call has three minutes by default. Change that with
+  `--timeout-seconds`. Discovery keeps its own short deadline.
 - **Any local MCP client** can use `<origin>/mcp/up/<name>` with `Authorization: Bearer <token>`.
   Calls come from a local process. Desktop refuses browser origins and signs of a proxy or
   tunnel. A program serving its own web page must bind to 127.0.0.1 and refuse foreign Origin
@@ -1811,12 +1818,16 @@ connection grant. No model runs and the script never gets the mail account's cre
   for stateless connections. The grant allows those handshakes, ping, listing and calling
   approved tools, progress and cancellation notifications, and closing its own session.
   No batches, task requests or other methods.
-- **A missing result means the outcome is unknown.** If a change went out and the reply was lost
-  before its headers arrived, the gateway returns `isError` with `structuredContent.error` set
-  to `outcome_unknown`. A client must also treat a stream ending without a result or error as
-  unknown. Once it sends a call, the CLI exits 3 with `outcome_unknown` unless it gets a tool
-  result, a JSON-RPC error or a clear gateway refusal. Check what happened before trying again.
-  Only the gateway's usual refresh after a 401 can resend a call.
+- **A missing result means the outcome is unknown.** For tools under Can make changes, if the
+  reply is lost after sending but before its headers arrive, the gateway returns `isError` with
+  `structuredContent.error` set to `outcome_unknown`. Desktop marks a refusal before the first
+  upstream send with `X-Patchy-Not-Sent: 1`. The connection can't set that header. After sending
+  any call, a raw client must treat a 502, any other unmarked HTTP failure or a stream ending
+  without a result or error as unknown. Only the gateway's usual refresh after a 401 can resend.
+- **CLI exits.** Success is 0. A refusal, tool error or JSON-RPC error on a successful HTTP
+  response is 1. An unknown outcome, including a timeout after sending, is 3. Check what
+  happened before trying again. Exit 4 (`result_precision_loss`) means the call completed but
+  the CLI would round a number in the result. It withholds the result. Don't repeat the call.
 - **Settings › Connections › Tools** shows who has access, to which tools and when they last
   used it. Switching a tool off also stops the program using it. Signing out stops access.
   After a new sign-in, Allow again keeps the same key for the same address and tools. Changing
@@ -1990,7 +2001,7 @@ Connection grants
   about grants only on a miss. Both callers use the same dispatch. `mcp/McpGateway.ts` shares its
   policy and sign-in signals with grants. `auth/utils.ts` exposes the socket peer check.
 - `apps/server/src/cli/connect.ts` registers the two commands in `patchy/ConnectionCli.ts`.
-  The hook budget moves from 215 files (+2,569 / -753) to 217 (+2,592 / -790).
+  The hook budget moves from 215 files (+2,569 / -753) to 217 (+2,595 / -794).
 
 Watchman schedules
 

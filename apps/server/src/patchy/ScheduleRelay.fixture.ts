@@ -72,12 +72,16 @@ export const workspaceFixture = Effect.gen(function* () {
     refreshes: 0,
     onRefresh: () => {},
     onCall: () => {},
+    onList: () => {},
     pending: false,
     finish: () => {},
     missing: false,
     stream: false,
     truncate: false,
     rpcError: false,
+    changeStatus: 200,
+    largeId: false,
+    tenant: undefined as string | string[] | undefined,
     attempts: 0,
     disconnect: false,
     reply: undefined as unknown,
@@ -160,6 +164,7 @@ export const workspaceFixture = Effect.gen(function* () {
         return send(404, {});
       const mail = path === "/mail/mcp/v1";
       if (method === "tools/list") {
+        state.onList();
         if (path === "/patchy")
           return result({
             tools: [
@@ -205,6 +210,7 @@ export const workspaceFixture = Effect.gen(function* () {
       }
       if (method !== "tools/call" || !params?.name) return send(400, {});
       state.attempts++;
+      state.tenant = request.headers["mcp-tenant"];
       if (state.httpStatus !== 200) {
         response.setHeader("location", base + "/redirect");
         return send(state.httpStatus, {});
@@ -218,6 +224,20 @@ export const workspaceFixture = Effect.gen(function* () {
       const reply = text({ ok: true });
       state.finish = () => result(reply);
       state.onCall();
+      if (state.changeStatus !== 200) {
+        response.setHeader("x-patchy-not-sent", "1"); // The gateway must strip upstream imitations.
+        return send(
+          state.changeStatus,
+          state.changeStatus === 409
+            ? { error: "conflict", message: "Conflict" }
+            : { jsonrpc: "2.0", id, error: { code: -32603, message: "Internal error" } },
+        );
+      }
+      if (state.largeId) {
+        const message = `{"jsonrpc":"2.0","id":${encode(id)},"result":{"content":[],"structuredContent":{"id":9007199254740993}}}`;
+        response.setHeader("content-type", state.stream ? "text/event-stream" : "application/json");
+        return response.end(state.stream ? "data: " + message + "\n\n" : message);
+      }
       if (state.rpcError)
         return send(200, {
           jsonrpc: "2.0",

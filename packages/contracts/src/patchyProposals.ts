@@ -75,7 +75,7 @@ export const ConnectionAccessCard = Schema.Struct({
 export const ConnectionGrantRow = Schema.Struct({
   id: AssistantProposalId,
   label: Schema.String,
-  server: McpServerName,
+  server: Schema.NullOr(McpServerName),
   tools: Schema.Array(Schema.String),
   lastUsedAt: Schema.NullOr(Schema.String),
   state: Schema.Literals(["active", "signed-out", "changed", "removed", "paused"]),

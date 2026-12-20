@@ -15,7 +15,6 @@ import {
   HttpServerResponse,
 } from "effect/http";
 
-import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -137,11 +136,10 @@ const makeHandler = Effect.gen(function* () {
     };
   });
 
-  return Effect.gen(function* () {
+  const handle = Effect.fnUntraced(function* (bearer: string, sent: () => void) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     // The transport allows no browser Origin; refuse it before credentials, as the MCP spec requires.
-    if (request.headers.origin !== undefined)
-      return Relay.refuseOrigin(parseBearerToken(request) ?? "");
+    if (request.headers.origin !== undefined) return Relay.refuseOrigin(bearer);
     const url = requestUrl(request);
     if (Option.isNone(url)) return HttpServerResponse.empty({ status: 400 });
     const name = url.value.pathname.slice(McpGateway.MCP_GATEWAY_PATH_PREFIX.length);
@@ -151,7 +149,7 @@ const makeHandler = Effect.gen(function* () {
       return HttpServerResponse.empty({ status: 405, headers: { allow: "GET, POST, DELETE" } });
     }
 
-    const caller = yield* resolve(request, parseBearerToken(request) ?? "", name);
+    const caller = yield* resolve(request, bearer, name);
     if (HttpServerResponse.isHttpServerResponse(caller)) return caller;
     if (caller === undefined) {
       yield* Effect.logWarning("mcp-gateway.refused", { server: name, reason: "credential" });
@@ -208,7 +206,7 @@ const makeHandler = Effect.gen(function* () {
       );
     }
 
-    const result = yield* Relay.dispatch(caller, client, oauth, outgoing, message);
+    const result = yield* Relay.dispatch(caller, client, oauth, outgoing, message, sent);
     const { response, policy } = result;
     if (HttpServerResponse.isHttpServerResponse(response)) return response;
     if (response.status >= 300 && response.status < 400) {
@@ -246,7 +244,9 @@ const makeHandler = Effect.gen(function* () {
         ...(headers["content-type"] ? { contentType: headers["content-type"] } : {}),
       },
     );
-  }).pipe(
+  });
+  return Relay.withDelivery(
+    handle,
     Effect.catch((cause) =>
       Effect.logWarning("mcp-gateway.upstream-failed", {
         cause:

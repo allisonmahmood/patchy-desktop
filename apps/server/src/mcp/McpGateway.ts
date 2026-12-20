@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
+import { gatewaySignal } from "../patchy/RelayHttp.ts";
 import { makeScheduleRelay } from "../patchy/ScheduleRelay.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -60,7 +61,7 @@ export interface McpGatewayRoute {
   readonly upstream: McpGatewayUpstream;
   /** Completes when the route stops being authorized: revoked, replaced, or settings changed. */
   readonly ended: Effect.Effect<void>;
-  /** False once `ended` has completed. */
+  /** Whether the caller currently has access. */
   readonly active: Effect.Effect<boolean>;
   readonly ownsSession: (sessionId: string) => boolean;
   readonly claimSession: (sessionId: string) => void;
@@ -78,7 +79,7 @@ export class McpGateway extends Context.Service<
      */
     readonly route: (input: McpGatewayRouteInput) => Effect.Effect<McpProviderSessionTools>;
     /** Patchy: policy and sign-in invalidation for grants and scheduled reads. */
-    readonly revocation: (name: string) => Effect.Effect<Effect.Effect<void>>;
+    readonly revocation: (name: string) => Effect.Effect<ReturnType<typeof gatewaySignal>>;
     readonly scheduleRelay: ReturnType<typeof makeScheduleRelay>;
     /** A server Patchy itself signs in to for this thread's gateway sessions on this provider. */
     readonly signInTarget: (
@@ -277,14 +278,12 @@ const make = Effect.gen(function* () {
   });
 
   const revocation = Effect.fnUntraced(function* (name: string) {
-    const policy = yield* Ref.get(policyEpoch);
-    const server = yield* serverEpoch(name);
-    return Effect.raceFirst(Deferred.await(policy), Deferred.await(server));
+    return gatewaySignal(yield* Ref.get(policyEpoch), yield* serverEpoch(name));
   });
 
   return McpGateway.of({
     revocation,
-    scheduleRelay: makeScheduleRelay(oauth, revocation),
+    scheduleRelay: makeScheduleRelay(oauth, (name) => Effect.map(revocation(name), (r) => r.ended)),
     route,
     signInTarget,
     upstream,

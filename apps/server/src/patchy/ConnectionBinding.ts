@@ -3,6 +3,7 @@ import { stableStringify } from "@patchy-desktop/shared/relaySigning";
 import type * as Effect from "effect/Effect";
 import type { McpGatewayUpstream } from "../mcp/McpGateway.ts";
 
+export const NOT_SENT = "x-patchy-not-sent";
 export const GRANT_PREFIX = "pd_connection_";
 
 /** Refreshes keep the same sign-in. A new authorization or a different destination doesn't. */
