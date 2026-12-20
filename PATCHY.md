@@ -1788,26 +1788,35 @@ connection grant. No model runs and the script never gets the mail account's cre
   `{"label":"Inbox summary","connections":[{"server":"mail","tools":["search_threads"]}]}`.
   Outside clients, subagents and scheduled runs can't ask. The conversation must have the
   connection. Only environment connections signed in through Desktop with HTTP OAuth qualify.
-  A project's own address, fixed headers and local commands are out.
+  Extra headers are fine alongside OAuth. Headers alone, a project's own address and local
+  commands are out. Desktop must have every variable in the address and headers in its process
+  environment, even one with a fallback. Grants never ask a login shell for missing values.
 - **Allow or Not now** answers the whole card in that conversation or Today › Needs you.
   Desktop quotes the name the agent chose. It gets the tools and their descriptions itself and
   shows them under each connection and its origin. Only tools the connection marks
   read-only go under Read only. Everything else goes under Can make changes. To grant less,
   say so in chat and the agent can ask again.
-- **Allow** gives the agent an id and the path of a private file (mode `0600`) in this server's
-  home. The file holds the key. The database keeps only its SHA-256 hash. Pass the file to
-  `patchy-desktop mcp tools mail --grant <file>` or
+- **Allow** gives the agent an id and the path of a private file (mode `0600`) under this
+  server's secrets folder. The file holds the key. The database keeps only its SHA-256 hash.
+  Pass the file to `patchy-desktop mcp tools mail --grant <file>` or
   `patchy-desktop mcp call mail search_threads '{"query":"subject:offer"}' --grant <file>`.
-  Both print JSON. Use `-` for JSON on stdin, `PATCHY_DESKTOP_GRANT` for the file and
-  `--base-dir` or `PATCHY_DESKTOP_HOME` to choose a different home.
+  Both print JSON, including the gateway's error code and message on refusal. Use `-` for JSON
+  on stdin, `PATCHY_DESKTOP_GRANT` for the file and `--base-dir` or `PATCHY_DESKTOP_HOME` to
+  choose a different home. The CLI refuses numbers that would change in transit. Pass large
+  identifiers as strings.
 - **Any local MCP client** can use `<origin>/mcp/up/<name>` with `Authorization: Bearer <token>`.
   Calls come from a local process. Desktop refuses browser origins and signs of a proxy or
   tunnel. A program serving its own web page must bind to 127.0.0.1 and refuse foreign Origin
-  and Host. The grant allows initialization, ping, listing and calling approved tools, progress
-  and cancellation notifications, and closing its own session. No batches or other methods.
-  If a change went out and the reply was lost before its headers arrived, the tool result says
-  `isError` with `structuredContent.error` set to `outcome_unknown` (CLI exit 3). Check what
-  happened before trying again. Only the gateway's usual refresh after a 401 can resend a call.
+  and Host. Like the approval card, the CLI tries `initialize` and supports `server/discover`
+  for stateless connections. The grant allows those handshakes, ping, listing and calling
+  approved tools, progress and cancellation notifications, and closing its own session.
+  No batches, task requests or other methods.
+- **A missing result means the outcome is unknown.** If a change went out and the reply was lost
+  before its headers arrived, the gateway returns `isError` with `structuredContent.error` set
+  to `outcome_unknown`. A client must also treat a stream ending without a result or error as
+  unknown. Once it sends a call, the CLI exits 3 with `outcome_unknown` unless it gets a tool
+  result, a JSON-RPC error or a clear gateway refusal. Check what happened before trying again.
+  Only the gateway's usual refresh after a 401 can resend a call.
 - **Settings › Connections › Tools** shows who has access, to which tools and when they last
   used it. Switching a tool off also stops the program using it. Signing out stops access.
   After a new sign-in, Allow again keeps the same key for the same address and tools. Changing
@@ -1977,12 +1986,11 @@ marked `Patchy` in a comment where they are not a plain rename.
 
 Connection grants
 
-- `apps/server/src/mcp/McpGatewayHttp.ts` resolves a caller through `patchy/RelayCaller.ts`.
-  `mcp/McpGateway.ts` shares its policy and sign-in signals with grants. `auth/utils.ts` exposes
-  the socket peer check. `mcp/McpHttpServer.test.ts` checks that the key can't use `/mcp`.
+- `apps/server/src/mcp/McpGatewayHttp.ts` checks the session first and asks `patchy/RelayCaller.ts`
+  about grants only on a miss. Both callers use the same dispatch. `mcp/McpGateway.ts` shares its
+  policy and sign-in signals with grants. `auth/utils.ts` exposes the socket peer check.
 - `apps/server/src/cli/connect.ts` registers the two commands in `patchy/ConnectionCli.ts`.
-  `mcp/AcpMcpStdioBridge.ts` exposes tool listing on the same one-shot client.
-  The hook budget moves from 215 files (+2,569 / -753) to 218 (+2,597 / -808).
+  The hook budget moves from 215 files (+2,569 / -753) to 217 (+2,592 / -790).
 
 Watchman schedules
 

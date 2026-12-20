@@ -27,7 +27,7 @@ import type { ServerSettingsService } from "../serverSettings.ts";
 type Target = { readonly server: ResolvedMcpServer; readonly oauth: McpClientOAuth["Service"] };
 const failure = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
 
-// The picker and unattended reads negotiate exactly the same MCP protocol. Only
+// The picker, scheduled reads, approval card and CLI negotiate the same MCP protocol. Only
 // discovery may try another revision. Never replay a tool call on a protocol error.
 export const openConnection = Effect.fn("ConnectionTools.openConnection")(function* (
   url: string,

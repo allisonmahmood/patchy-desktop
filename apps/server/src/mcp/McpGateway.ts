@@ -78,7 +78,7 @@ export class McpGateway extends Context.Service<
      */
     readonly route: (input: McpGatewayRouteInput) => Effect.Effect<McpProviderSessionTools>;
     /** Patchy: policy and sign-in invalidation for grants and scheduled reads. */
-    readonly revocation: (name: string) => Effect.Effect<Pick<McpGatewayRoute, "ended" | "active">>;
+    readonly revocation: (name: string) => Effect.Effect<Effect.Effect<void>>;
     readonly scheduleRelay: ReturnType<typeof makeScheduleRelay>;
     /** A server Patchy itself signs in to for this thread's gateway sessions on this provider. */
     readonly signInTarget: (
@@ -279,18 +279,12 @@ const make = Effect.gen(function* () {
   const revocation = Effect.fnUntraced(function* (name: string) {
     const policy = yield* Ref.get(policyEpoch);
     const server = yield* serverEpoch(name);
-    return {
-      ended: Effect.raceFirst(Deferred.await(policy), Deferred.await(server)),
-      active: Effect.map(
-        Effect.all([Deferred.isDone(policy), Deferred.isDone(server)]),
-        ([a, b]) => !a && !b,
-      ),
-    };
+    return Effect.raceFirst(Deferred.await(policy), Deferred.await(server));
   });
 
   return McpGateway.of({
     revocation,
-    scheduleRelay: makeScheduleRelay(oauth, (name) => Effect.map(revocation(name), (r) => r.ended)),
+    scheduleRelay: makeScheduleRelay(oauth, revocation),
     route,
     signInTarget,
     upstream,

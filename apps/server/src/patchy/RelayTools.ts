@@ -62,6 +62,7 @@ export type ToolPolicy =
 
 const methods = new Set([
   "initialize",
+  "server/discover",
   "notifications/initialized",
   "ping",
   "tools/list",
@@ -87,14 +88,18 @@ export function checkToolRequest(
     return invalid();
   if (policy.kind === "allow") {
     const { method, id } = message;
-    if (typeof method !== "string" || !methods.has(method)) {
+    const task =
+      method === "tools/call" && Predicate.isObject(message.params) && "task" in message.params;
+    if (task || typeof method !== "string" || !methods.has(method)) {
       return HttpServerResponse.jsonUnsafe(
         {
           jsonrpc: "2.0",
           id: id ?? null,
           error: {
             code: -32601,
-            message: `Connection access does not allow ${typeof method === "string" ? method : "messages without a method"}.`,
+            message: task
+              ? "Connection access does not allow tools/call with params.task."
+              : `Connection access does not allow ${typeof method === "string" ? method : "messages without a method"}.`,
           },
         },
         { headers: { "cache-control": "no-store" } },

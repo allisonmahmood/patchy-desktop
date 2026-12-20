@@ -3,6 +3,7 @@
 // A new assistant takes Create, schedules and connection access take Allow.
 import { T, useGT } from "gt-react";
 import type { AssistantProposal, AssistantProposalCard } from "@patchy-desktop/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -33,6 +34,8 @@ export function ProposalCard(props: {
     assistantSchedulesQuery({ environmentId, input: {} }),
   )?.timeZone;
   const clock = { ...usePatchyClock(), timeZone };
+  const canManage = useAtomValue(answerConnectionAccess.permissionAtom(environmentId));
+  const canAnswer = proposal.card.kind !== "connection-access" || canManage;
   const answer = useAtomCommand(
     proposal.card.kind === "connection-access" ? answerConnectionAccess : answerAssistantProposal,
     { reportFailure: false },
@@ -40,12 +43,18 @@ export function ProposalCard(props: {
   const [answering, setAnswering] = useState<"create" | "decline" | null>(null);
   const waiting = proposal.state === "waiting";
   const act = async (create: boolean) => {
-    if (answering !== null) return;
+    if (!canAnswer || answering !== null) return;
     setAnswering(create ? "create" : "decline");
     const result = await answer({ environmentId, input: { id: proposal.id, create } });
     setAnswering(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`That card no longer waits for an answer` });
+      toastManager.add({
+        type: "error",
+        title:
+          proposal.card.kind === "connection-access"
+            ? gt`Couldn’t answer the access request`
+            : gt`That card no longer waits for an answer`,
+      });
     }
   };
   const card = proposal.card;
@@ -76,7 +85,11 @@ export function ProposalCard(props: {
       ) : null}
       {waiting ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={answering !== null} onClick={() => void act(true)}>
+          <Button
+            size="sm"
+            disabled={!canAnswer || answering !== null}
+            onClick={() => void act(true)}
+          >
             {answering === "create"
               ? card.kind === "assistant"
                 ? gt`Creating…`
@@ -88,7 +101,7 @@ export function ProposalCard(props: {
           <Button
             size="sm"
             variant="outline"
-            disabled={answering !== null}
+            disabled={!canAnswer || answering !== null}
             onClick={() => void act(false)}
           >
             <T>Not now</T>

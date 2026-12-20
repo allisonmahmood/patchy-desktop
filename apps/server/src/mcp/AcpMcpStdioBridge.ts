@@ -98,17 +98,11 @@ export interface McpToolSession {
 
 /**
  * One initialized MCP session over Patchy's HTTP endpoint, terminated when
- * the scope closes. Used by the ACP terminal fallback and the thread and connection commands.
+ * the scope closes. Used by the ACP terminal fallback and `patchy-desktop thread`.
  */
-export const mcpToolClient = (
+export const mcpToolSession = (
   options: McpToolSessionOptions,
-): Effect.Effect<
-  McpToolSession & {
-    readonly list: (cursor?: string) => Effect.Effect<unknown, AcpMcpBridgeError>;
-  },
-  AcpMcpBridgeError,
-  Scope.Scope
-> => {
+): Effect.Effect<McpToolSession, AcpMcpBridgeError, Scope.Scope> => {
   const fetchImplementation = options.fetchImplementation ?? fetch;
   let sessionId: string | null = null;
   let protocolVersion: string | null = null;
@@ -192,20 +186,13 @@ export const mcpToolClient = (
     });
     yield* send({ jsonrpc: "2.0", method: "notifications/initialized" });
     return {
-      list: (cursor?: string) =>
-        request("tools/list", { cursor }).pipe(Effect.map((envelope) => envelope.result)),
-      call: (tool: string, args: Readonly<Record<string, unknown>>) =>
+      call: (tool, args) =>
         request("tools/call", { name: tool, arguments: args }).pipe(
           Effect.map((envelope) => envelope.result),
         ),
-    };
+    } satisfies McpToolSession;
   });
 };
-
-// Keep the call-only contract for terminal clients and their test connectors.
-export const mcpToolSession: (
-  options: McpToolSessionOptions,
-) => Effect.Effect<McpToolSession, AcpMcpBridgeError, Scope.Scope> = mcpToolClient;
 
 /**
  * This is the terminal fallback for ACP agents that accept `mcpServers` in

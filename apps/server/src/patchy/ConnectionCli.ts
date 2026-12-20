@@ -1,18 +1,22 @@
 import { McpServerName } from "@patchy-desktop/contracts";
 import { isLocalLoopbackHost } from "@patchy-desktop/shared/hostClassification";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Option from "effect/Option";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { visit } from "jsonc-parser";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { projectLocationFlags, resolveCliAuthConfig } from "../cli/config.ts";
-import { mcpToolClient } from "../mcp/AcpMcpStdioBridge.ts";
+import { openConnection } from "./ConnectionTools.ts";
+import { unknownResult } from "./PatchyApps.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { GRANT_PREFIX } from "./ConnectionBinding.ts";
 
@@ -28,12 +32,29 @@ const isServer = Schema.is(McpServerName);
 const parseArgs = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
 );
-const page = Schema.decodeUnknownOption(
-  Schema.Struct({
-    tools: Schema.Array(Schema.Unknown),
-    nextCursor: Schema.optionalKey(Schema.String),
-  }),
-);
+const Refusal = Schema.Struct({ error: Schema.String, message: Schema.String });
+const refusal = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal));
+
+// The MCP client serializes JS numbers. Reject a rounded id before even opening a connection.
+function exactNumbers(input: string) {
+  let exact = true;
+  visit(input, {
+    onLiteralValue(value: unknown, offset, length) {
+      if (typeof value !== "number") return;
+      const before = BigDecimal.fromString(input.slice(offset, offset + length));
+      const after = BigDecimal.fromString(String(value));
+      if (Option.isNone(before) || Option.isNone(after)) {
+        exact = false;
+        return;
+      }
+      const a = BigDecimal.normalize(before.value);
+      const b = BigDecimal.normalize(after.value);
+      if (a.scale !== b.scale || a.value !== b.value) exact = false;
+    },
+  });
+  return exact;
+}
+
 const encode = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const error = (message: string) => ({ code: 1, output: { error: message } });
 
@@ -53,42 +74,81 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
         : json;
     const args = parseArgs(input);
     if (Option.isNone(args)) return error("Arguments must be a JSON object.");
-    const session = yield* mcpToolClient({
-      endpoint: `${url.origin}/mcp/up/${server}`,
-      authorization: `Bearer ${token.trim()}`,
-      clientName: "patchy-desktop",
-      // oxlint-disable-next-line effecttsgo/global-fetch -- The shared one-shot MCP client uses Fetch. Keep the grant on loopback.
-      fetchImplementation: (endpoint, init) => fetch(endpoint, { ...init, redirect: "error" }),
-    });
-    if (tool !== undefined) {
-      const output = yield* session.call(tool, args.value);
-      const failed = Predicate.isObject(output) && output.isError === true;
+    if (!exactNumbers(input)) return error("A number would lose precision. Pass it as a string.");
+    let calling = false;
+    let sent = false;
+    let refusalBody: typeof Refusal.Type | undefined;
+    let status = 0;
+    // The MCP transport understands JSON-RPC errors. Preserve Desktop's own small HTTP errors too.
+    const http = HttpClient.transform(yield* HttpClient.HttpClient, (execute, request) =>
+      Effect.gen(function* () {
+        // A timeout can send a cancellation. Its response says nothing about the call.
+        if (request.method !== "POST" || sent) return yield* execute;
+        refusalBody = undefined;
+        if (calling) sent = true;
+        const response = yield* execute;
+        if (response.status < 300) return response;
+        let size = 0;
+        const body = yield* response.stream.pipe(
+          Stream.takeWhile((bytes) => (size += bytes.byteLength) <= 16 * 1024),
+          Stream.decodeText(),
+          Stream.mkString,
+          Effect.orElseSucceed(() => ""),
+        );
+        const text = size <= 16 * 1024 ? body : "";
+        status = response.status;
+        refusalBody = Option.getOrUndefined(refusal(text));
+        return HttpClientResponse.fromWeb(
+          request,
+          new Response(text || null, {
+            status: response.status,
+            headers: response.headers,
+          }),
+        );
+      }),
+    );
+    return yield* Effect.gen(function* () {
+      const { client, tools } = yield* openConnection(`${url.origin}/mcp/up/${server}`, {
+        authorization: `Bearer ${token.trim()}`,
+      });
+      if (tool === undefined) return { code: 0, output: { tools } };
+      const descriptor = tools.find((t) => t.name === tool);
+      if (!descriptor) return error(`Connection access does not allow ${tool} on ${server}.`);
+      calling = true;
+      const output = yield* client.callTool({ tool: descriptor, arguments: args.value });
       const unknown =
-        failed &&
+        output.isError &&
         Predicate.isObject(output.structuredContent) &&
         output.structuredContent.error === "outcome_unknown";
-      return { code: unknown ? 3 : failed ? 1 : 0, output };
-    }
-    const tools: unknown[] = [];
-    const seen = new Set<string>();
-    let cursor: string | undefined;
-    do {
-      const result = page(yield* session.list(cursor));
-      if (Option.isNone(result)) return error("Invalid tool listing.");
-      tools.push(...result.value.tools);
-      cursor = result.value.nextCursor;
-      if (cursor && seen.has(cursor)) return error("Repeated tools cursor.");
-      if (cursor) seen.add(cursor);
-    } while (cursor);
-    return { code: 0, output: { tools } };
+      return { code: unknown ? 3 : output.isError ? 1 : 0, output };
+    }).pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+      Effect.catch(({ reason }) => {
+        if (refusalBody && (!sent || (status >= 400 && status < 500)))
+          return Effect.succeed({ code: 1, output: refusalBody });
+        const rpcError =
+          (reason._tag === "ProtocolError" || reason._tag === "HttpError") &&
+          reason.code !== undefined;
+        if (sent && !rpcError)
+          return Effect.succeed({
+            code: 3,
+            output: {
+              error: "outcome_unknown",
+              message: unknownResult(server, tool ?? "", false),
+              ...(refusalBody && { gateway: refusalBody }),
+            },
+          });
+        return Effect.succeed(error(reason.message));
+      }),
+    );
   },
   Effect.scoped,
+  Effect.provide(FetchHttpClient.layer),
+  Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+  Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+  Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
   Effect.provideService(References.MinimumLogLevel, "None"),
-  Effect.catch((cause) =>
-    Effect.succeed(
-      error(cause._tag === "AcpMcpBridgeError" ? cause.message : "Could not read the request."),
-    ),
-  ),
+  Effect.orElseSucceed(() => error("Could not read the request.")),
 );
 
 const run = Effect.fn("ConnectionCli.run")(function* (input: {

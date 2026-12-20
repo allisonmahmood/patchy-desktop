@@ -62,7 +62,6 @@ export const workspaceFixture = Effect.gen(function* () {
   const calls: { name: string; args: unknown }[] = [];
   const state = {
     readOnly: true,
-    requireTeam: true,
     changeShape: false,
     duplicate: false,
     stateless: false,
@@ -74,6 +73,12 @@ export const workspaceFixture = Effect.gen(function* () {
     onRefresh: () => {},
     onCall: () => {},
     pending: false,
+    finish: () => {},
+    missing: false,
+    stream: false,
+    truncate: false,
+    rpcError: false,
+    attempts: 0,
     disconnect: false,
     reply: undefined as unknown,
     resolved: true,
@@ -124,7 +129,7 @@ export const workspaceFixture = Effect.gen(function* () {
       if (
         !token(path) ||
         request.headers.authorization !== `Bearer ${token(path)}` ||
-        (state.requireTeam && path !== "/patchy" && request.headers["x-team"] !== secret)
+        (path !== "/patchy" && request.headers["x-team"] !== secret)
       )
         return send(403, {});
       if (request.method === "DELETE") return send(200, {});
@@ -172,6 +177,7 @@ export const workspaceFixture = Effect.gen(function* () {
             ...(state.duplicate ? [tool] : []),
             {
               ...tool,
+              ...(state.missing ? { name: "replacement" } : {}),
               annotations: {
                 readOnlyHint: state.readOnly,
                 destructiveHint: false,
@@ -198,6 +204,7 @@ export const workspaceFixture = Effect.gen(function* () {
         });
       }
       if (method !== "tools/call" || !params?.name) return send(400, {});
+      state.attempts++;
       if (state.httpStatus !== 200) {
         response.setHeader("location", base + "/redirect");
         return send(state.httpStatus, {});
@@ -208,7 +215,22 @@ export const workspaceFixture = Effect.gen(function* () {
       }
       calls.push({ name: params.name, args: params.arguments });
       if (path === "/patchy") return result(text({ result: { booking: "booking1" } }));
+      const reply = text({ ok: true });
+      state.finish = () => result(reply);
       state.onCall();
+      if (state.rpcError)
+        return send(200, {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: "Invalid arguments" },
+        });
+      if (state.stream) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(": progress\n\n");
+        if (!state.truncate)
+          response.write("data: " + encode({ jsonrpc: "2.0", id, result: reply }) + "\n\n");
+        return response.end();
+      }
       if (state.disconnect) return response.destroy();
       if (state.pending) return; // Stay in flight until the gateway revokes the request.
       if (state.reply !== undefined) return result(state.reply);

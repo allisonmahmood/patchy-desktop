@@ -138,9 +138,6 @@ describe("the local patchy endpoint", () => {
     try {
       expect((await handler(call())).status).toBe(200);
       expect((await handler(call({ authorization: "Bearer someone-else" }))).status).toBe(401);
-      expect(
-        (await handler(call({ authorization: "Bearer pd_connection_unregistered" }))).status,
-      ).toBe(401);
       // A browser's Origin is refused before the credential is even looked at.
       expect((await handler(call({ origin: "https://evil.example" }))).status).toBe(403);
       expect((await handler(call({ host: "localhost:43123" }))).status).toBe(421);

@@ -1,4 +1,4 @@
-// Proposal cards in any conversation. An assistant's conversation also has run cards with Reply
+// Access cards in any conversation. An assistant's conversation also has run cards with Reply
 // and View run, a waiting run answered in place, and the line where it started fresh. Hooks:
 // MessagesTimeline.tsx, ChatView.tsx (Replying and starts-fresh banners), useComposerSend.ts (the
 // card and @ mentions on the message), UserMessageContextChips.tsx (chips).
@@ -195,7 +195,9 @@ export function usePatchyTimelineRows(
 ): MessagesTimelineRow[] {
   const { assistant, environmentId, cards, active } = useConversationRuns(threadKey);
   const ref = parseScopedThreadKey(threadKey);
-  const proposals = useConversationProposals(ref?.environmentId ?? null, ref?.threadId ?? null);
+  const all = useConversationProposals(ref?.environmentId ?? null, ref?.threadId ?? null);
+  const proposals =
+    assistant === null ? all.filter((p) => p.card.kind === "connection-access") : all;
   const resets = useConversationResets(environmentId, assistant);
   if (assistant === null && proposals.length === 0) return rows;
   const items = runItems(cards, active);

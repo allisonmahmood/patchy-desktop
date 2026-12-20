@@ -124,7 +124,7 @@ function GrantRow({
     row.lastUsedAt &&
     new Date(row.lastUsedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b px-6 py-3 text-sm">
+    <div className="col-span-full flex w-full flex-wrap items-center gap-2 border-b px-6 py-3 text-sm">
       <div className="min-w-36 flex-1 wrap-anywhere">
         <bdi className="font-semibold">{label}</bdi> · {state}
         <div>{row.tools.join(", ")}</div>
@@ -211,11 +211,7 @@ export function useConnectionTools(connection: Connection, editable: boolean) {
       ) : !canChoose &&
         input.projectId === undefined &&
         settings?.mcpServers[server.name]?.transport.type === "http" ? (
-        <GrantRows
-          environmentId={environmentId}
-          server={server.name}
-          enabled={(name) => available && !off.includes(name)}
-        />
+        <GrantRows environmentId={environmentId} server={server.name} enabled={() => available} />
       ) : null,
   };
 }
@@ -393,7 +389,7 @@ function ToolsDialog({
           <GrantRows
             environmentId={environmentId}
             server={server.name}
-            enabled={(name) => offered.has(name) && !disabled.has(name)}
+            enabled={(name) => offered.has(name)}
           />
         )}
         {!available && (

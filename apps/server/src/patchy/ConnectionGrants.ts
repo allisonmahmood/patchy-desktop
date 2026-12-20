@@ -1,5 +1,6 @@
 import {
   AssistantCheckRead,
+  AssistantProposalId,
   type ConnectionAccessCard,
   type ConnectionGrantRow,
   McpServerName,
@@ -18,6 +19,8 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
+import * as Equal from "effect/Equal";
+import * as Semaphore from "effect/Semaphore";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -25,7 +28,10 @@ import * as Schema from "effect/Schema";
 import { ServerConfig } from "../config.ts";
 import { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import { McpGateway, type McpGatewayRoute } from "../mcp/McpGateway.ts";
-import { expandEnvironmentReferences } from "../mcp/mcpEnvironmentReferences.ts";
+import {
+  environmentReferenceNames,
+  expandEnvironmentReferences,
+} from "../mcp/mcpEnvironmentReferences.ts";
 import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
 import { resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
@@ -35,6 +41,7 @@ import { AssistantsDatabase } from "./AssistantsDatabase.ts";
 import { connectionBinding, GRANT_PREFIX } from "./ConnectionBinding.ts";
 import { listSignedInTools } from "./ConnectionTools.ts";
 
+const isGrantId = Schema.is(AssistantProposalId);
 const visible = AssistantCheckRead.fields.tool;
 export const ConnectionAccessInput = Schema.Struct({
   label: visible.check(Schema.isMaxLength(80)),
@@ -82,7 +89,8 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const directory = path.join((yield* ServerConfig).stateDir, "connection-grants");
+  const scope = yield* Effect.scope;
+  const directory = path.join((yield* ServerConfig).secretsDir, "connection-grants");
   const file = (id: string) => path.join(directory, id);
   const hash = (text: string) =>
     digest.digestHex(Digest.sha256, new TextEncoder().encode(text)).pipe(Effect.orDie);
@@ -111,12 +119,17 @@ const make = Effect.gen(function* () {
       )
         return yield* denied(`This conversation can’t grant access to ${server}.`);
     }
-    const [expanded] = expandEnvironmentReferences(
-      [{ name: server, transport: configured.transport }],
-      (key) => env[key],
-    ).servers;
-    if (expanded?.transport.type !== "http" || expanded.transport.headers.length)
+    const servers = [{ name: server, transport: configured.transport }];
+    // A login shell can supply a different value even when the reference has a fallback.
+    if (environmentReferenceNames(servers).some((key) => env[key] === undefined)) {
+      if (threadId)
+        return yield* denied(
+          `Can’t grant access to ${server}. Its settings need a variable missing from Desktop’s environment.`,
+        );
       return { state: "changed" } as const;
+    }
+    const [expanded] = expandEnvironmentReferences(servers, (key) => env[key]).servers;
+    if (expanded?.transport.type !== "http") return { state: "changed" } as const;
     const target = { name: server, transport: expanded.transport };
     const url = parseCredentialDestination(target.transport.url);
     if (!url) return { state: "changed" } as const;
@@ -130,6 +143,7 @@ const make = Effect.gen(function* () {
       address,
       binding,
       target,
+      configured,
       origin: url.origin,
       disabled: relayToolsOff(current, null, server),
     } as const;
@@ -156,7 +170,11 @@ const make = Effect.gen(function* () {
     for (const name of new Set(names)) {
       const matches = listing.filter((t) => t.name === name);
       const tool = matches[0];
-      if (!tool || matches.length !== 1 || after.disabled.includes(name))
+      if (
+        !tool ||
+        matches.length !== 1 ||
+        (threadId !== undefined && after.disabled.includes(name))
+      )
         return yield* denied(`${server}/${name} is unavailable or turned off.`);
       tools.push({
         name,
@@ -250,13 +268,20 @@ const make = Effect.gen(function* () {
     string,
     { revoked: Deferred.Deferred<void>; servers: Map<string, Set<string>> }
   >();
+  // Registering a session and tombstoning its grant must agree on which happened first.
+  const gate = yield* Semaphore.make(1);
   const remove = Effect.fn("ConnectionGrants.remove")(function* (id: string) {
-    yield* sql`UPDATE connection_grants SET revoked_at = ${yield* now} WHERE id = ${id} AND revoked_at IS NULL`.pipe(
-      Effect.mapError(unavailable),
+    if (!isGrantId(id)) return yield* denied("Invalid connection grant id.");
+    yield* gate.withPermit(
+      Effect.gen(function* () {
+        yield* sql`UPDATE connection_grants SET revoked_at = ${yield* now} WHERE id = ${id} AND revoked_at IS NULL`.pipe(
+          Effect.mapError(unavailable),
+        );
+        const held = sessions.get(id);
+        sessions.delete(id);
+        if (held) yield* Deferred.succeed(held.revoked, undefined);
+      }),
     );
-    const held = sessions.get(id);
-    sessions.delete(id);
-    if (held) yield* Deferred.succeed(held.revoked, undefined);
     yield* fs.remove(file(id), { force: true }).pipe(Effect.mapError(unavailable));
   }, Effect.uninterruptible);
 
@@ -301,32 +326,64 @@ const make = Effect.gen(function* () {
     server: string,
     local: boolean,
   ) {
-    const [row] =
-      yield* sql<Row>`SELECT * FROM connection_grants WHERE token_hash = ${yield* hash(token)}`.pipe(
-        Effect.mapError(unavailable),
-      );
-    if (!row) return;
-    if (!local) return "remote" as const;
-    if (row.revoked_at) return "revoked" as const;
-    const destination = (yield* decode(row.connections).pipe(Effect.mapError(unavailable))).find(
-      (c) => c.server === server,
+    const key = yield* hash(token);
+    const found = yield* gate.withPermit(
+      Effect.gen(function* () {
+        const [row] =
+          yield* sql<Row>`SELECT * FROM connection_grants WHERE token_hash = ${key}`.pipe(
+            Effect.mapError(unavailable),
+          );
+        if (!row) return;
+        if (!local) return "remote" as const;
+        if (row.revoked_at) return "revoked" as const;
+        const destination = (yield* decode(row.connections).pipe(
+          Effect.mapError(unavailable),
+        )).find((c) => c.server === server);
+        if (!destination) return "denied" as const;
+        const held = sessions.get(row.id) ?? {
+          revoked: yield* Deferred.make<void>(),
+          servers: new Map<string, Set<string>>(),
+        };
+        sessions.set(row.id, held);
+        const owned = held.servers.get(server) ?? new Set<string>();
+        held.servers.set(server, owned);
+        return { id: row.id, held, owned, destination };
+      }),
     );
-    if (!destination) return "denied" as const;
-    const { id } = row;
-    const signal = yield* gateway.revocation(server);
-    const fresh = yield* Deferred.make<void>();
-    const held = sessions.get(id) ?? { revoked: fresh, servers: new Map<string, Set<string>>() };
-    sessions.set(id, held);
-    const owned = held.servers.get(server) ?? new Set<string>();
-    held.servers.set(server, owned);
+    if (!found || typeof found === "string") return found;
+    const { id, held, owned, destination } = found;
+    const first = yield* gateway.revocation(server);
     const live = yield* check(destination);
     if (live.state !== "active") return live.state;
+    const status = Effect.gen(function* () {
+      const [row] =
+        yield* sql<Row>`SELECT connections FROM connection_grants WHERE id = ${id} AND revoked_at IS NULL`.pipe(
+          Effect.mapError(unavailable),
+        );
+      if (!row) return "revoked" as const;
+      const current = (yield* decode(row.connections).pipe(Effect.mapError(unavailable))).find(
+        (c) => c.server === server,
+      );
+      if (!Equal.equals(current, destination)) return "changed" as const;
+      return (yield* check(destination)).state;
+    });
+    const active = status.pipe(
+      Effect.map((state) => state === "active"),
+      Effect.orElseSucceed(() => false),
+    );
+    // Broad policy signals also cover unrelated settings. Arm the next one before inspecting.
+    const lostAccess = Effect.gen(function* () {
+      let signal = first;
+      for (;;) {
+        yield* signal;
+        signal = yield* gateway.revocation(server);
+        if (!(yield* active)) return;
+      }
+    });
     const route: McpGatewayRoute = {
       upstream: live.target,
-      ended: Effect.raceFirst(Deferred.await(held.revoked), signal.ended),
-      active: Effect.flatMap(Deferred.isDone(held.revoked), (done) =>
-        done ? Effect.succeed(false) : signal.active,
-      ),
+      ended: Effect.raceFirst(Deferred.await(held.revoked), lostAccess),
+      active,
       ownsSession: (session) => owned.has(session),
       claimSession: (session) => {
         owned.add(session);
@@ -339,18 +396,24 @@ const make = Effect.gen(function* () {
     const allowed = (off: readonly string[]) =>
       destination.tools.filter((t) => !off.includes(t.name));
     const authorize = Effect.gen(function* () {
-      const current = yield* check(destination);
-      if (current.state !== "active") return current.state;
-      const [active] = yield* sql<Row>`UPDATE connection_grants SET last_used_at = ${yield* now}
-        WHERE id = ${id} AND revoked_at IS NULL RETURNING connections`.pipe(
-        Effect.mapError(unavailable),
-      );
-      if (!active) return "revoked" as const;
-      if (active.connections !== row.connections || !(yield* route.active))
-        return "changed" as const;
-      return allowed(current.disabled);
+      const state = yield* status;
+      if (state !== "active") return state;
+      if (yield* Deferred.isDone(held.revoked)) return "revoked" as const;
+      // Hashing, sign-in lookup and SQL can all yield. Read the switches last, for every send.
+      const current = yield* settings;
+      const configured = current.mcpServers[server];
+      if (!configured) return "removed" as const;
+      if (!current.mcpGatewayEnabled || !configured.enabled) return "paused" as const;
+      if (!Equal.equals(configured.transport, live.configured.transport)) return "changed" as const;
+      return allowed(relayToolsOff(current, null, server));
     });
-    return { id, route, tools: allowed(live.disabled), authorize };
+    // The timestamp must not put another database round trip between authorization and dispatch.
+    const dispatched = Effect.gen(function* () {
+      const at = yield* now;
+      yield* sql`UPDATE connection_grants SET last_used_at = ${at}
+        WHERE id = ${id} AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at < ${at})`;
+    }).pipe(Effect.ignore, Effect.forkIn(scope), Effect.asVoid);
+    return { id, route, tools: allowed(live.disabled), authorize, dispatched };
   });
   return { prepare, list, remove, renew, resolve };
 });

@@ -1,19 +1,21 @@
-import { relayToolsOff, type ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import { HttpServerResponse, type HttpServerRequest } from "effect/http";
+import {
+  HttpClient,
+  type HttpClientRequest,
+  HttpServerResponse,
+  type HttpServerRequest,
+} from "effect/http";
 import { hasLoopbackPeer } from "../auth/utils.ts";
-import { McpGateway, type McpGatewayRoute, type McpGatewayUpstream } from "../mcp/McpGateway.ts";
-import { gatewayStillAllows } from "../mcp/mcpGatewayPolicy.ts";
-import { McpSessionRegistry } from "../mcp/McpSessionRegistry.ts";
-import { McpSignInNotices } from "../mcp/McpSignInNotices.ts";
-import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
+import type { McpGatewayRoute } from "../mcp/McpGateway.ts";
 import { GRANT_PREFIX } from "./ConnectionBinding.ts";
 import { ConnectionGrants } from "./ConnectionGrants.ts";
 import { unknownResult } from "./PatchyApps.ts";
-import type { ToolPolicy, relayMessage } from "./RelayTools.ts";
+import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
+import { relayRequest } from "./RelayHttp.ts";
+import { checkToolRequest, type ToolPolicy, type relayMessage } from "./RelayTools.ts";
 
 export const refuse = (status: number, error: string, message: string) =>
   HttpServerResponse.jsonUnsafe(
@@ -28,11 +30,12 @@ const localOnly = refuse(
 );
 export const refuseOrigin = (bearer: string) =>
   bearer.startsWith(GRANT_PREFIX) ? localOnly : HttpServerResponse.empty({ status: 403 });
-const expired = HttpServerResponse.empty({ status: 404 });
-const signIn = (name: string) =>
+export const expired = HttpServerResponse.empty({ status: 404 });
+export const signIn = (name: string) =>
   refuse(401, "mcp_sign_in_required", `Sign in to ${name} in Patchy, then try again.`);
 
-interface Caller {
+export interface Caller {
+  dispatched?: Effect.Effect<void>;
   route: McpGatewayRoute;
   logId: { threadId: ThreadId } | { grantId: string };
   policy: ToolPolicy;
@@ -40,7 +43,13 @@ interface Caller {
   signInRequired: (handshake: boolean) => Effect.Effect<HttpServerResponse.HttpServerResponse>;
 }
 
-const grantDenial = (name: string, reason: string) => {
+type Denial = Extract<Effect.Success<ReturnType<ConnectionGrants["Service"]["resolve"]>>, string>;
+const unavailable = refuse(
+  503,
+  "connection_access_unavailable",
+  "Couldn’t check connection access. Try again.",
+);
+const grantDenial = (name: string, reason: Denial) => {
   switch (reason) {
     case "remote":
       return localOnly;
@@ -50,7 +59,15 @@ const grantDenial = (name: string, reason: string) => {
       return signIn(name);
     case "denied":
       return refuse(403, "connection_access_denied", `This access does not include ${name}.`);
-    default:
+    case "paused":
+      return refuse(
+        403,
+        "connection_access_paused",
+        `Turn on ${name} and the gateway in Settings.`,
+      );
+    case "removed":
+      return refuse(403, "connection_removed", `${name} is no longer configured in Settings.`);
+    case "changed":
       return refuse(
         403,
         "connection_access_needs_approval",
@@ -59,98 +76,92 @@ const grantDenial = (name: string, reason: string) => {
   }
 };
 
-export const makeRelayCaller = Effect.gen(function* () {
-  const settings = yield* ServerSettingsService;
-  const registry = yield* McpSessionRegistry;
-  const gateway = yield* McpGateway;
-  const projections = yield* ProjectionStoreV2;
-  const notices = yield* McpSignInNotices;
+export const makeGrantCaller = Effect.gen(function* () {
   const grants = Option.getOrUndefined(yield* Effect.serviceOption(ConnectionGrants));
-  const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
-    function* (threadId: ThreadId, upstream: McpGatewayUpstream) {
-      const current = yield* settings.getSettings;
-      const thread = yield* projections.getThreadShell(threadId);
-      return thread && gatewayStillAllows(current, thread, upstream)
-        ? relayToolsOff(current, thread.projectId, upstream.name)
-        : undefined;
-    },
-    (effect) => effect.pipe(Effect.orElseSucceed(() => undefined)),
-  );
-
   return Effect.fn("RelayCaller.resolve")(function* (
     request: HttpServerRequest.HttpServerRequest,
     bearer: string,
     name: string,
   ): Effect.fn.Return<Caller | HttpServerResponse.HttpServerResponse | undefined> {
-    const scope = yield* registry.resolve(bearer);
-    if (!scope) {
-      if (!grants || !bearer.startsWith(GRANT_PREFIX)) return;
-      // Defense in depth: even a tunnel terminating on loopback must not carry a local key.
-      const local =
-        hasLoopbackPeer(request) &&
-        ["cf-ray", "x-forwarded-for", "forwarded", "x-forwarded-host"].every(
-          (h) => request.headers[h] === undefined,
-        );
-      const grant = yield* grants
-        .resolve(bearer, name, local)
-        .pipe(Effect.orElseSucceed(() => undefined));
-      if (!grant) return;
-      if (typeof grant === "string") return grantDenial(name, grant);
-      if (request.method === "GET")
-        return HttpServerResponse.empty({ status: 405, headers: { allow: "POST, DELETE" } });
-      if (request.method === "DELETE" && !request.headers["mcp-session-id"]) return expired;
-      return {
-        route: grant.route,
-        logId: { grantId: grant.id },
-        policy: { kind: "allow", tools: grant.tools },
-        check: grant.authorize.pipe(
-          Effect.mapError(() => grantDenial(name, "changed")),
-          Effect.flatMap((tools) =>
-            typeof tools === "string"
-              ? Effect.fail(grantDenial(name, tools))
-              : Effect.succeed({ kind: "allow" as const, tools }),
-          ),
-        ),
-        signInRequired: () => Effect.succeed(signIn(name)),
-      };
-    }
-    const { threadId, providerSessionId } = scope.thread;
-    const route = yield* gateway.upstream(scope, name);
-    const names = route && (yield* stillAllowed(threadId, route.upstream));
-    if (!route || !names) {
-      yield* Effect.logWarning("mcp-gateway.refused", {
-        threadId,
-        server: name,
-        reason: route ? "not_allowed" : "not_routed",
-      });
-      return expired;
-    }
+    if (!grants || !bearer.startsWith(GRANT_PREFIX)) return;
+    // Defense in depth: even a tunnel terminating on loopback must not carry a local key.
+    const local =
+      hasLoopbackPeer(request) &&
+      ["cf-ray", "x-forwarded-for", "forwarded", "x-forwarded-host"].every(
+        (h) => request.headers[h] === undefined,
+      );
+    const grant = yield* grants
+      .resolve(bearer, name, local)
+      .pipe(Effect.orElseSucceed(() => unavailable));
+    if (!grant || HttpServerResponse.isHttpServerResponse(grant)) return grant;
+    if (typeof grant === "string") return grantDenial(name, grant);
+    if (request.method === "GET")
+      return HttpServerResponse.empty({ status: 405, headers: { allow: "POST, DELETE" } });
+    if (request.method === "DELETE" && !request.headers["mcp-session-id"]) return expired;
     return {
-      route,
-      logId: { threadId },
-      policy: { kind: "block", names },
-      check: Effect.gen(function* () {
-        const current = yield* registry.resolve(bearer);
-        if (
-          current?.thread.providerSessionId !== providerSessionId ||
-          current.thread.threadId !== threadId ||
-          !(yield* route.active)
-        )
-          return yield* Effect.fail(expired);
-        const disabled = yield* stillAllowed(threadId, route.upstream);
-        if (!disabled) return yield* Effect.fail(expired);
-        return { kind: "block", names: disabled } as const;
-      }),
-      signInRequired: (handshake) =>
-        Effect.sync(() => route.setSignInRequired(true)).pipe(
-          Effect.andThen(handshake ? Effect.void : notices.announce(threadId, name)),
-          Effect.as(signIn(name)),
+      route: grant.route,
+      dispatched: grant.dispatched,
+      logId: { grantId: grant.id },
+      policy: { kind: "allow", tools: grant.tools },
+      check: grant.authorize.pipe(
+        Effect.mapError(() => unavailable),
+        Effect.flatMap((tools) =>
+          typeof tools === "string"
+            ? Effect.fail(grantDenial(name, tools))
+            : Effect.succeed({ kind: "allow" as const, tools }),
         ),
+      ),
+      signInRequired: () => Effect.succeed(signIn(name)),
     };
   });
 });
 
-export function relayInterruption(caller: Caller, message: ReturnType<typeof relayMessage>) {
+export const dispatch = Effect.fn("RelayCaller.dispatch")(function* (
+  caller: Caller,
+  client: HttpClient.HttpClient,
+  oauth: McpClientOAuth["Service"],
+  outgoing: HttpClientRequest.HttpClientRequest,
+  message: ReturnType<typeof relayMessage>,
+) {
+  const { upstream } = caller.route;
+  let policy = caller.policy;
+  const refused = () =>
+    outgoing.method === "POST" &&
+    checkToolRequest(upstream.name, policy, message, outgoing.headers);
+  const blocked = refused();
+  if (blocked) return { response: blocked, policy };
+  // Startup failures live in Settings. Only a failed call mid-turn needs a chat prompt.
+  const handshake =
+    outgoing.method !== "POST" ||
+    message?.method === "initialize" ||
+    message?.method === "server/discover";
+  const authorize = Effect.gen(function* () {
+    policy = yield* caller.check;
+    const denied = refused();
+    if (denied) return yield* Effect.fail(denied);
+    if (caller.dispatched) yield* caller.dispatched;
+  });
+  const interruption = relayInterruption(caller, message);
+  const response = yield* relayRequest(
+    HttpClient.withScope(client),
+    oauth,
+    upstream,
+    outgoing,
+    authorize,
+    undefined,
+    interruption.waiting,
+  ).pipe(
+    Effect.raceFirst(interruption.ended),
+    Effect.catchCause((cause) => {
+      const lost = interruption.lost();
+      return lost ? Effect.succeed(lost) : Effect.failCause(cause);
+    }),
+    Effect.catchIf(HttpServerResponse.isHttpServerResponse, Effect.succeed),
+  );
+  return { response: response ?? (yield* caller.signInRequired(handshake)), policy };
+});
+
+function relayInterruption(caller: Caller, message: ReturnType<typeof relayMessage>) {
   const { policy, route } = caller;
   const name = Predicate.isObject(message?.params) && message.params.name;
   const change =
