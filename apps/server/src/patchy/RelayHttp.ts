@@ -14,6 +14,14 @@ export function gatewaySignal(policy: Deferred.Deferred<void>, server: Deferred.
   };
 }
 
+// Only the client can supply the negotiated protocol, session and per-message routing.
+const protocolHeaders = new Set([
+  "mcp-protocol-version",
+  "mcp-session-id",
+  "mcp-method",
+  "mcp-name",
+]);
+
 export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>(
   client: HttpClient.HttpClient.With<HttpClientError.HttpClientError, R>,
   oauth: McpClientOAuth["Service"],
@@ -26,8 +34,8 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
   // Only the current OAuth grant can supply Authorization, even after a refresh.
   const configured = Object.fromEntries(
     Object.entries(mcpServerVariableRecord(upstream.transport.headers))
-      .filter(([header]) => header.toLowerCase() !== "authorization")
-      .map(([header, value]) => [header.toLowerCase(), value] as const),
+      .map(([header, value]) => [header.toLowerCase(), value] as const)
+      .filter(([header]) => header !== "authorization" && !protocolHeaders.has(header)),
   );
   // A routing header such as Mcp-Tenant can be part of the approved destination.
   const forwarded = Object.fromEntries(

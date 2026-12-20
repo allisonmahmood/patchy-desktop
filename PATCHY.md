@@ -1810,7 +1810,8 @@ connection grant. No model runs and the script never gets the mail account's cre
   on stdin, `PATCHY_DESKTOP_GRANT` for the file and `--base-dir` or `PATCHY_DESKTOP_HOME` to
   choose a different home. The CLI refuses arguments with numbers it would round. Pass large
   identifiers as strings. A tool call has three minutes by default. Change that with
-  `--timeout-seconds`. Discovery keeps its own short deadline.
+  `--timeout-seconds`, up to 300 seconds, the gateway's wait for upstream response headers.
+  Discovery keeps its own short deadline.
 - **Any local MCP client** can use `<origin>/mcp/up/<name>` with `Authorization: Bearer <token>`.
   Calls come from a local process. Desktop refuses browser origins and signs of a proxy or
   tunnel. A program serving its own web page must bind to 127.0.0.1 and refuse foreign Origin
@@ -1824,9 +1825,11 @@ connection grant. No model runs and the script never gets the mail account's cre
   upstream send with `X-Patchy-Not-Sent: 1`. The connection can't set that header. After sending
   any call, a raw client must treat a 502, any other unmarked HTTP failure or a stream ending
   without a result or error as unknown. Only the gateway's usual refresh after a 401 can resend.
+  A tool refusal during refresh is definite because a 401 rejects the credential before running
+  the tool.
 - **CLI exits.** Success is 0. A refusal, tool error or JSON-RPC error on a successful HTTP
   response is 1. An unknown outcome, including a timeout after sending, is 3. Check what
-  happened before trying again. Exit 4 (`result_precision_loss`) means the call completed but
+  happened before trying again. Exit 4 (`result_precision_loss`) means the call succeeded but
   the CLI would round a number in the result. It withholds the result. Don't repeat the call.
 - **Settings › Connections › Tools** shows who has access, to which tools and when they last
   used it. Switching a tool off also stops the program using it. Signing out stops access.

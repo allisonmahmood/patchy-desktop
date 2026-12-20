@@ -81,7 +81,9 @@ export const workspaceFixture = Effect.gen(function* () {
     rpcError: false,
     changeStatus: 200,
     largeId: false,
-    tenant: undefined as string | string[] | undefined,
+    toolError: false,
+    rejectMethod: "",
+    routing: {} as NodeHttp.IncomingHttpHeaders,
     attempts: 0,
     disconnect: false,
     reply: undefined as unknown,
@@ -138,6 +140,7 @@ export const workspaceFixture = Effect.gen(function* () {
         return send(403, {});
       if (request.method === "DELETE") return send(200, {});
       const { id, method, params } = rpc(body);
+      if (method === state.rejectMethod) return send(401, {});
       if (id === undefined) {
         response.writeHead(202);
         return response.end();
@@ -210,7 +213,9 @@ export const workspaceFixture = Effect.gen(function* () {
       }
       if (method !== "tools/call" || !params?.name) return send(400, {});
       state.attempts++;
-      state.tenant = request.headers["mcp-tenant"];
+      state.routing = Object.fromEntries(
+        Object.entries(request.headers).filter(([name]) => name.startsWith("mcp-")),
+      );
       if (state.httpStatus !== 200) {
         response.setHeader("location", base + "/redirect");
         return send(state.httpStatus, {});
@@ -234,7 +239,7 @@ export const workspaceFixture = Effect.gen(function* () {
         );
       }
       if (state.largeId) {
-        const message = `{"jsonrpc":"2.0","id":${encode(id)},"result":{"content":[],"structuredContent":{"id":9007199254740993}}}`;
+        const message = `{"jsonrpc":"2.0","id":${encode(id)},"result":{"content":[],"isError":${state.toolError},"structuredContent":{"id":9007199254740993}}}`;
         response.setHeader("content-type", state.stream ? "text/event-stream" : "application/json");
         return response.end(state.stream ? "data: " + message + "\n\n" : message);
       }

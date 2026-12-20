@@ -103,7 +103,22 @@ it("refuses ambiguous method or tool headers and invalid calls on customized rou
       {},
     );
   assert.equal(restricted('{"name":"read","Name":"send_message"}')?.status, 400);
-  assert.equal(restricted('{"name":"read","arguments":{"ID":1,"id":2}}')?.status, 400);
+  assert.isUndefined(
+    restricted('{"name":"read","arguments":{"ID":1,"id":2,"headers":{"Accept":"a","accept":"b"}}}'),
+  );
+  assert.equal(restricted('{"name":"read","arguments":{"id":1,"id":2}}')?.status, 400);
+  assert.equal(restricted('{"name":"read","taſk":{}}')?.status, 400);
+  assert.equal(restricted('{"name":"read","tas\\u212a":{}}')?.status, 400);
+  assert.equal(restricted('{"\\u004eame":"send_message"}')?.status, 400);
+  assert.equal(
+    checkToolRequest(
+      "gmail",
+      { kind: "block", names: ["send_message"] },
+      relayMessage(bytes.encode('{"Method":"tools/call","params":{"name":"send_message"}}')),
+      {},
+    )?.status,
+    400,
+  );
   assert.isUndefined(restricted('{"name":"read","arguments":{"Name":"custom field"}}'));
   assert.strictEqual(
     checkToolRequest("gmail", { kind: "block", names: ["send_message"] }, undefined, {})?.status,

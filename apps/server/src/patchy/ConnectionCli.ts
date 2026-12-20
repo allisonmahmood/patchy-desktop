@@ -38,7 +38,7 @@ const parseArgs = Schema.decodeUnknownOption(
 const Refusal = Schema.Struct({ error: Schema.String, message: Schema.String });
 const refusal = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal));
 
-// The MCP client serializes JS numbers. Reject a rounded id before even opening a connection.
+// Compare the wire value with the number the MCP client would serialize, in arguments or results.
 function exactNumbers(input: string, resultOnly = false) {
   let exact = true;
   visit(input, {
@@ -129,23 +129,37 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
     let sent = false;
     let imprecise = false;
     let refused: typeof Refusal.Type | undefined;
+    let gateway: typeof Refusal.Type | undefined;
     const http = HttpClient.transform(yield* HttpClient.HttpClient, (execute, request) =>
       Effect.gen(function* () {
         // Only the first POST after discovery is the call. A deadline can send a cancellation too.
         if (request.method !== "POST" || sent) return yield* execute;
         sent = calling;
-        const response = yield* execute;
+        refused = undefined;
+        gateway = undefined;
+        const response = yield* execute.pipe(
+          Effect.tapError(({ reason }) =>
+            Effect.sync(() => {
+              if (
+                reason._tag === "TransportError" &&
+                Predicate.hasProperty(reason.cause, "code") &&
+                reason.cause.code === "ECONNREFUSED"
+              )
+                refused = { error: "desktop_not_running", message: "Desktop is not running." };
+            }),
+          ),
+        );
         if (response.status < 300)
           return sent && response.status !== 204 && response.status !== 205
             ? checkResult(response, () => {
                 imprecise = true;
               })
             : response;
-        if (response.headers[NOT_SENT] !== "1") return response;
-        refused = {
-          error: "connection_request_refused",
-          message: `Desktop refused the request before sending it (HTTP ${response.status}).`,
-        };
+        if (response.headers[NOT_SENT] === "1")
+          refused = {
+            error: "connection_request_refused",
+            message: `Desktop refused the request before sending it (HTTP ${response.status}).`,
+          };
         let size = 0;
         const body = yield* response.stream.pipe(
           Stream.takeWhile((bytes) => (size += bytes.byteLength) <= 16 * 1024),
@@ -153,10 +167,12 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
           Stream.mkString,
           Effect.orElseSucceed(() => ""),
         );
-        if (size <= 16 * 1024) refused = Option.getOrUndefined(refusal(body)) ?? refused;
+        const text = size <= 16 * 1024 ? body : "";
+        gateway = Option.getOrUndefined(refusal(text));
+        // Preserve protocol errors for discovery negotiation, including method-not-found.
         return HttpClientResponse.fromWeb(
           request,
-          new Response(null, { status: response.status, headers: response.headers }),
+          new Response(text || null, { status: response.status, headers: response.headers }),
         );
       }),
     );
@@ -174,11 +190,12 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
       );
       if (imprecise)
         return {
-          code: 4,
+          code: output.isError ? 1 : 4,
           output: {
             error: "result_precision_loss",
-            message:
-              "The call completed. A result number would lose precision. Do not retry the call.",
+            message: output.isError
+              ? "The tool reported an error. Its details could not be printed exactly."
+              : "The call completed. A result number would lose precision. Do not retry the call.",
           },
         };
       const unknown =
@@ -189,7 +206,8 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
       Effect.catch(({ reason }) => {
-        if (refused) return Effect.succeed({ code: 1, output: refused });
+        if (refused) return Effect.succeed({ code: 1, output: gateway ?? refused });
+        if (!sent && gateway) return Effect.succeed({ code: 1, output: gateway });
         const rpcError = reason._tag === "ProtocolError" && reason.code !== undefined;
         if (sent && !rpcError)
           return Effect.succeed({
@@ -197,6 +215,7 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
             output: {
               error: "outcome_unknown",
               message: unknownResult(server, tool ?? "", false),
+              ...(gateway && { gateway }),
             },
           });
         return Effect.succeed(error(reason.message));
@@ -248,9 +267,9 @@ export const connectionCallCommand = Command.withHandler(
   Command.make("call", {
     ...flags,
     timeoutSeconds: Flag.Int("timeout-seconds").pipe(
-      Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 2147483 }))),
+      Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 300 }))),
       Flag.withDefault(DEFAULT_TIMEOUT_SECONDS),
-      Flag.withDescription("Seconds to wait for the tool call (default 180)."),
+      Flag.withDescription("Seconds to wait for the tool call (default 180, maximum 300)."),
     ),
     tool: Argument.String("tool"),
     json: Argument.String("json").pipe(Argument.withDefault("{}")),
@@ -258,6 +277,6 @@ export const connectionCallCommand = Command.withHandler(
   run,
 ).pipe(
   Command.withDescription(
-    "Call an approved tool with a JSON object or - for stdin. Exit 3 means outcome unknown. Exit 4 means the call completed but its result would lose precision.",
+    "Call an approved tool with a JSON object or - for stdin. Exit 3 means outcome unknown. Exit 4 means the call succeeded but its result would lose precision.",
   ),
 );

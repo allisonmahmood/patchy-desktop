@@ -24,6 +24,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { ServerConfig } from "../config.ts";
 import { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
@@ -392,8 +393,12 @@ const make = Effect.gen(function* () {
       for (;;) {
         yield* signal.ended;
         signal = yield* gateway.revocation(server);
-        // Only definite loss of access ends an open call. A new send still fails closed.
-        if (!(yield* active.pipe(Effect.orElseSucceed(() => true)))) return;
+        // A failed read can hide a sign-out. Retry briefly without waiting for another signal.
+        const confirmed = yield* active.pipe(
+          Effect.retry({ times: 2, schedule: Schedule.spaced("50 millis") }),
+          Effect.orElseSucceed(() => false),
+        );
+        if (!confirmed) return;
       }
     });
     const route = {

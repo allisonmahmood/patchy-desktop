@@ -19,25 +19,23 @@ const json = (text: string) => Option.getOrUndefined(parse(text));
 // Don't re-encode tool arguments. A number such as a 64-bit message ID could silently round.
 // Check duplicate keys once, only when this request first encounters a restriction.
 const fields = new Set(["jsonrpc", "id", "method", "params", "name", "arguments", "task", "_meta"]);
+// Include the long s and Kelvin sign, which Go folds to ASCII field names.
+const fold = (name: string) => name.toLowerCase().replaceAll("ſ", "s");
 function uniqueKeys(text: string, call: boolean) {
-  const keys: Set<string>[] = [];
+  const keys: { seen: Set<string>; protocol: boolean }[] = [];
   let valid = true;
   visit(text, {
-    onObjectBegin() {
-      keys.push(new Set());
+    onObjectBegin(_offset, _length, _line, _column, path) {
+      const parent = path();
+      const protocol = !parent.length || (call && parent.length === 1 && parent[0] === "params");
+      keys.push({ seen: new Set(), protocol });
     },
-    onObjectProperty(name, _offset, _length, _line, _column, path) {
-      // Some upstream decoders match field names without regard to case. Fold the long s
-      // and Kelvin sign too, as Go does for ASCII field names.
-      const key = name.toLowerCase().replaceAll("ſ", "s");
+    onObjectProperty(name) {
       const current = keys.at(-1);
-      if (current?.has(key)) valid = false;
-      current?.add(key);
-      if (name !== key && fields.has(key)) {
-        const parent = path();
-        if (!parent.length || (call && parent.length === 1 && parent[0] === "params"))
-          valid = false;
-      }
+      if (!current) return;
+      const key = current.protocol ? fold(name) : name;
+      if (current.seen.has(key) || (name !== key && fields.has(key))) valid = false;
+      current.seen.add(key);
     },
     onObjectEnd() {
       keys.pop();
@@ -80,15 +78,25 @@ const methods = new Set([
   "notifications/progress",
 ]);
 
-function taskOptIn(params: unknown) {
-  if (!Predicate.isObject(params)) return;
-  if ("task" in params) return "params.task";
-  const meta = params._meta;
-  if (!Predicate.isObject(meta)) return;
-  const capabilities = meta["io.modelcontextprotocol/clientCapabilities"];
-  if (!Predicate.isObject(capabilities)) return;
-  const extensions = capabilities.extensions;
-  if (Predicate.isObject(extensions) && "io.modelcontextprotocol/tasks" in extensions)
+// Inspect every matching spelling, including a second capabilities object with different case.
+function hasField(value: unknown, key: string, ...rest: string[]): boolean {
+  if (!Predicate.isObject(value)) return false;
+  const [next, ...tail] = rest;
+  return Object.keys(value).some(
+    (name) => fold(name) === key && (next === undefined || hasField(value[name], next, ...tail)),
+  );
+}
+
+function taskOptIn(method: unknown, params: unknown) {
+  const handshake = method === "initialize" || method === "server/discover";
+  if (!handshake && method !== "tools/call") return;
+  if (method === "tools/call" && Predicate.isObject(params) && "task" in params)
+    return "params.task";
+  const tasks = ["extensions", "io.modelcontextprotocol/tasks"] as const;
+  if (
+    (handshake && hasField(params, "capabilities", ...tasks)) ||
+    hasField(params, "_meta", "io.modelcontextprotocol/clientcapabilities", ...tasks)
+  )
     return "the tasks extension";
 }
 
@@ -109,7 +117,7 @@ export function checkToolRequest(
     return invalid();
   if (policy.kind === "allow") {
     const { method, id } = message;
-    const task = method === "tools/call" && taskOptIn(message.params);
+    const task = taskOptIn(method, message.params);
     if (task || typeof method !== "string" || !methods.has(method)) {
       return HttpServerResponse.jsonUnsafe(
         {
@@ -118,7 +126,7 @@ export function checkToolRequest(
           error: {
             code: -32601,
             message: task
-              ? `Connection access does not allow tools/call with ${task}.`
+              ? `Connection access does not allow ${method} with ${task}.`
               : `Connection access does not allow ${typeof method === "string" ? method : "messages without a method"}.`,
           },
         },

@@ -37,6 +37,7 @@ import { KnownWorkspaces } from "../workspace/KnownWorkspaces.ts";
 import { routeFor } from "./PatchyForward.ts";
 import * as GatewayHttp from "../mcp/McpGatewayHttp.ts";
 import { McpInvocationContext, type McpThreadCaller } from "../mcp/McpInvocationContext.ts";
+import { agentTools } from "../mcp/resolveAgentTools.ts";
 import * as Registry from "../mcp/McpSessionRegistry.ts";
 import * as Notices from "../mcp/McpSignInNotices.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
@@ -184,13 +185,13 @@ const setup = Effect.gen(function* () {
     );
     const api = yield* Layer.build(
       HttpRouter.serve(
-        Layer.mergeAll(
-          GatewayHttp.layer,
-          McpHttpServer.layerMcpTransport(Layer.empty),
-          forward,
-        ).pipe(Layer.provide(Registry.layer), Layer.provide(Layer.succeedContext(services))),
+        Layer.mergeAll(GatewayHttp.layer, McpHttpServer.layerMcpTransport(Layer.empty), forward),
         { disableLogger: true, disableListenLog: true },
-      ).pipe(Layer.provideMerge(NodeHttpServer.layerTest)),
+      ).pipe(
+        Layer.provideMerge(Registry.layer),
+        Layer.provide(Layer.succeedContext(services)),
+        Layer.provideMerge(NodeHttpServer.layerTest),
+      ),
     );
     return { grants, api, services, client: Context.get(api, HttpClient.HttpClient) };
   });
@@ -260,6 +261,7 @@ const setup = Effect.gen(function* () {
     restart,
     hook,
     gateway: Context.get(services, Gateway.McpGateway),
+    registry: Context.get(api, Registry.McpSessionRegistry),
     client,
     config,
     services,
@@ -451,6 +453,22 @@ it.live("restricts the real gateway and one-shot CLI even after sign-in changes"
     const extension = tasksRequest("search_threads");
     assert.include((yield* post(extension)).text, "tasks extension");
     for (const body of [
+      extension.replace("extensions", "Extensions"),
+      extension
+        .replace("tools/call", "server/discover")
+        .replace("clientCapabilities", "ClientCapabilities"),
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 12,
+        method: "initialize",
+        params: { capabilities: { extensions: { "io.modelcontextprotocol/tasks": {} } } },
+      }),
+    ]) {
+      const refusal = yield* post(body);
+      assert.equal(refusal.notSent, "1");
+      assert.include(refusal.text, "tasks extension");
+    }
+    for (const body of [
       '{"method":"tools/call","params":{"name":"search_threads","Name":"send_message"}}',
       '{"method":"ping","Method":"tools/call","params":{"name":"send_message"}}',
       '{"method":"tools/call","params":{"name":"search_threads","Task":{}}}',
@@ -626,6 +644,36 @@ it.live("reports an unreadable grant as unavailable without challenging the key"
   }).pipe(Effect.scoped),
 );
 
+const settingsUnavailable = Effect.fail(
+  new ServerSettingsError({
+    settingsPath: "<memory>",
+    operation: "normalize",
+    cause: "unavailable",
+  }),
+);
+
+it.live("ends a pending change if access stays uncertain after a policy signal", () =>
+  Effect.gen(function* () {
+    const { prepare, state, fs, send, hook, gateway } = yield* setup;
+    state.stateless = true;
+    const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
+    const token = yield* fs.readFileString(tokenFile);
+    state.pending = true;
+    const arrived = Promise.withResolvers<void>();
+    state.onCall = () => arrived.resolve();
+    const response = yield* Effect.forkChild(send(token, rpc("tools/call", "send_message")));
+    yield* Effect.promise(() => arrived.promise).pipe(Effect.timeout("3 seconds"));
+    let checks = 0;
+    hook.onSettings = () => {
+      checks++;
+      return settingsUnavailable;
+    };
+    yield* gateway.policyChanged;
+    assertUnknown(yield* Fiber.join(response).pipe(Effect.timeout("3 seconds")));
+    assert.equal(checks, 3);
+  }).pipe(Effect.scoped),
+);
+
 it.live("ignores unrelated settings and stays armed for a later gateway shutdown", () =>
   Effect.gen(function* () {
     const { prepare, state, fs, send, hook, settings, gateway } = yield* setup;
@@ -643,13 +691,7 @@ it.live("ignores unrelated settings and stays armed for a later gateway shutdown
       hook.onSettings = () => {
         hook.onSettings = () => Effect.void;
         failed.resolve();
-        return Effect.fail(
-          new ServerSettingsError({
-            settingsPath: "<memory>",
-            operation: "normalize",
-            cause: "transient",
-          }),
-        );
+        return settingsUnavailable;
       };
       yield* gateway.policyChanged;
       yield* Effect.promise(() => failed.promise).pipe(Effect.timeout("3 seconds"));
@@ -749,28 +791,68 @@ it.live.each([false, true])("blocks sign-out during dispatch (after 401: %s)", (
   }).pipe(Effect.scoped),
 );
 
-it.live("keeps configured MCP routing headers on a granted call", () =>
+it.live("stops after three unstable authorization checks without dispatching", () =>
   Effect.gen(function* () {
-    const { state, mail, settings, signIn, oauth, prepare, send, fs } = yield* setup;
+    const { state, prepare, send, hook, fs, gateway } = yield* setup;
     state.stateless = true;
-    const transport = {
-      ...mail.transport,
-      headers: [
-        ...mail.transport.headers,
-        { name: "Mcp-Tenant", value: "fixed", sensitive: false },
-      ],
-    };
-    yield* settings.updateSettings({ mcpServers: { mail: { enabled: true, transport } } });
-    yield* signIn(oauth, { ...mail, transport });
-    const [{ tokenFile }] = yield* (yield* prepare("mail", "search_threads")).onCreate;
+    const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
+    hook.onIdentity = () => gateway.policyChanged;
     const response = yield* send(
       yield* fs.readFileString(tokenFile),
-      rpc("tools/call", "search_threads"),
-      { "mcp-tenant": "other" },
-    );
-    assert.equal(response.status, 200);
-    assert.equal(state.tenant, "fixed");
+      rpc("tools/call", "send_message"),
+    ).pipe(Effect.timeout("3 seconds"));
+    assert.equal(response.status, 503);
+    assert.include(response.text, "connection_access_unavailable");
+    assert.equal(response.notSent, "1");
+    assert.equal(state.attempts, 0);
   }).pipe(Effect.scoped),
+);
+
+it.live.each(["grant", "session"])(
+  "keeps caller protocol headers and configured tenant for a %s",
+  (caller) =>
+    Effect.gen(function* () {
+      const { state, mail, settings, signIn, oauth, prepare, send, fs, gateway, registry } =
+        yield* setup;
+      const protocol = {
+        "mcp-protocol-version": "2025-11-25",
+        "mcp-session-id": state.session,
+        "mcp-method": "tools/call",
+        "mcp-name": "search_threads",
+      };
+      const transport = {
+        ...mail.transport,
+        headers: [
+          ...mail.transport.headers,
+          { name: "Mcp-Tenant", value: "fixed", sensitive: false },
+          ...Object.keys(protocol).map((name) => ({ name, value: "wrong", sensitive: false })),
+        ],
+      };
+      yield* settings.updateSettings({ mcpServers: { mail: { enabled: true, transport } } });
+      yield* signIn(oauth, { ...mail, transport });
+      let token: string;
+      if (caller === "grant") {
+        const [{ tokenFile }] = yield* (yield* prepare("mail", "search_threads")).onCreate;
+        token = yield* fs.readFileString(tokenFile);
+      } else {
+        const providerInstanceId = liveThreadShell(threadId).providerInstanceId;
+        const { config } = yield* registry.issue({ threadId, providerInstanceId });
+        yield* gateway.route({
+          ...config,
+          enabled: true,
+          credentialId: config.providerSessionId,
+          tools: agentTools([{ ...mail, transport }], []),
+        });
+        token = config.authorizationHeader.slice("Bearer ".length);
+      }
+      assert.equal((yield* send(token, rpc("initialize"))).status, 200);
+      const response = yield* send(token, rpc("tools/call", "search_threads"), {
+        ...protocol,
+        "mcp-tenant": "other",
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(state.routing, { ...protocol, "mcp-tenant": "fixed" });
+    }).pipe(Effect.scoped),
 );
 
 it.live("distinguishes upstream errors after a change from Desktop refusing to send", () =>
@@ -808,6 +890,24 @@ it.live("distinguishes upstream errors after a change from Desktop refusing to s
   }).pipe(Effect.scoped),
 );
 
+it.live("keeps a sign-in failure visible on discovery and an unanswered call", () =>
+  Effect.gen(function* () {
+    const { state, prepare, cli } = yield* setup;
+    const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
+    const reason = {
+      error: "mcp_sign_in_required",
+      message: "Sign in to mail in Patchy, then try again.",
+    };
+    state.rejectMethod = "initialize";
+    assert.deepEqual(yield* cli(tokenFile), { code: 1, output: reason });
+    state.rejectMethod = "tools/call";
+    const call = yield* cli(tokenFile, "send_message");
+    assert.equal(call.code, 3);
+    assert.propertyVal(call.output, "error", "outcome_unknown");
+    assert.deepPropertyVal(call.output, "gateway", reason);
+  }).pipe(Effect.scoped),
+);
+
 it.live("reports a completed call with unsafe result numbers separately from a deadline", () =>
   Effect.gen(function* () {
     const { state, prepare, cli, calls } = yield* setup;
@@ -820,11 +920,15 @@ it.live("reports a completed call with unsafe result numbers separately from a d
       assert.include(JSON.stringify(result.output), "Do not retry");
       assert.notInclude(JSON.stringify(result.output), "9007199254740992");
     }
+    state.toolError = true;
+    const failed = yield* cli(tokenFile, "send_message");
+    assert.equal(failed.code, 1);
+    assert.include(JSON.stringify(failed.output), "tool reported an error");
     state.largeId = false;
     state.stream = false;
     state.pending = true;
     const result = yield* cli(tokenFile, "send_message", "{}", 1);
     assert.equal(result.code, 3);
-    assert.lengthOf(calls, 3);
+    assert.lengthOf(calls, 4);
   }).pipe(Effect.scoped),
 );
