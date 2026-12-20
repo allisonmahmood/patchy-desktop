@@ -82,6 +82,7 @@ export const workspaceFixture = Effect.gen(function* () {
     changeStatus: 200,
     largeId: false,
     toolError: false,
+    unknownError: false,
     rejectMethod: "",
     routing: {} as NodeHttp.IncomingHttpHeaders,
     attempts: 0,
@@ -239,7 +240,7 @@ export const workspaceFixture = Effect.gen(function* () {
         );
       }
       if (state.largeId) {
-        const message = `{"jsonrpc":"2.0","id":${encode(id)},"result":{"content":[],"isError":${state.toolError},"structuredContent":{"id":9007199254740993}}}`;
+        const message = `{"jsonrpc":"2.0","id":${encode(id)},"result":{"content":[],"isError":${state.toolError},"structuredContent":{${state.unknownError ? '"error":"outcome_unknown",' : ""}"id":9007199254740993}}}`;
         response.setHeader("content-type", state.stream ? "text/event-stream" : "application/json");
         return response.end(state.stream ? "data: " + message + "\n\n" : message);
       }

@@ -814,12 +814,12 @@ it.live.each(["grant", "session"])(
     Effect.gen(function* () {
       const { state, mail, settings, signIn, oauth, prepare, send, fs, gateway, registry } =
         yield* setup;
-      const protocol = {
-        "mcp-protocol-version": "2025-11-25",
+      const perMessage = {
         "mcp-session-id": state.session,
         "mcp-method": "tools/call",
         "mcp-name": "search_threads",
       };
+      const protocol = { "mcp-protocol-version": "2025-11-25", ...perMessage };
       const transport = {
         ...mail.transport,
         headers: [
@@ -852,6 +852,9 @@ it.live.each(["grant", "session"])(
       });
       assert.equal(response.status, 200);
       assert.deepEqual(state.routing, { ...protocol, "mcp-tenant": "fixed" });
+      // Before the caller sends a version, a configured one still fills in, as on main.
+      yield* send(token, rpc("tools/call", "search_threads"), perMessage);
+      assert.equal(state.routing["mcp-protocol-version"], "wrong");
     }).pipe(Effect.scoped),
 );
 
@@ -924,11 +927,15 @@ it.live("reports a completed call with unsafe result numbers separately from a d
     const failed = yield* cli(tokenFile, "send_message");
     assert.equal(failed.code, 1);
     assert.include(JSON.stringify(failed.output), "tool reported an error");
+    state.unknownError = true;
+    const unknown = yield* cli(tokenFile, "send_message");
+    assert.equal(unknown.code, 3);
+    assert.include(JSON.stringify(unknown.output), "outcome_unknown");
     state.largeId = false;
     state.stream = false;
     state.pending = true;
     const result = yield* cli(tokenFile, "send_message", "{}", 1);
     assert.equal(result.code, 3);
-    assert.lengthOf(calls, 4);
+    assert.lengthOf(calls, 5);
   }).pipe(Effect.scoped),
 );

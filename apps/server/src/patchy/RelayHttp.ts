@@ -14,13 +14,10 @@ export function gatewaySignal(policy: Deferred.Deferred<void>, server: Deferred.
   };
 }
 
-// Only the client can supply the negotiated protocol, session and per-message routing.
-const protocolHeaders = new Set([
-  "mcp-protocol-version",
-  "mcp-session-id",
-  "mcp-method",
-  "mcp-name",
-]);
+// Only the client can supply the session and per-message routing. It also owns the negotiated
+// version once it sends one; a configured version fills in only before that, as it always has.
+const perMessageHeaders = new Set(["mcp-session-id", "mcp-method", "mcp-name"]);
+const VERSION_HEADER = "mcp-protocol-version";
 
 export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>(
   client: HttpClient.HttpClient.With<HttpClientError.HttpClientError, R>,
@@ -35,12 +32,12 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
   const configured = Object.fromEntries(
     Object.entries(mcpServerVariableRecord(upstream.transport.headers))
       .map(([header, value]) => [header.toLowerCase(), value] as const)
-      .filter(([header]) => header !== "authorization" && !protocolHeaders.has(header)),
+      .filter(([header]) => header !== "authorization" && !perMessageHeaders.has(header)),
   );
   // A routing header such as Mcp-Tenant can be part of the approved destination.
   const forwarded = Object.fromEntries(
     Object.entries(request.headers).filter(
-      ([key]) => !key.startsWith("mcp-") || !(key in configured),
+      ([key]) => !key.startsWith("mcp-") || key === VERSION_HEADER || !(key in configured),
     ),
   );
   const send = Effect.fn("RelayHttp.send")(function* (token: string) {

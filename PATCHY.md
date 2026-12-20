@@ -941,7 +941,8 @@ the standalone Mac installer.
 
 ## Today and the assistant screens
 
-Outside developer mode only; developer mode keeps every base screen as it is.
+Outside developer mode only; developer mode keeps every base screen as it is, except that a
+connection access card (Connections, below) comes up in any conversation.
 
 - **First open** (`PatchyFirstOpen.tsx`): one card, three steps: the agents that are ready ("Signed
   in"), Patchy ("<person> at <company>", "Signed in to Patchy"; while the app's own sign-in hasn't
@@ -1794,8 +1795,10 @@ connection grant. No model runs and the script never gets the mail account's cre
   `{"label":"Inbox summary","connections":[{"server":"mail","tools":["search_threads"]}]}`.
   Outside clients, subagents and scheduled runs can't ask. The conversation must have the
   connection. Only environment connections signed in through Desktop with HTTP OAuth qualify.
-  Extra headers are fine alongside OAuth. Headers alone, a project's own address and local
-  commands are out. Desktop must have every variable in the address and headers in its process
+  Extra headers are fine alongside OAuth, and for every caller a configured `Mcp-*` header wins
+  over one the caller sends, except the protocol's own: the caller's `Mcp-Protocol-Version` wins
+  once it sends one, and a configured `Mcp-Session-Id`, `Mcp-Method` or `Mcp-Name` is never
+  sent. Headers alone, a project's own address and local commands are out. Desktop must have every variable in the address and headers in its process
   environment, even one with a fallback. Grants never ask a login shell for missing values.
 - **Allow or Not now** answers the whole card in that conversation or Today › Needs you.
   Desktop quotes the name the agent chose. It gets the tools and their descriptions itself and

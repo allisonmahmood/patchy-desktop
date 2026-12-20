@@ -188,20 +188,26 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
         { tool: descriptor, arguments: args.value },
         { timeout: timeoutSeconds * 1000 },
       );
-      if (imprecise)
-        return {
-          code: output.isError ? 1 : 4,
-          output: {
-            error: "result_precision_loss",
-            message: output.isError
-              ? "The tool reported an error. Its details could not be printed exactly."
-              : "The call completed. A result number would lose precision. Do not retry the call.",
-          },
-        };
+      // An unknown outcome outranks everything else the result says, unprintable numbers included.
       const unknown =
         output.isError &&
         Predicate.isObject(output.structuredContent) &&
         output.structuredContent.error === "outcome_unknown";
+      if (imprecise)
+        return unknown
+          ? {
+              code: 3,
+              output: { error: "outcome_unknown", message: unknownResult(server, tool, false) },
+            }
+          : {
+              code: output.isError ? 1 : 4,
+              output: {
+                error: "result_precision_loss",
+                message: output.isError
+                  ? "The tool reported an error. Its details could not be printed exactly."
+                  : "The call completed. A result number would lose precision. Do not retry the call.",
+              },
+            };
       return { code: unknown ? 3 : output.isError ? 1 : 0, output };
     }).pipe(
       Effect.provideService(HttpClient.HttpClient, http),
