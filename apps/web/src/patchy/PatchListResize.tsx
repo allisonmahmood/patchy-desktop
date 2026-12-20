@@ -29,12 +29,24 @@ export function PatchListResize(props: {
     value < ROW / 2 ? 0 : Math.min(max, Math.max(ROW, Math.round(value)));
   const drag = useRef<{ pointer: number; start: number; height: number } | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
-  const height = preview ?? (props.collapsed ? 0 : clamp(props.height));
+  const settled = props.collapsed ? 0 : clamp(props.height);
+  const height = preview ?? settled;
+  // Hitting the end of a short list must not shrink the preference for a longer one.
+  function commit(value: number) {
+    const next = clamp(value);
+    if (next !== settled) props.onResize(next === max ? Math.max(next, props.height) : next);
+  }
+  function cancelDrag() {
+    drag.current = null;
+    setPreview(null);
+  }
   const toggle = () => props.onResize(height ? 0 : props.height);
   const label = height ? gt`Collapse patch list` : gt`Expand patch list`;
   return (
     <>
-      {props.children && (
+      {!props.children ? (
+        <div className="border-t border-sidebar-border" />
+      ) : (
         <div
           role="separator"
           aria-label={gt`Resize patch list`}
@@ -47,8 +59,12 @@ export function PatchListResize(props: {
           onDoubleClick={toggle}
           onPointerDown={(event) => {
             if (event.button !== 0 || drag.current) return;
+            try {
+              event.currentTarget.setPointerCapture(event.pointerId);
+            } catch {
+              return;
+            }
             drag.current = { pointer: event.pointerId, start: event.clientY, height };
-            event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerMove={(event) => {
             const d = drag.current;
@@ -57,26 +73,25 @@ export function PatchListResize(props: {
           }}
           onPointerUp={(event) => {
             const d = drag.current;
-            if (d?.pointer === event.pointerId && d.start !== event.clientY)
-              props.onResize(clamp(d.height + d.start - event.clientY));
+            if (d?.pointer !== event.pointerId) return;
+            cancelDrag();
+            commit(d.height + d.start - event.clientY);
           }}
-          onLostPointerCapture={() => {
-            drag.current = null;
-            setPreview(null);
-          }}
+          onPointerCancel={cancelDrag}
+          onLostPointerCapture={cancelDrag}
           onKeyDown={(event) => {
             switch (event.key) {
               case "ArrowUp":
-                props.onResize(clamp(height + ROW));
+                commit(height + ROW);
                 break;
               case "ArrowDown":
-                props.onResize(clamp(height - ROW));
+                commit(height - ROW);
                 break;
               case "Home":
                 props.onResize(0);
                 break;
               case "End":
-                props.onResize(max);
+                commit(max);
                 break;
               case "Enter":
                 toggle();

@@ -8,7 +8,8 @@ import { useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "~/components/ui/sidebar";
 import { toastManager } from "~/components/ui/toast";
-import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { openContextMenuFromKeyboard } from "~/contextMenuSource";
+import { readLocalStorageValue, useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 
 import type { usePatchIconAction } from "./PatchIconAction";
@@ -38,11 +39,8 @@ export interface PatchPanelProps {
 export function PatchyPatchPanel(props: PatchPanelProps) {
   const gt = useGT();
   const { patches, unopened, homeUrl, openUrl, onOpen, iconAction } = props;
-  const [settings, save] = useLocalStorage(
-    "patchy:sidebar:" + props.account,
-    defaults,
-    Preferences,
-  );
+  const storageKey = "patchy:sidebar:" + props.account;
+  const [settings, save] = useLocalStorage(storageKey, defaults, Preferences);
   const [pagesOpen, setPagesOpen] = useState(false);
   // Only render current grants. Keep the saved order through partial lists and reconnects.
   const available = new Map(patches.map((patch) => [patch.id, patch]));
@@ -62,13 +60,16 @@ export function PatchyPatchPanel(props: PatchPanelProps) {
   const canSwitch = pages.length > 0 && tools.length > 0;
 
   function pin(id: string, index?: number) {
+    if (pages.length === 1 && pages[0]?.id === id) setPagesOpen(false);
     save((current) => {
       if (current.pins.includes(id)) return current;
       return { ...current, pins: current.pins.toSpliced(index ?? current.pins.length, 0, id) };
     });
   }
   function unpin(patch: PatchyPatch) {
-    const index = settings.pins.indexOf(patch.id);
+    // A native menu can outlive a change from another window.
+    const index = readLocalStorageValue(storageKey, defaults, Preferences).pins.indexOf(patch.id);
+    if (index < 0) return;
     save((current) => ({ ...current, pins: current.pins.filter((id) => id !== patch.id) }));
     const toast = toastManager.add({
       title: gt`Unpinned ${{ title: patch.title }}`,
@@ -176,6 +177,7 @@ export function PatchyPatchPanel(props: PatchPanelProps) {
                 <SidebarMenuItem
                   key={patch.id}
                   className="group/patch"
+                  onKeyDown={openContextMenuFromKeyboard}
                   onContextMenu={edit?.onContextMenu}
                 >
                   <SidebarMenuButton
@@ -188,7 +190,7 @@ export function PatchyPatchPanel(props: PatchPanelProps) {
                     <span
                       className={cn(
                         "flex min-w-0 flex-1 items-center gap-2",
-                        edit?.button ? "me-12" : "me-6",
+                        edit?.button ? "me-14 sm:me-12" : "me-7 sm:me-6",
                       )}
                     >
                       <span className="min-w-0 flex-1 truncate text-sidebar-foreground">
@@ -197,9 +199,10 @@ export function PatchyPatchPanel(props: PatchPanelProps) {
                       {unopened.has(patch.id) && <NewDot />}
                     </span>
                   </SidebarMenuButton>
-                  {edit?.button}
                   <span className="absolute end-1 top-1/2 inline-flex -translate-y-1/2 opacity-0 group-hover/patch:opacity-100 group-focus-within/patch:opacity-100 pointer-coarse:opacity-100">
+                    {edit?.button}
                     <Button
+                      className="pointer-coarse:after:min-w-0"
                       size="icon-xs"
                       variant="ghost-muted"
                       aria-label={label}

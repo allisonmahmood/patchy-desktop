@@ -16,6 +16,7 @@ import { PinOffIcon } from "lucide-react";
 
 import { SidebarMenuButton } from "~/components/ui/sidebar";
 import { Button } from "~/components/ui/button";
+import { openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { cn } from "~/lib/utils";
 
 import { PatchMark } from "./PatchyMark";
@@ -94,6 +95,7 @@ function Tile({
         isDragging && "z-10 bg-sidebar-control-surface shadow-md",
       )}
       style={{ transform: CSS.Translate.toString(transform), transition }}
+      onKeyDown={openContextMenuFromKeyboard}
       onContextMenu={menu?.onContextMenu}
     >
       <SidebarMenuButton
@@ -105,15 +107,13 @@ function Tile({
         className="relative h-[34px] w-full cursor-grab active:cursor-grabbing"
         title={patch.title}
         aria-label={patch.title}
+        aria-description={unopened.has(patch.id) ? gt`New` : undefined}
         aria-current={openUrl === patch.address ? "page" : undefined}
         onClick={() => onOpen(patch.address)}
       >
         <PatchMark patch={patch} size={20} />
         {unopened.has(patch.id) && (
-          <span
-            aria-label={gt`New`}
-            className="absolute end-1 bottom-1 size-1.5 rounded-full bg-primary"
-          />
+          <span aria-hidden className="absolute end-1 bottom-1 size-1.5 rounded-full bg-primary" />
         )}
       </SidebarMenuButton>
       <span className="pointer-events-none absolute -end-1 -top-1 inline-flex rounded-full bg-sidebar-control-surface opacity-0 shadow-sm ring-1 ring-sidebar-foreground/30 group-hover/pin:pointer-events-auto group-hover/pin:opacity-100 group-focus-within/pin:pointer-events-auto group-focus-within/pin:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">

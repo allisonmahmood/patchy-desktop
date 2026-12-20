@@ -387,7 +387,9 @@ tiles wrap above the list and can be reordered by dragging or with Space, arrow 
 Hover or focus a tile to unpin it. Drag the divider to resize the list, or double-click it to
 collapse and restore the list while keeping pins visible. The divider also accepts arrow keys,
 Home, End and Enter. Pin order, list height and collapse state are local to the account on this
-computer. Only patches in the current catalog appear. The command palette still searches them all.
+computer. Desktop uses the connection's instance, company and email or reported name. When only
+a name is available, a rename can reset the layout and matching names can share preferences.
+Only patches in the current catalog appear. The command palette still searches them all.
 
 Clicking a patch opens it full-window at `/patchy?url=…`, because a
 tool is opened to be used; the open one is marked in the sidebar and Close returns to where you

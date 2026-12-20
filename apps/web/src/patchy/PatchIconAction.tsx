@@ -7,7 +7,6 @@ import type { MouseEvent } from "react";
 import { Button } from "~/components/ui/button";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { isElectron } from "~/env";
-import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
 
 import { iconEditorUrl } from "./patchyIconEditor";
@@ -26,16 +25,17 @@ export function usePatchIconAction(host: EnvironmentId | null, openPage: (url: s
     const url = iconEditorUrl(patch, status?.instanceUrl ?? null);
     if (!status || (!url && !pin)) return null;
 
-    const changeIcon = () => {
+    const stillConnected = () => {
       // The person can sign out while the native menu is open.
       const current = readPatchyStatus(host);
-      if (
-        !current?.connected ||
-        current.generation !== status.generation ||
-        current.instanceUrl !== status.instanceUrl
-      )
-        return;
-      if (!url) return;
+      return (
+        current?.connected &&
+        current.generation === status.generation &&
+        current.instanceUrl === status.instanceUrl
+      );
+    };
+    const changeIcon = () => {
+      if (!url || !stillConnected()) return;
       if (isElectron) openPage(url);
       else openInSystemBrowser(url);
     };
@@ -55,33 +55,32 @@ export function usePatchIconAction(host: EnvironmentId | null, openPage: (url: s
       );
       if (result._tag !== "Success") return;
       if (result.value === "icon") changeIcon();
-      if (result.value === "pin" && readPatchyStatus(host)?.generation === status.generation)
-        pin?.toggle();
+      if (result.value === "pin" && stillConnected()) pin?.toggle();
     };
     const label = gt`Change icon for ${{ title: patch.title }}`;
+    const edit =
+      url && !pin?.pinned ? (
+        <Button
+          className={placement === "sidebar" ? "pointer-coarse:after:min-w-0" : undefined}
+          variant="ghost-muted"
+          size="icon-xs"
+          aria-label={label}
+          title={label}
+          onClick={changeIcon}
+        >
+          <ImageIcon />
+        </Button>
+      ) : null;
     return {
       onContextMenu,
       button:
-        url && !pin?.pinned ? (
-          <span
-            className={cn(
-              "absolute inline-flex opacity-0 group-hover/patch:opacity-100 group-focus-within/patch:opacity-100 pointer-coarse:opacity-100",
-              placement === "sidebar"
-                ? "end-7 top-1/2 -translate-y-1/2 group-data-[collapsible=icon]:hidden"
-                : "end-2 top-2",
-            )}
-          >
-            <Button
-              variant="ghost-muted"
-              size="icon-xs"
-              aria-label={label}
-              title={label}
-              onClick={changeIcon}
-            >
-              <ImageIcon />
-            </Button>
+        placement === "today" ? (
+          <span className="absolute end-2 top-2 inline-flex opacity-0 group-hover/patch:opacity-100 group-focus-within/patch:opacity-100 pointer-coarse:opacity-100">
+            {edit}
           </span>
-        ) : null,
+        ) : (
+          edit
+        ),
     };
   };
 }
