@@ -162,6 +162,8 @@ const PATCHY_DESKTOP_CLI_COMMANDS: ReadonlyArray<string> = [
   "patchy-desktop environment unlink",
   "patchy-desktop mcp",
   "patchy-desktop mcp url",
+  "patchy-desktop mcp tools",
+  "patchy-desktop mcp call",
   "patchy-desktop browser",
   "patchy-desktop browser open",
   "patchy-desktop browser setup",

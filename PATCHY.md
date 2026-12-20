@@ -1798,8 +1798,9 @@ connection grant. No model runs and the script never gets the mail account's cre
   Extra headers are fine alongside OAuth, and for every caller a configured `Mcp-*` header wins
   over one the caller sends, except the protocol's own: the caller's `Mcp-Protocol-Version` wins
   once it sends one, and a configured `Mcp-Session-Id`, `Mcp-Method` or `Mcp-Name` is never
-  sent. Headers alone, a project's own address and local commands are out. Desktop must have every variable in the address and headers in its process
-  environment, even one with a fallback. Grants never ask a login shell for missing values.
+  sent. Headers alone, a project's own address and local commands are out. Desktop must have
+  every variable in the address and headers in its process environment, even one with a
+  fallback. Grants never ask a login shell for missing values.
 - **Allow or Not now** answers the whole card in that conversation or Today › Needs you.
   Desktop quotes the name the agent chose. It gets the tools and their descriptions itself and
   shows them under each connection and its origin. Only tools the connection marks
@@ -2006,8 +2007,9 @@ Connection grants
 - `apps/server/src/mcp/McpGatewayHttp.ts` checks the session first and asks `patchy/RelayCaller.ts`
   about grants only on a miss. Both callers use the same dispatch. `mcp/McpGateway.ts` shares its
   policy and sign-in signals with grants. `auth/utils.ts` exposes the socket peer check.
-- `apps/server/src/cli/connect.ts` registers the two commands in `patchy/ConnectionCli.ts`.
-  The hook budget moves from 215 files (+2,569 / -753) to 217 (+2,595 / -794).
+- `apps/server/src/cli/connect.ts` registers the two commands in `patchy/ConnectionCli.ts`, and
+  `feedback/FeedbackReport.ts` lists them so a report can name them.
+  The hook budget moves from 215 files (+2,569 / -753) to 218 (+2,597 / -794).
 
 Watchman schedules
 

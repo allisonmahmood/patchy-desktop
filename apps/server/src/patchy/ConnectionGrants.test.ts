@@ -852,8 +852,9 @@ it.live.each(["grant", "session"])(
       });
       assert.equal(response.status, 200);
       assert.deepEqual(state.routing, { ...protocol, "mcp-tenant": "fixed" });
-      // Before the caller sends a version, a configured one still fills in, as on main.
-      yield* send(token, rpc("tools/call", "search_threads"), perMessage);
+      // A request with no version still gets the configured one, as on main.
+      const bare = yield* send(token, rpc("tools/call", "search_threads"), perMessage);
+      assert.equal(bare.status, 200);
       assert.equal(state.routing["mcp-protocol-version"], "wrong");
     }).pipe(Effect.scoped),
 );
