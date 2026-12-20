@@ -1,11 +1,12 @@
 // Patchy prototype: the layer's tools on the app's own MCP server, which knows the calling thread from
-// the session's credential: reports, assistant and schedule tools, and the apps door
+// the session's credential: reports, proposals, schedule tools, and the apps door
 // (PatchyAppsTools.ts), each offered only where it applies. Hook:
 // McpHttpServer.ts registers them outside the set the agent-context budget measures.
 import { Toolkit } from "effect/ai";
 
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import {
+  handleProposeConnectionAccess,
   handleInspectSchedules,
   handleListScheduleTools,
   handleStopSchedule,
@@ -22,6 +23,7 @@ export const layer = McpToolAccess.toLayer(PatchyToolkit, {
   // Each changes only what belongs to this environment's person, never a linked environment's.
   report: McpToolAccess.writes(handleReport),
   make_assistant: McpToolAccess.writes(handleMakeAssistant),
+  propose_connection_access: McpToolAccess.writes(handleProposeConnectionAccess),
   propose_schedule: McpToolAccess.writes(handleProposeSchedule),
   list_schedule_tools: McpToolAccess.reads(handleListScheduleTools),
   inspect_schedules: McpToolAccess.reads(handleInspectSchedules),

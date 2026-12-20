@@ -44,7 +44,7 @@ const event = {
 const rpc = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
-      id: Schema.optionalKey(Schema.Number),
+      id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
       method: Schema.String,
       params: Schema.optionalKey(
         Schema.Struct({
@@ -62,6 +62,7 @@ export const workspaceFixture = Effect.gen(function* () {
   const calls: { name: string; args: unknown }[] = [];
   const state = {
     readOnly: true,
+    requireTeam: true,
     changeShape: false,
     duplicate: false,
     stateless: false,
@@ -73,6 +74,7 @@ export const workspaceFixture = Effect.gen(function* () {
     onRefresh: () => {},
     onCall: () => {},
     pending: false,
+    disconnect: false,
     reply: undefined as unknown,
     resolved: true,
     reorder: false,
@@ -122,7 +124,7 @@ export const workspaceFixture = Effect.gen(function* () {
       if (
         !token(path) ||
         request.headers.authorization !== `Bearer ${token(path)}` ||
-        (path !== "/patchy" && request.headers["x-team"] !== secret)
+        (state.requireTeam && path !== "/patchy" && request.headers["x-team"] !== secret)
       )
         return send(403, {});
       if (request.method === "DELETE") return send(200, {});
@@ -207,6 +209,7 @@ export const workspaceFixture = Effect.gen(function* () {
       calls.push({ name: params.name, args: params.arguments });
       if (path === "/patchy") return result(text({ result: { booking: "booking1" } }));
       state.onCall();
+      if (state.disconnect) return response.destroy();
       if (state.pending) return; // Stay in flight until the gateway revokes the request.
       if (state.reply !== undefined) return result(state.reply);
       if (mail) {

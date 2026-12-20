@@ -1,17 +1,20 @@
-// Patchy prototype: the wire contract for the app's own card when the default assistant proposes a
-// new one (`make_assistant`, apps/server/src/patchy/AssistantProposals.ts). The card shows exactly
-// what Create makes; its schedules are a second card of their own, asked once the assistant exists.
+// Approval cards for assistants, schedules and connection access (AssistantProposals.ts).
 // A card is answered by its id, so an old card can never create what a newer one replaced.
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
+import { McpServerName } from "./agentTools.ts";
 import { ThreadId } from "./baseSchemas.ts";
 import { AssistantId, PatchyAssistantError } from "./patchyAssistants.ts";
 import { ApprovedAssistantCheck, AssistantScheduleWhen } from "./patchySchedules.ts";
 
 export const PATCHY_PROPOSAL_WS_METHODS = {
   listAssistantProposals: "patchy.listAssistantProposals",
+  answerConnectionAccess: "patchy.answerConnectionAccess",
+  listConnectionGrants: "patchy.listConnectionGrants",
+  removeConnectionGrant: "patchy.removeConnectionGrant",
+  renewConnectionGrant: "patchy.renewConnectionGrant",
   answerAssistantProposal: "patchy.answerAssistantProposal",
 } as const;
 
@@ -51,9 +54,39 @@ export const AssistantProposalCardSchedules = Schema.Struct({
   ),
 });
 
+export const ConnectionAccessCard = Schema.Struct({
+  kind: Schema.Literal("connection-access"),
+  label: Schema.String,
+  connections: Schema.Array(
+    Schema.Struct({
+      server: McpServerName,
+      origin: Schema.String,
+      tools: Schema.Array(
+        Schema.Struct({
+          name: Schema.String,
+          changes: Schema.Boolean,
+          description: Schema.String,
+        }),
+      ),
+    }),
+  ),
+});
+
+export const ConnectionGrantRow = Schema.Struct({
+  id: AssistantProposalId,
+  label: Schema.String,
+  server: McpServerName,
+  tools: Schema.Array(Schema.String),
+  lastUsedAt: Schema.NullOr(Schema.String),
+  state: Schema.Literals(["active", "signed-out", "changed", "removed", "paused"]),
+  renewal: Schema.NullOr(Schema.String),
+});
+export type ConnectionGrantRow = typeof ConnectionGrantRow.Type;
+
 export const AssistantProposalCard = Schema.Union([
   AssistantProposalCardAssistant,
   AssistantProposalCardSchedules,
+  ConnectionAccessCard,
 ]);
 export type AssistantProposalCard = typeof AssistantProposalCard.Type;
 
@@ -74,7 +107,7 @@ export type AssistantProposalState = typeof AssistantProposalState.Type;
 
 export const AssistantProposal = Schema.Struct({
   id: AssistantProposalId,
-  /** The default assistant's conversation it was proposed in. */
+  /** The conversation it was proposed in. */
   threadId: ThreadId,
   card: AssistantProposalCard,
   state: AssistantProposalState,
@@ -116,6 +149,30 @@ export const PATCHY_PROPOSAL_RPCS = [
   Rpc.make(M.listAssistantProposals, {
     payload: ListAssistantProposalsInput,
     success: AssistantProposalList,
+    error: errors,
+  }),
+  Rpc.make(M.answerConnectionAccess, {
+    payload: AnswerAssistantProposalInput,
+    success: AssistantProposal,
+    error: errors,
+  }),
+  Rpc.make(M.listConnectionGrants, {
+    payload: Schema.Struct({}),
+    success: Schema.Array(ConnectionGrantRow),
+    error: errors,
+  }),
+  Rpc.make(M.removeConnectionGrant, {
+    payload: Schema.Struct({ id: AssistantProposalId }),
+    success: Schema.Void,
+    error: errors,
+  }),
+  Rpc.make(M.renewConnectionGrant, {
+    payload: Schema.Struct({
+      id: AssistantProposalId,
+      server: McpServerName,
+      binding: Schema.String,
+    }),
+    success: Schema.Void,
     error: errors,
   }),
   Rpc.make(M.answerAssistantProposal, {

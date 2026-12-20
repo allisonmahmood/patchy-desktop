@@ -7,6 +7,7 @@ import {
   connectionToolChoices,
   PATCHY_MCP_SERVER_NAME,
   WS_METHODS,
+  type ConnectionGrantRow,
   type ConnectionTool,
   type EnvironmentId,
   type McpGatewayServer,
@@ -45,6 +46,104 @@ import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useDeveloperMode } from "./patchyState";
 
+const grants = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:patchy:connection-grants",
+  tag: WS_METHODS.listConnectionGrants,
+  idleTtlMs: 0,
+  staleTimeMs: 0,
+  refreshTrigger: ({ environmentId }) => serverEnvironment.settingsValueAtom(environmentId),
+});
+const removeGrant = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:remove-grant",
+  tag: WS_METHODS.removeConnectionGrant,
+});
+const renewGrant = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:renew-grant",
+  tag: WS_METHODS.renewConnectionGrant,
+});
+
+export function GrantRows({
+  environmentId,
+  server,
+  enabled,
+}: {
+  environmentId: EnvironmentId;
+  server?: string;
+  enabled?: (name: string) => boolean;
+}) {
+  const canManage = useAtomValue(removeGrant.permissionAtom(environmentId));
+  const query = useEnvironmentQuery(canManage ? grants({ environmentId, input: {} }) : null);
+  const rows = query.data?.filter((row) =>
+    server === undefined ? row.state === "removed" : row.server === server,
+  );
+  return rows?.map((row) => (
+    <GrantRow
+      key={row.id + row.server}
+      row={row}
+      canRenew={!!enabled && row.tools.every(enabled)}
+      environmentId={environmentId}
+      refresh={query.refresh}
+    />
+  ));
+}
+
+function GrantRow({
+  environmentId,
+  row,
+  canRenew,
+  refresh,
+}: {
+  environmentId: EnvironmentId;
+  row: ConnectionGrantRow;
+  canRenew: boolean;
+  refresh: () => void;
+}) {
+  const gt = useGT();
+  const remove = useAtomCommand(removeGrant, { reportFailure: false });
+  const renew = useAtomCommand(renewGrant, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const { id, label, renewal, server } = row;
+  const update = async (binding: string | null) => {
+    setBusy(true);
+    const result = await (binding
+      ? renew({ environmentId, input: { id, server, binding } })
+      : remove({ environmentId, input: { id } }));
+    if (result._tag === "Failure")
+      toastManager.add({ type: "error", title: gt`Couldn’t change access for ${{ label }}` });
+    refresh();
+    setBusy(false);
+  };
+  const state = {
+    active: gt`Active`,
+    paused: gt`Paused`,
+    "signed-out": gt`Needs sign-in`,
+    removed: gt`${{ server }} removed`,
+    changed: gt`Needs approval again`,
+  }[row.state];
+  const time =
+    row.lastUsedAt &&
+    new Date(row.lastUsedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b px-6 py-3 text-sm">
+      <div className="min-w-36 flex-1 wrap-anywhere">
+        <bdi className="font-semibold">{label}</bdi> · {state}
+        <div>{row.tools.join(", ")}</div>
+        <span className="text-xs text-muted-foreground">
+          {time ? gt`Last used ${{ time }}` : gt`Never used`}
+        </span>
+      </div>
+      {renewal && canRenew && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void update(renewal)}>
+          <T>Allow again</T>
+        </Button>
+      )}
+      <Button size="sm" variant="outline" disabled={busy} onClick={() => void update(null)}>
+        <T>Remove</T>
+      </Button>
+    </div>
+  );
+}
+
 const catalog = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:connection-tools",
   tag: WS_METHODS.listConnectionTools,
@@ -70,13 +169,26 @@ export function useConnectionTools(connection: Connection, editable: boolean) {
   const off = (settings && connectionToolChoices(settings, input)) ?? [];
   const available = server.signIn === "signed-in" && server.unavailable === undefined;
   const canChoose = editable && server.name.toLowerCase() !== PATCHY_MCP_SERVER_NAME;
-  const show = () => setOpen("menu");
+  const access = useEnvironmentQuery(
+    canChoose && input.projectId === undefined ? grants({ environmentId, input: {} }) : null,
+  );
+  const hasAccess = access.data?.some((row) => row.server === server.name);
+  const show = () => {
+    access.refresh();
+    setOpen("menu");
+  };
   const count = off.length;
   return {
-    active: canChoose && (available || off.length > 0),
+    active: canChoose && (available || off.length > 0 || !!hasAccess),
     choose: show,
     afterSignIn: canChoose
-      ? { children: gt`Choose tools`, onClick: () => setOpen("signed-in") }
+      ? {
+          children: gt`Choose tools`,
+          onClick: () => {
+            access.refresh();
+            setOpen("signed-in");
+          },
+        }
       : undefined,
     countLabel:
       count === 0
@@ -96,6 +208,14 @@ export function useConnectionTools(connection: Connection, editable: boolean) {
         >
           <ToolsDialog {...connection} off={off} available={available || open === "signed-in"} />
         </Dialog>
+      ) : !canChoose &&
+        input.projectId === undefined &&
+        settings?.mcpServers[server.name]?.transport.type === "http" ? (
+        <GrantRows
+          environmentId={environmentId}
+          server={server.name}
+          enabled={(name) => available && !off.includes(name)}
+        />
       ) : null,
   };
 }
@@ -253,7 +373,7 @@ function ToolsDialog({
           </span>
         </DialogTitle>
         <DialogDescription>
-          <T>Changes apply immediately to every agent using this connection.</T>
+          <T>Changes apply immediately to everyone using this connection.</T>
         </DialogDescription>
         <InputGroup className="mt-1">
           <InputGroupAddon>
@@ -269,6 +389,13 @@ function ToolsDialog({
         </InputGroup>
       </DialogHeader>
       <div className="h-[min(24rem,55dvh)] min-h-0 overflow-y-auto overscroll-contain border-y">
+        {input.projectId === undefined && !needle && (
+          <GrantRows
+            environmentId={environmentId}
+            server={server.name}
+            enabled={(name) => offered.has(name) && !disabled.has(name)}
+          />
+        )}
         {!available && (
           <p className="p-5 text-sm text-muted-foreground">
             {server.unavailable === "labs-off"
@@ -276,7 +403,7 @@ function ToolsDialog({
               : server.unavailable
                 ? gt`Turn on this connection to see all tools.`
                 : gt`Sign in to see all tools.`}{" "}
-            {!server.unavailable && <T>You can still turn these back on.</T>}
+            {!server.unavailable && off.length > 0 && <T>You can still turn these back on.</T>}
           </p>
         )}
         {query.error && (

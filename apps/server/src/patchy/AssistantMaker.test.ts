@@ -1123,7 +1123,7 @@ describe("make_assistant", () => {
           yes.ask,
         );
         const card = yes.shown[0]!;
-        assert.equal(card.name, "Deal Watch\uFFFD");
+        assert.equal(card.kind === "assistant" && card.name, "Deal Watch\uFFFD");
         assert.equal(card.kind === "assistant" && card.job, "Look at deals.");
         const [made] = yield* others(wren.id);
         assert.equal(made!.name, "Deal Watch\uFFFD");

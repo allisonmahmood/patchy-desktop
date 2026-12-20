@@ -1,5 +1,5 @@
-// /mcp/up/<name> relays the session to its upstream. Patchy applies tool choices here and
-// exchanges the session credential for the upstream token only on this last hop.
+// /mcp/up/<name> exchanges a session credential or a local connection grant on the last hop.
+import { makeRelayCaller, refuse, refuseOrigin, relayInterruption } from "../patchy/RelayCaller.ts";
 import {
   checkToolRequest,
   otherSettingsChanged,
@@ -7,7 +7,6 @@ import {
   relayResponse,
 } from "../patchy/RelayTools.ts";
 import { relayRequest } from "../patchy/RelayHttp.ts";
-import { relayToolsOff, type ThreadId } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -22,14 +21,10 @@ import {
 } from "effect/http";
 
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
-import * as McpSessionRegistry from "./McpSessionRegistry.ts";
-import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
-import * as McpSignInNotices from "./McpSignInNotices.ts";
 
 /** JSON-RPC requests are small; a body past this is not one an MCP client sends. */
 const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
@@ -45,12 +40,6 @@ const isForwardedRequestHeader = (name: string) =>
 
 const isForwardedResponseHeader = (name: string) =>
   name === "content-type" || name.startsWith("mcp-");
-
-const refuse = (status: number, error: string, message: string) =>
-  HttpServerResponse.jsonUnsafe(
-    { error, message },
-    { status, headers: { "cache-control": "no-store" } },
-  );
 
 class RequestTooLarge {
   readonly _tag = "RequestTooLarge";
@@ -83,33 +72,14 @@ const readBounded = (request: HttpServerRequest.HttpServerRequest) =>
   });
 
 const makeHandler = Effect.gen(function* () {
-  const settings = yield* ServerSettings.ServerSettingsService;
-  const registry = yield* McpSessionRegistry.McpSessionRegistry;
-  const gateway = yield* McpGateway.McpGateway;
+  const resolve = yield* makeRelayCaller;
   const oauth = yield* McpClientOAuth.McpClientOAuth;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
   const client = yield* HttpClient.HttpClient;
-
-  /**
-   * Return the disabled tool names for this route, or undefined if the thread lost the server.
-   */
-  const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
-    function* (threadId: ThreadId, upstream: McpGateway.McpGatewayUpstream) {
-      const current = yield* settings.getSettings;
-      const thread = yield* projections.getThreadShell(threadId);
-      return thread && gatewayStillAllows(current, thread, upstream)
-        ? relayToolsOff(current, thread.projectId, upstream.name)
-        : undefined;
-    },
-    (effect) => effect.pipe(Effect.orElseSucceed(() => undefined)),
-  );
-
-  const notices = yield* McpSignInNotices.McpSignInNotices;
 
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     // The transport allows no browser Origin; refuse it before credentials, as the MCP spec requires.
-    if (request.headers.origin !== undefined) return HttpServerResponse.empty({ status: 403 });
+    if (request.headers.origin !== undefined) return refuseOrigin(parseBearerToken(request) ?? "");
     const url = requestUrl(request);
     if (Option.isNone(url)) return HttpServerResponse.empty({ status: 400 });
     const name = url.value.pathname.slice(McpGateway.MCP_GATEWAY_PATH_PREFIX.length);
@@ -119,11 +89,9 @@ const makeHandler = Effect.gen(function* () {
       return HttpServerResponse.empty({ status: 405, headers: { allow: "GET, POST, DELETE" } });
     }
 
-    // Only a provider session's own credential: outside MCP clients and linked environments
-    // authenticate to /mcp, never to a user's upstreams.
-    const bearer = parseBearerToken(request) ?? "";
-    const scope = yield* registry.resolve(bearer);
-    if (scope === undefined) {
+    const caller = yield* resolve(request, parseBearerToken(request) ?? "", name);
+    if (HttpServerResponse.isHttpServerResponse(caller)) return caller;
+    if (caller === undefined) {
       yield* Effect.logWarning("mcp-gateway.refused", { server: name, reason: "credential" });
       return HttpServerResponse.jsonUnsafe(
         {
@@ -139,16 +107,8 @@ const makeHandler = Effect.gen(function* () {
         },
       );
     }
-    const route = yield* gateway.upstream(scope, name);
-    let blockedTools = route && (yield* stillAllowed(scope.thread.threadId, route.upstream));
-    if (route === undefined || blockedTools === undefined) {
-      yield* Effect.logWarning("mcp-gateway.refused", {
-        threadId: scope.thread.threadId,
-        server: name,
-        reason: route === undefined ? "not_routed" : "not_allowed",
-      });
-      return HttpServerResponse.empty({ status: 404 });
-    }
+    const { route } = caller;
+    let policy = caller.policy;
     const { upstream } = route;
 
     // An upstream session belongs to the credential it was created for; an unknown one is
@@ -176,8 +136,7 @@ const makeHandler = Effect.gen(function* () {
     }
     if (sessionId !== undefined) forwarded[SESSION_HEADER] = sessionId;
     const message = body && relayMessage(body);
-    const refused = () =>
-      body && blockedTools && checkToolRequest(name, blockedTools, message, forwarded);
+    const refused = () => body && checkToolRequest(name, policy, message, forwarded);
     const blocked = refused();
     if (blocked) return blocked;
     let outgoing = HttpClientRequest.make(method)(upstream.transport.url).pipe(
@@ -196,47 +155,33 @@ const makeHandler = Effect.gen(function* () {
       body === undefined ||
       message?.method === "initialize" ||
       message?.method === "server/discover";
-    const signInRequired = Effect.sync(() => route.setSignInRequired(true)).pipe(
-      Effect.andThen(handshake ? Effect.void : notices.announce(scope.thread.threadId, name)),
-      Effect.as(
-        refuse(401, "mcp_sign_in_required", `Sign in to ${name} in Patchy, then try again.`),
-      ),
-    );
-    const revokedResponse = HttpServerResponse.empty({ status: 404 });
-    /**
-     * Authorization as of now, checked right before anything goes upstream: the credential still
-     * resolves to this session, the route is still current, and settings still allow it.
-     */
-    const refusal = Effect.gen(function* () {
-      const current = yield* registry.resolve(bearer);
-      if (
-        current?.thread.providerSessionId !== scope.thread.providerSessionId ||
-        current.thread.threadId !== scope.thread.threadId ||
-        !(yield* route.active)
-      )
-        return revokedResponse;
-      blockedTools = yield* stillAllowed(scope.thread.threadId, upstream);
-      return blockedTools === undefined ? revokedResponse : refused();
+    const authorize = Effect.gen(function* () {
+      policy = yield* caller.check;
+      const denied = refused();
+      if (denied) return yield* Effect.fail(denied);
     });
-    // Patchy: share the last hop, keeping session credentials and notices here.
-    const authorize = refusal.pipe(
-      Effect.flatMap((denied) => (denied ? Effect.fail(denied) : Effect.void)),
-    );
+    const interruption = relayInterruption(caller, message);
     const response = yield* relayRequest(
       HttpClient.withScope(client),
       oauth,
       upstream,
       outgoing,
       authorize,
+      undefined,
+      interruption.waiting,
     ).pipe(
-      Effect.raceFirst(Effect.as(route.ended, revokedResponse)),
+      Effect.raceFirst(interruption.ended),
+      Effect.catchCause((cause) => {
+        const lost = interruption.lost();
+        return lost ? Effect.succeed(lost) : Effect.failCause(cause);
+      }),
       Effect.catchIf(HttpServerResponse.isHttpServerResponse, Effect.succeed),
     );
     if (HttpServerResponse.isHttpServerResponse(response)) return response;
-    if (!response) return yield* signInRequired;
+    if (!response) return yield* caller.signInRequired(handshake);
     if (response.status >= 300 && response.status < 400) {
       yield* Effect.logWarning("mcp-gateway.refused", {
-        threadId: scope.thread.threadId,
+        ...caller.logId,
         server: name,
         reason: "upstream_redirect",
       });
@@ -261,7 +206,7 @@ const makeHandler = Effect.gen(function* () {
         response.stream,
         headers["content-type"],
         message,
-        response.status === 200 ? blockedTools : [],
+        response.status === 200 || policy.kind === "allow" ? policy : { kind: "block", names: [] },
       ).pipe(Stream.interruptWhen(route.ended)),
       {
         status: response.status,

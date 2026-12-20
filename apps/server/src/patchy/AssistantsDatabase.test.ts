@@ -31,6 +31,7 @@ const KNOWN_LEDGER = [
   "7_Proposals",
   "8_AssistantPictures",
   "9_ScheduleChecks",
+  "10_ConnectionGrants",
 ];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
@@ -111,6 +112,7 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
         "assistant_scopes",
         "assistants",
         "assistants_migrations",
+        "connection_grants",
       ]);
       // Every migration keeps the header in step with the ledger.
       assert.equal(opened.userVersion, AssistantsDatabase.LATEST_MIGRATION_ID);

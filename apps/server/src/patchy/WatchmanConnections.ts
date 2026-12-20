@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { McpSchema } from "effect/ai";
 
+import { connectionBinding } from "./ConnectionBinding.ts";
 import { McpGateway } from "../mcp/McpGateway.ts";
 import { expandEnvironmentReferences } from "../mcp/mcpEnvironmentReferences.ts";
 import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
@@ -142,7 +143,7 @@ export const makeConnections = Effect.fn("WatchmanConnections.makeConnections")(
     if (!route || !relay) return yield* inaccessible(name);
     const grant = yield* relay.grantId(route.target);
     if (!grant) return yield* inaccessible(name);
-    const binding = yield* hash(stableStringify([route.connection, route.target, grant]));
+    const binding = yield* connectionBinding(hash, route.connection, route.target, grant);
     return { ...route, binding, relay };
   });
 

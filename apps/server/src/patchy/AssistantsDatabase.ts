@@ -276,6 +276,25 @@ const migrations = [
       yield* sql`PRAGMA user_version = 9`;
     }),
   ],
+  [
+    10,
+    "ConnectionGrants",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        CREATE TABLE connection_grants (
+          id TEXT PRIMARY KEY NOT NULL,
+          label TEXT NOT NULL,
+          token_hash TEXT UNIQUE NOT NULL,
+          connections TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          last_used_at TEXT,
+          revoked_at TEXT
+        )
+      `;
+      yield* sql`PRAGMA user_version = 10`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

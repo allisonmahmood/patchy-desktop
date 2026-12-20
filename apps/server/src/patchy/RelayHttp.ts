@@ -1,5 +1,4 @@
-// The last hop is the same for an agent session and a scheduled read. Only the caller
-// decides whether a live session or a specific approved check still authorizes the send.
+// Sessions, scheduled reads and connection grants share this authenticated last hop.
 import { mcpServerVariableRecord } from "@patchy-desktop/contracts";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient, type HttpClientError, HttpClientRequest } from "effect/http";
@@ -13,6 +12,7 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
   request: HttpClientRequest.HttpClientRequest,
   authorize: Effect.Effect<void, E>,
   acceptToken?: (secret: string) => boolean,
+  waitingForHeaders?: (waiting: boolean) => void,
 ) {
   // Only the current OAuth grant can supply Authorization, even after a refresh.
   const configured = Object.fromEntries(
@@ -30,11 +30,14 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
     );
     // Keep tokens on the configured destination and upstream URLs out of spans.
     // The caller's scope owns cancellation when a session or schedule stops.
-    return yield* client.execute(outgoing).pipe(
+    waitingForHeaders?.(true);
+    const response = yield* client.execute(outgoing).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     );
+    waitingForHeaders?.(false);
+    return response;
   });
   const token = yield* oauth.accessToken(upstream);
   if (!token) return undefined;

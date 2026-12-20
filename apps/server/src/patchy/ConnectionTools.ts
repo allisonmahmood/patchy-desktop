@@ -17,7 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { McpClient, McpProtocol } from "effect/ai";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import type { McpGateway } from "../mcp/McpGateway.ts";
+import type { McpGateway, McpGatewayUpstream } from "../mcp/McpGateway.ts";
 import { gatewayStillAllows } from "../mcp/mcpGatewayPolicy.ts";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../orchestration-v2/ProviderSessionManager.ts";
@@ -68,14 +68,7 @@ export const openConnection = Effect.fn("ConnectionTools.openConnection")(functi
 const discover = Effect.fn("ConnectionTools.discover")(
   function* (url: string, headers: Readonly<Record<string, string>>) {
     const { tools } = yield* openConnection(url, headers);
-    return tools.map((tool) => {
-      const title = tool.title || tool.annotations?.title;
-      return {
-        name: tool.name,
-        ...(title ? { title } : {}),
-        ...(tool.description ? { description: tool.description } : {}),
-      };
-    });
+    return tools;
   },
   Effect.scoped,
   Effect.provide(FetchHttpClient.layer),
@@ -83,6 +76,36 @@ const discover = Effect.fn("ConnectionTools.discover")(
   Effect.provideService(HttpClient.TracerPropagationEnabled, false),
   Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
 );
+
+export const listSignedInTools = Effect.fn("ConnectionTools.listSignedInTools")(function* (
+  server: McpGatewayUpstream,
+  oauth: Target["oauth"],
+) {
+  const { transport } = server;
+  const token = yield* oauth.accessToken(server).pipe(Effect.uninterruptible);
+  if (!token) return yield* failure(server.name, "Sign in again to see this connection’s tools.");
+  const headers = Object.fromEntries(
+    Object.entries(mcpServerVariableRecord(transport.headers)).filter(
+      ([name]) => name.toLowerCase() !== "authorization",
+    ),
+  );
+  const load = Effect.fnUntraced(function* (bearer: string) {
+    const auth = { ...headers, authorization: `Bearer ${bearer}` };
+    const result = yield* discover(transport.url, auth).pipe(Effect.result);
+    if (result._tag === "Success") return result.success;
+    const { reason } = result.failure;
+    if (reason._tag === "HttpError" && reason.status === 401) return;
+    return yield* failure(server.name, `Couldn’t load tools from ${server.name}. Try again.`);
+  });
+  const first = yield* load(token);
+  if (first) return first;
+  const refreshed = yield* oauth.accessToken(server, token).pipe(Effect.uninterruptible);
+  if (refreshed && refreshed !== token) {
+    const retry = yield* load(refreshed);
+    if (retry) return retry;
+  }
+  return yield* failure(server.name, "Sign in again to see this connection’s tools.");
+});
 
 export const connectionTools = (
   settings: Option.Option<ServerSettingsService["Service"]>,
@@ -102,30 +125,15 @@ export const connectionTools = (
   });
   const list = Effect.fn("ConnectionTools.list")(function* (input: McpGatewayServerInput) {
     const { server, oauth, transport } = yield* eligible(input);
-    const token = yield* oauth.accessToken(server).pipe(Effect.uninterruptible);
-    if (!token)
-      return yield* failure(input.server, "Sign in again to see this connection’s tools.");
-    const headers = Object.fromEntries(
-      Object.entries(mcpServerVariableRecord(transport.headers)).filter(
-        ([name]) => name.toLowerCase() !== "authorization",
-      ),
-    );
-    const load = Effect.fnUntraced(function* (bearer: string) {
-      const auth = { ...headers, authorization: `Bearer ${bearer}` };
-      const result = yield* discover(transport.url, auth).pipe(Effect.result);
-      if (result._tag === "Success") return result.success;
-      const { reason } = result.failure;
-      if (reason._tag === "HttpError" && reason.status === 401) return;
-      return yield* failure(input.server, `Couldn’t load tools from ${input.server}. Try again.`);
+    const tools = yield* listSignedInTools({ name: server.name, transport }, oauth);
+    return tools.map((tool) => {
+      const title = tool.title || tool.annotations?.title;
+      return {
+        name: tool.name,
+        ...(title ? { title } : {}),
+        ...(tool.description ? { description: tool.description } : {}),
+      };
     });
-    const first = yield* load(token);
-    if (first) return first;
-    const refreshed = yield* oauth.accessToken(server, token).pipe(Effect.uninterruptible);
-    if (refreshed && refreshed !== token) {
-      const retry = yield* load(refreshed);
-      if (retry) return retry;
-    }
-    return yield* failure(input.server, "Sign in again to see this connection’s tools.");
   });
 
   const set = Effect.fn("ConnectionTools.set")(function* (input: SetConnectionTool) {

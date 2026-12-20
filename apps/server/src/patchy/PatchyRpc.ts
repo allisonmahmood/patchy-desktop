@@ -33,6 +33,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { ConnectionGrants } from "./ConnectionGrants.ts";
 import * as AssistantProposals from "./AssistantProposals.ts";
 import { STOPPED_BY_STOP } from "./AssistantProposals.ts";
 import { oneAtATime, runThreadFor, settleCardReply } from "./AssistantRegistry.ts";
@@ -83,9 +84,14 @@ export const patchyRpcServices = Effect.map(
     Effect.serviceOption(AssistantSchedules.AssistantSchedules),
     Effect.serviceOption(PatchyAccount.PatchyAccount),
     Effect.serviceOption(AssistantProposals.AssistantProposals),
+    Effect.serviceOption(ConnectionGrants),
   ]),
-  ([assistants, schedules, account, proposals]) =>
+  ([assistants, schedules, account, proposals, grants]) =>
     Layer.mergeAll(
+      Option.match(grants, {
+        onNone: () => Layer.empty,
+        onSome: (service) => Layer.succeed(ConnectionGrants, service),
+      }),
       Option.match(account, {
         onNone: () => Layer.empty,
         onSome: (service) => Layer.succeed(PatchyAccount.PatchyAccount, service),
@@ -161,6 +167,17 @@ const useProposals =
         onSome: (proposals) => f(proposals, input),
       }),
     );
+
+const withGrants = <A>(
+  use: (grants: ConnectionGrants["Service"]) => Effect.Effect<A, PatchyAssistantError>,
+) =>
+  Effect.flatMap(
+    Effect.serviceOption(ConnectionGrants),
+    Option.match({
+      onNone: () => Effect.fail(unavailable),
+      onSome: use,
+    }),
+  );
 
 type ScheduleRefInput = typeof AssistantScheduleRef.Type;
 type RunRefInput = typeof AssistantRunRef.Type;
@@ -270,6 +287,13 @@ export const patchyRpcHandlers = {
   ),
   [M.listAssistantProposals]: useProposals((p, input: ListAssistantProposalsInput) =>
     Effect.map(p.list(input), (proposals) => ({ proposals })),
+  ),
+  [M.listConnectionGrants]: () => withGrants((g) => g.list()),
+  [M.removeConnectionGrant]: ({ id }: { id: string }) => withGrants((g) => g.remove(id)),
+  [M.renewConnectionGrant]: (input: Parameters<ConnectionGrants["Service"]["renew"]>[0]) =>
+    withGrants((g) => g.renew(input)),
+  [M.answerConnectionAccess]: useProposals((p, input: AnswerAssistantProposalInput) =>
+    p.answer(input, true),
   ),
   [M.answerAssistantProposal]: useProposals((p, input: AnswerAssistantProposalInput) =>
     p.answer(input),

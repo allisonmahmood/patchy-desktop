@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { connectionTools } from "./ConnectionTools.ts";
 import * as Settings from "../serverSettings.ts";
-import { checkToolRequest, relayMessage, relayResponse } from "./RelayTools.ts";
+import { checkToolRequest, relayMessage, relayResponse, type ToolPolicy } from "./RelayTools.ts";
 
 const encodeSettings = Schema.encodeSync(ServerSettings);
 const decodeSettings = Schema.decodeSync(ServerSettings);
@@ -26,10 +26,14 @@ const clientPatch = Schema.decodeUnknownSync(ClientServerSettingsPatch);
 
 const bytes = new TextEncoder();
 const request = relayMessage(bytes.encode('{"jsonrpc":"2.0","id":"page","method":"tools/list"}'));
-const filter = (text: string, type: string) => {
+const filter = (
+  text: string,
+  type: string,
+  policy: ToolPolicy = { kind: "block", names: ["send_message"] },
+) => {
   // Split inside every multibyte character, newline and field.
   const source = Stream.fromIterable(Array.from(bytes.encode(text), (byte) => Uint8Array.of(byte)));
-  return Stream.mkString(Stream.decodeText(relayResponse(source, type, request, ["send_message"])));
+  return Stream.mkString(Stream.decodeText(relayResponse(source, type, request, policy)));
 };
 
 it.effect(
@@ -70,6 +74,11 @@ it.effect(
         text,
         JSON.stringify({ ...page, result: { ...page.result, tools: page.result.tools.slice(1) } }),
       );
+      const empty = yield* filter("data: " + JSON.stringify(page) + "\n\n", "text/event-stream", {
+        kind: "allow",
+        tools: [],
+      });
+      assert.include(empty, JSON.stringify({ ...page, result: { ...page.result, tools: [] } }));
       const withNulls = { ...page, method: null, error: null };
       assert.notInclude(
         yield* filter(JSON.stringify(withNulls), "application/json"),
@@ -82,11 +91,14 @@ it.effect(
 it("refuses ambiguous method or tool headers and invalid calls on customized routes", () => {
   const call = relayMessage(bytes.encode('{"method":"tools/call","params":{"name":"read"}}'));
   const check = (headers: Record<string, string>) =>
-    checkToolRequest("gmail", ["send_message"], call, headers);
+    checkToolRequest("gmail", { kind: "block", names: ["send_message"] }, call, headers);
   assert.strictEqual(check({ "mcp-name": "send_message" })?.status, 400);
   assert.strictEqual(check({ "mcp-method": "tools/list" })?.status, 400);
   assert.isUndefined(check({ "mcp-name": "read", "mcp-method": "tools/call" }));
-  assert.strictEqual(checkToolRequest("gmail", ["send_message"], undefined, {})?.status, 400);
+  assert.strictEqual(
+    checkToolRequest("gmail", { kind: "block", names: ["send_message"] }, undefined, {})?.status,
+    400,
+  );
 });
 
 it("persists only the chosen connection's switches and keeps native settings independent", () => {

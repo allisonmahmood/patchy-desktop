@@ -111,6 +111,7 @@ import {
   setPromptHook,
 } from "./AssistantRegistry.ts";
 import { hasWorkingDelegates, STILL_WORKING } from "./AssistantRunRules.ts";
+import * as ConnectionGrants from "./ConnectionGrants.ts";
 import * as AssistantProposals from "./AssistantProposals.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
@@ -2067,8 +2068,9 @@ export const make = Effect.gen(function* () {
 
 /** The server's assistants and their schedules, with the base projections they read. */
 export const layer = Layer.effect(Assistants, make).pipe(
-  // The cards of what the default assistant proposes, which announce through the schedules.
+  // Proposals announce through the schedules.
   Layer.provideMerge(AssistantProposals.layer),
+  Layer.provideMerge(ConnectionGrants.layer),
   Layer.provideMerge(AssistantSchedules.layer),
   // The apps door's apps and live routes ride along, so the app's own MCP server has them with no
   // server line, and so does the Patchy account they and the local `patchy` endpoint call through.
