@@ -18,9 +18,13 @@ import { readPatchyStatus, usePatchyStatus } from "./patchyState";
 export function usePatchIconAction(host: EnvironmentId | null, openPage: (url: string) => void) {
   const gt = useGT();
   const status = usePatchyStatus(host);
-  return (patch: PatchyPatch, placement: "sidebar" | "today") => {
+  return (
+    patch: PatchyPatch,
+    placement: "sidebar" | "today",
+    pin?: { pinned: boolean; toggle: () => void },
+  ) => {
     const url = iconEditorUrl(patch, status?.instanceUrl ?? null);
-    if (!status || !url) return null;
+    if (!status || (!url && !pin)) return null;
 
     const changeIcon = () => {
       // The person can sign out while the native menu is open.
@@ -31,6 +35,7 @@ export function usePatchIconAction(host: EnvironmentId | null, openPage: (url: s
         current.instanceUrl !== status.instanceUrl
       )
         return;
+      if (!url) return;
       if (isElectron) openPage(url);
       else openInSystemBrowser(url);
     };
@@ -40,36 +45,43 @@ export function usePatchIconAction(host: EnvironmentId | null, openPage: (url: s
       event.preventDefault();
       const result = await settlePromise(() =>
         api.contextMenu.show(
-          [{ id: "icon", label: gt`Change icon…` }],
+          [
+            ...(pin ? [{ id: "pin", label: pin.pinned ? gt`Unpin` : gt`Pin` }] : []),
+            ...(url ? [{ id: "icon", label: gt`Change icon…` }] : []),
+          ],
           { x: event.clientX, y: event.clientY },
           contextMenuSourceOf(event),
         ),
       );
-      if (result._tag === "Success" && result.value === "icon") changeIcon();
+      if (result._tag !== "Success") return;
+      if (result.value === "icon") changeIcon();
+      if (result.value === "pin" && readPatchyStatus(host)?.generation === status.generation)
+        pin?.toggle();
     };
     const label = gt`Change icon for ${{ title: patch.title }}`;
     return {
       onContextMenu,
-      button: (
-        <span
-          className={cn(
-            "absolute inline-flex opacity-0 group-hover/patch:opacity-100 group-focus-within/patch:opacity-100 pointer-coarse:opacity-100",
-            placement === "sidebar"
-              ? "end-1 top-1/2 -translate-y-1/2 group-data-[collapsible=icon]:hidden"
-              : "end-2 top-2",
-          )}
-        >
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            aria-label={label}
-            title={label}
-            onClick={changeIcon}
+      button:
+        url && !pin?.pinned ? (
+          <span
+            className={cn(
+              "absolute inline-flex opacity-0 group-hover/patch:opacity-100 group-focus-within/patch:opacity-100 pointer-coarse:opacity-100",
+              placement === "sidebar"
+                ? "end-7 top-1/2 -translate-y-1/2 group-data-[collapsible=icon]:hidden"
+                : "end-2 top-2",
+            )}
           >
-            <ImageIcon />
-          </Button>
-        </span>
-      ),
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label={label}
+              title={label}
+              onClick={changeIcon}
+            >
+              <ImageIcon />
+            </Button>
+          </span>
+        ) : null,
     };
   };
 }

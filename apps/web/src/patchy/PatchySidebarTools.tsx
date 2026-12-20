@@ -1,13 +1,10 @@
-// Patchy prototype: the company's tools in the sidebar (tier 2 under Tools, the rest under Pages, All
-// patches), each opening full-window, refreshed on activity and on every connection change. Not
-// connected, it is one Sign in (or Reconnect) row; anything else to know is one line under it
-// (patchySignIn.logic.ts). Rows match Recent's, so the sidebar reads as one list.
+// Keep the connected patch panel up to date. When disconnected, show sign-in and recovery here.
 import { T, useGT } from "gt-react";
-import type { EnvironmentId, PatchyPatch } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { useLocation } from "@tanstack/react-router";
-import { ChevronRightIcon, LayoutGridIcon, LogInIcon, RotateCwIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { LayoutGridIcon, LogInIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -16,13 +13,12 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "~/components/ui/sidebar";
-import { cn } from "~/lib/utils";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useVisibleThreadShells } from "~/state/entities";
 
 import { useOpenPatchyPage } from "./openPatchyPage";
 import { usePatchIconAction } from "./PatchIconAction";
-import { PatchMark } from "./PatchyMark";
+import { PatchyPatchPanel } from "./PatchyPatchPanel";
 import { usePatchyWindow } from "./patchySignIn";
 import {
   actionLabel,
@@ -77,38 +73,6 @@ export function SectionLabel(props: {
   );
 }
 
-function PatchRow(props: {
-  readonly patch: PatchyPatch;
-  readonly isNew: boolean;
-  readonly isOpen: boolean;
-  readonly onOpen: (url: string) => void;
-  readonly iconAction: ReturnType<typeof usePatchIconAction>;
-}) {
-  const gt = useGT();
-  const edit = props.iconAction(props.patch, "sidebar");
-  return (
-    <SidebarMenuItem className="group/patch" onContextMenu={edit?.onContextMenu}>
-      <SidebarMenuButton
-        className="h-9"
-        isActive={props.isOpen}
-        title={props.patch.description || props.patch.title}
-        onClick={() => props.onOpen(props.patch.address)}
-      >
-        <PatchMark patch={props.patch} size={20} />
-        <span className={cn("flex min-w-0 flex-1 items-center gap-2", edit && "me-6")}>
-          <span className="min-w-0 flex-1 truncate text-sidebar-foreground">
-            {props.patch.title}
-          </span>
-          {props.isNew ? (
-            <span aria-label={gt`New`} className="me-1 size-1.5 shrink-0 rounded-full bg-primary" />
-          ) : null}
-        </span>
-      </SidebarMenuButton>
-      {edit?.button}
-    </SidebarMenuItem>
-  );
-}
-
 /** Refreshes the list when the window regains focus and when an agent turn settles. */
 function useRefreshPatchesOnActivity(computer: EnvironmentId | null, refresh: () => void) {
   const working = useVisibleThreadShells().filter(
@@ -140,7 +104,6 @@ export function PatchySidebarTools() {
     select: (location) =>
       location.pathname === "/patchy" ? (location.search as { url?: string }).url : undefined,
   });
-  const [pagesOpen, setPagesOpen] = useState(false);
   const unopened = usePatchySeen((state) => state.unopened);
   const patchyWindow = usePatchyWindow(status?.person ?? null);
   const patchList = patchesQuery.data;
@@ -161,7 +124,7 @@ export function PatchySidebarTools() {
     const start: PatchyAction | null =
       status.state === "unavailable" ? null : status.state === "ended" ? "reconnect" : "signIn";
     return (
-      <SidebarGroup className="shrink-0" data-patchy-tools="">
+      <SidebarGroup className="shrink-0" data-patchy-tools="signed-out">
         <SectionLabel>
           <T>Tools</T>
         </SectionLabel>
@@ -216,83 +179,24 @@ export function PatchySidebarTools() {
     );
   }
 
-  const patches = patchList?.patches ?? [];
-  const tools = patches.filter((patch) => patch.tier >= 2);
-  const pages = patches.filter((patch) => patch.tier < 2);
+  const account = JSON.stringify([
+    computer,
+    status.instanceUrl,
+    status.company,
+    status.email ?? status.person,
+  ]);
   return (
-    <SidebarGroup className="max-h-[45%] shrink-0 overflow-y-auto" data-patchy-tools="">
-      <SectionLabel
-        action={
-          <Button
-            size="icon-micro"
-            variant="ghost"
-            aria-label={gt`Refresh tools`}
-            onClick={() => void refreshPatchyPatches(computer)}
-          >
-            <RotateCwIcon />
-          </Button>
-        }
-      >
-        <T>Tools</T>
-      </SectionLabel>
-      <SidebarMenu>
-        {tools.map((patch) => (
-          <PatchRow
-            key={patch.id}
-            patch={patch}
-            isNew={unopened.has(patch.id)}
-            isOpen={openUrl === patch.address}
-            onOpen={openPage}
-            iconAction={iconAction}
-          />
-        ))}
-        {status.homeUrl ? (
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              className="h-9"
-              isActive={openUrl === status.homeUrl}
-              onClick={() => openPage(status.homeUrl!)}
-            >
-              <LayoutGridIcon />
-              <span>
-                <T>All patches</T>
-              </span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ) : null}
-        {pages.length > 0 ? (
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              className="h-9"
-              aria-expanded={pagesOpen}
-              onClick={() => setPagesOpen((open) => !open)}
-            >
-              <ChevronRightIcon className={cn("transition-transform", pagesOpen && "rotate-90")} />
-              <span>
-                <T>Pages</T>
-              </span>
-              {pages.some((patch) => unopened.has(patch.id)) && !pagesOpen ? (
-                <span
-                  aria-label={gt`New`}
-                  className="ms-auto me-1 size-1.5 rounded-full bg-primary"
-                />
-              ) : null}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ) : null}
-        {pagesOpen
-          ? pages.map((patch) => (
-              <PatchRow
-                key={patch.id}
-                patch={patch}
-                isNew={unopened.has(patch.id)}
-                isOpen={openUrl === patch.address}
-                onOpen={openPage}
-                iconAction={iconAction}
-              />
-            ))
-          : null}
-      </SidebarMenu>
+    <PatchyPatchPanel
+      key={account}
+      account={account}
+      patches={patchList?.patches ?? []}
+      unopened={unopened}
+      openUrl={openUrl}
+      homeUrl={status.homeUrl}
+      onOpen={openPage}
+      onRefresh={() => void refreshPatchyPatches(computer)}
+      iconAction={iconAction}
+    >
       {local && !line.ok && patchyWindow.signIn !== "checking" ? (
         <StateLine
           text={line.text}
@@ -303,6 +207,6 @@ export function PatchySidebarTools() {
       ) : patchList?.error ? (
         <StateLine text={patchList.error} action={null} onAction={act} />
       ) : null}
-    </SidebarGroup>
+    </PatchyPatchPanel>
   );
 }
