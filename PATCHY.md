@@ -381,8 +381,17 @@ be reached", "turned this app's sign-in down"), never the error's own text.
 
 On: everything the base app shows.
 
-Sidebar **Tools**: tier 2 patches by readable name, "All patches" (the portal's Home), and a
-collapsed **Pages** for tier 1. Clicking one opens it full-window at `/patchy?url=…`, because a
+The sidebar lists tier 2 tools by name. **Pages** switches the list to tier 1 pages and
+**All patches** opens the portal's Home. Pin either kind from its row or context menu. Pinned
+tiles wrap above the list and can be reordered by dragging or with Space, arrow keys and Space.
+Hover or focus a tile to unpin it. Drag the divider to resize the list, or double-click it to
+collapse and restore the list while keeping pins visible. The divider also accepts arrow keys,
+Home, End and Enter. Pin order, list height and collapse state are local to the account on this
+computer. Desktop uses the connection's instance, company and email or reported name. When only
+a name is available, a rename can reset the layout and matching names can share preferences.
+Only patches in the current catalog appear. The command palette still searches them all.
+
+Clicking a patch opens it full-window at `/patchy?url=…`, because a
 tool is opened to be used; the open one is marked in the sidebar and Close returns to where you
 were. In Electron this is a `<webview>` on the default browser profile's partition. The browser
 client shows a fallback ("Open a conversation to see it beside it", "Open in a new tab").

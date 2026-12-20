@@ -13,7 +13,7 @@
   --patchy-success-light: #8fd36b;
 }
 
-[data-patchy-tools] {
+[data-patchy-tools="signed-out"] {
   border-top: 1px solid var(--contrast-sidebar-border);
 }
 
