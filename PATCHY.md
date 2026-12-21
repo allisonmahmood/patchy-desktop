@@ -1889,9 +1889,9 @@ Patchy sets once on a home), the fifth `assistant_connection_reach`, moving Patc
 out of `assistant_scopes` (on becomes `all`, off stays `off`), the sixth each run's title, the
 seventh `assistant_proposals` (a proposal's card and how it was answered), the eighth
 `assistant_pictures` (one thumbnail per assistant, outside its working folder), the ninth
-`ScheduleChecks` (models, the approved check, its state and revision) and the tenth
-`connection_grants` (approved connections and tools, key hashes, creation and revocation) and
-`connection_grant_usage` (the last tool call per grant and connection).
+`ScheduleChecks` (models, the approved check, its state and revision), the tenth
+`connection_grants` (approved connections and tools, key hashes, creation and revocation)
+and the eleventh `connection_grant_usage` (the last tool call per grant and connection).
 The base app's database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a

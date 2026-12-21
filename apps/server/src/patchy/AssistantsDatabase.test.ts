@@ -32,6 +32,7 @@ const KNOWN_LEDGER = [
   "8_AssistantPictures",
   "9_ScheduleChecks",
   "10_ConnectionGrants",
+  "11_ConnectionGrantUsage",
 ];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
@@ -178,6 +179,32 @@ it.effect("moves Patchy's switch into the reach table: on is everything, off sta
       assert.deepEqual(reach, ["scout patchy off", "wren patchy all"]);
       // Only Patchy's server switch moves; other servers, and a skill that shares its name, stay.
       assert.deepEqual(scopes, ["scout skill patchy", "wren mcp github"]);
+    }),
+  ),
+);
+
+it.effect("keeps earlier grants without guessing which connection was used", () =>
+  withTempDatabase((filename) =>
+    Effect.gen(function* () {
+      yield* open(filename);
+      const before = new NodeSqlite.DatabaseSync(filename);
+      before.exec(`
+        DROP TABLE connection_grant_usage;
+        DELETE FROM assistants_migrations WHERE migration_id = 11;
+        PRAGMA user_version = 10;
+        ALTER TABLE connection_grants ADD COLUMN last_used_at TEXT;
+        INSERT INTO connection_grants (id, label, token_hash, connections, created_at, last_used_at)
+          VALUES ('shared', 'Inbox', 'hash', '[]', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+      `);
+      before.close();
+
+      yield* open(filename);
+      const after = new NodeSqlite.DatabaseSync(filename, { readOnly: true });
+      const grant = after.prepare("SELECT id FROM connection_grants").get();
+      const usage = after.prepare("SELECT * FROM connection_grant_usage").all();
+      after.close();
+      assert.equal(grant?.id, "shared");
+      assert.deepEqual(usage, []);
     }),
   ),
 );
