@@ -1,5 +1,5 @@
-// Patchy prototype: our rows in an assistant's conversation: run cards with Reply and View run, a
-// waiting run answered in place, proposal cards, and the line where it started fresh. Hooks:
+// Access cards in any conversation. Assistants also show assistant and schedule proposals,
+// run cards with Reply and View run, waiting runs and fresh starts. Hooks:
 // MessagesTimeline.tsx, ChatView.tsx (Replying and starts-fresh banners), useComposerSend.ts (the
 // card and @ mentions on the message), UserMessageContextChips.tsx (chips).
 import { mSource as m, T, msg, useGT } from "gt-react";
@@ -185,9 +185,8 @@ function unmarkFresh(row: MessagesTimelineRow): MessagesTimelineRow {
 }
 
 /**
- * The timeline's rows with the assistant's run cards where they happened, in the default
- * assistant's conversation its proposals' cards where they came up, and a line where it started
- * fresh, saying why; the rows as they are in any other thread, or in developer mode. Hook:
+ * Place proposals in the calling conversation. Assistant conversations also get run cards
+ * and a line where they started fresh outside developer mode. Hook:
  * MessagesTimeline.tsx, before its stable rows.
  */
 export function usePatchyTimelineRows(
@@ -195,9 +194,12 @@ export function usePatchyTimelineRows(
   threadKey: string,
 ): MessagesTimelineRow[] {
   const { assistant, environmentId, cards, active } = useConversationRuns(threadKey);
-  const proposals = useConversationProposals(environmentId, assistant?.threadId ?? null);
+  const ref = parseScopedThreadKey(threadKey);
+  const all = useConversationProposals(ref?.environmentId ?? null, ref?.threadId ?? null);
+  const proposals =
+    assistant === null ? all.filter((p) => p.card.kind === "connection-access") : all;
   const resets = useConversationResets(environmentId, assistant);
-  if (assistant === null) return rows;
+  if (assistant === null && proposals.length === 0) return rows;
   const items = runItems(cards, active);
   const toRow = (item: RunItem): MessagesTimelineRow => ({
     kind: "patchy-run",
@@ -226,6 +228,7 @@ export function usePatchyTimelineRows(
           (row) => (row.kind === "message" ? row.createdAt : null),
           toRow,
         );
+  if (assistant === null) return withProposals;
   // Last, so a card from before the fresh start sits above its line.
   return withFreshStarts(
     withProposals,

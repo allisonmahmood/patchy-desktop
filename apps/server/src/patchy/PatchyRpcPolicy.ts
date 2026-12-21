@@ -23,6 +23,10 @@ const credentials = AuthProvidersManageScope;
 export const PATCHY_RPC_SCOPES = {
   [M.listConnectionTools]: credentials,
   [M.setConnectionTool]: credentials,
+  [M.answerConnectionAccess]: credentials,
+  [M.listConnectionGrants]: credentials,
+  [M.removeConnectionGrant]: credentials,
+  [M.renewConnectionGrant]: credentials,
   [M.patchySubscribeStatus]: read,
   [M.patchyListPatches]: read,
   [M.patchySignIn]: operate,

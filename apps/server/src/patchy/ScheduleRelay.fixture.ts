@@ -44,7 +44,7 @@ const event = {
 const rpc = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
-      id: Schema.optionalKey(Schema.Number),
+      id: Schema.optionalKey(Schema.Union([Schema.Number, Schema.String])),
       method: Schema.String,
       params: Schema.optionalKey(
         Schema.Struct({
@@ -72,7 +72,22 @@ export const workspaceFixture = Effect.gen(function* () {
     refreshes: 0,
     onRefresh: () => {},
     onCall: () => {},
+    onList: () => {},
     pending: false,
+    finish: () => {},
+    missing: false,
+    stream: false,
+    truncate: false,
+    rpcError: false,
+    changeStatus: 200,
+    largeId: false,
+    toolError: false,
+    unknownError: false,
+    rejectMethod: "",
+    initializations: [] as NodeHttp.IncomingHttpHeaders[],
+    routing: {} as NodeHttp.IncomingHttpHeaders,
+    attempts: 0,
+    disconnect: false,
     reply: undefined as unknown,
     resolved: true,
     reorder: false,
@@ -127,6 +142,11 @@ export const workspaceFixture = Effect.gen(function* () {
         return send(403, {});
       if (request.method === "DELETE") return send(200, {});
       const { id, method, params } = rpc(body);
+      const routing = () =>
+        Object.fromEntries(
+          Object.entries(request.headers).filter(([name]) => name.startsWith("mcp-")),
+        );
+      if (method === state.rejectMethod) return send(401, {});
       if (id === undefined) {
         response.writeHead(202);
         return response.end();
@@ -136,6 +156,7 @@ export const workspaceFixture = Effect.gen(function* () {
       if (state.stateless && method === "server/discover")
         return result({ ...cache, supportedVersions: ["2026-07-28"], capabilities: { tools: {} } });
       if (method === "initialize") {
+        state.initializations.push(routing());
         if (state.stateless)
           return send(200, {
             jsonrpc: "2.0",
@@ -153,6 +174,7 @@ export const workspaceFixture = Effect.gen(function* () {
         return send(404, {});
       const mail = path === "/mail/mcp/v1";
       if (method === "tools/list") {
+        state.onList();
         if (path === "/patchy")
           return result({
             tools: [
@@ -170,6 +192,7 @@ export const workspaceFixture = Effect.gen(function* () {
             ...(state.duplicate ? [tool] : []),
             {
               ...tool,
+              ...(state.missing ? { name: "replacement" } : {}),
               annotations: {
                 readOnlyHint: state.readOnly,
                 destructiveHint: false,
@@ -196,6 +219,8 @@ export const workspaceFixture = Effect.gen(function* () {
         });
       }
       if (method !== "tools/call" || !params?.name) return send(400, {});
+      state.attempts++;
+      state.routing = routing();
       if (state.httpStatus !== 200) {
         response.setHeader("location", base + "/redirect");
         return send(state.httpStatus, {});
@@ -206,7 +231,37 @@ export const workspaceFixture = Effect.gen(function* () {
       }
       calls.push({ name: params.name, args: params.arguments });
       if (path === "/patchy") return result(text({ result: { booking: "booking1" } }));
+      const reply = text({ ok: true });
+      state.finish = () => result(reply);
       state.onCall();
+      if (state.changeStatus !== 200) {
+        response.setHeader("x-patchy-not-sent", "1"); // The gateway must strip upstream imitations.
+        return send(
+          state.changeStatus,
+          state.changeStatus === 409
+            ? { error: "conflict", message: "Conflict" }
+            : { jsonrpc: "2.0", id, error: { code: -32603, message: "Internal error" } },
+        );
+      }
+      if (state.largeId) {
+        const message = `{"jsonrpc":"2.0","id":${encode(id)},"result":{"content":[],"isError":${state.toolError},"structuredContent":{${state.unknownError ? '"error":"outcome_unknown",' : ""}"id":9007199254740993}}}`;
+        response.setHeader("content-type", state.stream ? "text/event-stream" : "application/json");
+        return response.end(state.stream ? "data: " + message + "\n\n" : message);
+      }
+      if (state.rpcError)
+        return send(200, {
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32602, message: "Invalid arguments" },
+        });
+      if (state.stream) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(": progress\n\n");
+        if (!state.truncate)
+          response.write("data: " + encode({ jsonrpc: "2.0", id, result: reply }) + "\n\n");
+        return response.end();
+      }
+      if (state.disconnect) return response.destroy();
       if (state.pending) return; // Stay in flight until the gateway revokes the request.
       if (state.reply !== undefined) return result(state.reply);
       if (mail) {

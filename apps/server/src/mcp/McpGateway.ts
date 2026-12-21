@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 
+import { gatewaySignal } from "../patchy/RelayHttp.ts";
 import { makeScheduleRelay } from "../patchy/ScheduleRelay.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
@@ -60,7 +61,7 @@ export interface McpGatewayRoute {
   readonly upstream: McpGatewayUpstream;
   /** Completes when the route stops being authorized: revoked, replaced, or settings changed. */
   readonly ended: Effect.Effect<void>;
-  /** False once `ended` has completed. */
+  /** Whether the caller currently has access. */
   readonly active: Effect.Effect<boolean>;
   readonly ownsSession: (sessionId: string) => boolean;
   readonly claimSession: (sessionId: string) => void;
@@ -77,7 +78,8 @@ export class McpGateway extends Context.Service<
      * for pointed at the gateway. Servers with disabled tools require a route even after sign-out.
      */
     readonly route: (input: McpGatewayRouteInput) => Effect.Effect<McpProviderSessionTools>;
-    /** Patchy: scoped reads without creating an agent session. */
+    /** Patchy: policy and sign-in invalidation for grants and scheduled reads. */
+    readonly revocation: (name: string) => Effect.Effect<ReturnType<typeof gatewaySignal>>;
     readonly scheduleRelay: ReturnType<typeof makeScheduleRelay>;
     /** A server Patchy itself signs in to for this thread's gateway sessions on this provider. */
     readonly signInTarget: (
@@ -275,15 +277,13 @@ const make = Effect.gen(function* () {
     yield* Deferred.succeed(ended, undefined);
   });
 
+  const revocation = Effect.fnUntraced(function* (name: string) {
+    return gatewaySignal(yield* Ref.get(policyEpoch), yield* serverEpoch(name));
+  });
+
   return McpGateway.of({
-    scheduleRelay: makeScheduleRelay(
-      oauth,
-      Effect.fnUntraced(function* (name: string) {
-        const policy = yield* Ref.get(policyEpoch);
-        const server = yield* serverEpoch(name);
-        return Effect.raceFirst(Deferred.await(policy), Deferred.await(server));
-      }),
-    ),
+    revocation,
+    scheduleRelay: makeScheduleRelay(oauth, (name) => Effect.map(revocation(name), (r) => r.ended)),
     route,
     signInTarget,
     upstream,

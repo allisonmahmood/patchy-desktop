@@ -64,6 +64,7 @@ import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as RunningServer from "./runningServer.ts";
 import { resolveHostCliHint } from "./invocation.ts";
 import * as CliService from "./service.ts";
+import { connectionCallCommand, connectionToolsCommand } from "../patchy/ConnectionCli.ts";
 import { printJson } from "./thread.ts";
 
 const jsonFlag = Flag.Boolean("json").pipe(
@@ -759,7 +760,7 @@ const mcpUrlCommand = Command.make("url", {
 
 export const mcpCommand = Command.make("mcp").pipe(
   Command.withDescription("Connect outside agents to this environment over MCP."),
-  Command.withSubcommands([mcpUrlCommand]),
+  Command.withSubcommands([mcpUrlCommand, connectionToolsCommand, connectionCallCommand]),
 );
 
 const connectStatusCommand = Command.make("status", {

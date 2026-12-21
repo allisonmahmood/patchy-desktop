@@ -1,9 +1,9 @@
-// Patchy prototype: the app's own card for what the default assistant proposes, in its conversation
-// (PatchyRunCards.tsx) and on Today. It shows what the server says Create makes, word for word, and
-// answers by the card's id, so an older card a newer one replaced makes nothing. A new assistant's
-// card has Create and Not now; its schedules' card, after Create, has Allow and Not now.
+// Patchy prototype: the app's own card for what an agent proposes, in its conversation
+// (PatchyRunCards.tsx) and on Today. It answers by id, so replaced cards make nothing.
+// A new assistant takes Create, schedules and connection access take Allow.
 import { T, useGT } from "gt-react";
 import type { AssistantProposal, AssistantProposalCard } from "@patchy-desktop/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -13,11 +13,12 @@ import type { EnvironmentId } from "@patchy-desktop/contracts";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useOpenThread } from "./openAssistant";
+import { serverEnvironment } from "~/state/server";
 import { useEnvironmentQueryData } from "~/state/query";
 import { usePatchyClock, useAssistants, assistantSchedulesQuery } from "./patchyAssistants";
 import { ScheduleCheck } from "./PatchyScheduleCheck";
 import { scheduleWhen } from "./patchyProfile.logic";
-import { answerAssistantProposal } from "./patchyProposals";
+import { answerAssistantProposal, answerConnectionAccess } from "./patchyProposals";
 import { proposalOutcome } from "./patchyProposals.logic";
 import { AssistantMark } from "./PatchyMark";
 import { type Clock, timeOfDay } from "./patchyToday.logic";
@@ -34,16 +35,29 @@ export function ProposalCard(props: {
     assistantSchedulesQuery({ environmentId, input: {} }),
   )?.timeZone;
   const clock = { ...usePatchyClock(), timeZone };
-  const answer = useAtomCommand(answerAssistantProposal, { reportFailure: false });
+  const canManage = useAtomValue(
+    serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
+  );
+  const canAnswer = proposal.card.kind !== "connection-access" || canManage;
+  const answer = useAtomCommand(
+    proposal.card.kind === "connection-access" ? answerConnectionAccess : answerAssistantProposal,
+    { reportFailure: false },
+  );
   const [answering, setAnswering] = useState<"create" | "decline" | null>(null);
   const waiting = proposal.state === "waiting";
   const act = async (create: boolean) => {
-    if (answering !== null) return;
+    if (!canAnswer || answering !== null) return;
     setAnswering(create ? "create" : "decline");
     const result = await answer({ environmentId, input: { id: proposal.id, create } });
     setAnswering(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`That card no longer waits for an answer` });
+      toastManager.add({
+        type: "error",
+        title:
+          proposal.card.kind === "connection-access"
+            ? gt`Couldn’t answer the access request`
+            : gt`That card no longer waits for an answer`,
+      });
     }
   };
   const card = proposal.card;
@@ -62,17 +76,23 @@ export function ProposalCard(props: {
           card={card}
           id={proposal.assistantId ?? proposal.id}
         />
+      ) : card.kind === "connection-access" ? (
+        <AccessRows card={card} />
       ) : (
         <ScheduleRows clock={clock} card={card} />
       )}
       {timeZone &&
-      (card.kind === "schedules" || card.runs.length > 0) &&
+      (card.kind === "schedules" || (card.kind === "assistant" && card.runs.length > 0)) &&
       timeZone !== new Intl.DateTimeFormat().resolvedOptions().timeZone ? (
         <span className="text-xs text-muted-foreground">{gt`Schedule times in ${{ timeZone }}`}</span>
       ) : null}
       {waiting ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={answering !== null} onClick={() => void act(true)}>
+          <Button
+            size="sm"
+            disabled={!canAnswer || answering !== null}
+            onClick={() => void act(true)}
+          >
             {answering === "create"
               ? card.kind === "assistant"
                 ? gt`Creating…`
@@ -84,7 +104,7 @@ export function ProposalCard(props: {
           <Button
             size="sm"
             variant="outline"
-            disabled={answering !== null}
+            disabled={!canAnswer || answering !== null}
             onClick={() => void act(false)}
           >
             <T>Not now</T>
@@ -99,6 +119,52 @@ export function ProposalCard(props: {
         <Outcome environmentId={environmentId} proposal={proposal} />
       )}
     </div>
+  );
+}
+
+function AccessRows({
+  card,
+}: {
+  card: Extract<AssistantProposalCard, { kind: "connection-access" }>;
+}) {
+  const gt = useGT();
+  return (
+    <>
+      <b className="font-semibold wrap-anywhere">{gt`Allow “${{ label: card.label }}” to use these tools?`}</b>
+      {card.connections.map(({ server, origin, tools }) => (
+        <dl key={server} className="m-0 flex flex-col border-t wrap-anywhere">
+          <div className="grid gap-0.5 border-b py-2 sm:grid-cols-[150px_1fr] sm:gap-3">
+            <dt className="font-semibold">{server}</dt>
+            <dd className="m-0">{origin}</dd>
+          </div>
+          {[false, true].map((changes) => {
+            const group = tools.filter((t) => t.changes === changes);
+            return group.length ? (
+              <div
+                key={String(changes)}
+                className="grid gap-0.5 border-b py-2 sm:grid-cols-[150px_1fr] sm:gap-3"
+              >
+                <dt className="text-muted-foreground">
+                  {changes ? gt`Can make changes` : gt`Read only`}
+                </dt>
+                <dd className="m-0 flex min-w-0 flex-col gap-1">
+                  {group.map((tool) => (
+                    <div key={tool.name}>
+                      <bdi>{tool.name}</bdi>
+                      {tool.description && (
+                        <span dir="auto" className="block text-xs text-muted-foreground">
+                          {tool.description}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </dd>
+              </div>
+            ) : null;
+          })}
+        </dl>
+      ))}
+    </>
   );
 }
 

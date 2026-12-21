@@ -1,4 +1,4 @@
-// Patchy prototype: the cards of what the default assistant proposes (make_assistant), for its
+// Patchy prototype: the cards of what an agent proposes, for its
 // conversation and Today's Needs you (packages/contracts/src/patchyProposals.ts). Asked again when
 // the server says something changed and on focus, as schedules are; never on a timer.
 import {
@@ -14,7 +14,6 @@ import { computerRows } from "./patchyComputers";
 import { useEnvironmentQuery } from "~/state/query";
 
 import { changedOrFocus } from "./patchyAssistants";
-import { useDeveloperMode } from "./patchyState";
 
 const assistantProposalsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:patchy:assistant-proposals",
@@ -28,6 +27,11 @@ export const answerAssistantProposal = createEnvironmentRpcCommand(connectionAto
   tag: WS_METHODS.answerAssistantProposal,
 });
 
+export const answerConnectionAccess = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:patchy:answer-connection-access",
+  tag: WS_METHODS.answerConnectionAccess,
+});
+
 const NONE: ReadonlyArray<AssistantProposal> = [];
 
 /** Every card of the conversation `threadId` (one of this app's own threads), oldest first. */
@@ -35,10 +39,9 @@ export function useConversationProposals(
   environmentId: EnvironmentId | null,
   threadId: string | null,
 ): ReadonlyArray<AssistantProposal> {
-  const developerMode = useDeveloperMode();
   return (
     useEnvironmentQuery(
-      environmentId === null || threadId === null || developerMode
+      environmentId === null || threadId === null
         ? null
         : assistantProposalsQuery({ environmentId, input: { threadId: ThreadId.make(threadId) } }),
     ).data?.proposals ?? NONE

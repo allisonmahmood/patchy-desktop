@@ -1,7 +1,5 @@
-// Patchy prototype: `make_assistant` (the default assistant makes another, in its conversation) and
-// `propose_schedule` (any assistant asks for a schedule of its own, in its conversation). Each shows
-// the app's own card (AssistantProposals.ts) and waits for the person's answer, so it works on every
-// agent; nothing is made without it (AssistantMaker.ts). Registered beside `report` (PatchyMcpTools.ts).
+// Proposals for assistants, schedules and local connection access show Desktop's own card
+// (AssistantProposals.ts) and wait for the person. Registered beside report in PatchyMcpTools.ts.
 import {
   AssistantMissedRuns,
   AssistantScheduleId,
@@ -24,7 +22,12 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { makeFromProposal, NOT_HERE, proposeSchedules, SCHEDULES_HERE } from "./AssistantMaker.ts";
 import { MakeAssistantInput, ScheduleInput } from "./AssistantProposal.ts";
 import * as AssistantProposals from "./AssistantProposals.ts";
-import { assistantForThread, isDefaultConversation } from "./AssistantRegistry.ts";
+import { ConnectionAccessInput, ConnectionGrants } from "./ConnectionGrants.ts";
+import {
+  assistantForThread,
+  isDefaultConversation,
+  canProposeAccess,
+} from "./AssistantRegistry.ts";
 import * as Assistants from "./Assistants.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import { ScheduleTools, ToolQuery } from "./WatchmanConnections.ts";
@@ -77,6 +80,32 @@ const MakeAssistantTool = Tool.make("make_assistant", {
   .annotate(McpSchema.EnabledWhen, onlyInDefaultConversation)
   // Claude Code defers MCP tools behind ToolSearch; the skill names this one, so it is loaded.
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true });
+
+const ProposeConnectionAccess = Tool.make("propose_connection_access", {
+  description:
+    "Ask for a local app or script to use specific tools on signed-in connections without a chat. Give it a short label and list exact connection and tool names. Waits for Allow. Keep its token in the returned file.",
+  parameters: ConnectionAccessInput,
+  success: Schema.Struct({
+    message: Schema.String,
+    id: Schema.optionalKey(Schema.String),
+    tokenFile: Schema.optionalKey(Schema.String),
+    said: Schema.optionalKey(Schema.String),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    AssistantProposals.AssistantProposals,
+    ConnectionGrants,
+  ],
+})
+  .annotate(Tool.Title, "Ask for connection access")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, () => canProposeAccess(callingThread()));
 
 const ProposeScheduleTool = Tool.make("propose_schedule", {
   description:
@@ -191,6 +220,7 @@ const StopScheduleTool = Tool.make("stop_schedule", {
 
 export const MakeAssistantToolkit = Toolkit.make(
   MakeAssistantTool,
+  ProposeConnectionAccess,
   ProposeScheduleTool,
   ListScheduleTools,
   InspectSchedulesTool,
@@ -212,6 +242,45 @@ const askingRun = Effect.fn("PatchyMakeAssistantTool.askingRun")(function* (thre
       Effect.orElseSucceed(() => null),
     );
 });
+
+export const handleProposeConnectionAccess = Effect.fn(
+  "PatchyMakeAssistantTool.proposeConnectionAccess",
+)(
+  function* (input: typeof ConnectionAccessInput.Type) {
+    const { thread } = yield* McpInvocationContext.McpInvocationContext;
+    const onlyChat = refusal("Ask for connection access in a conversation.");
+    if (!thread || thread.subagent || !canProposeAccess(thread.threadId)) return yield* onlyChat;
+    const { threadId } = thread;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const records = yield* threads
+      .getThreadRecords(threadId, ["runs"], {
+        runStatuses: ThreadManagementService.ACTIVE_RUN_STATUSES,
+      })
+      .pipe(Effect.mapError(() => onlyChat));
+    const run = ThreadManagementService.latestActiveRun(records);
+    if (run) {
+      const messages = yield* threads
+        .getMessagesById(threadId, [run.userMessageId])
+        .pipe(Effect.mapError(() => onlyChat));
+      if (messages.get(run.userMessageId)?.scheduledTaskId !== undefined) return yield* onlyChat;
+    }
+    const grants = yield* ConnectionGrants;
+    const proposals = yield* AssistantProposals.AssistantProposals;
+    const proposal = yield* grants.prepare(threadId, input);
+    const result = yield* proposals.ask({ threadId, runId: run?.id, ...proposal });
+    if (result.answer !== "accepted")
+      return {
+        message: "No access granted.",
+        ...(result.answer === "replaced" ? { said: result.said } : {}),
+      };
+    return {
+      ...result.value,
+      message:
+        "Use patchy-desktop mcp tools <connection> --grant <tokenFile> or patchy-desktop mcp call <connection> <tool> [json | -] --grant <tokenFile>. Any MCP client can use <origin>/mcp/up/<name> with Authorization: Bearer <token> from that file. Calls must come from the app’s own local process or the CLI, never from a browser page, and an app with its own local web server must bind 127.0.0.1 and refuse foreign Origin/Host.",
+    };
+  },
+  Effect.mapError((error) => refusal(error.message)),
+);
 
 /** Proposes the assistant in `input` from the calling conversation, made only on the person's Create. */
 export const handleMakeAssistant = Effect.fn("PatchyMakeAssistantTool.handleMakeAssistant")(

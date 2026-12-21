@@ -58,6 +58,16 @@ export interface RegisteredRunThread {
 
 let runThreads = new Map<string, RegisteredRunThread>();
 let runThreadsVersion = 0;
+// A scheduled task can also start a turn in an ordinary chat. Tool discovery is synchronous.
+const scheduledTurns = new Map<string, string>();
+
+export function canProposeAccess(threadId: string | undefined) {
+  return threadId !== undefined && !runThreads.has(threadId) && !scheduledTurns.has(threadId);
+}
+
+export function forgetScheduledTurn(threadId: string, runId: string) {
+  if (scheduledTurns.get(threadId) === runId) scheduledTurns.delete(threadId);
+}
 
 /**
  * Replaces what the seams know with one consistent snapshot. A snapshot older than the one already
@@ -140,6 +150,7 @@ export function clearAssistants(): void {
 
 /** Forgets the run threads, for a service that stops (and tests). */
 export function clearRunThreads(): void {
+  scheduledTurns.clear();
   runThreadsVersion = 0;
   runThreads = new Map();
 }
@@ -394,8 +405,10 @@ export const assistantPrompt = (
   session: { readonly driver: string },
   message: AssistantPrompt["message"],
   text: string,
-): Effect.Effect<string> =>
-  promptHook === undefined || assistantForThread(run.threadId) === undefined
+): Effect.Effect<string> => {
+  if (message.scheduledTaskId !== undefined) scheduledTurns.set(run.threadId, run.id);
+  else scheduledTurns.delete(run.threadId);
+  return promptHook === undefined || assistantForThread(run.threadId) === undefined
     ? Effect.succeed(text)
     : promptHook({
         threadId: run.threadId,
@@ -406,6 +419,7 @@ export const assistantPrompt = (
         message,
         text,
       });
+};
 
 /** A message a person sends, as the base takes it in, before it is dispatched. */
 export interface AssistantMessage {

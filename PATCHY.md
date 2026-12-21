@@ -941,7 +941,8 @@ the standalone Mac installer.
 
 ## Today and the assistant screens
 
-Outside developer mode only; developer mode keeps every base screen as it is.
+Outside developer mode only; developer mode keeps every base screen as it is, except that a
+connection access card (Connections, below) comes up in any conversation.
 
 - **First open** (`PatchyFirstOpen.tsx`): one card, three steps: the agents that are ready ("Signed
   in"), Patchy ("<person> at <company>", "Signed in to Patchy"; while the app's own sign-in hasn't
@@ -1049,7 +1050,7 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   the retry. **View run** shows what the run did, read only, in
   the card: what it said, each thing it did, what it asked and what went wrong
   (`patchy.getAssistantRunSteps`), never its prompt or its thinking. Outside developer mode only.
-- **Proposal cards in an assistant's conversation** (`PatchyProposalCard.tsx`, rows of the same
+- **Proposal cards in the conversation that asked** (`PatchyProposalCard.tsx`, rows of the same
   timeline hook as run cards, `patchy-run`): each card sits inside the turn that proposed it, before
   the next message of either side. A new assistant's card, as the mock's: its sticker and name, then
   Its job, It never, It stays quiet when, It can reach, Proposed schedule (or "It runs: When you ask"
@@ -1060,6 +1061,7 @@ Outside developer mode only; developer mode keeps every base screen as it is.
   "<name> joined your assistants" with Open (its conversation, while it exists), "Not created", "Not
   created: you replied instead", "Not created: <why>"; "Scheduled", "Not scheduled", "Not scheduled:
   <why>". A waiting card has the mock's shadow.
+  A connection access card can come up in any conversation (Connections, below).
 - **`@` in the composer** (`PatchyMentions.tsx`, `patchyMentions.logic.ts`, outside developer mode)
   lists the person's assistants (not archived, never the one whose conversation this is) and their
   company's patches (by title or the name Patchy gives them) first, best match first, before the
@@ -1422,12 +1424,20 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 - `patchy.listAssistantProposals {threadId?, waiting?}` (`packages/contracts/src/patchyProposals.ts`):
   `{proposals}`, oldest first, each with `id`, `threadId`, `card` (`assistant`: `name`, `job`,
   `never`, `quietWhen`, `reach` lines, `agent` line and `runs`; or `schedules`: `name` and each
-  schedule's `when`, `instruction`, optional `check` and `firstRunAt`), `state` (`waiting`, `created`, `declined`,
+  schedule's `when`, `instruction`, optional `check` and `firstRunAt`, or `connection-access` with
+  a `label` and each connection's name, origin and tools), `state` (`waiting`, `created`, `declined`,
   `replaced`, `stopped`, `failed`), `outcome` (why it failed or stopped), `assistantId` (made or
   scheduled), `createdAt` and `decidedAt`; with `waiting`, every card still waiting.
   `patchy.answerAssistantProposal {id, create}`: Create or Not now, answered with the card once Create
-  has finished; refused (`invalid`) once it no longer waits. A change to a card is announced on
+  has finished, refused (`invalid`) once it no longer waits. Connection access instead takes
+  `patchy.answerConnectionAccess {id, create}`. A change to a card is announced on
   `patchy.subscribeActivity`.
+- Answering connection access and all three Settings commands require the credentials scope.
+  `patchy.listConnectionGrants {}` returns one row per connection in each grant, with its tools,
+  status and last tool call for that connection. If the connections can't be read, a single
+  row with no server still allows removal. `patchy.removeConnectionGrant {id}` ends the whole grant.
+  `patchy.renewConnectionGrant {id, server, binding}` uses the binding returned in `renewal`
+  to approve the same tools under a new sign-in.
 
 ## Schedules
 
@@ -1763,7 +1773,8 @@ connection hub of Patchy's own; a Patchy-level one is later work.
   the agent's own config names keeps the base's card, signed in by the agent.
 - **Choosing tools.** In Settings › Connections, open the … menu on a connection signed in through
   Patchy and choose Tools, or choose tools just after signing in. Each change applies immediately
-  to every chat, assistant and scheduled run using that connection. New tools start on. The picker
+  to every chat, assistant, scheduled run and local program using that connection. New tools start
+  on. The picker
   marks additions since the last visit on this device. A project with its own address has its own
   choices, while a project using the environment connection inherits its choices.
   The relay filters tool lists and checks each call, including retries. An agent may still have
@@ -1774,6 +1785,70 @@ connection hub of Patchy's own; a Patchy-level one is later work.
 - **Per assistant**: each connection has its switch in the profile under What it can reach, beside
   Patchy's level, through the same per-thread tool overrides (Assistants, above). A new connection
   is on for every assistant and plain chat; a scheduled run gets what its assistant has.
+
+### Letting a local program use tools
+
+A script can check the mail while no conversation is open. It needs Desktop running and a
+connection grant. No model runs and the script never gets the mail account's credentials.
+
+- **Ask in a conversation.** The agent calls `propose_connection_access` with, for example,
+  `{"label":"Inbox summary","connections":[{"server":"mail","tools":["search_threads"]}]}`.
+  Outside clients, subagents and scheduled runs can't ask. The conversation must have the
+  connection. Only environment connections signed in through Desktop with HTTP OAuth qualify.
+  Extra headers are fine alongside OAuth, and for every caller a configured `Mcp-*` header wins
+  over one the caller sends, except the protocol's own: the caller's `Mcp-Protocol-Version` wins
+  once it sends one, and a configured `Mcp-Session-Id`, `Mcp-Method` or `Mcp-Name` is never
+  sent. Headers alone, a project's own address and local commands are out. Desktop must have
+  every variable in the address and headers in its process environment, even one with a
+  fallback. Grants never ask a login shell for missing values.
+- **Allow or Not now** answers the whole card in that conversation or Today › Needs you.
+  Desktop quotes the name the agent chose. It gets the tools and their descriptions itself and
+  shows them under each connection and its origin. Only tools the connection marks
+  read-only go under Read only. Everything else goes under Can make changes. To grant less,
+  say so in chat and the agent can ask again.
+- **Allow** gives the agent an id and the path of a private file (mode `0600`) under this
+  server's secrets folder. The file holds the key. The database keeps only its SHA-256 hash.
+  Pass the file to `patchy-desktop mcp tools mail --grant <file>` or
+  `patchy-desktop mcp call mail search_threads '{"query":"subject:offer"}' --grant <file>`.
+  Both print JSON, including the gateway's error code and message on refusal. Use `-` for JSON
+  on stdin, `PATCHY_DESKTOP_GRANT` for the file and `--base-dir` or `PATCHY_DESKTOP_HOME` to
+  choose a different home. The CLI refuses arguments with numbers it would round. Pass large
+  identifiers as strings. A tool call has three minutes by default. Change that with
+  `--timeout-seconds`, up to 300 seconds, the gateway's wait for upstream response headers.
+  Discovery keeps its own short deadline.
+- **Any local MCP client** can use `<origin>/mcp/up/<name>` with `Authorization: Bearer <token>`.
+  Calls come from a local process. Desktop refuses browser origins and signs of a proxy or
+  tunnel. A program serving its own web page must bind to 127.0.0.1 and refuse foreign Origin
+  and Host. Like the approval card, the CLI tries `initialize` and supports `server/discover`
+  for stateless connections. The grant allows those handshakes, ping, listing and calling
+  approved tools, progress and cancellation notifications, and closing its own session.
+  No batches, task requests or other methods.
+- **A missing result means the outcome is unknown.** For tools under Can make changes, if the
+  reply is lost after sending but before its headers arrive, the gateway returns `isError` with
+  `structuredContent.error` set to `outcome_unknown`. Desktop marks a refusal before the first
+  upstream send with `X-Patchy-Not-Sent: 1`. The connection can't set that header. After sending
+  any call, a raw client must treat a 502, any other unmarked HTTP failure or a stream ending
+  without a result or error as unknown. Only the gateway's usual refresh after a 401 can resend.
+  A tool refusal during refresh is definite because a 401 rejects the credential before running
+  the tool.
+- **CLI exits.** Success is 0. A refusal, tool error or JSON-RPC error on a successful HTTP
+  response is 1. An unknown outcome, including a timeout after sending, is 3. Check what
+  happened before trying again. Exit 4 (`result_precision_loss`) means the call succeeded but
+  the CLI would round a number in the result. It withholds the result. Don't repeat the call.
+- **Settings › Connections › Tools** shows who has access and to which tools. Last used
+  records when the app sent a tool call on this connection, even if the call failed.
+  Connecting and listing tools don't count. Switching a tool off also stops the program
+  using it. Signing out stops access.
+  After a new sign-in, Allow again keeps the same key for the same address and tools. Changing
+  the address needs a fresh proposal. A removed connection leaves its grant visible in Settings.
+  Remove ends the whole grant across all its connections and deletes its file. The database
+  keeps the revoked row so a copy of the key gets a clear refusal.
+
+This gives a cooperative local program consent, a scope and an off switch. It can't contain
+another program running as the same person. Access follows tool names. It covers every action a
+multi-action tool can take, and Desktop doesn't detect changes to a granted tool's schema.
+
+### Trying the gateway with agents
 
 What was found by trying, on this machine, against a throwaway MCP server with an OAuth sign-in and
 another with none (2026-12-07):
@@ -1812,9 +1887,12 @@ own id, and tables arrive with the tickets that use them: the second adds `assis
 assistant's idle limit and fresh-start ask, `assistant_resets` and `applied_defaults` (the defaults
 Patchy sets once on a home), the fifth `assistant_connection_reach`, moving Patchy's on or off row
 out of `assistant_scopes` (on becomes `all`, off stays `off`), the sixth each run's title, the
-seventh `assistant_proposals` (a proposal's card and how it was answered), and the eighth
-`assistant_pictures` (one thumbnail per assistant, outside its working folder). The base app's database
-gets no migration from us.
+seventh `assistant_proposals` (a proposal's card and how it was answered), the eighth
+`assistant_pictures` (one thumbnail per assistant, outside its working folder), the ninth
+`ScheduleChecks` (models, the approved check, its state and revision), the tenth
+`connection_grants` (approved connections and tools, key hashes, creation and revocation)
+and the eleventh `connection_grant_usage` (the last tool call per grant and connection).
+The base app's database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
 private folder beside it (`assistants-check/`, removed on every exit and cleared at startup if a
@@ -1926,6 +2004,15 @@ Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
 `packages/contracts/src/patchy*.ts`, `packages/provider-core/src/server/patchy.ts`,
 `apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
 marked `Patchy` in a comment where they are not a plain rename.
+
+Connection grants
+
+- `apps/server/src/mcp/McpGatewayHttp.ts` checks the session first and asks `patchy/RelayCaller.ts`
+  about grants only on a miss. Both callers use the same dispatch. `mcp/McpGateway.ts` shares its
+  policy and sign-in signals with grants. `auth/utils.ts` exposes the socket peer check.
+- `apps/server/src/cli/connect.ts` registers the two commands in `patchy/ConnectionCli.ts`, and
+  `feedback/FeedbackReport.ts` lists them so a report can name them.
+  The hook budget moves from 215 files (+2,569 / -753) to 218 (+2,597 / -794).
 
 Watchman schedules
 
@@ -2579,8 +2666,9 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   searches first.
 - On agents other than Claude and Codex, a conversation that reaches Patchy only through the door,
   or not at all, still loads a person's own same-named `patchy` server from their agent's config.
-- `make_assistant` and `propose_schedule` wait for their card inside the agent's tool call, at most
-  an hour. Claude and Codex give the app's own server 65 minutes per call; only Claude (Haiku 5.5)
+- `make_assistant`, `propose_schedule` and `propose_connection_access` wait for their card inside the agent's
+  tool call, at most an hour.
+  Claude and Codex give the app's own server 65 minutes per call; only Claude (Haiku 5.5)
   was tried with the cards. On an agent that gives up a call sooner (not tried), a card answered
   after that, before its run ends, still makes what it shows, and the agent doesn't hear of it.
 - A message the person writes while a card waits closes it and reaches the agent twice: in the

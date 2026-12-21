@@ -7,6 +7,7 @@ import { type EnvironmentId, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/cont
 
 import { SettingsRow } from "~/components/settings/settingsLayout";
 
+import { GrantRows } from "./ConnectionTools";
 import { PatchyGlyph } from "./PatchyMark";
 import { useDeveloperMode, usePatchyStatus } from "./patchyState";
 
@@ -65,7 +66,7 @@ export function usePatchyWord(): <Base>(base: Base, plain: string) => Base | str
 export function PatchyConnectionRow({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const status = usePatchyStatus(environmentId);
-  if (status === null) return null;
+  if (status === null) return <GrantRows environmentId={environmentId} />;
   const who =
     status.person === null
       ? null
@@ -73,20 +74,23 @@ export function PatchyConnectionRow({ environmentId }: { readonly environmentId:
         ? status.person
         : `${status.person} at ${status.company}`;
   return (
-    <SettingsRow
-      title={
-        <span className="inline-flex items-center gap-2">
-          <PatchyGlyph className="size-4 shrink-0" />
-          Patchy
-        </span>
-      }
-      description={
-        status.connected
-          ? who === null
-            ? gt`Connected through the app`
-            : gt`Connected through the app as ${{ who }}`
-          : gt`Not signed in`
-      }
-    />
+    <>
+      <SettingsRow
+        title={
+          <span className="inline-flex items-center gap-2">
+            <PatchyGlyph className="size-4 shrink-0" />
+            Patchy
+          </span>
+        }
+        description={
+          status.connected
+            ? who === null
+              ? gt`Connected through the app`
+              : gt`Connected through the app as ${{ who }}`
+            : gt`Not signed in`
+        }
+      />
+      <GrantRows environmentId={environmentId} />
+    </>
   );
 }

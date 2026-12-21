@@ -1,5 +1,5 @@
-// Patchy prototype: the app's own card for what an assistant proposes (AssistantMaker.ts). Written once
-// with exactly what Create makes and answered by its id; a message the person sends instead replaces
+// Cards for assistants, schedules and connection access. Written once with exactly what the
+// person approves and answered by id. A message the person sends instead replaces
 // it. The tool call waits for the answer (at most an hour), so it works on every agent; Stop, the
 // run ending, or an archive or delete of its conversation closes it. Kept in `assistants.sqlite`.
 import {
@@ -23,6 +23,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { forgetScheduledTurn } from "./AssistantRegistry.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 
@@ -32,9 +33,9 @@ import * as AssistantsDatabase from "./AssistantsDatabase.ts";
  */
 export type ProposalAnswer = "accepted" | "declined" | "replaced" | "stopped" | "expired";
 
-/** What a card's Create made, recorded on the card: the assistant it made or scheduled. */
+/** The assistant made or scheduled. Connection access belongs to no assistant. */
 export interface Created {
-  readonly assistantId: string;
+  readonly assistantId: string | null;
 }
 
 export type Asked<A> =
@@ -67,6 +68,7 @@ export class AssistantProposals extends Context.Service<
     /** Create or Not now on a waiting card; the card as it stands once Create has finished. */
     readonly answer: (
       input: AnswerAssistantProposalInput,
+      connectionAccess?: boolean,
     ) => Effect.Effect<AssistantProposal, PatchyAssistantError>;
     /** The person wrote `said` to the conversation: a card waiting there is replaced, making nothing. */
     readonly replaceWaiting: (threadId: string, said: string) => Effect.Effect<void>;
@@ -132,6 +134,7 @@ const NO_LONGER_WAITING: Record<Exclude<AssistantProposalState, "waiting">, stri
 };
 
 interface Waiter {
+  readonly connectionAccess: boolean;
   readonly threadId: string;
   readonly runId: string | null;
   /** What the person wrote instead, once replaced. */
@@ -186,6 +189,7 @@ const make = Effect.gen(function* () {
   >(request: AskRequest<A, E, R>) {
     const id = yield* random.uuidV4();
     const waiter: Waiter = {
+      connectionAccess: request.card.kind === "connection-access",
       threadId: request.threadId,
       runId: request.runId ?? null,
       said: "",
@@ -267,10 +271,12 @@ const make = Effect.gen(function* () {
 
   const answer = Effect.fn("AssistantProposals.answer")(function* (
     input: AnswerAssistantProposalInput,
+    connectionAccess = false,
   ) {
     const waiter = waiters.get(input.id);
     const taken =
       waiter !== undefined &&
+      waiter.connectionAccess === connectionAccess &&
       (yield* Deferred.succeed(waiter.answer, input.create ? "accepted" : "declined"));
     if (!taken || waiter === undefined) {
       const proposal = yield* rowOf(input.id);
@@ -328,6 +334,7 @@ const make = Effect.gen(function* () {
     Stream.runForEach(orchestrator.streamDomainEvents, (event) => {
       if (event.type === "run.updated" && TERMINAL_RUN.has(event.payload.status)) {
         const runId = event.payload.id;
+        forgetScheduledTurn(event.threadId, runId);
         return answerWaiting(
           (waiter) => waiter.runId === runId,
           "stopped",

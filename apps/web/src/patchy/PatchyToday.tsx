@@ -2,6 +2,8 @@
 // answered in place where it can be, else opened in one click (a waiting run also says when it gives
 // up, with Cancel run); This morning shows today's reports, folds quiet runs and offers missed ones;
 // Tools open full-window. A run's card in its conversation reuses `WaitingCard`.
+import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
+import { useThreadShell } from "~/state/entities";
 import { T, useGT } from "gt-react";
 import { buildPendingUserInputAnswers } from "@patchy-desktop/client-runtime/state/pending-user-input";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
@@ -14,6 +16,7 @@ import {
   AuthOrchestrationOperateScope,
   type Assistant,
   type AssistantMissedRuns,
+  type AssistantProposal,
   type AssistantRun,
   type AssistantSchedule,
   type EnvironmentId,
@@ -175,6 +178,23 @@ function useWho() {
   };
 }
 
+function ProposalHead({
+  assistant,
+  proposal,
+}: {
+  assistant: Hosted<Assistant> | null;
+  proposal: Hosted<AssistantProposal>;
+}) {
+  const thread = useThreadShell(scopeThreadRef(proposal.environmentId, proposal.threadId));
+  return (
+    <CardHead
+      assistant={assistant}
+      title={assistant?.name ?? thread?.title ?? ""}
+      at={proposal.createdAt}
+    />
+  );
+}
+
 function NeedsYou() {
   const gt = useGT();
   const threads = useWaitingThreads();
@@ -199,10 +219,9 @@ function NeedsYou() {
               key={`${proposal.environmentId}:${proposal.id}`}
               className="col-span-full flex min-w-0 flex-col gap-2"
             >
-              <CardHead
+              <ProposalHead
                 assistant={who(proposal.environmentId, proposal.threadId)}
-                title={who(proposal.environmentId, proposal.threadId)?.name ?? ""}
-                at={proposal.createdAt}
+                proposal={proposal}
               />
               <ProposalCard
                 environmentId={proposal.environmentId}

@@ -1,4 +1,4 @@
-// The relay only interprets discovery and tool calls on connections with switches off.
+// Sessions may have tools turned off. Grants are always restricted, even with no tools left.
 // All other results (including streamed tool output) stay opaque.
 import { visit } from "jsonc-parser";
 import type { ServerSettings } from "@patchy-desktop/contracts";
@@ -18,17 +18,24 @@ const stringify = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const json = (text: string) => Option.getOrUndefined(parse(text));
 // Don't re-encode tool arguments. A number such as a 64-bit message ID could silently round.
 // Check duplicate keys once, only when this request first encounters a restriction.
-function uniqueKeys(text: string) {
-  const keys: Set<string>[] = [];
+const fields = new Set(["jsonrpc", "id", "method", "params", "name", "arguments", "task", "_meta"]);
+// Include the long s and Kelvin sign, which Go folds to ASCII field names.
+const fold = (name: string) => name.toLowerCase().replaceAll("ſ", "s");
+function uniqueKeys(text: string, call: boolean) {
+  const keys: { seen: Set<string>; protocol: boolean }[] = [];
   let valid = true;
   visit(text, {
-    onObjectBegin() {
-      keys.push(new Set());
+    onObjectBegin(_offset, _length, _line, _column, path) {
+      const parent = path();
+      const protocol = !parent.length || (call && parent.length === 1 && parent[0] === "params");
+      keys.push({ seen: new Set(), protocol });
     },
     onObjectProperty(name) {
       const current = keys.at(-1);
-      if (current?.has(name)) valid = false;
-      current?.add(name);
+      if (!current) return;
+      const key = current.protocol ? fold(name) : name;
+      if (current.seen.has(key) || (name !== key && fields.has(key))) valid = false;
+      current.seen.add(key);
     },
     onObjectEnd() {
       keys.pop();
@@ -46,21 +53,60 @@ export function relayMessage(body: Uint8Array) {
   if (!message) return;
   let unique: boolean | undefined;
   return {
+    jsonrpc: message.jsonrpc,
+    response: "result" in message || "error" in message,
     method: message.method,
     params: message.params,
     id: message.id,
-    unique: () => (unique ??= uniqueKeys(text)),
+    unique: () => (unique ??= uniqueKeys(text, message.method === "tools/call")),
   };
 }
 type Message = ReturnType<typeof relayMessage>;
 
+export type ToolPolicy =
+  | { kind: "block"; names: readonly string[] }
+  | { kind: "allow"; tools: readonly { name: string; changes: boolean }[] };
+
+const methods = new Set([
+  "initialize",
+  "server/discover",
+  "notifications/initialized",
+  "ping",
+  "tools/list",
+  "tools/call",
+  "notifications/cancelled",
+  "notifications/progress",
+]);
+
+// Inspect every matching spelling, including a second capabilities object with different case.
+function hasField(value: unknown, key: string, ...rest: string[]): boolean {
+  if (!Predicate.isObject(value)) return false;
+  const [next, ...tail] = rest;
+  return Object.keys(value).some(
+    (name) => fold(name) === key && (next === undefined || hasField(value[name], next, ...tail)),
+  );
+}
+
+function taskOptIn(method: unknown, params: unknown) {
+  const handshake = method === "initialize" || method === "server/discover";
+  if (!handshake && method !== "tools/call") return;
+  if (method === "tools/call" && Predicate.isObject(params) && "task" in params)
+    return "params.task";
+  const tasks = ["extensions", "io.modelcontextprotocol/tasks"] as const;
+  if (
+    (handshake && hasField(params, "capabilities", ...tasks)) ||
+    hasField(params, "_meta", "io.modelcontextprotocol/clientcapabilities", ...tasks)
+  )
+    return "the tasks extension";
+}
+
 export function checkToolRequest(
   server: string,
-  disabled: readonly string[],
+  policy: ToolPolicy,
   message: Message,
   headers: Readonly<Record<string, string>>,
 ) {
-  if (!disabled.length) return;
+  if (policy.kind === "block" && !policy.names.length) return;
   const invalid = () => HttpServerResponse.empty({ status: 400 });
   // A restricted route accepts one JSON-RPC message. Never forward an unchecked batch.
   if (
@@ -69,6 +115,34 @@ export function checkToolRequest(
     (headers["mcp-method"] !== undefined && headers["mcp-method"] !== message.method)
   )
     return invalid();
+  if (policy.kind === "allow") {
+    const { method, id } = message;
+    const task = taskOptIn(method, message.params);
+    if (task || typeof method !== "string" || !methods.has(method)) {
+      return HttpServerResponse.jsonUnsafe(
+        {
+          jsonrpc: "2.0",
+          id: id ?? null,
+          error: {
+            code: -32601,
+            message: task
+              ? `Connection access does not allow ${method} with ${task}.`
+              : `Connection access does not allow ${typeof method === "string" ? method : "messages without a method"}.`,
+          },
+        },
+        { headers: { "cache-control": "no-store" } },
+      );
+    }
+    if (
+      message.jsonrpc !== "2.0" ||
+      message.response ||
+      (method.startsWith("notifications/")
+        ? id !== undefined
+        : typeof id !== "string" && typeof id !== "number") ||
+      (method !== "tools/call" && headers["mcp-name"] !== undefined)
+    )
+      return invalid();
+  }
   if (message.method !== "tools/call") return;
   const name = Predicate.isObject(message.params) && message.params.name;
   if (
@@ -78,7 +152,11 @@ export function checkToolRequest(
       headers["mcp-name"] !== `=?base64?${Base64.encode(name)}?=`)
   )
     return invalid();
-  if (disabled.includes(name)) {
+  if (
+    policy.kind === "allow"
+      ? !policy.tools.some((t) => t.name === name)
+      : policy.names.includes(name)
+  ) {
     return HttpServerResponse.jsonUnsafe(
       {
         jsonrpc: "2.0",
@@ -88,7 +166,10 @@ export function checkToolRequest(
           content: [
             {
               type: "text",
-              text: `${name} is turned off for ${server} in Patchy. You can change it in Settings → Connections → Tools.`,
+              text:
+                policy.kind === "allow"
+                  ? `Connection access does not allow ${name} on ${server}.`
+                  : `${name} is turned off for ${server} in Patchy. You can change it in Settings → Connections → Tools.`,
             },
           ],
         },
@@ -99,7 +180,7 @@ export function checkToolRequest(
 }
 
 const maxListBytes = 8 * 1024 * 1024;
-function filterPage(text: string, id: unknown, disabled: ReadonlySet<string>) {
+function filterPage(text: string, id: unknown, allows: (name: string) => boolean) {
   const page = json(text);
   if (page && page.result === undefined && (page.method != null || page.error != null)) return text;
   if (
@@ -116,7 +197,7 @@ function filterPage(text: string, id: unknown, disabled: ReadonlySet<string>) {
   }
   const tools = page.result.tools.filter(
     (tool: unknown) =>
-      Predicate.isObject(tool) && typeof tool.name === "string" && !disabled.has(tool.name),
+      Predicate.isObject(tool) && typeof tool.name === "string" && allows(tool.name),
   );
   return stringify({ ...page, result: { ...page.result, tools } });
 }
@@ -125,10 +206,12 @@ export function relayResponse<E>(
   stream: Stream.Stream<Uint8Array, E>,
   contentType: string | undefined,
   message: Message,
-  off: readonly string[],
+  policy: ToolPolicy,
 ) {
-  if (!off.length || message?.method !== "tools/list") return stream;
-  const disabled = new Set(off);
+  if ((policy.kind === "block" && !policy.names.length) || message?.method !== "tools/list")
+    return stream;
+  const names = new Set(policy.kind === "block" ? policy.names : policy.tools.map((t) => t.name));
+  const allows = (name: string) => names.has(name) === (policy.kind === "allow");
   const bounded = Stream.suspend(() => {
     let size = 0;
     return stream.pipe(
@@ -141,7 +224,7 @@ export function relayResponse<E>(
       Stream.decodeText(),
     );
   });
-  const filter = (text: string) => filterPage(text, message.id, disabled);
+  const filter = (text: string) => filterPage(text, message.id, allows);
   if (contentType?.split(";")[0]?.trim().toLowerCase() !== "text/event-stream") {
     return Stream.fromEffect(Stream.mkString(bounded).pipe(Effect.map(filter))).pipe(
       Stream.encodeText,

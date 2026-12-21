@@ -276,6 +276,41 @@ const migrations = [
       yield* sql`PRAGMA user_version = 9`;
     }),
   ],
+  [
+    10,
+    "ConnectionGrants",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        CREATE TABLE connection_grants (
+          id TEXT PRIMARY KEY NOT NULL,
+          label TEXT NOT NULL,
+          token_hash TEXT UNIQUE NOT NULL,
+          connections TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          revoked_at TEXT
+        )
+      `;
+      yield* sql`PRAGMA user_version = 10`;
+    }),
+  ],
+  [
+    11,
+    "ConnectionGrantUsage",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // Some pre-release homes already have grants. A shared timestamp can't identify the connection.
+      yield* sql`
+        CREATE TABLE IF NOT EXISTS connection_grant_usage (
+          grant_id TEXT NOT NULL REFERENCES connection_grants(id),
+          server TEXT NOT NULL,
+          last_used_at TEXT NOT NULL,
+          PRIMARY KEY (grant_id, server)
+        )
+      `;
+      yield* sql`PRAGMA user_version = 11`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

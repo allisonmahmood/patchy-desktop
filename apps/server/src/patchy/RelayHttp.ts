@@ -1,10 +1,31 @@
-// The last hop is the same for an agent session and a scheduled read. Only the caller
-// decides whether a live session or a specific approved check still authorizes the send.
+// Sessions, scheduled reads and connection grants share this authenticated last hop.
 import { mcpServerVariableRecord } from "@patchy-desktop/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import { FetchHttpClient, HttpClient, type HttpClientError, HttpClientRequest } from "effect/http";
 import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import type { McpGatewayUpstream } from "../mcp/McpGateway.ts";
+
+/** Sample the same signals synchronously after a grant's live authorization check. */
+export function gatewaySignal(policy: Deferred.Deferred<void>, server: Deferred.Deferred<void>) {
+  return {
+    ended: Effect.raceFirst(Deferred.await(policy), Deferred.await(server)),
+    changed: () => Deferred.isDoneUnsafe(policy) || Deferred.isDoneUnsafe(server),
+  };
+}
+
+// Only the client can supply the session and per-message routing. It also owns the negotiated
+// version once it sends one; a configured version fills in only before that, as it always has.
+const perMessageHeaders = new Set(["mcp-session-id", "mcp-method", "mcp-name"]);
+const VERSION_HEADER = "mcp-protocol-version";
+
+export function connectionHeaders({ transport }: McpGatewayUpstream) {
+  return Object.fromEntries(
+    Object.entries(mcpServerVariableRecord(transport.headers))
+      .map(([header, value]) => [header.toLowerCase(), value] as const)
+      .filter(([header]) => header !== "authorization" && !perMessageHeaders.has(header)),
+  );
+}
 
 export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>(
   client: HttpClient.HttpClient.With<HttpClientError.HttpClientError, R>,
@@ -13,11 +34,14 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
   request: HttpClientRequest.HttpClientRequest,
   authorize: Effect.Effect<void, E>,
   acceptToken?: (secret: string) => boolean,
+  waitingForHeaders?: (waiting: boolean) => void,
 ) {
   // Only the current OAuth grant can supply Authorization, even after a refresh.
-  const configured = Object.fromEntries(
-    Object.entries(mcpServerVariableRecord(upstream.transport.headers)).filter(
-      ([header]) => header.toLowerCase() !== "authorization",
+  const configured = connectionHeaders(upstream);
+  // A routing header such as Mcp-Tenant can be part of the approved destination.
+  const forwarded = Object.fromEntries(
+    Object.entries(request.headers).filter(
+      ([key]) => !key.startsWith("mcp-") || key === VERSION_HEADER || !(key in configured),
     ),
   );
   const send = Effect.fn("RelayHttp.send")(function* (token: string) {
@@ -25,16 +49,19 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
     yield* authorize;
     if (acceptToken && !acceptToken(token)) return undefined;
     const outgoing = request.pipe(
-      HttpClientRequest.setHeaders({ ...configured, ...request.headers }),
+      HttpClientRequest.setHeaders({ ...configured, ...forwarded }),
       HttpClientRequest.bearerToken(token),
     );
     // Keep tokens on the configured destination and upstream URLs out of spans.
     // The caller's scope owns cancellation when a session or schedule stops.
-    return yield* client.execute(outgoing).pipe(
+    waitingForHeaders?.(true);
+    const response = yield* client.execute(outgoing).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     );
+    waitingForHeaders?.(false);
+    return response;
   });
   const token = yield* oauth.accessToken(upstream);
   if (!token) return undefined;

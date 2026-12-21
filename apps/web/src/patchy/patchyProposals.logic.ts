@@ -5,6 +5,12 @@ import type { AssistantProposal } from "@patchy-desktop/contracts";
 /** What became of a card that no longer waits, in one line. */
 export function proposalOutcome(proposal: AssistantProposal): string {
   const why = proposal.outcome === null ? "" : `: ${proposal.outcome}`;
+  if (proposal.card.kind === "connection-access") {
+    if (proposal.state === "waiting") return "";
+    return proposal.state === "created"
+      ? m(msg("Access allowed"))
+      : m(msg`Access not granted${{ why }}`);
+  }
   if (proposal.card.kind === "assistant") {
     switch (proposal.state) {
       case "waiting":

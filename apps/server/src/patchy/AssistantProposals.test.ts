@@ -121,12 +121,32 @@ const asking = (card: AssistantProposalCard, made: { count: number }, runId = "r
       card,
       onCreate: Effect.sync(() => {
         made.count += 1;
-        return [card.name, { assistantId: ASSISTANT_ID }] as const;
+        return [
+          card.kind === "connection-access" ? card.label : card.name,
+          { assistantId: ASSISTANT_ID },
+        ] as const;
       }),
     });
   });
 
 describe("a proposal's card", () => {
+  it.effect("the ordinary answer RPC cannot approve connection access", () =>
+    withHome((file) =>
+      Effect.gen(function* () {
+        const proposals = yield* AssistantProposals.AssistantProposals;
+        const made = { count: 0 };
+        const fiber = yield* Effect.forkChild(
+          asking({ kind: "connection-access", label: "Tracker", connections: [] }, made),
+        );
+        const { id } = yield* waitingCard;
+        assert.isTrue(yield* Effect.isFailure(proposals.answer({ id, create: true })));
+        assert.equal(made.count, 0);
+        yield* proposals.answer({ id, create: true }, true);
+        assert.equal((yield* Fiber.join(fiber)).answer, "accepted");
+      }).pipe(Effect.provide(serviceAt(file))),
+    ),
+  );
+
   it.effect("makes nothing on Not now, and takes no second answer", () =>
     withHome((file) =>
       Effect.gen(function* () {
@@ -175,7 +195,7 @@ describe("a proposal's card", () => {
         assert.equal(created.assistantId, ASSISTANT_ID);
         assert.deepEqual(
           (yield* proposals.list({ threadId: THREAD })).map((entry) => [
-            entry.card.name,
+            entry.card.kind === "connection-access" ? entry.card.label : entry.card.name,
             entry.state,
           ]),
           [
