@@ -372,6 +372,32 @@ it.live("builds the whole approval from live tools and binds each connection ind
   }).pipe(Effect.scoped),
 );
 
+it.live("records only tool calls on the connection used in a shared grant", () =>
+  Effect.gen(function* () {
+    const { grants, cli, signIn, oauth, calendar } = yield* setup;
+    yield* signIn(oauth, calendar);
+    const input = prepareInput({
+      label: "Inbox",
+      connections: [
+        { server: "mail", tools: ["search_threads"] },
+        { server: "calendar", tools: ["get_event"] },
+      ],
+    });
+    const [{ tokenFile }] = yield* (yield* grants.prepare(threadId, input)).onCreate;
+    assert.equal((yield* cli(tokenFile)).code, 0);
+    assert.deepEqual(
+      (yield* grants.list()).map((row) => row.lastUsedAt),
+      [null, null],
+    );
+    assert.equal((yield* cli(tokenFile, "search_threads", '{"query":"offers"}')).code, 0);
+    const [mail, events] = yield* grants.list();
+    assert.equal(mail?.server, "mail");
+    assert.isString(mail?.lastUsedAt);
+    assert.equal(events?.server, "calendar");
+    assert.isNull(events?.lastUsedAt);
+  }).pipe(Effect.scoped),
+);
+
 const tasksRequest = (name: string) =>
   JSON.stringify({
     jsonrpc: "2.0",
@@ -833,6 +859,8 @@ it.live.each(["grant", "session"])(
       let token: string;
       if (caller === "grant") {
         const [{ tokenFile }] = yield* (yield* prepare("mail", "search_threads")).onCreate;
+        const expected = { "mcp-protocol-version": "2025-11-25", "mcp-tenant": "fixed" };
+        assert.deepEqual(state.initializations, [expected, expected]);
         token = yield* fs.readFileString(tokenFile);
       } else {
         const providerInstanceId = liveThreadShell(threadId).providerInstanceId;

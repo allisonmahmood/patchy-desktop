@@ -288,8 +288,15 @@ const migrations = [
           token_hash TEXT UNIQUE NOT NULL,
           connections TEXT NOT NULL,
           created_at TEXT NOT NULL,
-          last_used_at TEXT,
           revoked_at TEXT
+        )
+      `;
+      yield* sql`
+        CREATE TABLE connection_grant_usage (
+          grant_id TEXT NOT NULL REFERENCES connection_grants(id),
+          server TEXT NOT NULL,
+          last_used_at TEXT NOT NULL,
+          PRIMARY KEY (grant_id, server)
         )
       `;
       yield* sql`PRAGMA user_version = 10`;

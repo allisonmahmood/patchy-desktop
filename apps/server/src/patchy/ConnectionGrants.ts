@@ -71,7 +71,6 @@ interface Row {
   label: string;
   connections: string;
   revoked_at: string | null;
-  last_used_at: string | null;
 }
 const denied = (message: string) => new PatchyAssistantError({ reason: "invalid", message });
 const unavailable = () => denied("Couldn’t read or save connection access.");
@@ -256,11 +255,14 @@ const make = Effect.gen(function* () {
           label: row.label,
           server: null,
           tools: [],
-          lastUsedAt: row.last_used_at,
+          lastUsedAt: null,
           state: "changed",
           renewal: null,
         });
       }
+      const usage = yield* sql<{ server: string; last_used_at: string }>`
+        SELECT server, last_used_at FROM connection_grant_usage WHERE grant_id = ${row.id}
+      `.pipe(Effect.mapError(unavailable));
       for (const destination of destinations) {
         const { server, tools } = destination;
         const live = yield* check(destination);
@@ -269,7 +271,7 @@ const make = Effect.gen(function* () {
           label: row.label,
           server,
           tools: tools.map((t) => t.name),
-          lastUsedAt: row.last_used_at,
+          lastUsedAt: usage.find((entry) => entry.server === server)?.last_used_at ?? null,
           state: live.state,
           renewal: "renewal" in live ? live.renewal : null,
         });
@@ -437,8 +439,12 @@ const make = Effect.gen(function* () {
     // The timestamp must not put another database round trip between authorization and dispatch.
     const dispatched = Effect.gen(function* () {
       const at = yield* now;
-      yield* sql`UPDATE connection_grants SET last_used_at = ${at}
-        WHERE id = ${id} AND revoked_at IS NULL AND (last_used_at IS NULL OR last_used_at < ${at})`;
+      yield* sql`
+        INSERT INTO connection_grant_usage (grant_id, server, last_used_at)
+        SELECT id, ${server}, ${at} FROM connection_grants WHERE id = ${id} AND revoked_at IS NULL
+        ON CONFLICT (grant_id, server) DO UPDATE SET last_used_at = excluded.last_used_at
+        WHERE last_used_at < excluded.last_used_at
+      `;
     }).pipe(Effect.ignore, Effect.forkIn(scope), Effect.asVoid);
     return { id, route, tools: allowed(live.disabled), authorize, dispatched };
   });

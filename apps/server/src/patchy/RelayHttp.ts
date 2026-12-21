@@ -19,6 +19,14 @@ export function gatewaySignal(policy: Deferred.Deferred<void>, server: Deferred.
 const perMessageHeaders = new Set(["mcp-session-id", "mcp-method", "mcp-name"]);
 const VERSION_HEADER = "mcp-protocol-version";
 
+export function connectionHeaders({ transport }: McpGatewayUpstream) {
+  return Object.fromEntries(
+    Object.entries(mcpServerVariableRecord(transport.headers))
+      .map(([header, value]) => [header.toLowerCase(), value] as const)
+      .filter(([header]) => header !== "authorization" && !perMessageHeaders.has(header)),
+  );
+}
+
 export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>(
   client: HttpClient.HttpClient.With<HttpClientError.HttpClientError, R>,
   oauth: McpClientOAuth["Service"],
@@ -29,11 +37,7 @@ export const relayRequest = Effect.fn("RelayHttp.relayRequest")(function* <E, R>
   waitingForHeaders?: (waiting: boolean) => void,
 ) {
   // Only the current OAuth grant can supply Authorization, even after a refresh.
-  const configured = Object.fromEntries(
-    Object.entries(mcpServerVariableRecord(upstream.transport.headers))
-      .map(([header, value]) => [header.toLowerCase(), value] as const)
-      .filter(([header]) => header !== "authorization" && !perMessageHeaders.has(header)),
-  );
+  const configured = connectionHeaders(upstream);
   // A routing header such as Mcp-Tenant can be part of the approved destination.
   const forwarded = Object.fromEntries(
     Object.entries(request.headers).filter(

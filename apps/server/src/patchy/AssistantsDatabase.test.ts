@@ -112,6 +112,7 @@ it.effect("creates the database on a fresh home with its own ledger and nothing 
         "assistant_scopes",
         "assistants",
         "assistants_migrations",
+        "connection_grant_usage",
         "connection_grants",
       ]);
       // Every migration keeps the header in step with the ledger.

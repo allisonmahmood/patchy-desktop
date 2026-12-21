@@ -75,13 +75,15 @@ export function GrantRows({
     serverEnvironment.mcpGatewaySignInStart.permissionAtom(environmentId),
   );
   const query = useEnvironmentQuery(canManage ? grants({ environmentId, input: {} }) : null);
-  const rows = query.data?.filter((row) =>
+  const allRows = query.data ?? [];
+  const rows = allRows.filter((row) =>
     server === undefined ? row.state === "removed" || row.server === null : row.server === server,
   );
-  return rows?.map((row) => (
+  return rows.map((row) => (
     <GrantRow
       key={row.id + (row.server ?? "")}
       row={row}
+      shared={allRows.some((other) => other.id === row.id && other.server !== row.server)}
       canRenew={!!enabled && row.tools.every(enabled)}
       environmentId={environmentId}
       refresh={query.refresh}
@@ -92,11 +94,13 @@ export function GrantRows({
 function GrantRow({
   environmentId,
   row,
+  shared,
   canRenew,
   refresh,
 }: {
   environmentId: EnvironmentId;
   row: ConnectionGrantRow;
+  shared: boolean;
   canRenew: boolean;
   refresh: () => void;
 }) {
@@ -140,7 +144,7 @@ function GrantRow({
         </Button>
       )}
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void update(null)}>
-        <T>Remove</T>
+        {shared ? <T>Remove from all connections</T> : <T>Remove</T>}
       </Button>
     </div>
   );

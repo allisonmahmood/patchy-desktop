@@ -84,6 +84,7 @@ export const workspaceFixture = Effect.gen(function* () {
     toolError: false,
     unknownError: false,
     rejectMethod: "",
+    initializations: [] as NodeHttp.IncomingHttpHeaders[],
     routing: {} as NodeHttp.IncomingHttpHeaders,
     attempts: 0,
     disconnect: false,
@@ -141,6 +142,10 @@ export const workspaceFixture = Effect.gen(function* () {
         return send(403, {});
       if (request.method === "DELETE") return send(200, {});
       const { id, method, params } = rpc(body);
+      const routing = () =>
+        Object.fromEntries(
+          Object.entries(request.headers).filter(([name]) => name.startsWith("mcp-")),
+        );
       if (method === state.rejectMethod) return send(401, {});
       if (id === undefined) {
         response.writeHead(202);
@@ -151,6 +156,7 @@ export const workspaceFixture = Effect.gen(function* () {
       if (state.stateless && method === "server/discover")
         return result({ ...cache, supportedVersions: ["2026-07-28"], capabilities: { tools: {} } });
       if (method === "initialize") {
+        state.initializations.push(routing());
         if (state.stateless)
           return send(200, {
             jsonrpc: "2.0",
@@ -214,9 +220,7 @@ export const workspaceFixture = Effect.gen(function* () {
       }
       if (method !== "tools/call" || !params?.name) return send(400, {});
       state.attempts++;
-      state.routing = Object.fromEntries(
-        Object.entries(request.headers).filter(([name]) => name.startsWith("mcp-")),
-      );
+      state.routing = routing();
       if (state.httpStatus !== 200) {
         response.setHeader("location", base + "/redirect");
         return send(state.httpStatus, {});

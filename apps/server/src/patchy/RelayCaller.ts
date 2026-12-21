@@ -164,7 +164,7 @@ export const dispatch = Effect.fn("RelayCaller.dispatch")(function* (
     policy = yield* caller.check;
     const denied = refused();
     if (denied) return yield* Effect.fail(denied);
-    if (caller.dispatched) yield* caller.dispatched;
+    if (message?.method === "tools/call" && caller.dispatched) yield* caller.dispatched;
   });
   const interruption = relayInterruption(caller, message);
   const response = yield* relayRequest(

@@ -1434,8 +1434,8 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   `patchy.subscribeActivity`.
 - Answering connection access and all three Settings commands require the credentials scope.
   `patchy.listConnectionGrants {}` returns one row per connection in each grant, with its tools,
-  status and last use. If the connections can't be read, a single row with no server still
-  allows removal. `patchy.removeConnectionGrant {id}` ends the whole grant.
+  status and last tool call for that connection. If the connections can't be read, a single
+  row with no server still allows removal. `patchy.removeConnectionGrant {id}` ends the whole grant.
   `patchy.renewConnectionGrant {id, server, binding}` uses the binding returned in `renewal`
   to approve the same tools under a new sign-in.
 
@@ -1835,8 +1835,10 @@ connection grant. No model runs and the script never gets the mail account's cre
   response is 1. An unknown outcome, including a timeout after sending, is 3. Check what
   happened before trying again. Exit 4 (`result_precision_loss`) means the call succeeded but
   the CLI would round a number in the result. It withholds the result. Don't repeat the call.
-- **Settings › Connections › Tools** shows who has access, to which tools and when they last
-  used it. Switching a tool off also stops the program using it. Signing out stops access.
+- **Settings › Connections › Tools** shows who has access and to which tools. Last used
+  records when the app sent a tool call on this connection, even if the call failed.
+  Connecting and listing tools don't count. Switching a tool off also stops the program
+  using it. Signing out stops access.
   After a new sign-in, Allow again keeps the same key for the same address and tools. Changing
   the address needs a fresh proposal. A removed connection leaves its grant visible in Settings.
   Remove ends the whole grant across all its connections and deletes its file. The database
@@ -1888,7 +1890,8 @@ out of `assistant_scopes` (on becomes `all`, off stays `off`), the sixth each ru
 seventh `assistant_proposals` (a proposal's card and how it was answered), the eighth
 `assistant_pictures` (one thumbnail per assistant, outside its working folder), the ninth
 `ScheduleChecks` (models, the approved check, its state and revision) and the tenth
-`connection_grants` (approved connections and tools, key hashes, creation, last use and revocation).
+`connection_grants` (approved connections and tools, key hashes, creation and revocation) and
+`connection_grant_usage` (the last tool call per grant and connection).
 The base app's database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a

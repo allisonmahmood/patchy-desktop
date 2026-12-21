@@ -4,7 +4,6 @@ import {
   relayConnection,
   type ProviderMcpSignInStartInput,
   type ServerSettings,
-  mcpServerVariableRecord,
   ProviderMcpSignInError,
   type McpGatewayServerInput,
   type ResolvedMcpServer,
@@ -23,6 +22,7 @@ import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import type { ProviderSessionManagerV2 } from "../orchestration-v2/ProviderSessionManager.ts";
 import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import type { ServerSettingsService } from "../serverSettings.ts";
+import { connectionHeaders } from "./RelayHttp.ts";
 
 type Target = { readonly server: ResolvedMcpServer; readonly oauth: McpClientOAuth["Service"] };
 const failure = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
@@ -84,11 +84,7 @@ export const listSignedInTools = Effect.fn("ConnectionTools.listSignedInTools")(
   const { transport } = server;
   const token = yield* oauth.accessToken(server).pipe(Effect.uninterruptible);
   if (!token) return yield* failure(server.name, "Sign in again to see this connection’s tools.");
-  const headers = Object.fromEntries(
-    Object.entries(mcpServerVariableRecord(transport.headers)).filter(
-      ([name]) => name.toLowerCase() !== "authorization",
-    ),
-  );
+  const headers = connectionHeaders(server);
   const load = Effect.fnUntraced(function* (bearer: string) {
     const auth = { ...headers, authorization: `Bearer ${bearer}` };
     const result = yield* discover(transport.url, auth).pipe(Effect.result);
