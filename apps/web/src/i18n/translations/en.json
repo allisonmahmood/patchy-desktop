@@ -1048,7 +1048,7 @@
   "928306326d4ebe04": "Sends no usage data, error reports or diagnostics.",
   "e2975947d89f00fb": "Sends basic usage data, such as the providers and models you use.",
   "22f223ff60f70712": "Also sends error reports, performance data and custom model names.",
-  "e05c229b78a8573c": "Patchy is open source. Telemetry tells us how many people use it and which providers and models they use.",
+  "9bc37800110cd6d0": "Telemetry tells us how many people use Patchy and which providers and models they use.",
   "f5655e9e3559a718": "Working",
   "8f87dd57633cf866": "Needs approval",
   "775c4a4f12684201": "Needs your input",

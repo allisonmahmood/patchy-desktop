@@ -2066,7 +2066,7 @@ Watchman schedules
 - `policy/fixtures/current.json` lists tool switches and the Watchman model among the settings a
   managed policy can hold.
   With these, usage data and the December 23 base, the hook budget moves from 220 files (+2,601 /
-  -802) to 227 (+2,903 / -869).
+  -802) to 228 (+2,904 / -870).
 - `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` store an atomic
   Watchman default. `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`
   place its picker beside text generation and include it in reset and search.
@@ -2124,7 +2124,8 @@ Usage data
 
 - `apps/server/src/telemetry/AnalyticsService.ts` sends a batch through `patchy/PatchyIngest.ts` when
   no collector is named. `scripts/patchy-dist.ts` marks a release build, the only kind that sends.
-- `apps/web/src/legalLinks.ts` the privacy policy.
+- `apps/web/src/legalLinks.ts` the privacy policy. `apps/web/src/lib/telemetryFleet.logic.ts` why we
+  ask.
 
 Connection (stage 2)
 
