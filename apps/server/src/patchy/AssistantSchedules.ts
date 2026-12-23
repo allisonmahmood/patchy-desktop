@@ -177,6 +177,7 @@ interface RunRow {
   readonly assistant_id: string;
   readonly run_thread_id: string;
   readonly base_run_id: string | null;
+  readonly origin_run_id: string | null;
   readonly resume_at: string | null;
   readonly trigger: AssistantRun["trigger"];
   readonly status: AssistantRun["status"];
@@ -1044,11 +1045,8 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(dbFailed)),
     );
 
-  // A continuation has a new message and no scheduledTaskId. Only a chain of
-  // same-thread runs ending in this schedule's own message inherits its approval.
-  const occurrence = Effect.fn("AssistantSchedules.occurrence")(function* (
+  const attemptChain = Effect.fn("AssistantSchedules.attemptChain")(function* (
     run: OrchestrationV2Run,
-    taskId: string,
   ) {
     const ancestors: RunId[] = [];
     let root = run;
@@ -1064,6 +1062,18 @@ const make = Effect.gen(function* () {
       ancestors.push(id);
       root = parent;
     }
+    return { root, ancestors };
+  });
+
+  // A continuation has a new message and no scheduledTaskId. Only a chain of
+  // same-thread runs ending in this schedule's own message inherits its approval.
+  const occurrence = Effect.fn("AssistantSchedules.occurrence")(function* (
+    run: OrchestrationV2Run,
+    taskId: string,
+  ) {
+    const chain = yield* attemptChain(run);
+    if (!chain) return;
+    const { root, ancestors } = chain;
     const { messages } = yield* projections
       .getThreadRecords(run.threadId, ["messages"], { messageIds: [root.userMessageId] })
       .pipe(Effect.mapError(failed("A run's message could not be read")));
@@ -1133,7 +1143,7 @@ const make = Effect.gen(function* () {
       const link = (yield* sql<LinkRow>`
         SELECT * FROM assistant_schedule_links WHERE run_thread_id = ${run.threadId}
       `.pipe(Effect.mapError(dbFailed)))[0];
-      if (link === undefined || unsentRetry(run)) return;
+      if (link === undefined) return;
       const recorded = () =>
         sql<RunRow>`
           SELECT r.*, '' AS title FROM assistant_runs r
@@ -1143,11 +1153,52 @@ const make = Effect.gen(function* () {
           Effect.map((found) => found[0]),
         );
       let row = yield* recorded();
+      if (unsentRetry(run)) {
+        // Restart discarded this copy before delivery. The worker retries its
+        // parent, so restore that attempt even if Cancel arrived in the gap.
+        const id = previousAttemptId(run);
+        if (!row || !id || (row.status !== "running" && row.status !== "waiting")) return;
+        const { thread, runs } = yield* projections
+          .getThreadRecords(run.threadId, ["runs"], { runIds: [id] })
+          .pipe(Effect.mapError(failed("The interrupted run could not be read")));
+        const parent = runs.find((candidate) => candidate.id === id);
+        if (!parent || parent.ordinal >= run.ordinal) {
+          if (row.stop_requested)
+            yield* finish(row, row.stop_requested, stopError(row, row.stop_requested));
+          else yield* finish(row, "failed", "The original run could not be found after restart.");
+          return;
+        }
+        const recovery = thread.limitRecovery;
+        const reset = recovery?.runId === id && recovery.autoResume ? recovery.resetAt : null;
+        const [restored] = yield* sql<RunRow>`
+          UPDATE assistant_runs SET base_run_id = ${id}, started_at = ${DateTime.formatIso(parent.requestedAt)},
+            resume_at = ${reset}, status = 'running', waiting_since = NULL
+          WHERE id = ${row.id} AND base_run_id = ${run.id} AND status IN ('running','waiting')
+          RETURNING *, '' AS title
+        `.pipe(Effect.mapError(dbFailed));
+        if (!restored) return;
+        yield* changed;
+        return yield* restored.stop_requested ? pressStop(restored) : observeRun(parent);
+      }
       if (row === undefined) {
         const attempt = yield* occurrence(run, link.task_id);
         if (!attempt) return;
         const { root, ancestors, message } = attempt;
         if (ancestors.length) {
+          // A fast report can arrive before the cancellation event for the
+          // unsent copy it replaced. Only that sibling may also be displaced.
+          const [current] = yield* activeRuns(sql`r.run_thread_id = ${run.threadId}
+            AND r.origin_run_id = ${root.id}`);
+          if (current?.base_run_id && !ancestors.some((id) => id === current.base_run_id)) {
+            const copy = yield* baseRunOf(run.threadId, current.base_run_id);
+            if (
+              copy &&
+              unsentRetry(copy) &&
+              copy.ordinal < run.ordinal &&
+              previousAttemptId(copy) === previousAttemptId(run)
+            )
+              ancestors.push(copy.id);
+          }
           // Advance only from a predecessor. An older event racing report or
           // restart must never put the clock or a finished card back.
           yield* announced(
@@ -1565,6 +1616,12 @@ const make = Effect.gen(function* () {
           Effect.mapError(failed("The run thread could not be read")),
         );
 
+  const recovering = (id: string) =>
+    activeRuns(sql`r.schedule_id = ${id} AND
+      (r.resume_at IS NOT NULL OR r.origin_run_id <> r.base_run_id)`).pipe(
+      Effect.map((rows) => rows.length > 0),
+    );
+
   /**
    * Compares each schedule's task with the next run it expected. Moved on with a failed dispatch
    * since: a run that couldn't start. Moved on with none: missed occurrences. The record and the new
@@ -1604,7 +1661,9 @@ const make = Effect.gen(function* () {
               if (dispatchFailed) {
                 yield* recordUnstarted(link, "scheduled", task.lastRunAt!, task.lastRunError);
               }
-              if (missed !== null) yield* recordMissed(link, missed);
+              // A skipped slot belongs to the still-running occurrence, not an outage.
+              if (missed !== null && !(yield* recovering(link.id)))
+                yield* recordMissed(link, missed);
               yield* setExpected(link.id, expectedAt);
             }),
           )
@@ -1731,11 +1790,7 @@ const make = Effect.gen(function* () {
     )
       return skip;
     // A resumed occurrence still owns the original scheduler outcome receipt.
-    if (
-      (yield* activeRuns(sql`r.schedule_id = ${link.id} AND
-          (r.resume_at IS NOT NULL OR r.origin_run_id <> r.base_run_id)`)).length
-    )
-      return skip;
+    const resuming = yield* recovering(link.id);
     const live = Effect.gen(function* () {
       const current = yield* requireLink(link.id);
       if (current.revision !== link.revision || current.run_thread_id !== link.run_thread_id) {
@@ -1757,7 +1812,7 @@ const make = Effect.gen(function* () {
       return thread.runtimeMode === mode && thread.interactionMode === conversation.interactionMode;
     });
     if (link.check_json === null) {
-      if (occupied) return skip;
+      if (occupied || resuming) return skip;
       const ready = yield* Effect.result(align);
       if (ready._tag === "Success" && ready.success) return { action: "wake", prompt: task.prompt };
       return {
@@ -1785,6 +1840,48 @@ const make = Effect.gen(function* () {
       return skip;
     const previous = Watchman.decodeState(link.check_state_json);
     if (trigger === "scheduled" && previous?.scheduledFor === task.nextRunAt) return skip;
+    const save = (next: Watchman.CheckState) => {
+      const committed =
+        trigger === "scheduled" && task.nextRunAt
+          ? { ...next, scheduledFor: task.nextRunAt }
+          : next;
+      return sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const written = yield* sql`
+              UPDATE assistant_schedule_links SET check_state_json = ${Watchman.encodeState(committed)}
+              WHERE id = ${link.id} AND revision = ${link.revision} AND deleted_at IS NULL
+              RETURNING id
+            `;
+            if (!written.length) return;
+            if (next.status.outcome === "held" && previous?.status.outcome !== "held") {
+              yield* recordUnstarted(link, trigger, now, next.status.reason);
+            }
+          }),
+        )
+        .pipe(Effect.mapError(dbFailed), announced);
+    };
+
+    if (resuming) {
+      // A deadline has no later slot to try. Keep the approved cursor and
+      // counters intact and explain why the final check could not run.
+      if (trigger === "scheduled" && due) {
+        yield* save({
+          ...previous,
+          cursor: previous?.cursor ?? null,
+          status: {
+            checkedAt: now,
+            lastSuccessAt: previous?.status.lastSuccessAt ?? null,
+            checks: previous?.status.checks ?? 0,
+            modelCalls: previous?.status.modelCalls ?? 0,
+            outcome: "held",
+            reason: "The previous job is still running. This one couldn’t start.",
+          },
+        });
+      }
+      return skip;
+    }
+
     const stop = yield* Deferred.make<void>();
     pendingChecks.set(link.id, stop);
     const result = yield* watchman
@@ -1808,28 +1905,6 @@ const make = Effect.gen(function* () {
       );
     if (!result) return skip;
     const { state, data, verify } = result;
-
-    const save = (next: Watchman.CheckState) => {
-      const committed =
-        trigger === "scheduled" && task.nextRunAt
-          ? { ...next, scheduledFor: task.nextRunAt }
-          : next;
-      return sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const written = yield* sql`
-              UPDATE assistant_schedule_links SET check_state_json = ${Watchman.encodeState(committed)}
-              WHERE id = ${link.id} AND revision = ${link.revision} AND deleted_at IS NULL
-              RETURNING id
-            `;
-            if (!written.length) return;
-            if (next.status.outcome === "held" && previous?.status.outcome !== "held") {
-              yield* recordUnstarted(link, trigger, now, next.status.reason);
-            }
-          }),
-        )
-        .pipe(Effect.mapError(dbFailed), announced);
-    };
 
     if (state.status.outcome !== "wake") {
       yield* save(state);
@@ -2493,14 +2568,24 @@ const make = Effect.gen(function* () {
     const row = yield* requireRun(id);
     if (row.base_run_id === null) return [];
     const baseRunId = RunId.make(row.base_run_id);
+    const ids = [baseRunId];
+    if (row.origin_run_id && row.origin_run_id !== baseRunId) {
+      const current = yield* baseRunOf(row.run_thread_id, baseRunId);
+      const chain = current && (yield* attemptChain(current));
+      if (chain?.root.id === row.origin_run_id) ids.unshift(...chain.ancestors.reverse());
+    }
     const { turnItems, messages } = yield* projections
       .getThreadRecords(ThreadId.make(row.run_thread_id), ["turnItems", "messages"], {
-        turnItemRunId: baseRunId,
-        messageRunIds: [baseRunId],
+        turnItemRunIds: ids,
+        messageRunIds: ids,
       })
       .pipe(Effect.mapError(failed("The run could not be read")));
     const texts = new Map(messages.map((message) => [message.id, message.text]));
-    return runSteps(turnItems, (messageId) => texts.get(MessageId.make(messageId)));
+    // Ordinals can restart at each attempt. Preserve the chain order first.
+    const byRun = Map.groupBy(turnItems, (item) => item.runId);
+    return ids.flatMap((id) =>
+      runSteps(byRun.get(id) ?? [], (messageId) => texts.get(MessageId.make(messageId))),
+    );
   });
 
   const list = Effect.fn("AssistantSchedules.list")(function* (assistantId?: string) {
