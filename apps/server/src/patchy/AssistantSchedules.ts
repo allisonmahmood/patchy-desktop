@@ -3,6 +3,7 @@
 // base records success at dispatch and keeps no history, so outcomes, cards, timeouts and misses come
 // from its events here; each change is announced (`changes`), so clients never ask on a timer.
 import {
+  assistantBackgroundMode,
   type AssistantCard,
   type AssistantCheck,
   type ApprovedAssistantCheck,
@@ -26,6 +27,7 @@ import {
   PatchyAssistantError,
   ProjectId,
   ProviderInstanceId,
+  type ProviderRequestKind,
   RunId,
   type RunAssistantScheduleNowInput,
   type RuntimeMode,
@@ -119,6 +121,14 @@ const TERMINAL_BASE_RUN = new Set([
 /** How often runs past their time limit are looked for; limits are whole minutes. */
 const LATE_RUN_CHECK = "15 seconds";
 
+const approvalWaits = {
+  command: "approval to run a command",
+  "file-read": "approval to read a file",
+  "file-change": "approval to change a file",
+  "mcp-elicitation": "a response to an app request",
+  permission: "permission to continue",
+} satisfies Record<ProviderRequestKind, string>;
+
 const isTaskError = Schema.is(ScheduledTaskError);
 const sameModel = Schema.toEquivalence(ModelSelection);
 const decodeModel = Schema.decodeUnknownSync(Schema.fromJsonString(ModelSelection));
@@ -126,6 +136,17 @@ const backgroundModel = (row: AssistantRow, conversation: OrchestrationV2AppThre
   row.background_model_json === null
     ? conversation.modelSelection
     : decodeModel(row.background_model_json);
+const backgroundMode = (
+  row: AssistantRow,
+  conversation: OrchestrationV2AppThread,
+  model: ModelSelection,
+) =>
+  assistantBackgroundMode({
+    chat: conversation.runtimeMode,
+    choice: row.background_runtime_mode,
+    differentProvider: conversation.modelSelection.instanceId !== model.instanceId,
+    plan: conversation.interactionMode === "plan",
+  });
 const decodeWhen = Schema.decodeUnknownSync(Schema.fromJsonString(AssistantScheduleWhen));
 const encodeWhen = Schema.encodeSync(Schema.fromJsonString(AssistantScheduleWhen));
 
@@ -174,6 +195,7 @@ interface RunRow {
 /** What the schedules read of an assistant's own row. */
 interface AssistantRow {
   readonly background_model_json: string | null;
+  readonly background_runtime_mode: RuntimeMode | null;
   readonly watchman_model_json: string | null;
   readonly id: string;
   readonly name: string;
@@ -452,7 +474,7 @@ const make = Effect.gen(function* () {
     );
   const findAssistant = (id: string) =>
     sql<AssistantRow>`
-      SELECT id, name, project_id, thread_id, archived_at, background_model_json, watchman_model_json FROM assistants WHERE id = ${id}
+      SELECT id, name, project_id, thread_id, archived_at, background_model_json, background_runtime_mode, watchman_model_json FROM assistants WHERE id = ${id}
     `.pipe(
       Effect.mapError(dbFailed),
       Effect.map((found) => found[0]),
@@ -715,6 +737,7 @@ const make = Effect.gen(function* () {
       );
     }
     yield* publish;
+    const modelSelection = backgroundModel(assistant, conversation);
     yield* threadLaunch
       .launch({
         commandId: CommandId.make(`${TASK_COMMAND_PREFIX}${link.id}:thread:${threadId}`),
@@ -722,8 +745,8 @@ const make = Effect.gen(function* () {
         projectId,
         title: runThreadTitle(assistant, link),
         titleRenamed: true,
-        modelSelection: backgroundModel(assistant, conversation),
-        runtimeMode: conversation.runtimeMode,
+        modelSelection,
+        runtimeMode: backgroundMode(assistant, conversation, modelSelection),
         interactionMode: conversation.interactionMode,
         ...(conversation.toolOverrides === undefined
           ? {}
@@ -878,8 +901,27 @@ const make = Effect.gen(function* () {
     row: RunRow,
     outcome: "cancelled" | "timed_out",
   ) {
+    // Interrupt closes the approval before the run ends. Keep the reason with the first stop
+    // request, without copying commands, file names or other private details into the card.
+    const approval =
+      outcome === "timed_out" && row.base_run_id !== null
+        ? yield* projections
+            .getThreadRecords(ThreadId.make(row.run_thread_id), ["turnItems"], {
+              turnItemRunId: RunId.make(row.base_run_id),
+              turnItemTypes: ["approval_request"],
+              turnItemStatuses: ["waiting"],
+            })
+            .pipe(
+              Effect.map(({ turnItems }) =>
+                turnItems.find((item) => item.type === "approval_request"),
+              ),
+              Effect.orElseSucceed(() => undefined),
+            )
+        : undefined;
+    const error = approval ? waitError(row, approvalWaits[approval.requestKind]) : null;
     const asked = yield* sql<RunRow>`
-      UPDATE assistant_runs SET stop_requested = COALESCE(stop_requested, ${outcome})
+      UPDATE assistant_runs SET stop_requested = COALESCE(stop_requested, ${outcome}),
+        error = CASE WHEN stop_requested IS NULL THEN ${error} ELSE error END
       WHERE id = ${row.id} AND status IN ('running', 'waiting')
       RETURNING *, '' AS title
     `.pipe(Effect.mapError(dbFailed));
@@ -912,17 +954,17 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** Why a stopped run ended, in a few plain words. */
-  const stopError = (
-    row: Pick<RunRow, "time_limit_minutes" | "waiting_since">,
-    outcome: "cancelled" | "timed_out",
-  ) =>
-    outcome === "cancelled"
-      ? null
-      : row.waiting_since === null
-        ? `It gave up after ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes.`
-        : // The limit runs from the start, so the wait may have been only its last minutes.
-          `It reached its limit of ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes while waiting for an answer.`;
+  // The limit runs from the start, so the wait may have been only its last minutes.
+  const waitError = (row: RunRow, what: string) =>
+    `It reached its limit of ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes while waiting for ${what}.`;
+
+  const stopError = (row: RunRow, outcome: "cancelled" | "timed_out") => {
+    if (outcome === "cancelled") return null;
+    if (row.error !== null) return row.error;
+    return row.waiting_since === null
+      ? `It gave up after ${row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES} minutes.`
+      : waitError(row, "an answer");
+  };
 
   /** Keeps a schedule's newest runs, and every card not yet acknowledged. */
   const prune = (scheduleId: string) =>
@@ -1071,7 +1113,7 @@ const make = Effect.gen(function* () {
     });
 
   /**
-   * While idle, follows the assistant's Background model, conversation modes and current name. A busy one catches up when its run ends.
+   * While idle, follows the assistant's Background model, permissions, interaction mode and name. A busy one catches up when its run ends.
    */
   // One sync at a time, each reading its assistant fresh, so the latest settings land last. A run
   // dispatched in the instant its thread's model or modes are being set may start on either.
@@ -1090,23 +1132,25 @@ const make = Effect.gen(function* () {
       if (shell?.activeRunId != null) return;
       const send = <E>(dispatch: Effect.Effect<unknown, E>) =>
         dispatch.pipe(Effect.ignoreCause({ log: true, message: "A run thread kept its settings" }));
-      if (!sameModel(thread.modelSelection, backgroundModel(assistant, conversation))) {
+      const modelSelection = backgroundModel(assistant, conversation);
+      const runtimeMode = backgroundMode(assistant, conversation, modelSelection);
+      if (!sameModel(thread.modelSelection, modelSelection)) {
         yield* send(
           orchestrator.dispatch({
             type: "thread.model-selection.set",
             commandId: yield* command("model"),
             threadId: thread.id,
-            modelSelection: backgroundModel(assistant, conversation),
+            modelSelection,
           }),
         );
       }
-      if (thread.runtimeMode !== conversation.runtimeMode) {
+      if (thread.runtimeMode !== runtimeMode) {
         yield* send(
           orchestrator.dispatch({
             type: "thread.runtime-mode.set",
             commandId: yield* command("runtime-mode"),
             threadId: thread.id,
-            runtimeMode: conversation.runtimeMode,
+            runtimeMode,
           }),
         );
       }
@@ -2568,8 +2612,7 @@ const make = Effect.gen(function* () {
   setReplyHooks({ attach: attachReply, settle: settleReply });
   // Where the base resolves a run's policy, before the agent gets the prompt: an archived or
   // unreadable assistant's run fails its start (the observer's cancel is the second line for an
-  // archive). Otherwise it starts no broader than its conversation, comparing modes only on one agent
-  // whose modes the base knows; anything else starts Supervised.
+  // archive). Otherwise it starts no broader than its conversation.
   setRunModeHook((input) =>
     Effect.gen(function* () {
       const owner = runThreadFor(input.thread.id);
@@ -2619,19 +2662,27 @@ const make = Effect.gen(function* () {
         }
       }
       refusedStarts.delete(input.thread.id);
-      // The same mode names mean different things on different agents (Auto on one writes and
-      // reviews by itself, on another it asks before edits), so they are never compared across two.
-      const agentId = conversation?.modelSelection.instanceId;
-      if (conversation === null || agentId !== input.modelSelection.instanceId) {
+      if (conversation === null) return "approval-required" as const;
+      const known = yield* providers.getProviders;
+      const chat = known.find(
+        (agent) => agent.instanceId === conversation.modelSelection.instanceId,
+      );
+      const job = known.find((agent) => agent.instanceId === input.modelSelection.instanceId);
+      if (!chat || !job) return "approval-required" as const;
+      const differentProvider = chat.instanceId !== job.instanceId;
+      // A queued job may still target a provider the person has since changed.
+      if (backgroundModel(assistant, conversation).instanceId !== job.instanceId)
         return "approval-required" as const;
-      }
-      const agent = (yield* providers.getProviders).find((known) => known.instanceId === agentId);
-      if (agent === undefined) return "approval-required" as const;
-      // An agent that lists no modes runs every mode, as the base reads it (`providerRuntimeMode`).
-      const allowed = providerRuntimeMode(conversation.runtimeMode, agent.supportedRuntimeModes);
-      return isRuntimeModeAbove(input.thread.runtimeMode, allowed)
+      const allowed = assistantBackgroundMode({
+        chat: providerRuntimeMode(conversation.runtimeMode, chat.supportedRuntimeModes),
+        choice: assistant.background_runtime_mode,
+        differentProvider,
+        plan: conversation.interactionMode === "plan" || input.thread.interactionMode === "plan",
+      });
+      const mode = isRuntimeModeAbove(input.thread.runtimeMode, allowed)
         ? allowed
         : input.thread.runtimeMode;
+      return providerRuntimeMode(mode, job.supportedRuntimeModes);
     }).pipe(
       Effect.catchIf(
         (error) => error._tag !== "RuntimePolicyResolveError",

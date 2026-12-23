@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
 
 export const PATCHY_ASSISTANT_WS_METHODS = {
   listAssistants: "patchy.listAssistants",
@@ -81,6 +82,8 @@ export const Assistant = Schema.Struct({
   idleResetMinutes: Schema.NullOr(Schema.Int),
   /** A null override follows the conversation for work or the host's Watchman for checks. */
   backgroundModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  /** A separate permission choice for jobs. Null follows chat, which always sets the ceiling. */
+  backgroundRuntimeMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
   watchmanModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   /**
    * The person asked to start fresh (`startAssistantFresh`) and no message has used it yet. Their
@@ -90,6 +93,19 @@ export const Assistant = Schema.Struct({
   freshStartArmed: Schema.Boolean,
 });
 export type Assistant = typeof Assistant.Type;
+
+/** Across providers only Full access transfers implicitly. Auto must be chosen for Background. */
+export function assistantBackgroundMode(input: {
+  readonly chat: RuntimeMode;
+  readonly choice: RuntimeMode | null;
+  readonly differentProvider: boolean;
+  readonly plan: boolean;
+}): RuntimeMode {
+  const { chat, choice, differentProvider, plan } = input;
+  if (differentProvider && plan) return "approval-required";
+  if (choice !== null && !isRuntimeModeAbove(choice, chat)) return choice;
+  return differentProvider && chat !== "full-access" ? "approval-required" : chat;
+}
 
 export const AssistantRef = Schema.Struct({ id: AssistantId });
 
@@ -106,13 +122,15 @@ export const CreateAssistantInput = Schema.Struct({
 });
 export type CreateAssistantInput = typeof CreateAssistantInput.Type;
 
-/** Renames, changes the picture (null clears it), or the idle limit (null: never start fresh). */
+/** Only supplied fields change. Null clears an override or disables the idle limit. */
 export const UpdateAssistantInput = Schema.Struct({
   id: AssistantId,
   name: Schema.optionalKey(AssistantName),
   avatar: Schema.optionalKey(Schema.NullOr(Schema.Union([AssistantAvatar, AssistantPicture]))),
   idleResetMinutes: Schema.optionalKey(Schema.NullOr(AssistantIdleResetMinutes)),
   backgroundModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  /** A separate permission choice for jobs. Null follows chat, which always sets the ceiling. */
+  backgroundRuntimeMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
   watchmanModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
 });
 export type UpdateAssistantInput = typeof UpdateAssistantInput.Type;

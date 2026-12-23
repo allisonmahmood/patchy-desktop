@@ -22,6 +22,8 @@ import {
   type PatchyAssistantError,
   type ProjectId,
   ProviderInstanceId,
+  type ProviderInteractionMode,
+  type ProviderRequestKind,
   RpcScopeAuthorization,
   type RuntimeMode,
   ScheduledTaskId,
@@ -112,8 +114,8 @@ interface FakeThread {
   readonly projectId: ProjectId;
   readonly providerInstanceId: ProviderInstanceId;
   modelSelection: { readonly instanceId: ProviderInstanceId; readonly model: string };
-  runtimeMode: string;
-  interactionMode: string;
+  runtimeMode: RuntimeMode;
+  interactionMode: ProviderInteractionMode;
   title: string;
   toolOverrides: ThreadToolOverrides | undefined;
   archivedAt: string | null;
@@ -193,12 +195,22 @@ const makeWorld = Effect.gen(function* () {
   // Approvals and questions the agents asked, by id.
   const requests = new Map<
     string,
-    { readonly id: string; readonly threadId: string; readonly kind: string; status: string }
+    {
+      readonly id: string;
+      readonly threadId: string;
+      readonly runId: string;
+      readonly kind: ProviderRequestKind | "user_input";
+      status: string;
+    }
   >();
   const projects = new Map<string, { id: ProjectId; workspaceRoot: string; archivedAt: null }>();
   const events = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
   // Each message sent to a thread, as the agent would receive it.
-  const sends = yield* Queue.unbounded<{ readonly threadId: string; readonly runId: string }>();
+  const sends = yield* Queue.unbounded<{
+    readonly threadId: string;
+    readonly runId: string;
+    readonly mode: RuntimeMode | null;
+  }>();
   const interrupts: Array<string> = [];
   // While set, sends fail as a disabled provider makes them, and the base won't dequeue a run.
   // `interrupt`: the base won't interrupt; `startFailed`: a sent run fails as it starts; `reads`:
@@ -288,8 +300,8 @@ const makeWorld = Effect.gen(function* () {
       projectId: ProjectId;
       title: string;
       modelSelection?: FakeThread["modelSelection"];
-      runtimeMode?: string;
-      interactionMode?: string;
+      runtimeMode?: RuntimeMode;
+      interactionMode?: ProviderInteractionMode;
       toolOverrides?: ThreadToolOverrides;
     }) =>
       Effect.gen(function* () {
@@ -327,8 +339,8 @@ const makeWorld = Effect.gen(function* () {
       toolOverrides?: ThreadToolOverrides;
       title?: string;
       modelSelection?: FakeThread["modelSelection"];
-      runtimeMode?: string;
-      interactionMode?: string;
+      runtimeMode?: RuntimeMode;
+      interactionMode?: ProviderInteractionMode;
     }) =>
       Effect.gen(function* () {
         const thread = threads.get(command.threadId);
@@ -408,6 +420,7 @@ const makeWorld = Effect.gen(function* () {
     filter?: {
       readonly runIds?: ReadonlyArray<string>;
       readonly messageIds?: ReadonlyArray<string>;
+      readonly turnItemRunId?: string;
     },
   ) => ({
     thread: threads.get(threadId),
@@ -421,7 +434,19 @@ const makeWorld = Effect.gen(function* () {
         message.threadId === threadId &&
         (filter?.messageIds === undefined || filter.messageIds.includes(message.id)),
     ),
-    turnItems: [],
+    turnItems: [...requests.values()]
+      .filter(
+        (request) =>
+          request.threadId === threadId &&
+          request.runId === filter?.turnItemRunId &&
+          request.status === "pending",
+      )
+      .map((request) => ({
+        type: request.kind === "user_input" ? "user_input_request" : "approval_request",
+        requestId: request.id,
+        requestKind: request.kind,
+        status: "waiting",
+      })),
     // The base asks for these to see whether a fresh-session occurrence still waits on
     // background work; none does here.
     providerThreads: [],
@@ -470,8 +495,8 @@ const makeWorld = Effect.gen(function* () {
         // run before the agent gets the prompt, as the base does once it gives up on the start.
         const policy = yield* Effect.result(
           runThreadRuntimeMode({
-            thread: { id: thread.id, projectId: thread.projectId, runtimeMode: "auto" },
-            modelSelection: { instanceId: thread.modelSelection.instanceId },
+            thread,
+            modelSelection: thread.modelSelection,
             messageId: input.messageId,
           }),
         );
@@ -480,7 +505,11 @@ const makeWorld = Effect.gen(function* () {
           thread.activeRunId = null;
           yield* publishRun(run, "run.updated");
         }
-        yield* Queue.offer(sends, { threadId: input.threadId, runId: run.id });
+        yield* Queue.offer(sends, {
+          threadId: input.threadId,
+          runId: run.id,
+          mode: policy._tag === "Success" ? policy.success : null,
+        });
         return {};
       }),
     getThreadShell: (threadId: string) =>
@@ -641,11 +670,15 @@ const makeWorld = Effect.gen(function* () {
     });
 
   /** The run's agent asks for an approval (or it is answered), as the orchestration reports it. */
-  const request = (runId: string, status: "pending" | "resolved", kind = "command_approval") =>
+  const request = (
+    runId: string,
+    status: "pending" | "resolved",
+    kind: ProviderRequestKind | "user_input" = "command",
+  ) =>
     Effect.gen(function* () {
       const run = runs.get(runId)!;
       const id = `request-${runId}`;
-      const entry = requests.get(id) ?? { id, threadId: run.threadId, kind, status };
+      const entry = requests.get(id) ?? { id, threadId: run.threadId, runId, kind, status };
       entry.status = status;
       requests.set(id, entry);
       yield* PubSub.publish(events, {
@@ -743,6 +776,19 @@ const withServer = <A, E>(
       return yield* use(services, world).pipe(Effect.ensuring(Scope.close(scope, Exit.void)));
     }),
   );
+
+/** New assistants pin their initial provider even when chat moves to a different one. */
+const switchChatToClaude = (world: World, threadId: ThreadId) => {
+  const codex = ProviderInstanceId.make("codex");
+  const claude = ProviderInstanceId.make("claudeAgent");
+  world.providers.push({ instanceId: codex }, { instanceId: claude });
+  return world.dispatch({
+    type: "thread.model-selection.set",
+    commandId: CommandId.make("switch-chat"),
+    threadId,
+    modelSelection: { instanceId: claude, model: "opus" },
+  });
+};
 
 const reason = (error: PatchyAssistantError) => error.reason;
 const at = (ms: number) => ({ type: "once" as const, runAt: iso(ms) });
@@ -961,6 +1007,7 @@ describe("scheduled MCP reads", () => {
       withServer((services, world) =>
         Effect.gen(function* () {
           const { schedules, assistants, gateway } = services;
+          world.settings.current = { ...world.settings.current, defaultRuntimeMode: "full-access" };
           const { owner, state, calls, base } = yield* connected(services, world);
           state.session = "1"; // A short session id can also be a digit in a booking id.
           assert.isEmpty(yield* gateway.threadsOffering("mail"));
@@ -1053,6 +1100,8 @@ describe("scheduled MCP reads", () => {
           assert.deepEqual(calls, [
             { name: "search_threads", args: { query: "subject:offer", pageSize: 5 } },
           ]);
+          // A mail check stays quiet until it wakes a job, even if chat has switched since.
+          yield* switchChatToClaude(world, owner.threadId!);
           state.resolved = false;
           state.rejectOnce = true;
           const wake = yield* tick(2);
@@ -1064,6 +1113,8 @@ describe("scheduled MCP reads", () => {
           assert.include(message.text, "booking1");
           assert.notInclude(message.text, "synthetic-bearer");
           assert.equal(sent.threadId, wake.runThreadId);
+          assert.equal(world.threads.get(sent.threadId)!.modelSelection.instanceId, "codex");
+          assert.equal(sent.mode, "full-access");
           yield* reportForThread(sent.threadId, { summary: "Ready", needsAttention: false });
           yield* world.moveRun(sent.runId, "completed");
           yield* waitFor(
@@ -1499,7 +1550,7 @@ describe("scheduled MCP reads", () => {
           const sent = yield* world.nextSend;
           const start = () =>
             runThreadRuntimeMode({
-              thread: { id: sent.threadId, projectId: "project-patchy", runtimeMode: "auto" },
+              thread: world.threads.get(sent.threadId)!,
               modelSelection: {
                 instanceId: world.threads.get(sent.threadId)!.modelSelection.instanceId,
               },
@@ -2070,7 +2121,7 @@ describe("conditional schedules", () => {
         );
         const mode = yield* Effect.result(
           runThreadRuntimeMode({
-            thread: { id: sent.threadId, projectId: "project-patchy", runtimeMode: "auto" },
+            thread: world.threads.get(sent.threadId)!,
             modelSelection: {
               instanceId: world.threads.get(sent.threadId)!.modelSelection.instanceId,
             },
@@ -2158,7 +2209,7 @@ describe("conditional schedules", () => {
         const sent = yield* world.nextSend;
         const starting = () =>
           runThreadRuntimeMode({
-            thread: { id: sent.threadId, projectId: "project-patchy", runtimeMode: "auto" },
+            thread: world.threads.get(sent.threadId)!,
             modelSelection: {
               instanceId: world.threads.get(sent.threadId)!.modelSelection.instanceId,
             },
@@ -2453,7 +2504,7 @@ describe("a scheduled run", () => {
             yield* services.schedules.cardReplyContext(
               cards.find((card) => card.kind === "timed_out")!.id,
             ),
-            "gave up: It reached its limit of 5 minutes while waiting for an answer.",
+            "gave up: It reached its limit of 5 minutes while waiting for approval to run a command.",
           );
           // Acknowledged cards leave the default list.
           yield* services.schedules.acknowledgeCard(attention.id);
@@ -2476,13 +2527,13 @@ describe("a scheduled run", () => {
         const schedule = yield* services.schedules.create({
           assistantId: wren.id,
           when: daily(10, 2),
-          instruction: "Send the morning summary once it's approved.",
+          instruction: "Ask which summary to send.",
           timeoutMinutes: 5,
         });
         yield* advance(2 * 60_000 + 5_000);
         const first = yield* world.nextSend;
         yield* waitFor(runsOf(services, schedule.id), (r) => r.length === 1, "the first run");
-        yield* world.request(first.runId, "pending");
+        yield* world.request(first.runId, "pending", "user_input");
         yield* waitFor(runsOf(services, schedule.id), (r) => r[0]?.status === "waiting", "waiting");
         assert.equal(reason(yield* Effect.flip(services.schedules.runNow(schedule.id))), "busy");
         yield* advance(5 * 60_000 + 20_000);
@@ -2774,9 +2825,14 @@ describe("archiving an assistant", () => {
 
 describe("a run's permissions", () => {
   // What the base's runtime policy asks as a turn starts on a thread, on `agent`.
-  const starting = (id: string, runtimeMode: RuntimeMode, agent: string) =>
+  const starting = (
+    id: string,
+    runtimeMode: RuntimeMode,
+    agent: string,
+    interactionMode: ProviderInteractionMode = "default",
+  ) =>
     runThreadRuntimeMode({
-      thread: { id, projectId: "project-patchy", runtimeMode },
+      thread: { id, projectId: "project-patchy", runtimeMode, interactionMode },
       modelSelection: { instanceId: agent },
     });
   const scheduled = (services: Services) =>
@@ -2819,7 +2875,115 @@ describe("a run's permissions", () => {
     ),
   );
 
-  it.effect("start Supervised on another agent than the conversation's, or one not known", () =>
+  it.effect("keeps Full access on the pinned background provider after chat switches", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        world.settings.current = { ...world.settings.current, defaultRuntimeMode: "full-access" };
+        const { scout, schedule, runThread } = yield* scheduled(services);
+        const chat = world.threads.get(scout.threadId!)!;
+        const background = world.threads.get(runThread)!.modelSelection;
+        const codex = background.instanceId;
+        yield* switchChatToClaude(world, chat.id);
+        const claude = chat.modelSelection.instanceId;
+        assert.notEqual(codex, claude);
+        yield* services.schedules.runNow(schedule.id);
+        const sent = yield* world.nextSend;
+        assert.deepEqual(world.threads.get(sent.threadId)!.modelSelection, background);
+        assert.equal(sent.mode, "full-access");
+
+        // A queued job may still carry older settings when the next turn starts.
+        const start = () => starting(runThread, "full-access", codex);
+        assert.equal(yield* starting(runThread, "approval-required", codex), "approval-required");
+        assert.equal(yield* starting(runThread, "full-access", codex, "plan"), "approval-required");
+        chat.interactionMode = "plan";
+        assert.equal(yield* start(), "approval-required");
+        chat.interactionMode = "default";
+        chat.runtimeMode = "auto";
+        assert.equal(yield* starting(runThread, "auto", codex), "approval-required");
+        chat.runtimeMode = "approval-required";
+        assert.equal(yield* start(), "approval-required");
+        chat.runtimeMode = "full-access";
+        world.providers.shift();
+        assert.equal(yield* start(), "approval-required");
+        world.providers.unshift({
+          instanceId: codex,
+          supportedRuntimeModes: ["approval-required"],
+        });
+        assert.equal(yield* start(), "approval-required");
+        world.providers[0] = { instanceId: codex };
+        world.providers[1] = { instanceId: claude, supportedRuntimeModes: ["approval-required"] };
+        assert.equal(yield* start(), "approval-required");
+        world.providers.pop();
+        assert.equal(yield* start(), "approval-required");
+        world.providers.push({ instanceId: claude });
+        yield* services.assistants.update({ id: scout.id, backgroundModelSelection: null });
+        assert.equal(yield* start(), "approval-required");
+      }),
+    ),
+  );
+
+  it.effect(
+    "pins Auto for jobs across restarts, bounded by chat and independent of the model",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(START);
+          const world = yield* makeWorld;
+          world.settings.current = { ...world.settings.current, defaultRuntimeMode: "full-access" };
+          const scope = yield* Scope.make();
+          const before = yield* world.start(scope);
+          const { scout, schedule, runThread } = yield* scheduled(before);
+          const chat = world.threads.get(scout.threadId!)!;
+          const job = world.threads.get(runThread)!;
+          assert.isNull(scout.backgroundRuntimeMode);
+          yield* switchChatToClaude(world, chat.id);
+          yield* before.assistants.update({ id: scout.id, backgroundRuntimeMode: "auto" });
+          assert.equal(job.runtimeMode, "auto");
+          assert.equal(chat.runtimeMode, "full-access");
+          yield* Scope.close(scope, Exit.void);
+
+          const after = yield* world.start(yield* Effect.scope);
+          assert.equal((yield* after.assistants.get(scout.id)).backgroundRuntimeMode, "auto");
+          yield* after.schedules.runNow(schedule.id);
+          const sent = yield* world.nextSend;
+          assert.equal(sent.mode, "auto");
+          assert.equal(job.modelSelection.instanceId, "codex");
+
+          // Test the final policy independently of sync, including a busy thread still on Full.
+          const start = () => starting(runThread, "full-access", job.modelSelection.instanceId);
+          assert.equal(yield* start(), "auto");
+          chat.runtimeMode = "auto";
+          assert.equal(yield* start(), "auto");
+          chat.runtimeMode = "approval-required";
+          assert.equal(yield* start(), "approval-required");
+          chat.runtimeMode = "full-access";
+          world.providers[0] = {
+            instanceId: job.modelSelection.instanceId,
+            supportedRuntimeModes: ["approval-required", "full-access"],
+          };
+          assert.equal(yield* start(), "approval-required");
+          world.providers[0] = { instanceId: job.modelSelection.instanceId };
+          yield* world.moveRun(sent.runId, "completed");
+          yield* waitFor(
+            runsOf(after, schedule.id),
+            (runs) => runs[0]?.status === "unreported",
+            "the job to finish",
+          );
+          const updated = yield* after.assistants.update({
+            id: scout.id,
+            backgroundModelSelection: null,
+          });
+          assert.equal(updated.backgroundRuntimeMode, "auto");
+          assert.equal(job.modelSelection.instanceId, chat.modelSelection.instanceId);
+          assert.equal(job.runtimeMode, "auto");
+          yield* after.assistants.update({ id: scout.id, backgroundRuntimeMode: null });
+          assert.equal(job.runtimeMode, "full-access");
+          assert.equal(yield* start(), "full-access");
+        }),
+      ),
+  );
+
+  it.effect("keep Auto Supervised across agents or on an unknown agent", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
         const { scout, runThread } = yield* scheduled(services);
@@ -4086,8 +4250,11 @@ describe("a stopped run", () => {
           "the timeout",
         );
         assert.deepEqual(
-          (yield* services.schedules.listCards({ assistantId: wren.id })).map((card) => card.kind),
-          ["timed_out"],
+          (yield* services.schedules.listCards({ assistantId: wren.id })).map((card) => [
+            card.kind,
+            card.error,
+          ]),
+          [["timed_out", "It gave up after 5 minutes."]],
         );
       }),
     ),
