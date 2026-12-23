@@ -13,6 +13,7 @@ const event = {
 const sent = (installId: string | null) =>
   Effect.gen(function* () {
     const request = yield* patchyIngestRequest({
+      schemaVersion: 2,
       tier: "minimal",
       installId,
       context: { appVersion: "0.2.26", os: "macOS" },

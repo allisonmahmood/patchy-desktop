@@ -9,6 +9,7 @@ const POSTHOG_BATCH_URL = "https://us.i.posthog.com/batch/";
 const POSTHOG_PROJECT_KEY = "phc_pWRn9Cf6wVTWBvzMdoNYziav8F23ZxXT8B4NmHh7Eu5E";
 
 export interface IngestBatch {
+  readonly schemaVersion: number;
   readonly tier: "minimal" | "full";
   /** Null for a batch that must not be linked to an install, such as feedback. */
   readonly installId: string | null;
