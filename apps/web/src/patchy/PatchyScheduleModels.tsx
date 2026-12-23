@@ -168,8 +168,11 @@ export function ScheduleModels(props: {
     shell?.runtimeMode ?? "approval-required",
     chatProvider?.supportedRuntimeModes,
   );
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const scope = permissionsOpen ? "picker" : undefined;
   const chatLimits = useProviderRuntimeModeLimits(
     runtimeModeLimitsTarget(environmentId, chatProvider?.instanceId, assistant.folder),
+    scope,
   );
   const { modes } = resolveCompatibleRuntimeMode(chat.mode, jobProvider?.supportedRuntimeModes);
   const options = resolveRuntimeModeOptions(
@@ -178,6 +181,7 @@ export function ScheduleModels(props: {
     useMessages(),
     useProviderRuntimeModeLimits(
       runtimeModeLimitsTarget(environmentId, jobProvider?.instanceId, assistant.folder),
+      scope,
     ),
   );
   const watchman = assistant.watchmanModelSelection ?? settings.watchmanModelSelection;
@@ -274,7 +278,8 @@ export function ScheduleModels(props: {
                 }
                 differentProvider={shell.modelSelection.instanceId !== background?.instanceId}
                 plan={shell.interactionMode === "plan"}
-                options={options}
+                options={jobProvider && chatProvider ? options : []}
+                onOpenChange={setPermissionsOpen}
                 disabled={saving || !jobProvider || !chatProvider}
                 onChange={(backgroundRuntimeMode) => void save({ backgroundRuntimeMode })}
               />

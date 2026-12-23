@@ -17,6 +17,7 @@ import {
   MessageId,
   DEFAULT_RUN_TIMEOUT_MINUTES,
   isInstant,
+  isRuntimeModeAbove,
   type ListAssistantCardsInput,
   type ListAssistantRunsInput,
   ModelSelection,
@@ -54,6 +55,7 @@ import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import {
@@ -399,6 +401,7 @@ const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const providers = yield* ProviderRegistry.ProviderRegistry;
+  const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
   const ids = yield* IdAllocator.IdAllocatorV2;
 
   const root = path.join(config.baseDir, ASSISTANTS_DIR);
@@ -425,7 +428,11 @@ const make = Effect.gen(function* () {
       plan: conversation.interactionMode === "plan" || thread?.interactionMode === "plan",
       ...(thread && { stored: thread.runtimeMode }),
     });
-    if (mode === "approval-required") return mode;
+    if (
+      mode === "approval-required" ||
+      isRuntimeModeAbove(mode, managedPolicy?.limits?.maxRuntimeMode)
+    )
+      return "approval-required" as const;
     const jobLimits =
       chat === job
         ? chatLimits

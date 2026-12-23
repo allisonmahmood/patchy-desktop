@@ -9,16 +9,28 @@ import { render } from "../../test/render";
 import { resolveRuntimeModeOptions } from "~/components/chat/runtimeModeConfig";
 import { BackgroundPermissions } from "./BackgroundPermissions";
 
-function Picker({ chat, restricted }: { chat: RuntimeMode; restricted?: boolean }) {
+function Picker({
+  chat,
+  restricted,
+  noAuto,
+  plan,
+}: {
+  chat: RuntimeMode;
+  restricted?: boolean;
+  noAuto?: boolean;
+  plan?: boolean;
+}) {
   const [choice, setChoice] = useState<RuntimeMode | null>(null);
   return (
     <BackgroundPermissions
       choice={choice}
       chat={chat}
       differentProvider
-      plan={false}
+      plan={!!plan}
       options={resolveRuntimeModeOptions(
-        ["approval-required", "auto", "full-access"],
+        noAuto
+          ? ["approval-required", "full-access"]
+          : ["approval-required", "auto", "full-access"],
         undefined,
         undefined,
         restricted ? [{ mode: "auto", reason: "project-settings" }] : [],
@@ -54,4 +66,22 @@ it("lets jobs use Auto, reflects a narrower chat, and can follow chat again", as
   await screen.rerender(<Picker chat="auto" />);
   await button("Supervised").click();
   await expect.element(choice("Auto Limited by chat")).toHaveAttribute("aria-disabled", "true");
+});
+
+it("shows a saved Auto choice when the provider lacks it and respects Plan", async () => {
+  await using screen = await render(<Picker chat="full-access" />);
+  const button = (mode: string) =>
+    screen.getByRole("button", { name: "Background permissions: " + mode });
+  await button("Follow chat").click();
+  await page.getByRole("menuitemradio", { name: "Auto" }).click();
+  await screen.rerender(<Picker chat="full-access" noAuto />);
+  await button("Supervised").click();
+  const saved = page.getByRole("menuitemradio", { name: "Auto Unavailable on this provider" });
+  await expect.element(saved).toHaveAttribute("aria-checked", "true");
+  await expect.element(saved).toHaveAttribute("aria-disabled", "true");
+  await button("Supervised").click();
+  await screen.rerender(<Picker chat="full-access" plan />);
+  await expect.element(button("Supervised")).toBeVisible();
+  await screen.rerender(<Picker chat="full-access" />);
+  await expect.element(button("Auto")).toBeVisible();
 });

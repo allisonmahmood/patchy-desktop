@@ -18,6 +18,7 @@ import {
   type CreateAssistantInput,
   DEFAULT_MODEL,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  managedRuntimeModeDenial,
   MessageId,
   ModelSelection,
   type ProviderInteractionMode,
@@ -1131,6 +1132,13 @@ export const make = Effect.gen(function* () {
   });
 
   const update = Effect.fn("Assistants.update")(function* (input: UpdateAssistantInput) {
+    if (input.backgroundRuntimeMode != null) {
+      const denial = managedRuntimeModeDenial(
+        settingsService.managedPolicy,
+        input.backgroundRuntimeMode,
+      );
+      if (denial) return yield* new PatchyAssistantError({ reason: "invalid", message: denial });
+    }
     const avatar = yield* prepareAvatar(input.avatar);
     // Read under the same transaction so a concurrent rename cannot put back a stale picture key.
     const row = yield* sql

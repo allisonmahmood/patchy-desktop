@@ -1559,7 +1559,10 @@ names. For example, with connections named `mail` and `calendar`, the same sched
 - **Background** sets the model, effort and permissions for scheduled work, including jobs started
   by a check. New assistants start with their own copy of the chat model and effort. Reset follows
   chat again. Permissions default to Follow chat and reset separately. Choose Auto beside effort
-  to use the background provider's Auto mode while chat has Full access. These choices leave
+  to use the background provider's Auto mode while chat has Full access. Switching providers
+  keeps this permission choice. Resetting it with the model could turn Auto into Full access.
+  If a provider lacks the saved mode, the picker keeps it checked and shows that jobs run
+  Supervised. Organization policy limits both saved changes and new runs. These choices leave
   chat and Watchman unchanged. Older hosts without `backgroundRuntimeMode` hide the picker.
 - **Recovery** uses migration 9 of `assistants.sqlite`. The link keeps the approved plan, revision,
   latest outcome, counts, last success, cursor and fingerprints. Reuse an answer for unchanged

@@ -16,6 +16,7 @@ import {
   CommandId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  type ManagedPolicySummary,
   type OrchestrationV2TurnItem,
   type OrchestrationV2DomainEvent,
   PATCHY_ASSISTANT_RPCS,
@@ -270,6 +271,7 @@ const makeWorld = Effect.gen(function* () {
     release: undefined as Deferred.Deferred<void> | undefined,
   };
   const settings = {
+    managedPolicy: undefined as ManagedPolicySummary | undefined,
     current: {
       ...DEFAULT_SERVER_SETTINGS,
       mcpServers: { github: server(), notes: server() },
@@ -547,6 +549,9 @@ const makeWorld = Effect.gen(function* () {
   } as unknown as ProjectService.ProjectService["Service"];
 
   const settingsService = {
+    get managedPolicy() {
+      return settings.managedPolicy;
+    },
     getSettings: Effect.sync(() => settings.current),
     streamChanges: Stream.never,
   } as unknown as ServerSettingsService.ServerSettingsService["Service"];
@@ -2569,6 +2574,22 @@ describe("a scheduled run", () => {
           both.map((run) => run.status),
           ["running", "timed_out"],
         );
+        yield* world.request(second.runId, "pending", "file-read");
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "waiting",
+          "file approval",
+        );
+        yield* advance(5 * 60_000 + 20_000);
+        const [read] = yield* waitFor(
+          runsOf(services, schedule.id),
+          (r) => r[0]?.status === "timed_out",
+          "file approval timeout",
+        );
+        assert.equal(
+          read?.error,
+          "It reached its limit of 5 minutes while waiting for approval to read a file.",
+        );
       }),
     ),
   );
@@ -2926,6 +2947,67 @@ describe("a run's permissions", () => {
         world.providers.push({ instanceId: claude });
         yield* services.assistants.update({ id: scout.id, backgroundModelSelection: null });
         yield* Effect.flip(start());
+      }),
+    ),
+  );
+
+  it.effect("applies a new organization limit to saved jobs and refuses broader updates", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const world = yield* makeWorld;
+        world.settings.current = { ...world.settings.current, defaultRuntimeMode: "full-access" };
+        const scope = yield* Scope.make();
+        const before = yield* world.start(scope);
+        const { scout, schedule, runThread } = yield* scheduled(before);
+        const id = scout.id;
+        yield* switchChatToClaude(world, scout.threadId!);
+        yield* before.assistants.update({ id, backgroundRuntimeMode: "auto" });
+        yield* Scope.close(scope, Exit.void);
+        world.settings.managedPolicy = {
+          organization: "Example Corp",
+          lockedSettings: [],
+          limits: { maxRuntimeMode: "approval-required" },
+        };
+        const after = yield* world.start(yield* Effect.scope);
+        const failure = yield* Effect.flip(
+          after.assistants.update({ id, backgroundRuntimeMode: "full-access" }),
+        );
+        assert.equal(failure.reason, "invalid");
+        assert.equal(failure.message, "Example Corp limits threads to Supervised.");
+        assert.equal((yield* after.assistants.get(id)).backgroundRuntimeMode, "auto");
+        yield* after.schedules.runNow(schedule.id);
+        assert.equal((yield* world.nextSend).mode, "approval-required");
+        assert.equal(world.threads.get(runThread)!.runtimeMode, "approval-required");
+        assert.isNull(
+          (yield* after.assistants.update({ id, backgroundRuntimeMode: null }))
+            .backgroundRuntimeMode,
+        );
+      }),
+    ),
+  );
+
+  it.effect("keeps an active job's permissions and applies a change to the next run", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        world.settings.current = { ...world.settings.current, defaultRuntimeMode: "full-access" };
+        const { scout, schedule, runThread } = yield* scheduled(services);
+        yield* switchChatToClaude(world, scout.threadId!);
+        yield* services.schedules.runNow(schedule.id);
+        const first = yield* world.nextSend;
+        assert.equal(first.mode, "full-access");
+        yield* services.assistants.update({ id: scout.id, backgroundRuntimeMode: "auto" });
+        const job = world.threads.get(runThread)!;
+        assert.equal(job.runtimeMode, "full-access");
+        yield* Effect.flip(starting(runThread, job.runtimeMode, job.modelSelection.instanceId));
+        yield* world.moveRun(first.runId, "completed");
+        yield* waitFor(
+          Effect.sync(() => job.runtimeMode),
+          (mode) => mode === "auto",
+          "the idle thread to adopt Auto",
+        );
+        yield* services.schedules.runNow(schedule.id);
+        assert.equal((yield* world.nextSend).mode, "auto");
       }),
     ),
   );

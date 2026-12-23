@@ -4,7 +4,7 @@ import { ChevronDownIcon } from "lucide-react";
 
 import { ComposerControl, ComposerControlIcon } from "~/components/chat/ComposerControl";
 import type { RuntimeModeOption } from "~/components/chat/ComposerFooterControls";
-import { runtimeModeConfig } from "~/components/chat/runtimeModeConfig";
+import { resolveRuntimeModeOption, runtimeModeConfig } from "~/components/chat/runtimeModeConfig";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "~/components/settings/settingsLayout";
 import {
   Menu,
@@ -22,6 +22,7 @@ export function BackgroundPermissions(props: {
   readonly plan: boolean;
   readonly options: readonly RuntimeModeOption[];
   readonly disabled: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
   readonly onChange: (choice: RuntimeMode | null) => void;
 }) {
   const gt = useGT();
@@ -32,12 +33,23 @@ export function BackgroundPermissions(props: {
       ? mode
       : "approval-required";
   };
+  // Keep the saved choice visible when the new provider doesn't offer it.
+  const options =
+    props.choice && !props.options.some((option) => option.mode === props.choice)
+      ? [
+          ...props.options,
+          {
+            ...resolveRuntimeModeOption(props.choice, messages),
+            disabledReason: gt`Unavailable on this provider`,
+          },
+        ]
+      : props.options;
   const mode = effective(props.choice);
   const current = runtimeModeConfig[mode];
   const label =
     props.choice === null && mode === props.chat ? gt`Follow chat` : messages(current.label);
   return (
-    <Menu>
+    <Menu onOpenChange={props.onOpenChange}>
       <MenuTrigger
         disabled={props.disabled}
         aria-label={gt`Background permissions: ${{ label }}`}
@@ -64,7 +76,7 @@ export function BackgroundPermissions(props: {
               <MenuRadioItemIndicator />
             </span>
           </MenuRadioItem>
-          {props.options.map(({ mode, label, icon: Icon, disabledReason }) => {
+          {options.map(({ mode, label, icon: Icon, disabledReason }) => {
             const reason =
               disabledReason ?? (effective(mode) !== mode ? gt`Limited by chat` : undefined);
             return (
