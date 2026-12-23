@@ -18,6 +18,7 @@ import {
   type CreateAssistantInput,
   DEFAULT_MODEL,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  managedRuntimeModeDenial,
   MessageId,
   ModelSelection,
   type ProviderInteractionMode,
@@ -162,6 +163,7 @@ const editedModel = (current: string | null, change: ModelSelection | null | und
 
 interface AssistantRow {
   readonly background_model_json: string | null;
+  readonly background_runtime_mode: RuntimeMode | null;
   readonly watchman_model_json: string | null;
   readonly id: string;
   readonly name: string;
@@ -476,6 +478,7 @@ export const make = Effect.gen(function* () {
     archivedAt: row.archived_at,
     problem: problems.get(row.id) ?? null,
     idleResetMinutes: row.idle_reset_minutes,
+    backgroundRuntimeMode: row.background_runtime_mode,
     backgroundModelSelection:
       row.background_model_json === null ? null : decodeModel(row.background_model_json),
     watchmanModelSelection:
@@ -923,6 +926,7 @@ export const make = Effect.gen(function* () {
           background_model_json: encodeModel(
             (yield* launchSettingsFor(null, input.launch)).modelSelection,
           ),
+          background_runtime_mode: null,
           watchman_model_json: null,
           fresh_start_armed_at: null,
         };
@@ -1128,6 +1132,13 @@ export const make = Effect.gen(function* () {
   });
 
   const update = Effect.fn("Assistants.update")(function* (input: UpdateAssistantInput) {
+    if (input.backgroundRuntimeMode != null) {
+      const denial = managedRuntimeModeDenial(
+        settingsService.managedPolicy,
+        input.backgroundRuntimeMode,
+      );
+      if (denial) return yield* new PatchyAssistantError({ reason: "invalid", message: denial });
+    }
     const avatar = yield* prepareAvatar(input.avatar);
     // Read under the same transaction so a concurrent rename cannot put back a stale picture key.
     const row = yield* sql
@@ -1143,6 +1154,7 @@ export const make = Effect.gen(function* () {
             UPDATE assistants
             SET name = ${input.name ?? current.name}, avatar = ${key}, idle_reset_minutes = ${idle},
                 background_model_json = ${editedModel(current.background_model_json, input.backgroundModelSelection)},
+                background_runtime_mode = ${input.backgroundRuntimeMode === undefined ? current.background_runtime_mode : input.backgroundRuntimeMode},
                 watchman_model_json = ${editedModel(current.watchman_model_json, input.watchmanModelSelection)}
             WHERE id = ${current.id}
           `;
@@ -1158,7 +1170,7 @@ export const make = Effect.gen(function* () {
         }),
       )
       .pipe(Effect.mapError((error) => (isAssistantError(error) ? error : dbFailed(error))));
-    if (input.backgroundModelSelection !== undefined) {
+    if (input.backgroundModelSelection !== undefined || input.backgroundRuntimeMode !== undefined) {
       yield* withSchedules((service) => service.syncModels(row.id));
     }
     const name = input.name ?? row.name;

@@ -1396,11 +1396,11 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
 - `patchy.listAssistants`, `patchy.getAssistant {id}`: `id`, `name`, `avatar`, `isDefault`,
   `threadId` (null only while it is being made or repaired), `folder`, `createdAt`, `archivedAt`,
   `problem` (why a repair failed, in a few plain words; null when fine), `idleResetMinutes` (null:
-  never), `backgroundModelSelection`, `watchmanModelSelection` and `freshStartArmed`;
+  never), `backgroundModelSelection`, `backgroundRuntimeMode`, `watchmanModelSelection` and `freshStartArmed`;
 - `patchy.createAssistant {name, avatar?, modelSelection?, asDefault?}` (`asDefault`: the first-open
   way; made the default when none exists, otherwise nothing is made and the existing default is
   answered, decided under the lifecycle lock), `patchy.updateAssistant {id, name?,
-  avatar?, idleResetMinutes?, backgroundModelSelection?, watchmanModelSelection?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`,
+  avatar?, idleResetMinutes?, backgroundModelSelection?, backgroundRuntimeMode?, watchmanModelSelection?}`, `patchy.archiveAssistant`, `patchy.restoreAssistant`,
   `patchy.deleteAssistant {id}`;
 - When the list advertises `supportsPictures`, update accepts `avatar: {png}` (base64, up to 256 px)
   or `null` to remove it. The list carries only the host's version key.
@@ -1556,9 +1556,14 @@ names. For example, with connections named `mail` and `calendar`, the same sched
   and local Claude settings. The probe sends no evidence and cannot establish whether the
   hub will accept a request.
   Code-only checks and cached answers skip the probe.
-- **Background** is the model and effort for scheduled work. New assistants start with their own
-  copy of the chat selection. Existing assistants follow chat until changed. Reset follows chat
-  again. Switching agents can make runs Supervised. This never changes the chat picker.
+- **Background** sets the model, effort and permissions for scheduled work, including jobs started
+  by a check. New assistants start with their own copy of the chat model and effort. Reset follows
+  chat again. Permissions default to Follow chat and reset separately. Choose Auto beside effort
+  to use the background provider's Auto mode while chat has Full access. Switching providers
+  keeps this permission choice. Resetting it with the model could turn Auto into Full access.
+  If a provider lacks the saved mode, the picker keeps it checked and shows that jobs run
+  Supervised. Organization policy limits both saved changes and new runs. These choices leave
+  chat and Watchman unchanged. Older hosts without `backgroundRuntimeMode` hide the picker.
 - **Recovery** uses migration 9 of `assistants.sqlite`. The link keeps the approved plan, revision,
   latest outcome, counts, last success, cursor and fingerprints. Reuse an answer for unchanged
   reads or identical evidence. Re-read before a wake, after inference and at a deadline. One
@@ -1586,9 +1591,9 @@ a run it moves.
 - **Three parts.** A row in `assistant_schedule_links`; a base scheduled task that fires it, in
   `fresh_session` mode, its id derived from the row's (`patchy-schedule:<id>`) and recorded before it
   is made; and one hidden **run thread** per schedule, a base thread in the assistant's project,
-  bound to the task with its assistant's Background selection, conversation modes and mirrored reach.
+  bound to the task with its assistant's Background settings, chat interaction mode and mirrored reach.
   Each run starts a new provider session. Idle threads follow model, name and mode changes. A busy
-  thread catches up when its run ends. Dispatch rechecks the effective model before handoff.
+  thread catches up when its run ends. Dispatch checks the model and permissions before handoff.
 - **A run is the assistant.** Run threads join the registry (`AssistantRegistry.ts`) by thread id
   before they are launched, so every seam treats them as the assistant: identity, memory and skills in
   the standing context, reach enforced where tools resolve, the turn header ("From: a schedule").
@@ -1597,19 +1602,18 @@ a run it moves.
   want to know today (never the assistant's own files). Threads launched from a run thread follow its
   reach. The record isn't mirrored onto run threads' overrides: each run starts a fresh session,
   which resolves it.
-- **A run starts no broader than its conversation.** Where the base resolves each turn's policy
-  (`RuntimePolicy.ts`, before the agent gets the prompt), a run thread's mode is laid against its
-  assistant's conversation's mode at that moment (`runThreadRuntimeMode`): narrower wins, so a run
-  dispatched before a narrowed conversation reached its run thread starts in the conversation's mode.
-  The conversation's mode is what its agent can actually run (an agent without Auto runs a
-  conversation set to Auto Supervised, as the base does; one that lists no modes runs them all, as
-  the base reads it). Modes are compared only on one agent: a run on another agent than its
-  conversation's (including a separate Background provider), on an agent the base
-  doesn't know, or whose conversation can't be read, starts Supervised, since the same name means
-  different things on different agents. An archived assistant's run is refused there, so its prompt
-  never reaches the agent (the observer's cancel stays as a second line), and so is one whose
-  assistant can't be read; the base then records the run as not started, and ours says why in plain
-  words, with Run again.
+- **A run starts no broader than its conversation.** Desktop applies both providers' supported
+  modes and folder restrictions when creating and syncing the run thread. This includes Claude
+  settings that disable Auto or Full access. Unreadable Claude settings rule out Full access.
+  At turn start, `runThreadRuntimeMode` checks the current settings again against the stored mode
+  because Desktop tools and delegated work use that mode directly.
+  On the same provider, Full access allows any supported choice. Auto and Auto-accept edits can
+  grant different actions, so a mismatch between them results in Supervised. Across providers,
+  only a Full access chat outside Plan allows a job above Supervised. The job can follow Full
+  access or use its own lower setting, such as Auto. Unknown providers and unsupported modes
+  give the run Supervised access. If the stored thread still has broader permissions, chat has
+  entered Plan, the provider has changed or the assistant is unavailable, the job is refused
+  before the agent gets the prompt. The assistant's card explains why and offers Run again.
 - **Only schedules start turns there.** Outside Developer mode the sidebar and the command palette
   leave run threads out (`apps/web/src/patchy/patchyRunThreads.ts`, from `patchy.listRunThreads`,
   asked again whenever a thread is added); a card opens one. A message a person sends to a run thread
@@ -1666,7 +1670,9 @@ a run it moves.
   one that just finished is recorded as it finished.
 - **Time limit.** A run still going after the limit it started with (its schedule's `timeoutMinutes`
   then, default 60, 5 to 720), waiting included, is stopped; checked every 15 s. A later edit doesn't
-  shorten a run in flight. A skill that takes long needs a longer limit on its schedule. A fixed-time
+  shorten a run in flight. Before interrupting a run, Desktop records the kind of approval it was
+  waiting for so the timeout card can explain the delay without copying a command or file name.
+  A skill that takes long needs a longer limit on its schedule. A fixed-time
   schedule's occurrences are a day or more apart, so a stuck run is gone before the next one. Run now
   is refused (`busy`) while a run of the schedule is going, in our history or in the base's queue on
   its run thread. Checked work releases the schedules' lock before reads or generation.
@@ -1890,8 +1896,9 @@ out of `assistant_scopes` (on becomes `all`, off stays `off`), the sixth each ru
 seventh `assistant_proposals` (a proposal's card and how it was answered), the eighth
 `assistant_pictures` (one thumbnail per assistant, outside its working folder), the ninth
 `ScheduleChecks` (models, the approved check, its state and revision), the tenth
-`connection_grants` (approved connections and tools, key hashes, creation and revocation)
-and the eleventh `connection_grant_usage` (the last tool call per grant and connection).
+`connection_grants` (approved connections and tools, key hashes, creation and revocation),
+the eleventh `connection_grant_usage` (the last tool call per grant and connection) and the
+twelfth `background_runtime_mode` (null for Follow chat on both new and existing assistants).
 The base app's database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
@@ -2286,6 +2293,9 @@ Today and the assistant screens
 - `apps/web/src/components/chat/ChatHeader.tsx` an assistant's conversation gets its own header
 - `apps/web/src/components/onboarding/WelcomePage.tsx` on the primary computer, once its agent is
   ready, first open is `PatchyFirstOpen`
+- `apps/server/src/provider/Drivers/ClaudeDriver.ts` reports when Claude settings prevent Full
+  access as well as Auto, using the same settings lookup as the adapter. The picker explains
+  the Full access restriction in `packages/client-runtime/src/contractLabels.ts`.
 - `apps/server/src/orchestration-v2/RuntimePolicy.ts` a run thread's mode goes through
   `runThreadRuntimeMode`, never broader than its conversation, and an archived assistant's run is
   refused there
@@ -2724,9 +2734,10 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - A dispatch that fails before the base makes its run (the agent switched off, say) is recorded with
   the base's own words: the plain reason for an unreadable assistant comes from the turn's policy,
   which only a run that exists reaches.
-- A thread on an agent without Auto keeps Auto as its stored mode while running Supervised; work it
-  delegates to another agent inherits the stored mode, as the base's delegation does for any thread.
-- Moving a conversation to Plan just as one of its runs starts can leave that one run outside Plan.
+- Ordinary chat threads on an agent without Auto can store Auto while running Supervised. Work
+  they delegate inherits the stored mode. Schedule threads apply the provider's limit during sync.
+  Changing permissions or entering Plan after the turn's policy has been resolved doesn't change
+  an active run. The thread catches up once the run finishes.
 - A deletion made in another window can leave a profile open there showing that assistant's draft
   until it is closed or refreshed.
 - A delete asks whether anything of the assistant still works, then acts: work delegated in the

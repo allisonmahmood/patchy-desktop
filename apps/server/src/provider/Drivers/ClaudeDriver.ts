@@ -19,6 +19,7 @@ import { makeUnavailableUsageLimits } from "@patchy-desktop/provider-core/server
 import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGeneration.ts";
 import * as ProviderLatestVersions from "@patchy-desktop/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@patchy-desktop/provider-core/server/ProviderHost";
+import { claudeModeLimits } from "../../patchy/ClaudeModeLimits.ts";
 import * as ServerConfig from "../../config.ts";
 import { expandHomePath } from "@patchy-desktop/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@patchy-desktop/provider-core/server/ProviderEventLoggers";
@@ -537,7 +538,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       snapshot,
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
       workspaceRescans: Stream.fromQueue(workspaceRescans),
-      // Unreadable settings report no limit; the thread's own notice covers a refused mode.
       runtimeModeLimitsForCwd: (cwd: string) =>
         Effect.tryPromise({
           try: () => import("../../orchestration-v2/Adapters/ClaudeModeAvailability.ts"),
@@ -554,12 +554,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               path,
             }),
           ),
-          Effect.map((availability) =>
-            availability.autoDisabledBy === undefined
-              ? []
-              : [{ mode: "auto" as const, reason: availability.autoDisabledBy }],
-          ),
-          Effect.orElseSucceed(() => []),
+          Effect.map(claudeModeLimits),
+          Effect.orElseSucceed(() => claudeModeLimits()),
           Effect.provideService(HostProcess.HomeDirectory, homeDirectory),
         ),
       snapshotForCwd: (cwd: string) =>

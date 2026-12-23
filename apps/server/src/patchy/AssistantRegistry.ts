@@ -356,6 +356,7 @@ export interface RunModeInput {
     readonly id: string;
     readonly projectId: string;
     readonly runtimeMode: RuntimeMode;
+    readonly interactionMode: OrchestrationV2AppThread["interactionMode"];
   };
   readonly modelSelection: { readonly instanceId: string };
 }

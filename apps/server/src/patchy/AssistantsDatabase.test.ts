@@ -33,6 +33,7 @@ const KNOWN_LEDGER = [
   "9_ScheduleChecks",
   "10_ConnectionGrants",
   "11_ConnectionGrantUsage",
+  "12_BackgroundPermissions",
 ];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
@@ -164,7 +165,7 @@ it.effect("moves Patchy's switch into the reach table: on is everything, off sta
       // Existing assistants keep following chat, with their ordinary schedules unchanged.
       const model = after
         .prepare(
-          "SELECT background_model_json, watchman_model_json FROM assistants WHERE id='wren'",
+          "SELECT background_model_json, background_runtime_mode, watchman_model_json FROM assistants WHERE id='wren'",
         )
         .get();
       const schedule = after
@@ -173,7 +174,10 @@ it.effect("moves Patchy's switch into the reach table: on is everything, off sta
         )
         .get();
       after.close();
-      assert.deepEqual({ ...model }, { background_model_json: null, watchman_model_json: null });
+      assert.deepEqual(
+        { ...model },
+        { background_model_json: null, background_runtime_mode: null, watchman_model_json: null },
+      );
       assert.deepEqual({ ...schedule }, { check_json: null, check_state_json: null, revision: 0 });
       // An assistant with no switch gets no row: the default follows its thread, others are off.
       assert.deepEqual(reach, ["scout patchy off", "wren patchy all"]);
@@ -190,7 +194,8 @@ it.effect("keeps earlier grants without guessing which connection was used", () 
       const before = new NodeSqlite.DatabaseSync(filename);
       before.exec(`
         DROP TABLE connection_grant_usage;
-        DELETE FROM assistants_migrations WHERE migration_id = 11;
+        ALTER TABLE assistants DROP COLUMN background_runtime_mode;
+        DELETE FROM assistants_migrations WHERE migration_id >= 11;
         PRAGMA user_version = 10;
         ALTER TABLE connection_grants ADD COLUMN last_used_at TEXT;
         INSERT INTO connection_grants (id, label, token_hash, connections, created_at, last_used_at)

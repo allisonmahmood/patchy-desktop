@@ -311,6 +311,16 @@ const migrations = [
       yield* sql`PRAGMA user_version = 11`;
     }),
   ],
+  [
+    12,
+    "BackgroundPermissions",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`ALTER TABLE assistants ADD COLUMN background_runtime_mode TEXT
+        CHECK (background_runtime_mode IN ('approval-required', 'auto-accept-edits', 'auto', 'full-access'))`;
+      yield* sql`PRAGMA user_version = 12`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

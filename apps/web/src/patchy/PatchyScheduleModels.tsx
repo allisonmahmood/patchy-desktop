@@ -8,13 +8,18 @@ import type {
   ProviderInstanceId,
   ServerProvider,
   UnifiedSettings,
+  UpdateAssistantInput,
 } from "@patchy-desktop/contracts";
 import { createModelSelection, pickModelSelection } from "@patchy-desktop/shared/model";
-import { useGT } from "gt-react";
-import { useState } from "react";
+import { useGT, useMessages } from "gt-react";
+import { useState, type ReactNode } from "react";
 
 import { getComposerProviderState } from "~/components/chat/composerProviderState";
 import { ProviderModelPicker } from "~/components/chat/ProviderModelPicker";
+import {
+  resolveCompatibleRuntimeMode,
+  resolveRuntimeModeOptions,
+} from "~/components/chat/runtimeModeConfig";
 import { TraitsPicker } from "~/components/chat/TraitsPicker";
 import {
   SETTINGS_PICKER_TRIGGER_CLASSNAME,
@@ -33,10 +38,13 @@ import {
   type ProviderInstanceEntry,
 } from "~/providerInstances";
 import { useThreadShell } from "~/state/entities";
+import { useManagedPolicy } from "~/state/managedPolicy";
+import { runtimeModeLimitsTarget, useProviderRuntimeModeLimits } from "~/state/runtimeModeLimits";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useTextGenerationTargets } from "~/textGenerators";
 
+import { BackgroundPermissions } from "./BackgroundPermissions";
 import { updateAssistant } from "./patchyAssistants";
 
 // Only these two agent integrations implement the isolated, tool-free decision operation.
@@ -71,6 +79,7 @@ export function ScheduleModelPicker(props: {
   };
   readonly disabled?: boolean;
   readonly mixed?: boolean;
+  readonly children?: ReactNode;
   readonly disabledReason?: (id: ProviderInstanceId, model: string) => string | null;
   readonly onChange: (selection: ModelSelection) => void;
 }) {
@@ -133,6 +142,7 @@ export function ScheduleModelPicker(props: {
           onModelOptionsChange={(next) => choose(createModelSelection(instanceId, model, next))}
         />
       ) : null}
+      {props.children}
     </div>
   );
 }
@@ -150,6 +160,30 @@ export function ScheduleModels(props: {
   const settings = useEnvironmentSettings(environmentId);
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [];
   const background = assistant.backgroundModelSelection ?? shell?.modelSelection ?? null;
+  const chatProvider = providers.find(
+    (provider) => provider.instanceId === shell?.modelSelection.instanceId,
+  );
+  const jobProvider = providers.find((provider) => provider.instanceId === background?.instanceId);
+  const chat = resolveCompatibleRuntimeMode(
+    shell?.runtimeMode ?? "approval-required",
+    chatProvider?.supportedRuntimeModes,
+  );
+  const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const scope = permissionsOpen ? "picker" : undefined;
+  const chatLimits = useProviderRuntimeModeLimits(
+    runtimeModeLimitsTarget(environmentId, chatProvider?.instanceId, assistant.folder),
+    scope,
+  );
+  const { modes } = resolveCompatibleRuntimeMode(chat.mode, jobProvider?.supportedRuntimeModes);
+  const options = resolveRuntimeModeOptions(
+    modes,
+    useManagedPolicy(environmentId),
+    useMessages(),
+    useProviderRuntimeModeLimits(
+      runtimeModeLimitsTarget(environmentId, jobProvider?.instanceId, assistant.folder),
+      scope,
+    ),
+  );
   const watchman = assistant.watchmanModelSelection ?? settings.watchmanModelSelection;
   const checks = useWatchmanTargets(environmentId, settings, providers, watchman);
   const jobs = {
@@ -158,18 +192,18 @@ export function ScheduleModels(props: {
   };
   const update = useAtomCommand(updateAssistant, { reportFailure: false });
   const [saving, setSaving] = useState(false);
-  const save = async (
-    key: "backgroundModelSelection" | "watchmanModelSelection",
-    value: ModelSelection | null,
-  ) => {
+  const save = async (change: Omit<UpdateAssistantInput, "id">) => {
     setSaving(true);
-    const result = await update({ environmentId, input: { id: assistant.id, [key]: value } });
+    const result = await update({ environmentId, input: { id: assistant.id, ...change } });
     setSaving(false);
     if (result._tag === "Failure") {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt`Couldn't save the model`,
+        title:
+          change.backgroundRuntimeMode === undefined
+            ? gt`Couldn't save the model`
+            : gt`Couldn't save background permissions`,
         ...(error instanceof Error ? { description: error.message } : {}),
       });
     }
@@ -210,7 +244,7 @@ export function ScheduleModels(props: {
               <SettingResetButton
                 ariaLabel={reset}
                 onClick={() => {
-                  if (!saving) void save(key, null);
+                  if (!saving) void save({ [key]: null });
                 }}
               />
             ) : null}
@@ -230,8 +264,27 @@ export function ScheduleModels(props: {
             selection={selection}
             targets={targets}
             disabled={saving}
-            onChange={(value) => void save(key, value)}
-          />
+            onChange={(value) => void save({ [key]: value })}
+          >
+            {key === "backgroundModelSelection" &&
+            assistant.backgroundRuntimeMode !== undefined &&
+            shell ? (
+              <BackgroundPermissions
+                choice={assistant.backgroundRuntimeMode}
+                chat={
+                  chatLimits.some((limit) => limit.mode === chat.mode)
+                    ? "approval-required"
+                    : chat.mode
+                }
+                differentProvider={shell.modelSelection.instanceId !== background?.instanceId}
+                plan={shell.interactionMode === "plan"}
+                options={jobProvider && chatProvider ? options : []}
+                onOpenChange={setPermissionsOpen}
+                disabled={saving || !jobProvider || !chatProvider}
+                onChange={(backgroundRuntimeMode) => void save({ backgroundRuntimeMode })}
+              />
+            ) : null}
+          </ScheduleModelPicker>
         </div>
       ))}
     </div>

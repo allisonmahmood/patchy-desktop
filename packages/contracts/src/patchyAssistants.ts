@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 
 export const PATCHY_ASSISTANT_WS_METHODS = {
   listAssistants: "patchy.listAssistants",
@@ -81,6 +82,8 @@ export const Assistant = Schema.Struct({
   idleResetMinutes: Schema.NullOr(Schema.Int),
   /** A null override follows the conversation for work or the host's Watchman for checks. */
   backgroundModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  /** A separate permission choice for jobs. Null follows chat, which always sets the ceiling. */
+  backgroundRuntimeMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
   watchmanModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   /**
    * The person asked to start fresh (`startAssistantFresh`) and no message has used it yet. Their
@@ -90,6 +93,27 @@ export const Assistant = Schema.Struct({
   freshStartArmed: Schema.Boolean,
 });
 export type Assistant = typeof Assistant.Type;
+
+// Auto and Auto-accept edits are not ordered. OpenCode Auto asks before edits, for example.
+function commonMode(left: RuntimeMode, right: RuntimeMode): RuntimeMode {
+  if (left === right || right === "full-access") return left;
+  if (left === "full-access") return right;
+  return "approval-required";
+}
+
+/** A different provider can use its own permissions only under a Full access chat. */
+export function assistantBackgroundMode(input: {
+  readonly chat: RuntimeMode;
+  readonly choice: RuntimeMode | null;
+  readonly differentProvider: boolean;
+  readonly plan: boolean;
+  readonly stored?: RuntimeMode;
+}): RuntimeMode {
+  const { chat, choice, differentProvider, plan, stored } = input;
+  if (differentProvider && (plan || chat !== "full-access")) return "approval-required";
+  const allowed = commonMode(chat, choice ?? chat);
+  return stored === undefined ? allowed : commonMode(allowed, stored);
+}
 
 export const AssistantRef = Schema.Struct({ id: AssistantId });
 
@@ -106,13 +130,15 @@ export const CreateAssistantInput = Schema.Struct({
 });
 export type CreateAssistantInput = typeof CreateAssistantInput.Type;
 
-/** Renames, changes the picture (null clears it), or the idle limit (null: never start fresh). */
+/** Only supplied fields change. Null clears an override or disables the idle limit. */
 export const UpdateAssistantInput = Schema.Struct({
   id: AssistantId,
   name: Schema.optionalKey(AssistantName),
   avatar: Schema.optionalKey(Schema.NullOr(Schema.Union([AssistantAvatar, AssistantPicture]))),
   idleResetMinutes: Schema.optionalKey(Schema.NullOr(AssistantIdleResetMinutes)),
   backgroundModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  /** A separate permission choice for jobs. Null follows chat, which always sets the ceiling. */
+  backgroundRuntimeMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
   watchmanModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
 });
 export type UpdateAssistantInput = typeof UpdateAssistantInput.Type;
