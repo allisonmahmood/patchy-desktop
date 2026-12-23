@@ -2063,8 +2063,10 @@ Watchman schedules
 - `orchestration-v2/StepRetention.ts` keeps the steps of schedules' run threads, which View run reads.
 - `peer/handoff/ThreadHandoff.ts` offers and accepts no move for an assistant's conversation or a run
   thread.
+- `policy/fixtures/current.json` lists tool switches and the Watchman model among the settings a
+  managed policy can hold.
   With these, usage data and the December 23 base, the hook budget moves from 220 files (+2,601 /
-  -802) to 226 (+2,901 / -869).
+  -802) to 227 (+2,903 / -869).
 - `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` store an atomic
   Watchman default. `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`
   place its picker beside text generation and include it in reset and search.
