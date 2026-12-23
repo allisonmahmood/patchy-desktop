@@ -10,6 +10,7 @@ import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
+import { toastManager } from "../components/ui/toast";
 import { useUiStateStore } from "../uiStateStore";
 import * as Atom from "effect/reactivity/Atom";
 import type { Project } from "../types";
@@ -130,7 +131,7 @@ describe("new thread commands", () => {
   });
 
   // Patchy
-  it("never asks for a project outside developer mode, however many patches there are", () => {
+  it("never asks for a project outside developer mode, and never starts on another computer", () => {
     using _settings = vi
       .spyOn(settings, "getClientSettings")
       .mockReturnValue(DEFAULT_CLIENT_SETTINGS);
@@ -138,6 +139,7 @@ describe("new thread commands", () => {
       .spyOn(entities, "readProjects")
       .mockReturnValue([project("active"), project("idle")]);
     using openPicker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
     const handleNewThread = vi.fn(async () => {});
     using _handler = vi
       .spyOn(newThread, "createNewThreadHandler")
@@ -151,9 +153,8 @@ describe("new thread commands", () => {
       stopPropagation: vi.fn(),
     } as unknown as KeyboardEvent);
     expect(openPicker).not.toHaveBeenCalled();
-    expect(handleNewThread).not.toHaveBeenCalledWith({
-      environmentId: "local",
-      projectId: "active",
-    });
+    // This computer isn't connected here: it says so, and starts nothing on another.
+    expect(handleNewThread).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledOnce();
   });
 });

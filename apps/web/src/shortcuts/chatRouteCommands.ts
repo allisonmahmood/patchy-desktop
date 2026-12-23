@@ -146,7 +146,24 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       if (environmentId && canOperatePreview(environmentId)) dispatchPreviewAction(action);
     };
 
+  // Patchy: as the New chat button does, on this computer or the chosen one, never another.
+  const newPatchyChat: CommandHandler = (event) => {
+    claim(event);
+    const environmentId =
+      getClientSettings().patchyWorkComputer ?? appAtomRegistry.get(primaryEnvironmentIdAtom);
+    if (environmentId !== null && scratch.scratchWorkspaceRootFor(environmentId) !== null) {
+      void scratch.startScratchThread(environmentId);
+      return;
+    }
+    toastManager.add({
+      type: "error",
+      title: m(msg("This computer isn’t available for new chats.")),
+      description: m(msg("Choose another computer in Settings → General → Patchy.")),
+    });
+  };
+
   const newWithoutProject: CommandHandler = (event) => {
+    if (!getClientSettings().patchyDeveloperMode) return newPatchyChat(event);
     const environmentId = scratch.scratchEnvironmentId(readRouteEnvironmentId());
     if (environmentId === null) {
       if (getClientSettings().patchyWorkComputer) {
@@ -169,8 +186,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       "chat.newWithoutProject": newWithoutProject,
       "chat.new": (event) => {
         const settings = getClientSettings();
-        // Patchy: outside developer mode it does what New chat does.
-        if (!settings.patchyDeveloperMode) return newWithoutProject(event);
+        if (!settings.patchyDeveloperMode) return newPatchyChat(event);
         const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
           useUiStateStore.getState();
         const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);

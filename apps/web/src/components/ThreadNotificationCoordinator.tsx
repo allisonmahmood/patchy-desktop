@@ -570,7 +570,8 @@ export function startThreadNotifications(
   };
 
   const syncProjectScope = () => {
-    const settings = selectProjectGroupingSettings(getClientSettings());
+    const clientSettings = getClientSettings();
+    const settings = selectProjectGroupingSettings(clientSettings);
     const groups = buildSidebarProjectSnapshots(
       {
         projects: registry.get(environmentProjects.projectsAtom),
@@ -583,7 +584,10 @@ export function startThreadNotifications(
     );
     const scope = resolveSidebarProjectScope({
       groups,
-      keys: useUiStateStore.getState().sidebarProjectScopeKeys,
+      // Patchy: as in the sidebar, a scope applies only in developer mode, where it shows.
+      keys: clientSettings.patchyDeveloperMode
+        ? useUiStateStore.getState().sidebarProjectScopeKeys
+        : [],
       settings,
     });
     scopedProjectKeys = scope.scopedProjectKeys;

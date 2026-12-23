@@ -43,14 +43,16 @@ export function useRunThreadList() {
 const hiddenKeys = Atom.make(
   (get) => new Set(get(runThreads).map((thread) => `${thread.environmentId}:${thread.threadId}`)),
 );
-const none = Atom.make(new Set<string>());
+const NONE: ReadonlySet<string> = new Set();
 
 /** Whether a thread is a schedule's run thread, whatever the mode. Read once in an event. */
 export const readIsRunThread = (thread: ScopedThreadRef) =>
   appAtomRegistry.get(hiddenKeys).has(`${thread.environmentId}:${thread.threadId}`);
 
 function useHiddenRunThreadKeys(): ReadonlySet<string> {
-  return useAtomValue(useDeveloperMode() ? none : hiddenKeys);
+  // Read in both modes: the menus ask which threads are runs in either (readIsRunThread).
+  const hidden = useAtomValue(hiddenKeys);
+  return useDeveloperMode() ? NONE : hidden;
 }
 
 type Listed = { readonly environmentId: string; readonly id: string };

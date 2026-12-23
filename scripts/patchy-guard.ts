@@ -25,7 +25,7 @@ export const DEFAULT_BASE = "origin/desktop-base";
 // edited line is one a base merge can conflict on, and every new file outside our own paths is
 // one more place the layer lives. Prefer moving code into a `patchy/` folder.
 // Includes the Claude folder permission check and its client label listed in PATCHY.md.
-export const HOOK_BUDGET: HookBudget = { files: 232, added: 2961, removed: 877, newFiles: 1 };
+export const HOOK_BUDGET: HookBudget = { files: 233, added: 2992, removed: 884, newFiles: 1 };
 
 export interface HookBudget {
   readonly files: number;

@@ -2066,7 +2066,7 @@ Watchman schedules
 - `policy/fixtures/current.json` lists tool switches and the Watchman model among the settings a
   managed policy can hold.
   With these, usage data and the December 23 base, the hook budget moves from 220 files (+2,601 /
-  -802) to 232 (+2,961 / -877).
+  -802) to 233 (+2,992 / -884).
 - `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` store an atomic
   Watchman default. `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`
   place its picker beside text generation and include it in reset and search.
@@ -2433,7 +2433,7 @@ Connections (stage 2)
   on once per home. Turning them off in Labs persists across restarts. An older home stores no
   distinction between the previous off default and an explicit off until this first upgrade.
 - `Sidebar.tsx` applies the sidebar's computer filter and project scope only in developer mode, where
-  their menus show. `sidebar/SidebarThreadRow.tsx` keeps search results plain outside it, and
+  their menus show, and `ThreadNotificationCoordinator.tsx` notifies by the same scope. `sidebar/SidebarThreadRow.tsx` keeps search results plain outside it, and
   `shortcuts/chatRouteCommands.ts` starts a plain chat there, as New chat does.
 - `routes/welcome.tsx` and `onboarding/WelcomePage.tsx` keep an explicit agent setup open and
   let Set up all finish before moving to the first assistant.

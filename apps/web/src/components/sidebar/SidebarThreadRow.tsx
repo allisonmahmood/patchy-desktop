@@ -2586,12 +2586,14 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               ) : null}
             </span>
             <span id={`${props.resultId}-pr`} className="contents">
-              <ThreadSearchPullRequestNumber
-                thread={thread}
-                query={props.searchQuery}
-                enabled={leaseLiveStatus && patchyDeveloperMode}
-                settled={props.isSettled}
-              />
+              {patchyDeveloperMode ? (
+                <ThreadSearchPullRequestNumber
+                  thread={thread}
+                  query={props.searchQuery}
+                  enabled={leaseLiveStatus}
+                  settled={props.isSettled}
+                />
+              ) : null}
             </span>
             <span className="min-w-8 shrink-0 text-right text-xs text-muted-foreground/55 tabular-nums">
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
