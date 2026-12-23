@@ -1945,7 +1945,7 @@ describe("conditional schedules", () => {
         assert.isUndefined(ended?.resumeAt);
         const cards = yield* services.schedules.listCards({ assistantId: schedule.assistantId });
         assert.lengthOf(cards, 1);
-        assert.include(cards[0]?.error, "provider changed");
+        assert.include(cards[0]?.error, "moved to another agent");
         assert.isFalse(world.armed.get(sent.threadId)?.autoResume);
         world.watch.response = "A new decision for tomorrow";
         yield* advance(40_000);

@@ -38,7 +38,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { patchyIngestRequest, sendsToPatchy } from "../patchy/PatchyIngest.ts";
+import { ingestBody, sendsToPatchy } from "../patchy/PatchyIngest.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectEvent } from "./eventProjection.ts";
@@ -359,28 +359,22 @@ export const make = Effect.gen(function* () {
 
   const postEvents = (tier: SendingTier, events: ReadonlyArray<BufferedAnalyticsEvent>) => {
     const installId = events[0]?.installId ?? null;
-    const batch = {
-      schemaVersion: 2,
-      tier,
-      installId,
-      context: installId === null ? releaseContext : hostContext,
-      events: events.map((event) => ({
-        uuid: event.uuid,
-        event: event.event,
-        timestamp: event.capturedAt,
-        properties: event.properties,
-      })),
-    };
     // Patchy: with no collector named, a release sends to Patchy and a development build nowhere.
-    const own = telemetryConfig.ingestHost === "";
-    if (own && !sendsToPatchy(ServerConfig.telemetryChannel)) return Effect.void;
-    return (
-      own
-        ? patchyIngestRequest(batch)
-        : HttpClientRequest.post(`${telemetryConfig.ingestHost}/v2/events`).pipe(
-            HttpClientRequest.bodyJson(batch),
-          )
-    ).pipe(
+    if (telemetryConfig.ingestHost === "" && !sendsToPatchy(ServerConfig.telemetryChannel))
+      return Effect.void;
+    return HttpClientRequest.post(`${telemetryConfig.ingestHost}/v2/events`).pipe(
+      ingestBody(telemetryConfig.ingestHost)({
+        schemaVersion: 2,
+        tier,
+        installId,
+        context: installId === null ? releaseContext : hostContext,
+        events: events.map((event) => ({
+          uuid: event.uuid,
+          event: event.event,
+          timestamp: event.capturedAt,
+          properties: event.properties,
+        })),
+      }),
       Effect.flatMap(httpClient.execute),
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.timeout(SEND_TIMEOUT),

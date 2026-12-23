@@ -1779,49 +1779,50 @@ export const layer = Layer.effect(
             );
 
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
+        // Patchy: a refused check goes in front, so the base's block stays where it was.
+        // oxfmt-ignore
         const dispatch =
-          gate?.action === "fail"
-            ? Exit.fail(taskError(gate.reason))
-            : yield* boundThreadId === null
-                ? Effect.exit(
-                    resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
-                      Effect.flatMap((workspaceStrategy) =>
-                        threadLaunch.launch({
-                          commandId,
-                          projectId: active.projectId,
-                          title: active.title,
-                          titleRenamed: true,
-                          modelSelection: active.modelSelection,
-                          runtimeMode: active.runtimeMode,
-                          interactionMode: active.interactionMode,
-                          workspaceStrategy,
-                          initialMessage: {
-                            messageId,
-                            scheduledTaskId: active.id,
-                            text: prompt,
-                            attachments: [],
-                          },
-                          createdBy: active.createdBy,
-                          creationSource: active.creationSource,
-                        }),
-                      ),
-                      Effect.map((launched) => launched.threadId),
-                      Effect.tap((threadId) =>
-                        threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
-                      ),
-                      Effect.map((threadId) => ({ threadId, queued: false })),
-                    ),
-                  )
-                : Effect.exit(
-                    // The stored selection only seeds fresh threads. A bound run
-                    // follows the thread's current provider, so it passes none.
-                    sendBound(boundThreadId, active.projectId, 2).pipe(
-                      Effect.map((sent) => ({
-                        threadId: boundThreadId,
-                        queued: sent.delivery === "queued",
-                      })),
-                    ),
-                  );
+          gate?.action === "fail" ? Exit.fail(taskError(gate.reason)) :
+          boundThreadId === null
+            ? yield* Effect.exit(
+                resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
+                  Effect.flatMap((workspaceStrategy) =>
+                    threadLaunch.launch({
+                      commandId,
+                      projectId: active.projectId,
+                      title: active.title,
+                      titleRenamed: true,
+                      modelSelection: active.modelSelection,
+                      runtimeMode: active.runtimeMode,
+                      interactionMode: active.interactionMode,
+                      workspaceStrategy,
+                      initialMessage: {
+                        messageId,
+                        scheduledTaskId: active.id,
+                        text: prompt,
+                        attachments: [],
+                      },
+                      createdBy: active.createdBy,
+                      creationSource: active.creationSource,
+                    }),
+                  ),
+                  Effect.map((launched) => launched.threadId),
+                  Effect.tap((threadId) =>
+                    threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
+                  ),
+                  Effect.map((threadId) => ({ threadId, queued: false })),
+                ),
+              )
+            : yield* Effect.exit(
+                // The stored selection only seeds fresh threads. A bound run
+                // follows the thread's current provider, so it passes none.
+                sendBound(boundThreadId, active.projectId, 2).pipe(
+                  Effect.map((sent) => ({
+                    threadId: boundThreadId,
+                    queued: sent.delivery === "queued",
+                  })),
+                ),
+              );
 
         // A lost reply can hide a committed command. Check on the writer so a reader
         // failure cannot strand an immediate delivery's replay key without a retry window.

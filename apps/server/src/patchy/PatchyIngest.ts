@@ -46,3 +46,9 @@ export const patchyIngestRequest = (batch: IngestBatch) =>
       })),
     }),
   );
+
+/** What fills the base's request: its own format for a named collector, else Patchy's request. */
+export const ingestBody = (collector: string) =>
+  collector === ""
+    ? (batch: IngestBatch) => () => patchyIngestRequest(batch)
+    : (batch: IngestBatch) => HttpClientRequest.bodyJson(batch);

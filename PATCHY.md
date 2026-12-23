@@ -1678,6 +1678,16 @@ a run it moves.
   stays stopping until the next check; Cancel on a stopping run does the same. A stopping run doesn't
   hold up Run now longer than the base's own queue would. A time limit reads the base run first, so
   one that just finished is recorded as it finished.
+- **Usage limits.** A run that hits its account's usage limit waits, and carries on by itself when the
+  limit lifts, whatever "Resume after usage limits" says for ordinary chats. The base arms and sends
+  the resume (`UsageLimitRecoveryWorker.ts`). Here the run keeps its row: `resume_at` while it waits
+  (its history says "Resumes at 1:00 PM", with Cancel run), then `base_run_id` moves to the run that
+  continues it, its time limit starts again, and `origin_run_id` stays the first. A resumed turn
+  carries no schedule of its own, so it is traced back to the schedule's own message, and refused if
+  the check was changed or stopped meanwhile. Slots that come due while it waits or finishes are
+  skipped. Every 15 s a waiting run is looked at again: one that can no longer resume (its
+  assistant moved to another provider, or its thread is gone) fails with a card that says so, and
+  the next slot runs.
 - **Time limit.** A run still going after the limit it started with (its schedule's `timeoutMinutes`
   then, default 60, 5 to 720), waiting included, is stopped; checked every 15 s. A later edit doesn't
   shorten a run in flight. Before interrupting a run, Desktop records the kind of approval it was
@@ -1908,8 +1918,9 @@ seventh `assistant_proposals` (a proposal's card and how it was answered), the e
 `assistant_pictures` (one thumbnail per assistant, outside its working folder), the ninth
 `ScheduleChecks` (models, the approved check, its state and revision), the tenth
 `connection_grants` (approved connections and tools, key hashes, creation and revocation),
-the eleventh `connection_grant_usage` (the last tool call per grant and connection) and the
-twelfth `background_runtime_mode` (null for Follow chat on both new and existing assistants).
+the eleventh `connection_grant_usage` (the last tool call per grant and connection), the
+twelfth `background_runtime_mode` (null for Follow chat on both new and existing assistants) and
+the thirteenth a run's `resume_at` and `origin_run_id` (Usage limits, above).
 The base app's database gets no migration from us.
 
 Before opening an existing file for writing, the server checks a copy of it and its WAL, made in a
@@ -2044,7 +2055,14 @@ Watchman schedules
   dispatch. `Schedule.ts` and `packages/contracts/src/scheduledTask.ts` support the final interval
   tick. Only assistant-owned tasks enter the gate. The base shell and webhook paths are unchanged.
   `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` and `RuntimePolicy.ts` pass the
-  message ID to the existing run policy hook so a queued turn can check its approval revision.
+  run and its message ID to the existing run policy hook, so a queued or resumed turn can check
+  its approval revision.
+- `ScheduledTaskService.ts` keeps an assistant's run in progress while a usage limit has it stopped,
+  and shares its search for the run that continues it. `UsageLimitRecoveryWorker.ts` leaves deciding
+  to resume a run thread to its schedule, and delivers the resume.
+- `orchestration-v2/StepRetention.ts` keeps the steps of schedules' run threads, which View run reads.
+- `peer/handoff/ThreadHandoff.ts` offers and accepts no move for an assistant's conversation or a run
+  thread.
 - `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` store an atomic
   Watchman default. `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`
   place its picker beside text generation and include it in reset and search.
@@ -2149,7 +2167,7 @@ Connection (stage 2)
   connection; `apps/server/src/auth/RpcAuthorization.ts` and
   `apps/server/src/observability/RpcInstrumentation.ts` spread `PATCHY_RPC_SCOPES` and
   `PATCHY_RPC_AGGREGATES` (`apps/server/src/patchy/PatchyRpcPolicy.ts`)
-- `packages/provider-pi/src/server/mcpExtensionSource.ts` the apps door's tools among those Pi lists
+- `packages/provider-pi/src/server/mcpExtension.ts` the apps door's tools among those Pi lists
   directly (Pi hides the rest behind its own search and gets no Patchy instructions); its test is
   `patchyAppsDoor.test.ts` beside it
 
@@ -2374,7 +2392,8 @@ Connections (stage 2)
 - `apps/server/src/ws.ts` and `mcpApps/McpSignIn.ts` expose the picker using the environment’s
   existing sign-in, project lookup and provider management permission.
 - `orchestration-v2/ProviderSessionManager.ts` and `mcp/McpGateway.ts` use the same settings snapshot
-  to withhold connections that require an unavailable relay. `mcp/McpGatewayHttp.ts` checks the
+  to withhold connections that require an unavailable relay, at the start and on each mid-session
+  refresh. `mcp/McpGatewayHttp.ts` checks the
   latest switches on dispatch and filters discovery. `mcp/McpGateway.test.ts` exercises both
   through the base’s recording OAuth server.
 - Web `components/settings/ToolsSettingsPanel.tsx` and `components/chat/McpSignInDialog.tsx` open

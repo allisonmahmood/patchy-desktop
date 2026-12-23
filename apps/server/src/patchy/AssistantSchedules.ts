@@ -1257,7 +1257,7 @@ const make = Effect.gen(function* () {
           if (row.resume_at) {
             const reason =
               thread.modelSelection.instanceId !== run.providerInstanceId
-                ? "The background provider changed while the run was waiting for its usage limit to reset."
+                ? "Its assistant moved to another agent while the run waited for its usage limit to reset."
                 : "The run reached its usage limit and could no longer resume.";
             const ended = yield* finish(row, "failed", reason);
             // Switching back later must not revive a failed occurrence. The
