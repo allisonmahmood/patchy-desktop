@@ -34,6 +34,7 @@ const KNOWN_LEDGER = [
   "10_ConnectionGrants",
   "11_ConnectionGrantUsage",
   "12_BackgroundPermissions",
+  "13_RunRecovery",
 ];
 const NEWER = AssistantsDatabase.LATEST_MIGRATION_ID + 1;
 const NEWER_BUILD = `INSERT INTO assistants_migrations (migration_id, name) VALUES (${NEWER}, 'FromANewerBuild'); PRAGMA user_version = ${NEWER};`;
@@ -139,7 +140,7 @@ it.effect("moves Patchy's switch into the reach table: on is everything, off sta
           PRIMARY KEY (assistant_id, kind, name)
         );
         CREATE TABLE assistant_schedule_links (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL);
-        CREATE TABLE assistant_runs (id TEXT PRIMARY KEY NOT NULL, schedule_id TEXT NOT NULL);
+        CREATE TABLE assistant_runs (run_thread_id TEXT, id TEXT PRIMARY KEY NOT NULL, schedule_id TEXT NOT NULL);
         INSERT INTO assistants (id) VALUES ('wren'), ('scout'), ('pip');
         INSERT INTO assistant_schedule_links VALUES ('daily', 'Daily summary');
         INSERT INTO assistant_scopes VALUES
@@ -195,6 +196,9 @@ it.effect("keeps earlier grants without guessing which connection was used", () 
       before.exec(`
         DROP TABLE connection_grant_usage;
         ALTER TABLE assistants DROP COLUMN background_runtime_mode;
+        DROP INDEX assistant_runs_by_origin;
+        ALTER TABLE assistant_runs DROP COLUMN origin_run_id;
+        ALTER TABLE assistant_runs DROP COLUMN resume_at;
         DELETE FROM assistants_migrations WHERE migration_id >= 11;
         PRAGMA user_version = 10;
         ALTER TABLE connection_grants ADD COLUMN last_used_at TEXT;
