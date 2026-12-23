@@ -890,6 +890,8 @@ export const make = Effect.gen(function* () {
           void run(handleDownloadProgress({ percent }));
         });
         yield* handleUpdateDownloaded(info);
+        // As below: a later launch fetches the verified copy from the cache by itself.
+        yield* updateDownloadAttempts(attemptPath, state.availableVersion, "complete");
         return { accepted: true, completed: true };
       }
       yield* electronUpdater.setDisableDifferentialDownload(

@@ -45,6 +45,7 @@ vi.mock("../components/ThreadGroupDialog", () => ({
   ungrouped: vi.fn(),
   useSetThreadGroups: () => vi.fn(),
 }));
+vi.mock("~/patchy/patchyAssistants", () => ({ readStaysHere: () => false })); // Patchy
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),

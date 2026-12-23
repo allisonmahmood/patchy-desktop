@@ -169,14 +169,11 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       "chat.newWithoutProject": newWithoutProject,
       "chat.new": (event) => {
         const settings = getClientSettings();
-        if (!settings.patchyDeveloperMode && settings.patchyWorkComputer)
-          return newWithoutProject(event);
+        // Patchy: outside developer mode it does what New chat does.
+        if (!settings.patchyDeveloperMode) return newWithoutProject(event);
         const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
           useUiStateStore.getState();
-        const excludedEnvironmentIds = new Set(
-          // Patchy: as in the sidebar, the filter applies only in developer mode.
-          settings.patchyDeveloperMode ? sidebarExcludedEnvironmentIds : [],
-        );
+        const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
         const groups = readProjectGroups(excludedEnvironmentIds);
         const scopeKeys = resolveSidebarProjectScopeKeys({
           groups,

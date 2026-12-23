@@ -40,6 +40,7 @@ describe("new thread commands", () => {
   ] as const)("$mode sidebar, $count projects, $command: picker=$picker", (scenario) => {
     using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
       ...DEFAULT_CLIENT_SETTINGS,
+      patchyDeveloperMode: true, // Patchy: outside it, New chat never asks for a project (below)
       boringSidebarEnabled: scenario.mode === "boring",
     });
     using _projects = vi
@@ -125,6 +126,34 @@ describe("new thread commands", () => {
     expect(handleNewThread).toHaveBeenLastCalledWith({
       environmentId: "studio",
       projectId: "remote",
+    });
+  });
+
+  // Patchy
+  it("never asks for a project outside developer mode, however many patches there are", () => {
+    using _settings = vi
+      .spyOn(settings, "getClientSettings")
+      .mockReturnValue(DEFAULT_CLIENT_SETTINGS);
+    using _projects = vi
+      .spyOn(entities, "readProjects")
+      .mockReturnValue([project("active"), project("idle")]);
+    using openPicker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
+    const handleNewThread = vi.fn(async () => {});
+    using _handler = vi
+      .spyOn(newThread, "createNewThreadHandler")
+      .mockReturnValue(handleNewThread as never);
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const router = { state: { matches: [] } } as unknown as AnyRouter;
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
+    register.mock.calls[0]![0]["chat.new"]!({
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    } as unknown as KeyboardEvent);
+    expect(openPicker).not.toHaveBeenCalled();
+    expect(handleNewThread).not.toHaveBeenCalledWith({
+      environmentId: "local",
+      projectId: "active",
     });
   });
 });

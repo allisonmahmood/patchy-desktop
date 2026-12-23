@@ -137,6 +137,11 @@ export class ThreadHandoff extends Context.Service<
 
 // Only the owning computer holds the assistant record and its schedule links.
 const belongsHere = (threadId: ThreadId) => assistantForThread(threadId) || runThreadFor(threadId);
+const staysHere = () =>
+  new ThreadHandoffError({
+    reason: "refused",
+    message: "Assistant conversations and scheduled runs stay on this computer.",
+  });
 
 const stillFenced = (threadId: ThreadId) =>
   isMovedThreadId(threadId)
@@ -1108,7 +1113,7 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
-      if (belongsHere(threadId)) return { options: [], scratch: false };
+      if (belongsHere(threadId)) return yield* staysHere();
       const listed = yield* links.list.pipe(
         Effect.mapError(
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
@@ -1245,11 +1250,7 @@ const make = Effect.gen(function* () {
         .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
         .pipe(Effect.mapError(notFound));
       const thread = records.thread;
-      if (belongsHere(thread.id))
-        return yield* new ThreadHandoffError({
-          reason: "refused",
-          message: "Assistant conversations and scheduled runs stay on this computer.",
-        });
+      if (belongsHere(thread.id)) return yield* staysHere();
       if (thread.archivedAt !== null) {
         return yield* new ThreadHandoffError({
           reason: "refused",
@@ -1321,11 +1322,7 @@ const make = Effect.gen(function* () {
         .getThreadRecords(input.threadId, ["runs"])
         .pipe(Effect.mapError(notFound));
       const thread = records.thread;
-      if (belongsHere(thread.id))
-        return yield* new ThreadHandoffError({
-          reason: "refused",
-          message: "Assistant conversations and scheduled runs stay on this computer.",
-        });
+      if (belongsHere(thread.id)) return yield* staysHere();
       if (thread.archivedAt !== null) {
         return yield* new ThreadHandoffError({
           reason: "refused",

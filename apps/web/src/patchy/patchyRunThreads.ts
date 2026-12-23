@@ -4,6 +4,7 @@
 // Hooks: Sidebar.tsx (through useRecentThreads), CommandPalette.tsx.
 import { createEnvironmentRpcQueryAtomFamily } from "@patchy-desktop/client-runtime/state/runtime";
 import { persistQuery } from "@patchy-desktop/client-runtime/state/query-persistence";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { RunThreadList } from "@patchy-desktop/contracts/patchy";
 import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 import * as Atom from "effect/reactivity/Atom";
@@ -43,6 +44,10 @@ const hiddenKeys = Atom.make(
   (get) => new Set(get(runThreads).map((thread) => `${thread.environmentId}:${thread.threadId}`)),
 );
 const none = Atom.make(new Set<string>());
+
+/** Whether a thread is a schedule's run thread, whatever the mode. Read once in an event. */
+export const readIsRunThread = (thread: ScopedThreadRef) =>
+  appAtomRegistry.get(hiddenKeys).has(`${thread.environmentId}:${thread.threadId}`);
 
 function useHiddenRunThreadKeys(): ReadonlySet<string> {
   return useAtomValue(useDeveloperMode() ? none : hiddenKeys);

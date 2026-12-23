@@ -2232,8 +2232,9 @@ function ImportRowMeta({
 /** The desktop app links `patchy-desktop` on a fresh install; this puts its folder on PATH when it is not. */
 function CliPathSetup() {
   const { state, busy, run } = useDesktopCliCommand();
+  const patchyDeveloperMode = useDeveloperMode();
   const setup = state?.pathSetup;
-  if (!setup) return null;
+  if (!setup || !patchyDeveloperMode) return null; // Patchy: a terminal command
   return (
     <div className="flex min-h-10 items-center gap-3">
       <RowIcon>

@@ -174,6 +174,22 @@ mv "$1.tmp" "$1"
     },
   );
 
+  it.effect("has a downloaded update ready again after quitting without installing it", () => {
+    const harness = macHarness();
+    const launch = Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates;
+        yield* updates.configure;
+        yield* TestClock.adjust("15 seconds");
+        return (yield* updates.getState).status;
+      }),
+    ).pipe(Effect.provide(harness.layer));
+    return Effect.gen(function* () {
+      assert.equal(yield* launch, "downloaded");
+      assert.equal(yield* launch, "downloaded");
+    });
+  });
+
   it.effect("withdraws a replaced or recalled download, even if its version is unchanged", () => {
     const harness = macHarness();
     return Effect.scoped(

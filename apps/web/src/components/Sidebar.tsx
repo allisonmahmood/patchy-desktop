@@ -279,7 +279,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { PatchySidebarTools } from "~/patchy/PatchySidebarTools";
 import { useDeveloperMode } from "~/patchy/patchyState";
-import { useRecentThreads } from "~/patchy/patchyAssistants";
+import { readStaysHere, useRecentThreads } from "~/patchy/patchyAssistants";
 import { PatchySidebarAssistants } from "~/patchy/PatchySidebarAssistants";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -942,6 +942,7 @@ function isOptimisticDropReleased(input: {
 
 // Build maps in a hook so the compiler can prove they are frozen and cache them.
 const NO_EXCLUDED_ENVIRONMENTS: ReadonlyArray<EnvironmentId> = [];
+const NO_PROJECT_SCOPE: ReadonlyArray<string> = [];
 
 function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
   const projects = useProjects();
@@ -1158,7 +1159,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const environmentMachineById = useEnvironmentMachines();
   const projectGroupsRef = useRef(projectGroups);
-  const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
+  const persistedProjectScopeKeys = useUiStateStore(
+    (store) => (patchyDeveloperMode ? store.sidebarProjectScopeKeys : NO_PROJECT_SCOPE), // Patchy: as above
+  );
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
@@ -3458,7 +3461,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canMoveWorkspace: canMoveThreadWorkspace(thread),
                 canContinueElsewhere:
                   threadCanStartHandoff(thread.handoff) &&
-                  readCanMoveThreads(threadRef.environmentId),
+                  readCanMoveThreads(threadRef.environmentId) &&
+                  !readStaysHere(threadRef), // Patchy
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
                 canRename: !fromSearch,
                 // With Labs off, an open window still offers its way back.

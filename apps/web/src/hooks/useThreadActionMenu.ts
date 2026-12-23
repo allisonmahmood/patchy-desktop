@@ -38,6 +38,7 @@ import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@patchy-desktop/client-runtime/thread-reference";
+import { readStaysHere } from "~/patchy/patchyAssistants";
 import { threadCanStartHandoff } from "@patchy-desktop/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -171,7 +172,9 @@ export function useThreadActionMenu(input: {
         canShareWithGuest,
         canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
-          threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+          threadCanStartHandoff(thread.handoff) &&
+          readCanMoveThreads(threadRef.environmentId) &&
+          !readStaysHere(threadRef), // Patchy
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },

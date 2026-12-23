@@ -2407,6 +2407,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   ) => void;
   onFileDropThreads: (threadRef: ScopedThreadRef, files: File[]) => void;
 }) {
+  const patchyDeveloperMode = useDeveloperMode(); // Patchy: plain rows outside it, as in the list
   const messages = useMessages();
   const thread =
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
@@ -2551,7 +2552,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {props.project ? (
+        {props.project && patchyDeveloperMode ? (
           <ProjectFavicon
             project={props.project}
             fallbackProjects={projectIconFallbacks}
@@ -2588,7 +2589,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               <ThreadSearchPullRequestNumber
                 thread={thread}
                 query={props.searchQuery}
-                enabled={leaseLiveStatus}
+                enabled={leaseLiveStatus && patchyDeveloperMode}
                 settled={props.isSettled}
               />
             </span>
