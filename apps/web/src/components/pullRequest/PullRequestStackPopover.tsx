@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestRef,
   PullRequestStackMembership,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/pullRequest";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 import { usePullRequestStack } from "~/state/usePullRequestStack";

@@ -3,7 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthAdministrativeClientScopes,
   connectDeviceVerificationCode,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

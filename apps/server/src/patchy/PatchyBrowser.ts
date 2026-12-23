@@ -1,7 +1,7 @@
 // Patchy prototype: the app's browser shares its profile with the window's Patchy session, so a
 // session whose credential was stamped with an earlier sign-in may not drive it as the person signed
 // in since (PATCHY.md › Signing in to Patchy). Hook: the preview tools' `invoke`.
-import { OrchestratorMcpFailure } from "@patchy-desktop/contracts";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
 import { signedInSince } from "./PatchyReach.ts";

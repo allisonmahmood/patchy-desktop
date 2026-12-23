@@ -1,13 +1,13 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
   DesktopAppActivationFailure,
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
-  EnvironmentId,
+} from "@patchy-desktop/contracts/desktopAppActivation";
+import type {
   ExecutionEnvironmentPlatformOs,
-  ProjectId,
   ScopedProjectRef,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/environment";
 
 export interface DesktopAppActivationProject {
   readonly id: ProjectId;

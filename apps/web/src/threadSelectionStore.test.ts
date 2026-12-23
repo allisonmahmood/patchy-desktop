@@ -1,4 +1,4 @@
-import { ThreadId } from "@patchy-desktop/contracts";
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useThreadSelectionStore } from "./threadSelectionStore";

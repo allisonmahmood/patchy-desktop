@@ -10,7 +10,7 @@ import type {
   DesktopCaptureConfigApplied,
   DesktopCaptureConfigPreview,
   DesktopCaptureConfigRequest,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/ipc";
 import {
   captureConfigKeys,
   editCaptureConfig,

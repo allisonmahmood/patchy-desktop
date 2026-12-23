@@ -7,9 +7,10 @@ import {
   type DeviceStreamStatus,
 } from "@patchy-desktop/client-runtime/device/stream";
 import type { DeviceHubAccess } from "@patchy-desktop/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform, EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DevicePlatform } from "@patchy-desktop/contracts/device";
 import type { M } from "gt-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { refreshDeviceHubAccess } from "~/state/device";
 import { deviceStreamScreenAtom } from "./deviceStreamScreen";

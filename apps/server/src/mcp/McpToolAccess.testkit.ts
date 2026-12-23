@@ -1,13 +1,13 @@
-import {
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  type ProviderInteractionMode,
-  ProviderInstanceId,
-  RunId,
-  type RuntimeMode,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+import { ProjectId, RunId, type ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type {
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -25,7 +25,7 @@ import {
   type WriteAssistantFileInput,
   type PatchyListPatchesInput,
   type PatchyStatus,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";

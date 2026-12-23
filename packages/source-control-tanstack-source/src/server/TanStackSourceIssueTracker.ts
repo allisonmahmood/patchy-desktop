@@ -4,7 +4,7 @@ import {
   type IssueComment,
   type IssueEvent,
   type IssueState,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/issue";
 import {
   IssueTrackerError,
   type IssueScopeTarget,

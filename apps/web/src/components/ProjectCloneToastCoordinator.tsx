@@ -6,19 +6,18 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   projectCloneDisplayName,
-  type EnvironmentId,
   type ProjectCloneSnapshot,
-  type ProjectId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/projectClone";
 import { projectCloneProgressSummary } from "@patchy-desktop/client-runtime/contract-labels";
 import { useEffect, useRef } from "react";
 import { getMessages, useLocale, useMessages, msg } from "gt-react";
 
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useRemoveClonedProject } from "../hooks/useRemoveClonedProject";
-import { useEnvironments } from "../state/environments";
+import { useEnvironmentIdentities } from "../state/environments";
 import {
   isProjectCloneToastSilenced,
   silenceProjectCloneToasts,
@@ -33,12 +32,9 @@ import { toastManager } from "./ui/toast";
 import { stackedThreadToast } from "./ui/toastHelpers";
 
 export function ProjectCloneToastCoordinator() {
-  const { environments } = useEnvironments();
-  return environments.map((environment) => (
-    <EnvironmentCloneToasts
-      key={environment.environmentId}
-      environmentId={environment.environmentId}
-    />
+  const environments = useEnvironmentIdentities();
+  return environments.map(({ environmentId }) => (
+    <EnvironmentCloneToasts key={environmentId} environmentId={environmentId} />
   ));
 }
 

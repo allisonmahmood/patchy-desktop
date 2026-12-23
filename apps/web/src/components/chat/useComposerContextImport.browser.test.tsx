@@ -7,21 +7,19 @@ import {
   makeThreadRequestsResolvedAnnouncer,
   type PendingThreadRequests,
 } from "@patchy-desktop/client-runtime/state/thread-requests";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@patchy-desktop/contracts/chatAttachment";
 import {
   type ComposerContextRecord,
   ComposerContextId,
-  EnvironmentId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  RuntimeRequestId,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/composerContext";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import { formatInlineContextReference } from "@patchy-desktop/client-runtime/composer-editor/inline-context-references";
 import { rememberCopiedComposerAttachments } from "../../lib/copiedComposerAttachments";
 import {
   questionAttachmentDraftId,

@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@patchy-desktop/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@patchy-desktop/contracts/ipc";
 import { type M, getMessages, msg, T } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 

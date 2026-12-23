@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
-import type { EnvironmentId, SourceControlSignInPrompt } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { SourceControlSignInPrompt } from "@patchy-desktop/contracts/sourceControl";
 import {
   readHostCredentialSettings,
   type SourceControlAppSignIn,
@@ -240,7 +241,7 @@ export function SourceControlAppSignInSettings({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt`Copy code`}
+              aria-label={isCopied ? gt`Copied` : gt`Copy code`}
               onClick={() => copyToClipboard(waiting.userCode, undefined)}
             >
               {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}

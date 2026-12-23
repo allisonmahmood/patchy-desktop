@@ -1,18 +1,21 @@
 import { resolveQueuedEditExit } from "@patchy-desktop/client-runtime/queued-run-edit";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
   ChatAttachment,
   ChatFileAttachment,
   ChatImageAttachment,
+} from "@patchy-desktop/contracts/chatAttachment";
+import type {
   ComposerContextId,
   ComposerContextRecord,
-  EnvironmentId,
-  ModelSelection,
   OrchestrationMessageContext,
   ResponseContextRecord,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/composerContext";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import * as Equal from "effect/Equal";
 import {
   composerDraftHasUserContent,
+  composerTargetKey,
   useComposerDraftStore,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -20,12 +23,13 @@ import {
 } from "../../composerDraftStore";
 import { getMessages, msg } from "gt-react";
 
+import { movePendingKeys } from "./pendingKeys";
 import { discardComposerDraftContent } from "../../lib/discardComposerDraft";
 import {
   attachmentContextRecord,
   isSameComposerContextPayload,
 } from "../../lib/composerContextRecords";
-import { removeInlineContextReference } from "../../lib/composerContextReferences";
+import { removeInlineContextReference } from "@patchy-desktop/client-runtime/composer-editor/inline-context-references";
 
 export function isQueuedImageAttachment(
   attachment: ChatAttachment,
@@ -128,6 +132,11 @@ export function recoverQueuedMessageEdit(input: {
       composerDraftHasUserContent(recoveredDraft) &&
       !composerDraftHasUserContent(store.getComposerDraft(input.threadTarget)),
   });
+  // Keys can join an occupied draft without copying the original queued message back into it.
+  const movedKeys = movePendingKeys(
+    composerTargetKey(input.editTarget),
+    composerTargetKey(input.threadTarget),
+  );
   if (recovery === "kept") {
     if (draft && strippedPrompt !== undefined && strippedPrompt !== draft.prompt) {
       store.setPrompt(input.editTarget, strippedPrompt);
@@ -143,7 +152,7 @@ export function recoverQueuedMessageEdit(input: {
   } else {
     discardQueuedEditDraft(input.editTarget);
   }
-  return recovery;
+  return movedKeys && recovery === "clean" ? "kept" : recovery;
 }
 
 export async function prepareQueuedEditAttachments(input: {

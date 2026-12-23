@@ -13,7 +13,7 @@ import {
   ConnectionCatalogDocument as RuntimeConnectionCatalogDocument,
   type ConnectionCatalogDocument as RuntimeConnectionCatalogDocumentType,
 } from "@patchy-desktop/client-runtime/platform";
-import type { PersistedSavedEnvironmentRecord } from "@patchy-desktop/contracts";
+import type { PersistedSavedEnvironmentRecord } from "@patchy-desktop/contracts/ipc";
 import { fromLenientJson } from "@patchy-desktop/shared/schemaJson";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

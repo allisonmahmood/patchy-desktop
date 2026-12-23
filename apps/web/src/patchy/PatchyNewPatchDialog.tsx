@@ -1,7 +1,7 @@
 // Patchy prototype: New patch (requestNewPatch, from the sidebar and the palette). Makes the patch's
 // project, an empty folder through the base's projects.createNew, and opens a conversation in it.
 // Until building is ready (asked of Patchy as it opens), it says so in one line instead.
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { ComputerHint } from "./PatchyComputer";
 import { PatchyRemoteAccount } from "./PatchyRemoteAccount";
 import { T, useGT } from "gt-react";

@@ -1,4 +1,5 @@
-import type { ApplicationStoredEvent, ThreadId } from "@patchy-desktop/contracts";
+import type { ApplicationStoredEvent } from "@patchy-desktop/contracts/applicationEvent";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 
 import {
   isSubagentTranscriptEvent,

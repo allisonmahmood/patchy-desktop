@@ -1,13 +1,9 @@
 // One switch, three adapter families: a thread goes on, off, on, and each step checks what the
 // adapter would actually configure and spawn.
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
-  type ServerSettings,
-  ThreadId,
-  type ThreadToolOverrides,
-} from "@patchy-desktop/contracts";
+import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import { acpMcpContext } from "@patchy-desktop/provider-acp/server/adapter";
 import type { McpProviderSessionConfig } from "@patchy-desktop/provider-core/server/mcpSession";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
@@ -109,6 +105,7 @@ describe("on, off, on", () => {
           threadId: mcpSession.threadId,
           mcpSession,
           backgroundCompaction: false,
+          lateBackgroundCompaction: false,
         });
         if (on) expect(JSON.stringify(config["mcp_servers.patchy"])).toContain(LOCAL);
         // A missing config read needs a complete disabled entry. Known servers keep their
@@ -123,7 +120,8 @@ describe("on, off, on", () => {
               threadId: mcpSession.threadId,
               mcpSession,
               backgroundCompaction: false,
-              mcpServerNames: { all: ["patchy", "docs"], stdio },
+              lateBackgroundCompaction: false,
+              mcpServerNames: { all: ["patchy", "docs"], stdio, defaultCompactLimit: false },
             }).config;
             expect(own["mcp_servers.patchy"]).toBeUndefined();
             expect(own["mcp_servers.patchy.enabled"]).toBe(false);
@@ -197,6 +195,7 @@ describe("on, off, on", () => {
         threadId: mcpSession.threadId,
         mcpSession,
         backgroundCompaction: false,
+        lateBackgroundCompaction: false,
       }).config;
     };
     expect(settingsFor(undefined)["shell_environment_policy.set.PATH"]).toBe(

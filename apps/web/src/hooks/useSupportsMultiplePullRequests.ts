@@ -1,7 +1,7 @@
-import type { EnvironmentId } from "@patchy-desktop/contracts";
-import { useServerConfigs } from "~/state/entities";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { useServerConfigEnvironmentIds } from "~/state/entities";
 
 export function useSupportsMultiplePullRequests(environmentId: EnvironmentId | null): boolean {
-  const configs = useServerConfigs();
-  return environmentId !== null && configs.get(environmentId) !== undefined;
+  const configuredEnvironmentIds = useServerConfigEnvironmentIds();
+  return environmentId !== null && configuredEnvironmentIds.has(environmentId);
 }

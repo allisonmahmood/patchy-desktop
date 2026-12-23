@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- Render clocks for React hooks, outside an Effect runtime.
 
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 
 /**
  * A `useSyncExternalStore`-shaped clock. Snapshots stay cached between

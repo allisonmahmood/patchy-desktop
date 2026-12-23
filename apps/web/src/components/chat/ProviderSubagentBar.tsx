@@ -2,7 +2,7 @@ import {
   formatProviderSubagentStatus,
   type ProviderSubagentStatus,
 } from "@patchy-desktop/client-runtime/state/thread-execution";
-import { isOrchestrationV2WorkActive } from "@patchy-desktop/contracts";
+import { isOrchestrationV2WorkActive } from "@patchy-desktop/contracts/orchestrationV2";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";

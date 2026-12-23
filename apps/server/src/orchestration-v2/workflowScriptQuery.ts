@@ -1,4 +1,4 @@
-import { OrchestrationGetWorkflowScriptError } from "@patchy-desktop/contracts";
+import { OrchestrationGetWorkflowScriptError } from "@patchy-desktop/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import { readContainedWorkflowFile } from "./workflowFileRead.ts";
 

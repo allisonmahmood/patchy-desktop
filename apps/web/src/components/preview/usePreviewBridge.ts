@@ -1,11 +1,11 @@
-import type {
-  DesktopPreviewTabState,
-  PreviewReportStatusInput,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-  ThreadId,
-} from "@patchy-desktop/contracts";
-import { truncatePreviewTitle } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { DesktopPreviewTabState } from "@patchy-desktop/contracts/ipc";
+import {
+  type PreviewReportStatusInput,
+  type PreviewSessionSnapshot,
+  truncatePreviewTitle,
+} from "@patchy-desktop/contracts/preview";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { recordFaviconForThread } from "~/browserFaviconStore";

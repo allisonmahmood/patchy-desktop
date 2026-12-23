@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookEndpoint } from "@patchy-desktop/contracts";
+import type { ScheduledTaskWebhookEndpoint } from "@patchy-desktop/contracts/scheduledTask";
 import { isLocalLoopbackHost } from "@patchy-desktop/shared/hostClassification";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

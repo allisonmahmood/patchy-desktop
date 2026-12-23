@@ -15,12 +15,10 @@ import {
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@patchy-desktop/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  type ScopedThreadRef,
-  type ThreadId,
-  type ContextMenuSource,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ContextMenuSource } from "@patchy-desktop/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
 import { type M, useMessages, msg } from "gt-react";
 
@@ -40,8 +38,9 @@ import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@patchy-desktop/client-runtime/thread-reference";
+import { readStaysHere } from "~/patchy/patchyAssistants";
 import { threadCanStartHandoff } from "@patchy-desktop/client-runtime/state/peerLinks";
-import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
+import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -49,8 +48,8 @@ import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readProjects,
   readThreadShell,
-  useProjects,
 } from "../state/entities";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { readLocalApi } from "../localApi";
@@ -91,14 +90,8 @@ export function useThreadActionMenu(input: {
   const m = useMessages();
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest, shortcutLabel } = input;
   const router = useRouter();
-  const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
-  const logicalProjectKeyByPhysicalKey = buildPhysicalToLogicalProjectKeyMap({
-    projects,
-    settings: projectGroupingSettings,
-    primaryEnvironmentId,
-  });
   const {
     settleThread,
     unsettleThread,
@@ -173,16 +166,15 @@ export function useThreadActionMenu(input: {
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
         isRegeneratingTitle,
         isRunning: !threadRuntimeCanArchive(thread.runtime),
-        hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+        hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
         supports,
         snoozePresets,
         canShareWithGuest,
-        canMoveWorkspace:
-          thread.lineage.relationshipToParent !== "subagent" &&
-          threadCanStartHandoff(thread.handoff) &&
-          readCanMoveThreadWorkspace(threadRef.environmentId),
+        canMoveWorkspace: canMoveThreadWorkspace(thread),
         canContinueElsewhere:
-          threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
+          threadCanStartHandoff(thread.handoff) &&
+          readCanMoveThreads(threadRef.environmentId) &&
+          !readStaysHere(threadRef), // Patchy
         canTurnIntoProject: canTurnThreadIntoProject(threadRef),
         ...(shortcutLabel ? { shortcutLabel } : {}),
       },
@@ -261,11 +253,17 @@ export function useThreadActionMenu(input: {
           });
           return;
         case "project-settings": {
+          const projects = readProjects();
           const project = projects.find(
             (candidate) =>
               candidate.environmentId === thread.environmentId && candidate.id === thread.projectId,
           );
           if (!project) return;
+          const logicalProjectKeyByPhysicalKey = buildPhysicalToLogicalProjectKeyMap({
+            projects,
+            settings: projectGroupingSettings,
+            primaryEnvironmentId,
+          });
           const projectKey =
             logicalProjectKeyByPhysicalKey.get(derivePhysicalProjectKey(project)) ??
             deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings);

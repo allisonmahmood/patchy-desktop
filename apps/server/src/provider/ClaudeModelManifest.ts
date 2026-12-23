@@ -1,4 +1,4 @@
-import { TrimmedNonEmptyString } from "@patchy-desktop/contracts";
+import { TrimmedNonEmptyString } from "@patchy-desktop/contracts/baseSchemas";
 import { compareSemverVersions, parseSemver } from "@patchy-desktop/shared/semver";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

@@ -1,12 +1,7 @@
 import { vi } from "vite-plus/test";
 import { assert, it } from "@effect/vitest";
-import {
-  CommandId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { CommandId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

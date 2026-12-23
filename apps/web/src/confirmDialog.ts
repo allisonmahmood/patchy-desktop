@@ -1,4 +1,4 @@
-import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@patchy-desktop/contracts";
+import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@patchy-desktop/contracts/ipc";
 
 import { useThreadPopoutStore } from "./threadPopoutStore";
 

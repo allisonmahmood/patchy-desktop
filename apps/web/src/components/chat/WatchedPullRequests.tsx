@@ -1,15 +1,12 @@
 import { pullRequestAuthorPriority } from "@patchy-desktop/client-runtime/thread-pull-requests";
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  PullRequestSummary,
-  OrchestrationV2PendingBackgroundTask,
-  PullRequestRef,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { OrchestrationV2PendingBackgroundTask } from "@patchy-desktop/contracts/orchestrationV2";
+import type { PullRequestSummary, PullRequestRef } from "@patchy-desktop/contracts/pullRequest";
+import type { ThreadPullRequestLink } from "@patchy-desktop/contracts/threadPullRequest";
 import { pullRequestWatchTaskId } from "@patchy-desktop/shared/orchestrationV2PendingBackgroundWork";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages, plural, part } from "gt-react";
 import { useState, type MouseEvent } from "react";
 
@@ -177,7 +174,7 @@ export function WatchedPullRequests({
 }: {
   threadRef: ScopedThreadRef;
   tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(true);
@@ -251,7 +248,7 @@ export function WatchedPullRequests({
             pr={pr}
             showRepository={showRepository}
             onOpen={(event) => {
-              if (openLink(event, link.url)) onClose();
+              if (openLink(event, link.url)) onClose?.();
             }}
           />
         );

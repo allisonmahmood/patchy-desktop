@@ -1,9 +1,7 @@
-import {
-  ProviderInstanceId,
-  RunId,
-  type OrchestrationV2ThreadProjection,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import { RunId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 import {
   resolveModelSwitchChange,

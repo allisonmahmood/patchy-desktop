@@ -1,19 +1,19 @@
 // /mcp/up/<name> exchanges a session credential or a local connection grant on the last hop.
+// Claude command routes use the same session check before bridging JSON-RPC to stdio.
 import * as Relay from "../patchy/RelayCaller.ts";
 import { otherSettingsChanged, relayMessage, relayResponse } from "../patchy/RelayTools.ts";
-import { relayToolsOff, type ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { relayToolsOff } from "@patchy-desktop/contracts/patchy";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -69,6 +69,16 @@ const readBounded = (request: HttpServerRequest.HttpServerRequest) =>
     );
   });
 
+/** The body of a POST, if any; none at all when it is too large. */
+const readBody = Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
+  if (request.method !== "POST") return Option.some(undefined);
+  if (Number(request.headers["content-length"] ?? "0") > MAX_REQUEST_BYTES) return Option.none();
+  return yield* readBounded(request).pipe(
+    Effect.asSome,
+    Effect.catchTags({ RequestTooLarge: () => Effect.succeedNone }),
+  );
+});
+
 const makeHandler = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -81,7 +91,7 @@ const makeHandler = Effect.gen(function* () {
    * Return the disabled tool names for this route, or undefined if the thread lost the server.
    */
   const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
-    function* (threadId: ThreadId, upstream: McpGateway.McpGatewayUpstream) {
+    function* (threadId: ThreadId, upstream: Parameters<typeof gatewayStillAllows>[2]) {
       const current = yield* settings.getSettings;
       const thread = yield* projections.getThreadShell(threadId);
       return thread && gatewayStillAllows(current, thread, upstream)
@@ -128,12 +138,24 @@ const makeHandler = Effect.gen(function* () {
         if (!disabled) return yield* Effect.fail(Relay.expired);
         return { kind: "block", names: disabled } as const;
       }),
-      signInRequired: (handshake) =>
-        Effect.sync(() => route.setSignInRequired(true)).pipe(
-          Effect.andThen(handshake ? Effect.void : notices.announce(threadId, name)),
-          Effect.as(Relay.signIn(name)),
-        ),
+      signInRequired: Effect.fnUntraced(function* (handshake) {
+        if (!(yield* route.active)) return Relay.expired;
+        route.setSignInRequired(true);
+        if (!handshake) yield* notices.announce(threadId, name);
+        return Relay.signIn(name);
+      }),
     };
+  });
+
+  /** A command server the session's own credential still reaches. Connection grants never do. */
+  const command = Effect.fn("McpGatewayHttp.command")(function* (bearer: string, name: string) {
+    const scope = yield* registry.resolve(bearer);
+    if (!scope) return undefined;
+    const { threadId, providerSessionId } = scope.thread;
+    const route = (yield* gateway.stdio(threadId, providerSessionId))?.get(name);
+    // Nothing filters a command server's calls, so one with a tool switched off is withheld.
+    const disabled = route && (yield* stillAllowed(threadId, route));
+    return disabled?.length === 0 ? route : undefined;
   });
 
   const handle = Effect.fnUntraced(function* (bearer: string, sent: () => void) {
@@ -147,6 +169,15 @@ const makeHandler = Effect.gen(function* () {
     const method = request.method;
     if (method !== "POST" && method !== "GET" && method !== "DELETE") {
       return HttpServerResponse.empty({ status: 405, headers: { allow: "GET, POST, DELETE" } });
+    }
+
+    const local = name.startsWith("~") ? yield* command(bearer, name) : undefined;
+    if (local) {
+      const body = yield* readBody(request);
+      if (Option.isNone(body)) return HttpServerResponse.empty({ status: 413 });
+      // Access can change while the body arrives.
+      if ((yield* command(bearer, name)) !== local) return Relay.expired;
+      return yield* local.handle(method, request.headers[SESSION_HEADER], body.value);
     }
 
     const caller = yield* resolve(request, bearer, name);
@@ -177,17 +208,9 @@ const makeHandler = Effect.gen(function* () {
       return HttpServerResponse.empty({ status: 404 });
     }
 
-    let body: Uint8Array | undefined;
-    if (method === "POST") {
-      const declared = Number(request.headers["content-length"] ?? "0");
-      if (declared > MAX_REQUEST_BYTES) return HttpServerResponse.empty({ status: 413 });
-      const read = yield* readBounded(request).pipe(
-        Effect.asSome,
-        Effect.catchTags({ RequestTooLarge: () => Effect.succeedNone }),
-      );
-      if (Option.isNone(read)) return HttpServerResponse.empty({ status: 413 });
-      body = read.value;
-    }
+    const read = yield* readBody(request);
+    if (Option.isNone(read)) return HttpServerResponse.empty({ status: 413 });
+    const body = read.value;
 
     const forwarded: Record<string, string> = {};
     for (const [header, value] of Object.entries(request.headers)) {
@@ -217,6 +240,8 @@ const makeHandler = Effect.gen(function* () {
       });
       return Relay.refuse(502, "mcp_upstream_redirect", `${name} answered with a redirect.`);
     }
+    // A grant's own call may have changed something, so its caller hears the outcome.
+    if (policy.kind === "block" && !(yield* route.active)) return Relay.expired;
     const issued = response.headers[SESSION_HEADER];
     if (issued !== undefined && response.status < 300) route.claimSession(issued);
     if (response.status < 300) route.setSignInRequired(false);
@@ -273,7 +298,7 @@ const layerPolicyWatch = Layer.effectDiscard(
       Stream.drop(Option.isSome(initial) ? 1 : 0),
       Stream.runForEach(([previous, current]) =>
         Option.isNone(previous) || otherSettingsChanged(previous.value, current)
-          ? gateway.policyChanged
+          ? gateway.policyChanged(current)
           : Effect.void,
       ),
       Effect.forkScoped,

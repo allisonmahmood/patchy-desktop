@@ -10,11 +10,11 @@ import {
   AuthAccessWriteScope,
   AuthMcpClientAccess,
   AuthRelayReadScope,
-  type EnvironmentConnectReachability,
-  type EnvironmentId,
   mcpClientScopes,
   sessionGrantsScope,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { EnvironmentConnectReachability } from "@patchy-desktop/contracts/environmentHttp";
 import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import * as Option from "effect/Option";

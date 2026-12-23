@@ -1,12 +1,15 @@
 import {
   EnvironmentId,
   MessageId,
-  ProviderInstanceId,
   ThreadId,
   TurnItemId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import { threadContextRecord } from "@patchy-desktop/shared/composerContextReferences";
+import {
+  environmentContextRecord,
+  threadContextRecord,
+} from "@patchy-desktop/shared/composerContextReferences";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   DraftId,
@@ -15,7 +18,7 @@ import {
   type ComposerImageAttachment,
 } from "../../composerDraftStore";
 import { readAttachmentUpload, useAttachmentUploadStore } from "../../lib/attachmentUploadQueue";
-import { environmentContextRecord, responseContextRecord } from "../../lib/composerContextRecords";
+import { responseContextRecord } from "../../lib/composerContextRecords";
 import { prepareQueuedEditAttachments, recoverQueuedMessageEdit } from "./queuedMessageEdit";
 
 const environmentId = EnvironmentId.make("remote-environment");

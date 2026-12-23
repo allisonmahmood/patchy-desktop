@@ -4,17 +4,19 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@patchy-desktop/client-runtime/state/runtime";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestDiffFileContentsInput,
   PullRequestDiffFileContentsResult,
   PullRequestRef,
+} from "@patchy-desktop/contracts/pullRequest";
+import type {
   ReviewDiffFileContentsInput,
   ReviewDiffFileContentsResult,
   ReviewDiffPreviewSourceKind,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/review";
 
-import { resolveFileDiffPath } from "./diffRendering";
+import { GIT_IGNORED_WHITESPACE, resolveFileDiffPath } from "./diffRendering";
 
 interface GitDiffFileContentsSource {
   readonly environmentId: EnvironmentId;
@@ -59,7 +61,9 @@ function sameLine(patchLine: string | undefined, fileLine: string | undefined): 
   return (
     patchLine !== undefined &&
     fileLine !== undefined &&
-    (patchLine === fileLine || patchLine.replace(/\s/g, "") === fileLine.replace(/\s/g, ""))
+    (patchLine === fileLine ||
+      patchLine.replace(GIT_IGNORED_WHITESPACE, "") ===
+        fileLine.replace(GIT_IGNORED_WHITESPACE, ""))
   );
 }
 

@@ -1,4 +1,4 @@
-import { EnvironmentAuthInvalidError } from "@patchy-desktop/contracts";
+import { EnvironmentAuthInvalidError } from "@patchy-desktop/contracts/environmentHttp";
 import { RelayEnvironmentConnectNotAuthorizedError } from "@patchy-desktop/contracts/relay";
 import { describe, expect, it } from "@effect/vitest";
 

@@ -1,3 +1,4 @@
+import type { ThreadId, TurnItemId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   McpAppRequestError,
   type McpAppCallToolInput,
@@ -7,10 +8,8 @@ import {
   type McpAppToolInfo,
   type McpAppToolInfoInput,
   type McpAppUpdateModelContextInput,
-  type OrchestrationV2AppThread,
-  type ThreadId,
-  type TurnItemId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/mcpApps";
+import type { OrchestrationV2AppThread } from "@patchy-desktop/contracts/orchestrationV2";
 import { mcpAppToolCallableByApp, type McpAppReference } from "@patchy-desktop/shared/mcpApp";
 import { mcpAppFromToolItem } from "@patchy-desktop/shared/toolOutput";
 import * as Context from "effect/Context";

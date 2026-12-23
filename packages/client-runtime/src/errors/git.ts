@@ -1,4 +1,4 @@
-import { GitCommandError } from "@patchy-desktop/contracts";
+import { GitCommandError } from "@patchy-desktop/contracts/git";
 import * as Schema from "effect/Schema";
 
 const isGitCommandError = Schema.is(GitCommandError);

@@ -1,9 +1,6 @@
-import type {
-  DesktopPreviewBridge,
-  EnvironmentId,
-  PatchySignInStarted,
-  PatchyStatus,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DesktopPreviewBridge } from "@patchy-desktop/contracts/ipc";
+import type { PatchySignInStarted, PatchyStatus } from "@patchy-desktop/contracts/patchy";
 
 export const localDevelopmentHostError = new Error("Sign in on the development host.");
 

@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@patchy-desktop/contracts";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import { canonicalRepositoryPath } from "@patchy-desktop/shared/git";
 import {
   buildCommitUrl,

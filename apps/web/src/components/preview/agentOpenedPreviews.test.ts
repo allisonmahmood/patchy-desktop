@@ -1,12 +1,10 @@
 import { scopedThreadKey, scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import {
-  type DeviceServiceState,
-  type EnvironmentId,
-  type PreviewSessionSnapshot,
-  type ServerConfig,
-  ThreadId,
-} from "@patchy-desktop/contracts";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import { type EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DeviceServiceState } from "@patchy-desktop/contracts/device";
+import type { PreviewSessionSnapshot } from "@patchy-desktop/contracts/preview";
+import type { ServerConfig } from "@patchy-desktop/contracts/server";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../../previewMiniPlayerStore";

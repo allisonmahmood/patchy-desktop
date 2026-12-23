@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../test/render";
@@ -21,6 +22,7 @@ vi.mock("../components/ChatView.logic", () => ({
   agentControlledBrowserCloseConfirmation: () => null,
 }));
 vi.mock("../previewStateStore", () => ({
+  readThreadPreviewState: () => ({ sessions: fixture.previewSessions, desktopByTabId: {} }),
   useThreadPreviewState: () => ({ sessions: fixture.previewSessions, desktopByTabId: {} }),
   setActivePreviewTab: () => {},
   beginPreviewSessionClose: () => {},

@@ -4,12 +4,11 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import {
-  ProjectId,
-  ThreadId,
-  type DesktopAppActivationRequest,
-  type DesktopAppActivationResponse,
-} from "@patchy-desktop/contracts";
+import { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  DesktopAppActivationRequest,
+  DesktopAppActivationResponse,
+} from "@patchy-desktop/contracts/desktopAppActivation";
 import { resolveDesktopAppControlAddress } from "@patchy-desktop/shared/desktopAppControl";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { it } from "@effect/vitest";

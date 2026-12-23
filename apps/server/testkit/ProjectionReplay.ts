@@ -1,4 +1,4 @@
-import { ThreadId } from "@patchy-desktop/contracts";
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

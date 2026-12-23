@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { groupIconFallbacks } from "@patchy-desktop/client-runtime/state/project-grouping";
-import type { ContextMenuSource } from "@patchy-desktop/contracts";
+import type { ContextMenuSource } from "@patchy-desktop/contracts/ipc";
 import { ChevronDownIcon, PinIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo, useState } from "react";

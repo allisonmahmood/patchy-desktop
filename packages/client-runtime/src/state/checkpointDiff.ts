@@ -1,9 +1,8 @@
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationGetFullThreadDiffResult,
   OrchestrationGetTurnDiffResult,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/checkpointDiff";
 
 export type CheckpointDiffResult =
   | OrchestrationGetTurnDiffResult

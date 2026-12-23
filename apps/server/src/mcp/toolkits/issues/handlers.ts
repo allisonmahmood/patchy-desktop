@@ -1,12 +1,11 @@
+import type { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   IssueOperationError,
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
-  type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/issue";
+import type { OrchestrationV2ThreadShell } from "@patchy-desktop/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

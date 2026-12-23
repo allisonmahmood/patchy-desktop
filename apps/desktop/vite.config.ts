@@ -1,7 +1,7 @@
 import "vite-plus/test/config";
 import * as NodeOS from "node:os";
 
-import type { DesktopBridge } from "@patchy-desktop/contracts";
+import type { DesktopBridge } from "@patchy-desktop/contracts/ipc";
 import { defaultInclude, defineConfig } from "vite-plus";
 import { Rolldown } from "vite-plus/pack";
 
@@ -32,6 +32,17 @@ const connectConfig: DesktopBridge["connectConfig"] =
 const publicConfigDefine = {
   __PATCHY_DESKTOP_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __PATCHY_DESKTOP_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
+};
+
+// vp pack uses Rolldown directly, without Vite's ?raw loader.
+const rawAssets: Rolldown.Plugin = {
+  name: "patchy-desktop:raw-assets",
+  async load(id) {
+    if (!id.endsWith("?raw")) return null;
+    const file = id.slice(0, -4);
+    this.addWatchFile(file);
+    return { code: await this.fs.readFile(file, { encoding: "utf8" }), moduleType: "text" };
+  },
 };
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;
@@ -87,6 +98,15 @@ export default defineConfig({
         dependsOn: ["patchy-desktop#build"],
         cache: false,
       },
+      test: {
+        command: "vp test run --passWithNoTests",
+        cache: {
+          // Vitest reads and rewrites these caches while running otherwise unchanged tests.
+          input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
+          output: [],
+          untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
+        },
+      },
     },
   },
   pack: [
@@ -111,6 +131,7 @@ export default defineConfig({
       },
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
+      plugins: [rawAssets],
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),

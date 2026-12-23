@@ -1,5 +1,5 @@
 import * as DateTime from "effect/DateTime";
-import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { exhaustedUsageWindow } from "@patchy-desktop/shared/usageLimits";
 import { describe, expect, it } from "vite-plus/test";
 

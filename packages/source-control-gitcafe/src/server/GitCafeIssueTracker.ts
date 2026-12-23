@@ -4,12 +4,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   IsoDateTime,
-  IssueTrackerKind,
   PositiveInt,
   TrimmedNonEmptyString,
+} from "@patchy-desktop/contracts/baseSchemas";
+import {
+  IssueTrackerKind,
   type IssueComment,
   type IssueState,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/issue";
 import {
   IssueTrackerError,
   type IssueScopeTarget,

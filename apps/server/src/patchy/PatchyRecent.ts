@@ -2,7 +2,8 @@
 // settles a quiet chat, `keptInRecent` keeps it while anything still needs it or runs in it. Hook:
 // it replaces the terminal check in ThreadSettlementService.ts's sweep; service modules are imported
 // as types only, so that module doesn't load ours.
-import type { ScheduledTask, ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScheduledTask } from "@patchy-desktop/contracts/scheduledTask";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

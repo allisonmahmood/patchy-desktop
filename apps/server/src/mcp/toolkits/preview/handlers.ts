@@ -2,16 +2,16 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@patchy-desktop/contracts/chatAttachment";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
+import type { PreviewTabId } from "@patchy-desktop/contracts/preview";
 import {
-  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PREVIEW_RECORDING_STOP_TIMEOUT_MS,
   PreviewAutomationRecordingTransferError,
   PreviewAutomationRecordingDesktopUpdateRequiredError,
   PreviewAutomationRecordingArtifact,
   PreviewAutomationActInputs,
-  OrchestratorMcpFailure,
-  type ToolActivityIcon,
-  type ThreadId,
   type PreviewAutomationOperation,
   type PreviewAutomationOpenInput,
   type PreviewAutomationRecordingStatus,
@@ -20,8 +20,8 @@ import {
   type PreviewAutomationSnapshot,
   type PreviewAutomationSnapshotMetadata,
   type PreviewAutomationStatus,
-  type PreviewTabId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/previewAutomation";
+import type { ToolActivityIcon } from "@patchy-desktop/contracts/providerRuntime";
 
 import {
   parseAttachmentUuid,
@@ -58,7 +58,8 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   tabId?: PreviewTabId,
 ): Effect.fn.Return<
   { result: A; toolIcon?: ToolActivityIcon },
-  import("@patchy-desktop/contracts").PreviewAutomationError | OrchestratorMcpFailure,
+  | import("@patchy-desktop/contracts/previewAutomation").PreviewAutomationError
+  | OrchestratorMcpFailure,
   McpInvocationContext.McpInvocationContext | PreviewAutomationBroker.PreviewAutomationBroker
 > {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
@@ -211,6 +212,9 @@ const handlers = {
       return yield* invokeTargeted<PreviewAutomationStatus>("navigate", {
         target,
         tabId: opened.tabId,
+        ...((input.open ?? input.show) === true
+          ? { [PreviewAutomationBroker.explicitReveal]: true }
+          : {}),
       });
     }),
   ),

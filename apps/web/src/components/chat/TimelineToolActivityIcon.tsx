@@ -1,5 +1,6 @@
+import type { WorkEntryIconName } from "@patchy-desktop/client-runtime/work-log/entry-icon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { type ToolActivityIcon } from "@patchy-desktop/contracts";
+import type { ToolActivityIcon } from "@patchy-desktop/contracts/providerRuntime";
 import { toolActivityFaviconUrl } from "@patchy-desktop/shared/favicon";
 import { getProjectFaviconCacheKey } from "@patchy-desktop/shared/projectFavicon";
 import { use, useState } from "react";
@@ -32,29 +33,6 @@ export const failedToolIconClassName = "text-tool-error-icon/40";
 export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boolean {
   return toolIcon === undefined;
 }
-
-export type WorkEntryIconName =
-  | "bot"
-  | "brain"
-  | "browser"
-  | "check"
-  | "list-todo"
-  | "circle-alert"
-  | "computer"
-  | "code"
-  | "device"
-  | "eye"
-  | "globe"
-  | "hammer"
-  | "message-circle"
-  | "search"
-  | "square-pen"
-  | "terminal"
-  | "pull-request"
-  | "patchy-desktop"
-  | "wrench"
-  | "x"
-  | "zap";
 
 function BrowserAppIcon({ className }: { className: string }) {
   return (

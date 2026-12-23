@@ -2,15 +2,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  ServerSettingsError,
-  CommandId,
-  EventId,
-  EnvironmentId,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { CommandId, EventId, EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@patchy-desktop/contracts/settings";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -18,13 +13,11 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpRouter,
-  HttpServer,
-} from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as Config from "../config.ts";
 import * as OAuth from "../mcp/McpClientOAuth.ts";
@@ -124,7 +117,6 @@ const setup = Effect.gen(function* () {
       getEnvironmentId: Effect.succeed(descriptor.environmentId),
     }),
     Settings.layerTest({
-      mcpGatewayEnabled: true,
       mcpServers: {
         mail: { enabled: true, transport: mail.transport },
         calendar: { enabled: true, transport: calendar.transport },
@@ -261,6 +253,9 @@ const setup = Effect.gen(function* () {
     restart,
     hook,
     gateway: Context.get(services, Gateway.McpGateway),
+    policyChanged: Context.get(services, Gateway.McpGateway)
+      .policyChanged(DEFAULT_SERVER_SETTINGS)
+      .pipe(Effect.provide(services)),
     registry: Context.get(api, Registry.McpSessionRegistry),
     client,
     config,
@@ -273,6 +268,9 @@ const setup = Effect.gen(function* () {
     mail,
     calendar,
     settings,
+    disconnect: settings.updateSettings({
+      mcpServers: { mail: { enabled: false, transport: mail.transport } },
+    }),
     fs,
     cli,
     sql: Context.get(services, Database.AssistantsDatabase).sql,
@@ -680,7 +678,7 @@ const settingsUnavailable = Effect.fail(
 
 it.live("ends a pending change if access stays uncertain after a policy signal", () =>
   Effect.gen(function* () {
-    const { prepare, state, fs, send, hook, gateway } = yield* setup;
+    const { prepare, state, fs, send, hook, policyChanged } = yield* setup;
     state.stateless = true;
     const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
     const token = yield* fs.readFileString(tokenFile);
@@ -694,15 +692,15 @@ it.live("ends a pending change if access stays uncertain after a policy signal",
       checks++;
       return settingsUnavailable;
     };
-    yield* gateway.policyChanged;
+    yield* policyChanged;
     assertUnknown(yield* Fiber.join(response).pipe(Effect.timeout("3 seconds")));
     assert.equal(checks, 3);
   }).pipe(Effect.scoped),
 );
 
-it.live("ignores unrelated settings and stays armed for a later gateway shutdown", () =>
+it.live("ignores unrelated settings and stays armed for a later disconnect", () =>
   Effect.gen(function* () {
-    const { prepare, state, fs, send, hook, settings, gateway } = yield* setup;
+    const { prepare, state, fs, send, hook, settings, disconnect, policyChanged } = yield* setup;
     state.stateless = true;
     const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
     const token = yield* fs.readFileString(tokenFile);
@@ -719,7 +717,7 @@ it.live("ignores unrelated settings and stays armed for a later gateway shutdown
         failed.resolve();
         return settingsUnavailable;
       };
-      yield* gateway.policyChanged;
+      yield* policyChanged;
       yield* Effect.promise(() => failed.promise).pipe(Effect.timeout("3 seconds"));
       hook.onIdentity = () => Effect.sync(() => checked.resolve());
       yield* settings.updateSettings({ threadGroupsEnabled: finish });
@@ -728,7 +726,7 @@ it.live("ignores unrelated settings and stays armed for a later gateway shutdown
         state.finish();
         assert.include((yield* Fiber.join(response)).text, "ok");
       } else {
-        yield* settings.updateSettings({ mcpGatewayEnabled: false });
+        yield* disconnect;
         assertUnknown(yield* Fiber.join(response).pipe(Effect.timeout("3 seconds")));
       }
     }
@@ -739,7 +737,8 @@ it.live(
   "negotiates stateless discovery, rejects imprecise numbers and preserves gateway refusals",
   () =>
     Effect.gen(function* () {
-      const { state, prepare, cli, calls, grants, settings, mail, fs, send } = yield* setup;
+      const { state, prepare, cli, calls, grants, settings, disconnect, mail, fs, send } =
+        yield* setup;
       state.stateless = true;
       const [{ tokenFile }] = yield* (yield* prepare("mail", "search_threads")).onCreate;
       const token = yield* fs.readFileString(tokenFile);
@@ -750,10 +749,9 @@ it.live(
       assert.equal((yield* cli(tokenFile)).code, 0);
       assert.equal((yield* cli(tokenFile, "search_threads", '{"id":"9007199254740993"}')).code, 0);
       assert.deepEqual(calls, [{ name: "search_threads", args: { id: "9007199254740993" } }]);
-      yield* settings.updateSettings({ mcpGatewayEnabled: false });
+      yield* disconnect;
       assert.include(JSON.stringify((yield* cli(tokenFile)).output), "connection_access_paused");
       yield* settings.updateSettings({
-        mcpGatewayEnabled: true,
         mcpServers: {
           mail: {
             enabled: true,
@@ -819,10 +817,10 @@ it.live.each([false, true])("blocks sign-out during dispatch (after 401: %s)", (
 
 it.live("stops after three unstable authorization checks without dispatching", () =>
   Effect.gen(function* () {
-    const { state, prepare, send, hook, fs, gateway } = yield* setup;
+    const { state, prepare, send, hook, fs, policyChanged } = yield* setup;
     state.stateless = true;
     const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
-    hook.onIdentity = () => gateway.policyChanged;
+    hook.onIdentity = () => policyChanged;
     const response = yield* send(
       yield* fs.readFileString(tokenFile),
       rpc("tools/call", "send_message"),

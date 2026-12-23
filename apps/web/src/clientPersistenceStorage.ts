@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, type ClientSettings } from "@patchy-desktop/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@patchy-desktop/contracts/settings";
 
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 

@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  ProjectId,
-  PullRequestContextMetadata,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestContextMetadata } from "@patchy-desktop/contracts/composerContext";
 import { useGT } from "gt-react";
 import { CircleDashedIcon, FilmIcon, ImageIcon, PaperclipIcon, RefreshCwIcon } from "lucide-react";
 import { type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from "react";

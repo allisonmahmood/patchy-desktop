@@ -2,12 +2,14 @@ import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
-  providerInstanceConfigEnabledFlag,
-  resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
+} from "@patchy-desktop/contracts/providerInstance";
+import {
+  providerInstanceConfigEnabledFlag,
+  resolveProviderInstanceEnabled,
   ServerSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import * as NodeUtil from "node:util";
 
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";

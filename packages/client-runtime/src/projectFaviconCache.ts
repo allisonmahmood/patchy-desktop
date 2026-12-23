@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { mediaMimeType } from "@patchy-desktop/shared/mediaPreview";
 import {
   getProjectFaviconCacheKey,

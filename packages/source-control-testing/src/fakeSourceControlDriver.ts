@@ -1,8 +1,8 @@
-import {
-  SourceControlProviderKind,
-  type PullRequestReviewCapabilities,
-  type PullRequestReviewerCapabilities,
-} from "@patchy-desktop/contracts";
+import type {
+  PullRequestReviewCapabilities,
+  PullRequestReviewerCapabilities,
+} from "@patchy-desktop/contracts/pullRequest";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import {
   providerAuth,
   type SourceControlProviderDiscoverySpec,

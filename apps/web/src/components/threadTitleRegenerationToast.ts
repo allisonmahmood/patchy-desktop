@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
-import type { ThreadTitleRegenerationOutcome } from "@patchy-desktop/contracts";
+import type { ThreadTitleRegenerationOutcome } from "@patchy-desktop/contracts/threadTitle";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,

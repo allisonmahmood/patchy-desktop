@@ -1,4 +1,5 @@
-import type { ScopedThreadRef, ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 
 /** Base UI updates omit undefined; clear actions with defined actionProps and empty children, treated as
  * invisible. */
@@ -11,6 +12,16 @@ export function hasVisibleToastAction(actionProps: unknown): boolean {
   }
   const children = actionProps.children;
   return children != null && children !== false && children !== "";
+}
+
+const LONG_ERROR_TOAST_DESCRIPTION_MIN_CHARS = 180;
+
+export function isLongErrorToastDescription(type: unknown, description: unknown): boolean {
+  return (
+    type === "error" &&
+    typeof description === "string" &&
+    description.length >= LONG_ERROR_TOAST_DESCRIPTION_MIN_CHARS
+  );
 }
 
 export function shouldHideCollapsedToastContent(

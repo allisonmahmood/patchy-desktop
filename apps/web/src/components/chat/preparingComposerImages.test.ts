@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import { EnvironmentId, ProviderDriverKind, ThreadId } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import { expect, it } from "vite-plus/test";
 
 import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";

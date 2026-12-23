@@ -1,4 +1,4 @@
-import { DesktopAppActivationResponse } from "@patchy-desktop/contracts";
+import { DesktopAppActivationResponse } from "@patchy-desktop/contracts/desktopAppActivation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

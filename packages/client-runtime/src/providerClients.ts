@@ -1,10 +1,12 @@
 import {
+  isProviderDriverKind,
+  ProviderDriverKind,
+} from "@patchy-desktop/contracts/providerInstance";
+import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
-  isProviderDriverKind,
-  ProviderDriverKind,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { acpRegistryClient } from "@patchy-desktop/provider-acp-registry/client";
 import {
   makeProviderClientRegistry,

@@ -1,6 +1,6 @@
 import * as NodeOS from "node:os";
 
-import { TRIAGE_PROMPT_FILE_NAME } from "@patchy-desktop/contracts";
+import { TRIAGE_PROMPT_FILE_NAME } from "@patchy-desktop/contracts/server";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,15 +1,15 @@
 // A check owns no session. The host resolves every capability and only passes JSON into QuickJS.
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { OrchestrationV2AppThread } from "@patchy-desktop/contracts/orchestrationV2";
 import {
   ApprovedAssistantCheck,
   type AssistantCheck,
   AssistantCheckStatus,
-  type ModelSelection,
-  type ProjectId,
-  TextGenerationError,
-  textGeneratorForSelection,
   relayToolsOff,
-  type OrchestrationV2AppThread,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import { textGeneratorForSelection } from "@patchy-desktop/contracts/settings";
 import * as SecretResolver from "@patchy-desktop/secret-provider-core/server/SecretResolver";
 import { stableStringify } from "@patchy-desktop/shared/relaySigning";
 import * as DateTime from "effect/DateTime";

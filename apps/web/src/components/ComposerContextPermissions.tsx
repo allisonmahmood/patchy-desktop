@@ -1,4 +1,6 @@
-import type { EnvironmentId, ProviderInstanceId, RuntimeMode } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { useAtomValue } from "@effect/atom-react";
 import { use } from "react";
 import { T, useGT, useMessages } from "gt-react";

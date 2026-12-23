@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { managedUpdatesDenial } from "@patchy-desktop/client-runtime/contract-labels";
-import { type DesktopBridge, type DesktopUpdateState } from "@patchy-desktop/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@patchy-desktop/contracts/ipc";
 import { desktopDownloadPage } from "@patchy-desktop/shared/cliRelease";
 import * as Schema from "effect/Schema";
 import { ArrowUpCircleIcon, TriangleAlertIcon } from "lucide-react";
@@ -515,6 +515,11 @@ function SidebarUpdateControl() {
         manualVersion
           ? [gt`Update Patchy to ${{ version: manualVersion }} manually on this machine.`]
           : []
+      }
+      releaseNotes={
+        localUpdateVersion !== null && state && state.releaseNotes.length > 0 ? (
+          <SidebarUpdateReleaseNotes embedded shell={window.desktopBridge} state={state} />
+        ) : null
       }
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}

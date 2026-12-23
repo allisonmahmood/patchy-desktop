@@ -1,5 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import { AuthMcpClientAccess, RuntimeMode } from "@patchy-desktop/contracts";
+import { AuthMcpClientAccess } from "@patchy-desktop/contracts/auth";
+import { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 
 import {
   agentRedirectUrl,

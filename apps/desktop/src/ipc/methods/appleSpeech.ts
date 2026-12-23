@@ -1,7 +1,7 @@
 import {
   DesktopAppleSpeechResultSchema,
   DesktopAppleSpeechTranscribeInputSchema,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

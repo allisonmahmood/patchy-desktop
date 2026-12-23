@@ -1,4 +1,5 @@
-import { EnvironmentId, type PersistedSavedEnvironmentRecord } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PersistedSavedEnvironmentRecord } from "@patchy-desktop/contracts/ipc";
 import { fromLenientJson } from "@patchy-desktop/shared/schemaJson";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

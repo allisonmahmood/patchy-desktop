@@ -8,7 +8,8 @@ import {
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
-import type { EnvironmentId, ScopedProjectRef } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@patchy-desktop/contracts/environment";
 import { type M, msg, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";

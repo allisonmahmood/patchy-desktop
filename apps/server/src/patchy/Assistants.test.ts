@@ -7,17 +7,15 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
-  type PatchyAssistantError,
-  ProjectId,
-  ProviderInstanceId,
-  type ServerSettings,
-  ThreadId,
-  type ThreadToolOverrides,
-} from "@patchy-desktop/contracts";
+import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import type { PatchyAssistantError } from "@patchy-desktop/contracts/patchy";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
@@ -34,7 +32,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";

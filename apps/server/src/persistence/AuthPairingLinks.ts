@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { AuthClientMetadata, AuthEnvironmentScopes } from "@patchy-desktop/contracts";
+import { AuthClientMetadata, AuthEnvironmentScopes } from "@patchy-desktop/contracts/auth";
 
 import {
   type AuthPairingLinkRepositoryError,

@@ -1,9 +1,9 @@
 /// <reference lib="dom" />
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
   PullRequestListInput,
   PullRequestListResult,
-  ProjectId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/pullRequest";
 import { expect } from "e2e";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";

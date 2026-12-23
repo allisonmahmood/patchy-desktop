@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import { type EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
+import { type EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 
 import {
   useSidebarPendingFileDropStore,

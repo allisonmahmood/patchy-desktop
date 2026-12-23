@@ -1,7 +1,8 @@
 import { useMessages } from "gt-react";
 import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { DeviceHubAccess } from "@patchy-desktop/client-runtime/state/deviceHubAccess";
-import type { DeviceActionInput, DeviceSummary, EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DeviceActionInput, DeviceSummary } from "@patchy-desktop/contracts/device";
 import { useRef, useState } from "react";
 import { deviceDetailAtom, deviceDetailReadAtom, deviceEnvironment } from "~/state/device";
 import { formatEnvironmentQueryError } from "~/state/query";

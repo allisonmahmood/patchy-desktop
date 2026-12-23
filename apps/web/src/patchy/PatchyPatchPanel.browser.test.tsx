@@ -1,4 +1,4 @@
-import type { PatchyPatch } from "@patchy-desktop/contracts";
+import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 

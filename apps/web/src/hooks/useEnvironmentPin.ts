@@ -3,7 +3,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import type { EnvironmentId, ResolvedKeybindingsConfig } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@patchy-desktop/contracts/keybindings";
 import { useMessages, msg } from "gt-react";
 import type { KeyboardEvent } from "react";
 

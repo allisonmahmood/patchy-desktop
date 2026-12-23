@@ -4,7 +4,7 @@
 // ChatHeader.tsx in place of its breadcrumb row.
 import { useGT } from "gt-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import type { Assistant } from "@patchy-desktop/contracts";
+import type { Assistant } from "@patchy-desktop/contracts/patchy";
 
 import { GuestShareIndicator } from "~/components/chat/GuestShareControls";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";

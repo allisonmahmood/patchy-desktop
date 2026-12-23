@@ -1,8 +1,8 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { chooseLoadBalancedEnvironment } from "@patchy-desktop/client-runtime/load-balancing";
 import { executeAtomQuery } from "@patchy-desktop/client-runtime/state/runtime";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { useContext } from "react";
 
 import { serverEnvironment } from "../state/server";

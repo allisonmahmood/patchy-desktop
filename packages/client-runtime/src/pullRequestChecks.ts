@@ -2,7 +2,7 @@ import type {
   PullRequestCheck,
   PullRequestChecks,
   PullRequestDetail,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/pullRequest";
 
 export function resolvePullRequestDetailChecks(
   detail: PullRequestDetail | null,

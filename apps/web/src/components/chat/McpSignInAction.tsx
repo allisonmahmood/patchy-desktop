@@ -1,10 +1,10 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type McpStartupFailure,
-  type ProviderThreadId,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+import { AuthSettingsWriteScope } from "@patchy-desktop/contracts/auth";
+import type {
+  EnvironmentId,
+  ProviderThreadId,
+  ThreadId,
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { McpStartupFailure } from "@patchy-desktop/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { writeAgentMcpServerOff } from "@patchy-desktop/client-runtime/state/server";
 import { isAgentMcpServerOff, isPatchyDesktopMcpServer } from "@patchy-desktop/shared/agentTools";

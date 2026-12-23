@@ -6,14 +6,13 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@patchy-desktop/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";

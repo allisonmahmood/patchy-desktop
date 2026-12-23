@@ -1,5 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
-import { ThreadId } from "@patchy-desktop/contracts";
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "./terminalUiStateStore";

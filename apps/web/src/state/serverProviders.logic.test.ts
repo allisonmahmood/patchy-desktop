@@ -1,4 +1,4 @@
-import type { ServerProvider } from "@patchy-desktop/contracts";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { reuseProvidersIgnoringCheckedAt } from "./serverProviders.logic";

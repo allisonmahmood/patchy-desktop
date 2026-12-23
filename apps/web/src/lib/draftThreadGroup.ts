@@ -1,4 +1,5 @@
-import type { EnvironmentId, ThreadGroup } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ThreadGroup } from "@patchy-desktop/contracts/orchestrationV2";
 
 import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
 

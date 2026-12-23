@@ -5,7 +5,8 @@ import {
   parsePullRequestAnchor,
   pullRequestLinkCommit,
 } from "@patchy-desktop/shared/pullRequestAnchor";
-import type { EnvironmentId, PullRequestRef } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestRef } from "@patchy-desktop/contracts/pullRequest";
 import {
   cloneElement,
   useRef,
@@ -230,7 +231,11 @@ function LinkedComment({
         ) : (
           <>
             {author}
-            <PullRequestReviewOutcomeBadge outcome={outcome} className="shrink-0" />
+            <PullRequestReviewOutcomeBadge
+              outcome={outcome}
+              historical={subject.approvalConfirmed === false}
+              className="shrink-0"
+            />
           </>
         )}
         <span aria-hidden>·</span>

@@ -5,13 +5,13 @@ import {
   type SourceControlAppSignIn,
   type SourceControlDefinition,
 } from "@patchy-desktop/source-control-core/shared/definition";
-import {
-  PullRequestUnavailableError,
-  type ServerSettings,
-  type SourceControlAppAccessInput,
-  type SourceControlProviderDiscoveryItem,
-  type SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+import { PullRequestUnavailableError } from "@patchy-desktop/contracts/pullRequest";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
+import type {
+  SourceControlAppAccessInput,
+  SourceControlProviderDiscoveryItem,
+  SourceControlProviderKind,
+} from "@patchy-desktop/contracts/sourceControl";
 import { parseGitRemoteRepository } from "@patchy-desktop/shared/git";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -24,6 +24,7 @@ export {
   UNKNOWN_SOURCE_CONTROL_CLIENT,
   type ChangeRequestLink,
   type ChangeRequestTerminology,
+  hostAccountsFor,
   type HostAccountChoice,
   type HostCredentialSettings,
   type ParsedChangeRequestUrl,

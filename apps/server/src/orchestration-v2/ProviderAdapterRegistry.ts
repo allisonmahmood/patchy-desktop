@@ -1,9 +1,7 @@
-import {
-  ProviderInstanceId,
-  ProviderSetupError,
-  type OrchestrationV2ProviderCapabilities,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { ProviderSetupError } from "@patchy-desktop/contracts/providerSetup";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

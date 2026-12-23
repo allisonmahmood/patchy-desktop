@@ -8,23 +8,23 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import { type ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationMessageContext } from "@patchy-desktop/contracts/composerContext";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import {
   type AssistantProposalCard,
   type AssistantSchedule,
   type CreateAssistantScheduleInput,
-  DEFAULT_SERVER_SETTINGS,
-  type ModelSelection,
-  type OrchestrationMessageContext,
   PATCHY_ASSISTANT_MENTION_KIND,
   PatchyAssistantError,
-  type ProjectId,
-  type ProviderInteractionMode,
-  ProviderInstanceId,
-  type RuntimeMode,
-  type ServerSettings,
-  ThreadId,
-  type ThreadToolOverrides,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type {
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import { toKindScopedComposerContextId } from "@patchy-desktop/shared/composerContextReferences";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -41,7 +41,7 @@ import * as Queue from "effect/Queue";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 
 import * as ServerConfig from "../config.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";

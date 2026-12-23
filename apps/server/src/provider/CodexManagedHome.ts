@@ -1,4 +1,5 @@
-import type { CodexSettings, ProviderInstanceId } from "@patchy-desktop/contracts";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { CodexSettings } from "@patchy-desktop/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import { resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";

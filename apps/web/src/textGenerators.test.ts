@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import { nextTextGeneratorId } from "./textGenerators";

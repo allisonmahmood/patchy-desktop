@@ -1,4 +1,5 @@
-import type { OrchestrationV2RunStatus, RunId } from "@patchy-desktop/contracts";
+import type { RunId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2RunStatus } from "@patchy-desktop/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   monitorHoldsWakeCompletion,

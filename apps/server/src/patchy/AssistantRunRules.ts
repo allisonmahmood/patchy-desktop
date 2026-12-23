@@ -2,6 +2,13 @@
 // told, the prompt its trigger sends, how a base run's status maps to how our run went, which
 // occurrences were missed, what a reply to a card carries, and what a run's steps show.
 // AssistantSchedules.ts applies them.
+import type { ComposerContextRecord } from "@patchy-desktop/contracts/composerContext";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2RunStatus,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
+} from "@patchy-desktop/contracts/orchestrationV2";
 import {
   ASSISTANT_CARD_REPLY_KIND,
   type AssistantCard,
@@ -9,12 +16,7 @@ import {
   type AssistantRunStep,
   type AssistantScheduleWhen,
   CardReplyAsk,
-  type ComposerContextRecord,
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2RunStatus,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import {
   formatComposerContextReference,
   sanitizeComposerContextLabel,
@@ -23,7 +25,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
+import { isMissedFixedTimeRun, nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { SKILL_FILE, SKILLS_DIR } from "./AssistantContext.ts";
 
 /** Why a delete is refused while something of the assistant still acts. */
@@ -181,6 +183,8 @@ export function missedSince(input: {
   readonly nextRunAt: string | null;
   readonly lastRunAt: string | null;
   readonly now: DateTime.DateTime;
+  /** A run waiting on a usage limit, or resumed after it, holds the slot due now: skipped, not missed. */
+  readonly occupied?: boolean;
 }): {
   readonly expectedAt: string | null;
   readonly missed: {
@@ -204,7 +208,9 @@ export function missedSince(input: {
   while (missed.length < MAX_OCCURRENCES) {
     const occurrence = nextScheduledRunAt(input.when, from);
     if (occurrence === null || DateTime.toEpochMillis(occurrence) > until) break;
-    missed.push(DateTime.toEpochMillis(occurrence));
+    // Older ones passed with Patchy closed, whatever was waiting.
+    if (!input.occupied || isMissedFixedTimeRun(input.when, occurrence, input.now))
+      missed.push(DateTime.toEpochMillis(occurrence));
     from = occurrence;
   }
   if (missed.length === 0) return settled;

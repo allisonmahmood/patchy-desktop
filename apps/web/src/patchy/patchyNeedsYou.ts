@@ -5,7 +5,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 

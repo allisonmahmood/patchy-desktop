@@ -10,7 +10,7 @@ import {
 import { restrictToFirstScrollableAncestor } from "@dnd-kit/modifiers";
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { PatchyPatch } from "@patchy-desktop/contracts";
+import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
 import { useGT } from "gt-react";
 import { PinOffIcon } from "lucide-react";
 

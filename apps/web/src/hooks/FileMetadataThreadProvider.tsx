@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { OrchestrationV2ThreadProjection, ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { OrchestrationV2ThreadProjection } from "@patchy-desktop/contracts/orchestrationV2";
 import { isRepositoryCheckpointScope } from "@patchy-desktop/client-runtime/state/thread-repositories";
 import { resolveWorkspaceFilePath } from "@patchy-desktop/shared/path";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { createContext, useEffect, useRef, type ReactNode } from "react";
 
 import { projectEnvironment } from "../state/projects";

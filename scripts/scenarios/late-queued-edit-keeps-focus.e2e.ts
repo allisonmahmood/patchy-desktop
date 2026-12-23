@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { RuntimeMode } from "@patchy-desktop/contracts";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 

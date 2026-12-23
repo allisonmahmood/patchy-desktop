@@ -1,4 +1,5 @@
-import type { OrchestrationV2ThreadDetailSnapshot, ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2ThreadDetailSnapshot } from "@patchy-desktop/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

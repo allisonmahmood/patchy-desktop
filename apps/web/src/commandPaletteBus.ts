@@ -1,4 +1,5 @@
-import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestLinkedThreadsResult } from "@patchy-desktop/contracts/pullRequest";
 
 import type { DraftId } from "./composerDraftStore";
 import {

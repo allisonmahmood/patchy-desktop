@@ -2,14 +2,14 @@ import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
-  mcpServerTransportSummary,
-  type ProjectId,
-  type ProviderInstanceId,
   type ResolvedMcpServer,
-  type ServerProvider,
-  type ServerSettings,
   type ThreadToolOverrides,
-} from "@patchy-desktop/contracts";
+  mcpServerTransportSummary,
+} from "@patchy-desktop/contracts/agentTools";
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import {
   applyThreadToolOverrides,
   isSkillDisabled,

@@ -1,4 +1,5 @@
-import { SecretProviderId, SecretProviderKind } from "@patchy-desktop/contracts";
+import { SecretProviderId } from "@patchy-desktop/contracts/secretReference";
+import { SecretProviderKind } from "@patchy-desktop/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

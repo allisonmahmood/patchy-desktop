@@ -1,4 +1,4 @@
-import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@patchy-desktop/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@patchy-desktop/contracts/chatAttachment";
 import { expandAssistantCitationsForProvider } from "@patchy-desktop/shared/assistantCitations";
 import { mSource, getLocale, msg, plural, part } from "gt-react";
 

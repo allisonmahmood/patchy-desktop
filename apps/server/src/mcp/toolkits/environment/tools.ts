@@ -1,19 +1,20 @@
+import { McpServerName } from "@patchy-desktop/contracts/agentTools";
+import { ProjectId, SecretRef, TrimmedNonEmptyString } from "@patchy-desktop/contracts/baseSchemas";
+import { ExecutionEnvironmentDescriptor } from "@patchy-desktop/contracts/environment";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+} from "@patchy-desktop/contracts/orchestratorMcp";
+import { HostPressureLevel } from "@patchy-desktop/contracts/resourceTelemetry";
 import {
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
-  ExecutionEnvironmentDescriptor,
-  HostPressureLevel,
-  McpServerName,
-  OrchestratorMcpEnvironmentTarget,
-  OrchestratorMcpFailure,
-  ProjectId,
   ServerSettings,
-  SecretRef,
   ServerSettingsPatch,
-  TrimmedNonEmptyString,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
@@ -26,6 +27,7 @@ import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const PreferenceFields = {
+  environmentName: ServerSettings.fields.environmentName,
   defaultThreadEnvMode: ServerSettings.fields.defaultThreadEnvMode,
   newWorktreesStartFromOrigin: ServerSettings.fields.newWorktreesStartFromOrigin,
   enableProviderUpdateChecks: ServerSettings.fields.enableProviderUpdateChecks,
@@ -86,9 +88,10 @@ const EnvironmentReadTool = Tool.make("pd_environment_read", {
 const EnvironmentPreferencesTool = Tool.make("pd_environment_preferences_update", {
   ...shared,
   description:
-    "Update environment-wide preferences. Live full-access or default caller thread only. Omitted fields are unchanged; `customInstructions: ''` clears it.",
+    "Update environment preferences. Live full-access or default caller only. Omitted fields stay; `''` clears.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
+    environmentName: ServerSettingsPatch.fields.environmentName,
     defaultThreadEnvMode: ServerSettingsPatch.fields.defaultThreadEnvMode,
     newWorktreesStartFromOrigin: ServerSettingsPatch.fields.newWorktreesStartFromOrigin,
     enableProviderUpdateChecks: ServerSettingsPatch.fields.enableProviderUpdateChecks,

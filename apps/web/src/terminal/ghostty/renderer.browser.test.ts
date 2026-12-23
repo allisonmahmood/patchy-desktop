@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { GhosttyCell, GhosttySnapshot } from "./core";
-import { renderGhosttySnapshot } from "./renderer";
+import type { GhosttyCell, GhosttySnapshot } from "@patchy-desktop/terminal-ghostty/core";
+import { renderGhosttySnapshot } from "@patchy-desktop/terminal-ghostty/renderer";
 
 const background = { r: 255, g: 255, b: 255 };
 

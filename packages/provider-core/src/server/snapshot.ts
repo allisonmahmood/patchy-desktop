@@ -1,8 +1,6 @@
-import type {
-  ProviderUsageLimitsUpdate,
-  ServerProvider,
-  ServerSettingsError,
-} from "@patchy-desktop/contracts";
+import type { ProviderUsageLimitsUpdate } from "@patchy-desktop/contracts/providerUsageLimits";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import type { ServerSettingsError } from "@patchy-desktop/contracts/settings";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { ProviderMaintenanceCapabilities } from "./maintenance.ts";

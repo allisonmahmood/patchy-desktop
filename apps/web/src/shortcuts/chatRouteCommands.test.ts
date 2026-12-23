@@ -1,4 +1,5 @@
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId } from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@patchy-desktop/contracts/settings";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -9,8 +10,9 @@ import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
+import { toastManager } from "../components/ui/toast";
 import { useUiStateStore } from "../uiStateStore";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import type { Project } from "../types";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { selectProjectGroupingSettings } from "@patchy-desktop/client-runtime/state/project-grouping";
@@ -39,6 +41,7 @@ describe("new thread commands", () => {
   ] as const)("$mode sidebar, $count projects, $command: picker=$picker", (scenario) => {
     using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
       ...DEFAULT_CLIENT_SETTINGS,
+      patchyDeveloperMode: true, // Patchy: outside it, New chat never asks for a project (below)
       boringSidebarEnabled: scenario.mode === "boring",
     });
     using _projects = vi
@@ -77,9 +80,10 @@ describe("new thread commands", () => {
   });
 
   it("starts in the project the sidebar is filtered to without opening the picker", () => {
-    using _settings = vi
-      .spyOn(settings, "getClientSettings")
-      .mockReturnValue(DEFAULT_CLIENT_SETTINGS);
+    using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
+      ...DEFAULT_CLIENT_SETTINGS,
+      patchyDeveloperMode: true, // Patchy: where the computer filter shows
+    });
     using _projects = vi
       .spyOn(entities, "readProjects")
       .mockReturnValue([project("active"), project("idle")]);
@@ -99,15 +103,58 @@ describe("new thread commands", () => {
       primaryEnvironmentId: null,
       resolveEnvironmentLabel: () => null,
     })[0]!.projectKey;
+    const previous = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previous, true));
     useUiStateStore.setState({ sidebarProjectScopeKeys: [idleKey] });
-    stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
 
+    const start = () =>
+      register.mock.calls[0]![0]["chat.new"]!({
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      } as unknown as KeyboardEvent);
+
+    start();
+    expect(openPicker).not.toHaveBeenCalled();
+    expect(handleNewThread).toHaveBeenCalledWith({ environmentId: "local", projectId: "idle" });
+
+    const remote = { ...project("remote"), environmentId: EnvironmentId.make("studio") };
+    _projects.mockReturnValue([project("idle"), remote]);
+    useUiStateStore.setState({
+      sidebarProjectScopeKeys: [],
+      sidebarExcludedEnvironmentIds: [EnvironmentId.make("local")],
+    });
+    start();
+    expect(handleNewThread).toHaveBeenLastCalledWith({
+      environmentId: "studio",
+      projectId: "remote",
+    });
+  });
+
+  // Patchy
+  it("never asks for a project outside developer mode, and never starts on another computer", () => {
+    using _settings = vi
+      .spyOn(settings, "getClientSettings")
+      .mockReturnValue(DEFAULT_CLIENT_SETTINGS);
+    using _projects = vi
+      .spyOn(entities, "readProjects")
+      .mockReturnValue([project("active"), project("idle")]);
+    using openPicker = vi.spyOn(commandPalette, "openCommandPalette").mockImplementation(() => {});
+    using toast = vi.spyOn(toastManager, "add").mockReturnValue("toast");
+    const handleNewThread = vi.fn(async () => {});
+    using _handler = vi
+      .spyOn(newThread, "createNewThreadHandler")
+      .mockReturnValue(handleNewThread as never);
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const router = { state: { matches: [] } } as unknown as AnyRouter;
+    using stack = new DisposableStack();
+    stack.defer(installChatRouteCommands(router));
     register.mock.calls[0]![0]["chat.new"]!({
       preventDefault: vi.fn(),
       stopPropagation: vi.fn(),
     } as unknown as KeyboardEvent);
-
     expect(openPicker).not.toHaveBeenCalled();
-    expect(handleNewThread).toHaveBeenCalledWith({ environmentId: "local", projectId: "idle" });
+    // This computer isn't connected here: it says so, and starts nothing on another.
+    expect(handleNewThread).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledOnce();
   });
 });

@@ -7,13 +7,12 @@ import type { MessageResolver } from "~/i18n/messages";
 import { CalendarClockIcon, PencilIcon, PlayIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
 import { textDirection } from "~/textDirection";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
   type ScheduledTask,
-  type ThreadId,
   reportedScheduledRunStatus,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/scheduledTask";
 import type { TimestampFormat } from "@patchy-desktop/contracts/settings";
 import {
   isAtomCommandInterrupted,

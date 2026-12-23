@@ -1,12 +1,11 @@
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { SecretProviderId } from "@patchy-desktop/contracts/secretReference";
 import {
   DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  SecretProviderId,
   SecretProviderKind,
   type ServerSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

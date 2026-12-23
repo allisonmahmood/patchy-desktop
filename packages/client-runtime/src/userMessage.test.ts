@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ComposerContextId, GuestMessageId } from "@patchy-desktop/contracts";
+import { GuestMessageId } from "@patchy-desktop/contracts/baseSchemas";
+import { ComposerContextId } from "@patchy-desktop/contracts/composerContext";
 
 import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
 

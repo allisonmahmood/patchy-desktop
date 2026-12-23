@@ -1,9 +1,8 @@
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER,
-  EnvironmentId,
-  ThreadId,
   type DesktopPreviewBridge,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/ipc";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const {

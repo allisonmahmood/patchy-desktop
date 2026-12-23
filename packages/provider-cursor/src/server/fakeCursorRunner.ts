@@ -1,10 +1,7 @@
 import type { InteractionUpdate, RunResult } from "@cursor/sdk";
-import {
-  type ModelSelection,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { ProviderSessionId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@patchy-desktop/provider-core/server/ProviderContinuationRequests";
 import * as AdapterHarness from "@patchy-desktop/provider-testing/adapterHarness";
@@ -98,6 +95,14 @@ export const makeCursorRunner = (
                   runId,
                   sendIndex,
                 });
+              }
+              if (sendInput.onPromptReady !== undefined) {
+                yield* sendInput.onPromptReady.pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new CursorAgentSdk.CursorAgentSdkRunnerError({ method: "run.start", cause }),
+                  ),
+                );
               }
               const promptText =
                 typeof sendInput.message === "string" ? sendInput.message : sendInput.message.text;

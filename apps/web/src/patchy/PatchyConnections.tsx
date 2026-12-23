@@ -3,7 +3,8 @@
 // SettingsSidebarNav.tsx (nav, search), SettingsBreadcrumb.tsx, ToolsSettingsPanel.tsx,
 // McpServerDialog.tsx.
 import { useGT } from "gt-react";
-import { type EnvironmentId, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
 
 import { SettingsRow } from "~/components/settings/settingsLayout";
 
@@ -33,7 +34,7 @@ export const DEVELOPER_SETTINGS_PATHS: ReadonlySet<string> = new Set([
 const developerLabs = new Set([
   "boring-sidebar",
   "boring-sidebar-multiline",
-  "simlock-hosts",
+  "delete-old-tool-calls",
   "worktree-fast-checkout",
 ]);
 

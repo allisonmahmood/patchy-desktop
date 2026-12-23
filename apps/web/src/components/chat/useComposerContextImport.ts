@@ -10,13 +10,13 @@ import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { RefObject } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   type ChatAttachment,
-  type ComposerContextClipboardFragment,
-  type ComposerContextRecord,
-  type EnvironmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/chatAttachment";
+import type { ComposerContextRecord } from "@patchy-desktop/contracts/composerContext";
+import type { ComposerContextClipboardFragment } from "@patchy-desktop/contracts/composerContextClipboard";
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
@@ -52,7 +52,7 @@ import {
 import {
   collectInlineContextIds,
   formatInlineContextReference,
-} from "../../lib/composerContextReferences";
+} from "@patchy-desktop/client-runtime/composer-editor/inline-context-references";
 import { elementContextToPreviewAnnotation } from "../../lib/elementContext";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { pendingDraftWork } from "./pendingDraftWork";

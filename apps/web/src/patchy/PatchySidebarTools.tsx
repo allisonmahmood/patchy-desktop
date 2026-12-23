@@ -1,6 +1,6 @@
 // Keep the connected patch panel up to date. When disconnected, show sign-in and recovery here.
 import { T, useGT } from "gt-react";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { useLocation } from "@tanstack/react-router";
 import { LayoutGridIcon, LogInIcon } from "lucide-react";

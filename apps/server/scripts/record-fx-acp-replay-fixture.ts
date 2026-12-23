@@ -6,7 +6,8 @@
  */
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderInstanceId, type ProviderReplayEntry } from "@patchy-desktop/contracts";
+import type { ProviderReplayEntry } from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { FxSettings } from "@patchy-desktop/provider-fx/settings";
 import {
   FX_DRIVER_KIND,
@@ -30,7 +31,6 @@ import type * as EffectAcpProtocol from "effect-acp/protocol";
 import { ACP_PROTOCOL } from "@patchy-desktop/provider-acp/server/adapter";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
-import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
 import * as TestProviderHost from "@patchy-desktop/provider-testing/TestProviderHost";
 import { checkpointWorkspace } from "@patchy-desktop/provider-testing/replayWorkspace";
 import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
@@ -185,7 +185,7 @@ function wireToEntries(wire: ReadonlyArray<WireMessage>): {
 }
 
 /** Replaces Patchy-owned request content. User prompt text, clientCapabilities, and _meta stay. */
-function normalizeOutboundFrame(frame: Record<string, unknown>, runtimeInstructions: string) {
+function normalizeOutboundFrame(frame: Record<string, unknown>) {
   const params = isRecord(frame.params) ? frame.params : undefined;
   if (params === undefined) return frame;
   switch (frame.method) {
@@ -208,7 +208,14 @@ function normalizeOutboundFrame(frame: Record<string, unknown>, runtimeInstructi
     case "session/prompt": {
       if (!Array.isArray(params.prompt)) return frame;
       const prompt = params.prompt.filter(
-        (part) => !(isRecord(part) && part.type === "text" && part.text === runtimeInstructions),
+        // Replay rebuilds the runtime notes, which name the model and effort the prompt ran with.
+        (part) =>
+          !(
+            isRecord(part) &&
+            part.type === "text" &&
+            typeof part.text === "string" &&
+            part.text.startsWith("<runtime_info>")
+          ),
       );
       return {
         ...frame,
@@ -280,7 +287,6 @@ function normalizeEntries(input: {
   readonly workspace: string;
   readonly home: string;
   readonly user: string;
-  readonly runtimeInstructions: string;
   readonly skillNames: ReadonlyArray<string>;
   readonly gatewayApiKey?: string;
 }): Array<ProviderReplayEntry> {
@@ -319,7 +325,7 @@ function normalizeEntries(input: {
     if (entry.type === "runtime_exit" || !isRecord(entry.frame)) return entry;
     const frame =
       entry.type === "expect_outbound"
-        ? normalizeOutboundFrame(entry.frame, input.runtimeInstructions)
+        ? normalizeOutboundFrame(entry.frame)
         : normalizeInboundFrame(entry.frame);
     return {
       ...entry,
@@ -498,10 +504,6 @@ const recordScenario = Effect.fn("recordFxScenario")(function* (fixtureName: str
         ...(recorderEnv.AI_GATEWAY_API_KEY === undefined
           ? {}
           : { gatewayApiKey: Redacted.value(recorderEnv.AI_GATEWAY_API_KEY) }),
-        runtimeInstructions: buildRuntimeInstructions({
-          harness: "fx",
-          model: variant.modelSelection.model,
-        }),
       }),
       { type: "runtime_exit", status: closedCleanly ? "success" : "cancelled" } as const,
     ],

@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import { EnvironmentId, ThreadId, type ComposerContextId } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ComposerContextId } from "@patchy-desktop/contracts/composerContext";
 import { formatComposerContextReference } from "@patchy-desktop/shared/composerContextReferences";
 import { parseNewThreadLink } from "@patchy-desktop/client-runtime/prompt-links";
 import { describe, expect, it } from "vite-plus/test";

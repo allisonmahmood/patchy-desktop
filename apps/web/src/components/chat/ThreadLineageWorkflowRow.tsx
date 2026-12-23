@@ -8,8 +8,8 @@ import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import type {
   ProviderDriverKind,
   ProviderInstanceId,
-  ServerProvider,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { ChevronDownIcon, SquareIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";

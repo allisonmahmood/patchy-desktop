@@ -1,7 +1,7 @@
 import { useMessages, msg } from "gt-react";
 
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
-import type { UnifiedSettings } from "@patchy-desktop/contracts";
+import type { UnifiedSettings } from "@patchy-desktop/contracts/settings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";

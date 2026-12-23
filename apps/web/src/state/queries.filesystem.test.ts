@@ -1,8 +1,5 @@
-import {
-  AuthFilesystemReadScope,
-  EnvironmentId,
-  type AuthSessionState,
-} from "@patchy-desktop/contracts";
+import { AuthFilesystemReadScope, type AuthSessionState } from "@patchy-desktop/contracts/auth";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -37,9 +34,9 @@ vi.mock("./session", () => ({
   environmentSession: { sessionStateAtom: () => state.sessionAtom },
 }));
 vi.mock("./presentation", () => ({
-  useEnvironmentPresentation: () => ({
+  useEnvironmentConnection: () => ({
     isReady: true,
-    presentation: { connection: { phase: state.phase, error: null } },
+    connection: { phase: state.phase, error: null },
   }),
 }));
 vi.mock("./projects", () => ({

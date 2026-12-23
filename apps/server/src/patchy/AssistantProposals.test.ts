@@ -7,13 +7,9 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import {
-  type AssistantProposalCard,
-  CommandId,
-  type OrchestrationV2DomainEvent,
-  PatchyAssistantError,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { CommandId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@patchy-desktop/contracts/orchestrationV2";
+import { type AssistantProposalCard, PatchyAssistantError } from "@patchy-desktop/contracts/patchy";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";

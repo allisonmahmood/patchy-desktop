@@ -1,8 +1,5 @@
-import {
-  type ModelCapabilities,
-  ProviderDriverKind,
-  type ProviderOptionDescriptor,
-} from "@patchy-desktop/contracts";
+import type { ModelCapabilities, ProviderOptionDescriptor } from "@patchy-desktop/contracts/model";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import { type CustomModelDefinition, createModelCapabilities } from "@patchy-desktop/shared/model";
 import { mSource, msg, type M, type Msg } from "gt-react";
 

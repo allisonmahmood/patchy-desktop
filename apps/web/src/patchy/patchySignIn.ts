@@ -11,7 +11,8 @@ import {
 import { useEffect } from "react";
 import { create } from "zustand";
 
-import { DEFAULT_BROWSER_PROFILE_ID, type EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts/browserProfile";
 
 import { previewBridge } from "~/components/preview/previewBridge";
 import { toastManager } from "~/components/ui/toast";

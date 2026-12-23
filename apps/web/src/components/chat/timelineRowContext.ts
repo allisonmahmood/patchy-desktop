@@ -1,24 +1,23 @@
+import type { ProviderMentionSkill } from "@patchy-desktop/client-runtime/providerSkills";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { SideThreadOpenIntent } from "@patchy-desktop/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@patchy-desktop/client-runtime/state/models";
-import type {
-  ProviderApprovalDecision,
-  ResponseContextRecord,
-  RuntimeRequestId,
-  WorktreeSetupSnapshot,
-} from "@patchy-desktop/contracts";
 import {
+  type RuntimeRequestId,
   type EnvironmentId,
   type MessageId,
-  type OrchestrationV2TurnItem,
   type RunAttemptId,
-  type ScopedThreadRef,
-  type ServerProviderSkill,
   type RunId,
-  ThreadId,
   type TurnItemId,
-} from "@patchy-desktop/contracts";
-import type { AsyncResult, Atom } from "effect/reactivity";
+  ThreadId,
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { ResponseContextRecord } from "@patchy-desktop/contracts/composerContext";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { OrchestrationV2TurnItem } from "@patchy-desktop/contracts/orchestrationV2";
+import type { ProviderApprovalDecision } from "@patchy-desktop/contracts/providerPolicy";
+import type { WorktreeSetupSnapshot } from "@patchy-desktop/contracts/worktreeSetup";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import type { CommandOutputView } from "@patchy-desktop/client-runtime/state/command-output";
 import type { WorkflowOpening } from "@patchy-desktop/client-runtime/state/subagentRuntime";
 import { createContext, type MouseEvent, type ReactNode } from "react";
@@ -60,12 +59,15 @@ export interface TimelineRowSharedState {
   timestampFormat: TimestampFormat;
   routeThreadKey: string;
   threadRef: ScopedThreadRef | null;
+  readAloudEnabled: boolean;
   markdownCwd: string | undefined;
   resolvedTheme: "light" | "dark";
   workspaceRoot: string | undefined;
   /** Bare commands on this host run in cmd or PowerShell. */
   windowsHost?: boolean;
-  skills: ReadonlyArray<ServerProviderSkill>;
+  /** The host's `windowsDrivePaths` capability; on `false` a prose `C:\x` is read aloud as written. */
+  windowsDrivePaths?: boolean | undefined;
+  skills: ReadonlyArray<ProviderMentionSkill>;
   runs: ReadonlyArray<HandoffTimelineRun>;
   activeThreadEnvironmentId: EnvironmentId;
   onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;

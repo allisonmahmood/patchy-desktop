@@ -9,10 +9,9 @@ import {
   NonNegativeInt,
   TrimmedNonEmptyString,
   trimAsciiWhitespace,
-  type SourceControlRepositoryVisibility,
-  type VcsError,
-  type VcsProcessExitFailureKind,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { SourceControlRepositoryVisibility } from "@patchy-desktop/contracts/sourceControl";
+import type { VcsError, VcsProcessExitFailureKind } from "@patchy-desktop/contracts/vcs";
 
 import * as SourceControlHost from "@patchy-desktop/source-control-core/server/SourceControlHost";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";

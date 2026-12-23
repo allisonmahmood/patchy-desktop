@@ -12,7 +12,9 @@ import * as Scope from "effect/Scope";
 import { createModelSelection } from "@patchy-desktop/shared/model";
 import { expect } from "vite-plus/test";
 
-import { CodexSettings, ProjectId, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { CodexSettings } from "@patchy-desktop/contracts/settings";
 
 import * as ServerConfig from "../config.ts";
 import { makeProcessProbe, processProbeSource } from "../testUtils/processProbe.ts";

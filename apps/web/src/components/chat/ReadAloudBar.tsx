@@ -1,4 +1,4 @@
-import { READ_ALOUD_SPEEDS } from "@patchy-desktop/contracts";
+import { READ_ALOUD_SPEEDS } from "@patchy-desktop/contracts/readAloud";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, PauseIcon, PlayIcon, SquareIcon } from "lucide-react";

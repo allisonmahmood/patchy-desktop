@@ -8,7 +8,11 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { GitRefName, PositiveInt, TrimmedNonEmptyString } from "@patchy-desktop/contracts";
+import {
+  GitRefName,
+  PositiveInt,
+  TrimmedNonEmptyString,
+} from "@patchy-desktop/contracts/baseSchemas";
 import { decodeJsonResult } from "@patchy-desktop/shared/schemaJson";
 
 export interface NormalizedAzureDevOpsPullRequestRecord {

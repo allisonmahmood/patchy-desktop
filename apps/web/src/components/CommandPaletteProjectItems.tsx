@@ -1,4 +1,5 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@patchy-desktop/contracts/environment";
 import { groupIconFallbacks } from "@patchy-desktop/client-runtime/state/project-grouping";
 import { projectSearchPathTerm } from "@patchy-desktop/shared/paletteSearch";
 import { mSource, T, useGT } from "gt-react";
@@ -163,7 +164,9 @@ function ProjectLocationDescription(props: {
         </span>
       </span>
       <CommandPaletteMetaDot />
-      <span className="min-w-0 flex-1 truncate">{props.workspaceRoot}</span>
+      <span dir="ltr" className="min-w-0 flex-1 truncate">
+        {props.workspaceRoot}
+      </span>
     </span>
   );
 }

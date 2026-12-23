@@ -1,9 +1,9 @@
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   isOrchestrationV2WorkActive,
   orchestrationV2SubagentDisplayStatus,
   type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import type { ThreadStructure } from "./models.ts";

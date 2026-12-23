@@ -1,8 +1,8 @@
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import {
   ProviderSetupError,
   type ProviderAuthMethod,
-  type ProviderInstanceId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerSetup";
 import * as ProviderAuthFlow from "@patchy-desktop/provider-core/server/providerAuthFlow";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

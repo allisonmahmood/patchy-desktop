@@ -10,7 +10,7 @@ import {
   type PatchyProblem,
   type PatchySignInStarted,
   type PatchyStatus,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

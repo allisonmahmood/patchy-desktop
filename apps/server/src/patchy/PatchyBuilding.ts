@@ -9,7 +9,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
-import type { PatchyBuilding } from "@patchy-desktop/contracts";
+import type { PatchyBuilding } from "@patchy-desktop/contracts/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

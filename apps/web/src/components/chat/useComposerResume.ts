@@ -1,12 +1,11 @@
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 
-import {
-  type EnvironmentId,
-  type ProviderInteractionMode,
-  type RunId,
-  type RuntimeMode,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, RunId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,

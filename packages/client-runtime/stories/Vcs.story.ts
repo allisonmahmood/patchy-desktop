@@ -1,4 +1,5 @@
-import { ProjectId, ThreadId, WS_METHODS } from "@patchy-desktop/contracts";
+import { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 import { describe, it } from "@effect/vitest";
 
 import * as Story from "../testkit/story/Story.ts";

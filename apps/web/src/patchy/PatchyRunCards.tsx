@@ -4,15 +4,17 @@
 // card and @ mentions on the message), UserMessageContextChips.tsx (chips).
 import { mSource as m, T, msg, useGT } from "gt-react";
 import { parseScopedThreadKey } from "@patchy-desktop/client-runtime/environment";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  ComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@patchy-desktop/contracts/composerContext";
+import type { OrchestrationV2ProjectedTurnItem } from "@patchy-desktop/contracts/orchestrationV2";
 import {
   ASSISTANT_CARD_REPLY_KIND,
   type AssistantCard,
   type AssistantRun,
-  type ComposerContextRecord,
-  type EnvironmentId,
-  type OrchestrationMessageContext,
-  type OrchestrationV2ProjectedTurnItem,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,

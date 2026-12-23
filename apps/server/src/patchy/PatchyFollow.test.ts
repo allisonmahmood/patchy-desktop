@@ -1,10 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS } from "@patchy-desktop/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@patchy-desktop/contracts/settings";
 import * as Effect from "effect/Effect";
 import { afterEach } from "vite-plus/test";
 
 import { testConnection } from "./Patchy.testkit.ts";
-import { resolveAgentTools, routeNow } from "./PatchyAgentTools.ts";
+import { refreshedAgentTools, resolveAgentTools, routeNow } from "./PatchyAgentTools.ts";
 import { followConnection } from "./PatchyFollow.ts";
 import {
   clearResolvedThreads,
@@ -75,6 +75,19 @@ describe("a conversation follows the Patchy connection", () => {
       const quiet = follower(chat, { connected: false });
       assert.strictEqual(yield* quiet.follow(), "detached");
       assert.deepStrictEqual(quiet.detaches, ["chat"]);
+    }),
+  );
+
+  it.effect("one refreshed mid-session after an account change still follows it afterwards", () =>
+    Effect.gen(function* () {
+      setConnectionGeneration(1);
+      const setUp = resolveAgentTools(DEFAULT_SERVER_SETTINGS, chat, testConnection);
+      setConnectionGeneration(2);
+      // The next message is already queued, so the live session refreshes its tools first.
+      const refreshed = refreshedAgentTools(DEFAULT_SERVER_SETTINGS, chat, testConnection);
+      assert.strictEqual(refreshed.fingerprint, setUp.fingerprint);
+      assert.strictEqual(credentialStamp(chat.id), 1);
+      assert.strictEqual(yield* follower(chat, { connected: true }).follow(), "detached");
     }),
   );
 

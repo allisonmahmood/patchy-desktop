@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { McpSchema } from "effect/ai";
+import type * as McpSchema from "effect/ai/McpSchema";
 import { hold } from "./WatchmanSandbox.ts";
 
 const record = Schema.is(Schema.Record(Schema.String, Schema.Unknown));

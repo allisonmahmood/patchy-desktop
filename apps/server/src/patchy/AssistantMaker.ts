@@ -2,12 +2,12 @@
 // with the agent and modes it will have, shown on the app's own card (AssistantProposals.ts) and
 // made only on Create, from that plan. Its schedules are a second card, made only on Allow, which
 // any assistant can also ask for itself (`proposeSchedules`). One proposal waits per conversation.
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   type Assistant,
   type AssistantSchedule,
   PatchyAssistantError,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

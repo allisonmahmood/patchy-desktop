@@ -1,8 +1,6 @@
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  type AcpRegistrySearchAgent,
-} from "@patchy-desktop/contracts";
+import type { AcpRegistrySearchAgent } from "@patchy-desktop/contracts/acpRegistry";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import { userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 

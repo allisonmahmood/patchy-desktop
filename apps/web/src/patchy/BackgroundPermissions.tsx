@@ -1,4 +1,5 @@
-import { assistantBackgroundMode, type RuntimeMode } from "@patchy-desktop/contracts";
+import { assistantBackgroundMode } from "@patchy-desktop/contracts/patchy";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 

@@ -1,4 +1,4 @@
-import { trimUnescapedCliArgEdges } from "@patchy-desktop/contracts";
+import { trimUnescapedCliArgEdges } from "@patchy-desktop/contracts/baseSchemas";
 import { tokenizeCliArgs } from "@patchy-desktop/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -1,4 +1,4 @@
-import type { PreviewAnnotationSubmission } from "@patchy-desktop/contracts";
+import type { PreviewAnnotationSubmission } from "@patchy-desktop/contracts/ipc";
 
 interface AnnotationKeyboardEvent {
   readonly isTrusted: boolean;

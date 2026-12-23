@@ -4,7 +4,7 @@
 // bodies); never Patchy's 401 or OAuth challenge. Hook: server.ts adds this route.
 import * as McpProviderSessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
 import { LOCAL_PATCHY_PATH } from "@patchy-desktop/provider-core/server/patchy";
-import type { ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";

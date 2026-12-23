@@ -1,14 +1,13 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { AuthEnvironmentScope } from "@patchy-desktop/contracts/auth";
+import { AuthSessionId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  AuthSessionId,
-  type AuthEnvironmentScope,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
-  ProjectId,
-  PullRequestDiffResult,
-  SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/environmentHttp";
+import { PullRequestDiffResult } from "@patchy-desktop/contracts/pullRequest";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import { fakePullRequestProvider } from "@patchy-desktop/source-control-testing/fakeSourceControlDriver";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

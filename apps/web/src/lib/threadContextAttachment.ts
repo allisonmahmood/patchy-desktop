@@ -1,4 +1,5 @@
-import type { EnvironmentId, OrchestrationV2ThreadTranscript } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2ThreadTranscript } from "@patchy-desktop/contracts/orchestrationV2";
 import { splitsSurrogatePair } from "@patchy-desktop/shared/assistantCitations";
 import { toKindScopedComposerContextId } from "@patchy-desktop/shared/composerContextReferences";
 import { threadTranscriptHeader } from "@patchy-desktop/shared/threadTranscript";

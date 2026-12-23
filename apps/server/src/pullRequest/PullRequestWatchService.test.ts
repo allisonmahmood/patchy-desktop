@@ -1,16 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  EventId,
-  ProjectId,
-  ProviderInstanceId,
-  SourceControlProviderKind,
-  ThreadId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ServerCommand as OrchestrationCommand,
-  type PullRequestSummary,
-  type ThreadPullRequestLink,
-} from "@patchy-desktop/contracts";
+import { EventId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@patchy-desktop/contracts/orchestrationProject";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ServerCommand as OrchestrationCommand,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { PullRequestSummary } from "@patchy-desktop/contracts/pullRequest";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
+import type { ThreadPullRequestLink } from "@patchy-desktop/contracts/threadPullRequest";
 import { PullRequestProviderError } from "@patchy-desktop/source-control-core/server/PullRequestProvider";
 import { fakePullRequestProvider } from "@patchy-desktop/source-control-testing/fakeSourceControlDriver";
 import { describe, expect, it } from "@effect/vitest";

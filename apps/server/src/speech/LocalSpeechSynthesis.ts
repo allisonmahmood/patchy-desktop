@@ -5,7 +5,7 @@ import {
   type SpeechSynthesisCatalog,
   type SpeechSynthesisModelInstall,
   type SpeechSynthesisRequest,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/readAloud";
 import {
   AUDIO_CPP_ESPEAK_DATA,
   AUDIO_CPP_VERSION,

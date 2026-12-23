@@ -2,8 +2,8 @@
 // one), and the `when` a draft saves as. Times are the computer's own wall clock, in the zone the
 // server reads them in (`AssistantScheduleList.timeZone`, the same computer): a repeating schedule
 // keeps its time of day through clock changes, and a once schedule is one instant.
-import type { AssistantSchedule, AssistantScheduleWhen } from "@patchy-desktop/contracts";
-import { isInstant } from "@patchy-desktop/contracts";
+import type { AssistantSchedule, AssistantScheduleWhen } from "@patchy-desktop/contracts/patchy";
+import { isInstant } from "@patchy-desktop/contracts/patchy";
 
 export type ScheduleRepeat = "days" | "once" | "interval";
 

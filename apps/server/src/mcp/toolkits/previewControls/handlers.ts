@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import { patchyBrowserGate } from "../../../patchy/PatchyBrowser.ts";
 import * as Preview from "../../../preview/Manager.ts";
 import { requireThreadMcpCapability } from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -8,6 +9,7 @@ import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 
 const access = Effect.gen(function* () {
   const scope = yield* requireThreadMcpCapability("preview");
+  yield* patchyBrowserGate(scope.thread); // Patchy: an earlier sign-in's session sees no tabs
   return { scope, manager: yield* Preview.PreviewManager };
 });
 export const layer = McpToolAccess.toLayer(PreviewControlsToolkit, {

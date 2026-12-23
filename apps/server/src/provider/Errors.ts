@@ -1,4 +1,4 @@
-import { missingWorkspaceMessage } from "@patchy-desktop/contracts";
+import { missingWorkspaceMessage } from "@patchy-desktop/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 export class ProviderInstanceNotFoundError extends Schema.TaggedError<ProviderInstanceNotFoundError>()(

@@ -58,7 +58,7 @@ test(
       }).pipe(Effect.scoped),
     );
     const thread = await patchyDesktop.thread({ project, title: "Push work", messages: ["Start"] });
-    await patchyDesktop.open(thread);
+    await patchyDesktop.open(thread, { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Push", { exact: true }).tap();
     const confirm = screen.getByRole("button", "Push to main", { exact: true });

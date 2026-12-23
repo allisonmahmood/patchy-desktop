@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 
 import { useProjects } from "~/state/entities";
 

@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@patchy-desktop/contracts";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import type * as Effect from "effect/Effect";
 
 export interface ProviderMaintenanceCapabilities {

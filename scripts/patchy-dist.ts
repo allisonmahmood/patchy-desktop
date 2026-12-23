@@ -85,6 +85,8 @@ const buildEnv: NodeJS.ProcessEnv = Object.fromEntries(
     TMPDIR: process.env.TMPDIR,
     CSC_IDENTITY_AUTO_DISCOVERY: "false",
     PATCHY_DESKTOP_DESKTOP_UPDATE_REPOSITORY: CLI_RELEASE_REPOSITORY,
+    // The release workflow names a version. Only its builds send usage data (`PatchyIngest.ts`).
+    PATCHY_DESKTOP_TELEMETRY_CHANNEL: process.env.PATCHY_RELEASE_VERSION ? "stable" : undefined,
   }).filter(([, value]) => value !== undefined),
 );
 

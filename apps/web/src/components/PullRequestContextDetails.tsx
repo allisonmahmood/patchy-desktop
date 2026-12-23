@@ -1,4 +1,4 @@
-import type { PullRequestContextMetadata } from "@patchy-desktop/contracts";
+import type { PullRequestContextMetadata } from "@patchy-desktop/contracts/composerContext";
 import { sourceControlClients } from "@patchy-desktop/client-runtime/source-control-clients";
 import { useGT, useMessages, select } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";

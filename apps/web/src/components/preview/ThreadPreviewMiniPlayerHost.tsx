@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { lazy, Suspense } from "react";
 
 import { preloadChunk, trackRequiredChunkLoad } from "~/lib/chunkReloadGuard";

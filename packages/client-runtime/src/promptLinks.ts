@@ -1,17 +1,18 @@
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   repositoryGroupingKeyOf,
-  type EnvironmentId,
-  type ModelSelection,
-  type PullRequestLinkedThreadsResult,
   type RepositoryIdentity,
-  type ServerProvider,
-  type ThreadLinkedPullRequest,
-  type ThreadId,
-  type ThreadPullRequestLink,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/environment";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { PullRequestLinkedThreadsResult } from "@patchy-desktop/contracts/pullRequest";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import type {
+  ThreadLinkedPullRequest,
+  ThreadPullRequestLink,
+} from "@patchy-desktop/contracts/threadPullRequest";
 import { canonicalRepositoryPath } from "@patchy-desktop/shared/git";
 import { resolveSelectableModel, type SelectableModelOption } from "@patchy-desktop/shared/model";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   NewThreadLink,
   PromptLinkPullRequest,

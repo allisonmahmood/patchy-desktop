@@ -8,12 +8,14 @@ import type { AtomCommandResult } from "./runtime.ts";
 import type {
   EnvironmentId,
   MessageId,
-  ModelSelection,
-  ProviderInteractionMode,
   RunId,
-  RuntimeMode,
   ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type {
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
 
 type Command<Input, E> = (request: {
   readonly environmentId: EnvironmentId;

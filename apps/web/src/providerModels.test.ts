@@ -1,8 +1,6 @@
-import {
-  ProviderDriverKind,
-  type ModelCapabilities,
-  type ServerProviderModel,
-} from "@patchy-desktop/contracts";
+import type { ModelCapabilities } from "@patchy-desktop/contracts/model";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProviderModel } from "@patchy-desktop/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getProviderModelCapabilities } from "./providerModels";

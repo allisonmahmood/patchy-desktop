@@ -1,5 +1,8 @@
-import { type AuthSessionState, EnvironmentId } from "@patchy-desktop/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import type { AuthSessionState } from "@patchy-desktop/contracts/auth";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
 import { createComputerLists } from "./patchyComputers.logic";

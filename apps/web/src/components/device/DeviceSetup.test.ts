@@ -1,4 +1,4 @@
-import type { DeviceServiceState } from "@patchy-desktop/contracts";
+import type { DeviceServiceState } from "@patchy-desktop/contracts/device";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deviceHubReadiness, platformSetupStatus } from "./DeviceSetup";

@@ -4,10 +4,11 @@ import { memo, useEffect, useId, useRef, useState } from "react";
 import {
   ProviderDriverKind,
   type ProviderInstanceId,
-  type ServerProviderModel,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProviderModel } from "@patchy-desktop/contracts/server";
 import { isReasoningControl } from "@patchy-desktop/client-runtime/model-traits";
 import { type CustomModelDefinition, normalizeCustomModelSlug } from "@patchy-desktop/shared/model";
+import { foldSearchText } from "@patchy-desktop/shared/path";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { MessageResolver } from "../../i18n/messages";
@@ -180,13 +181,13 @@ export function ProviderModelsSection({
   ).length;
   const flagMissingReasoning = models.some(hasReasoningControl);
   const showFilter = models.length > FILTER_THRESHOLD;
-  const normalizedFilter = filter.trim().normalize("NFC").toLowerCase();
+  const normalizedFilter = foldSearchText(filter.trim());
   const isFiltering = showFilter && normalizedFilter.length > 0;
   const visibleModels = isFiltering
     ? displayModels.filter(
         (model) =>
-          model.name.normalize("NFC").toLowerCase().includes(normalizedFilter) ||
-          model.slug.normalize("NFC").toLowerCase().includes(normalizedFilter),
+          foldSearchText(model.name).includes(normalizedFilter) ||
+          foldSearchText(model.slug).includes(normalizedFilter),
       )
     : displayModels;
 
@@ -352,7 +353,6 @@ export function ProviderModelsSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {showFilter ? (
           <Input
-            dir="auto"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
             onKeyDown={(event) => {
@@ -416,10 +416,10 @@ export function ProviderModelsSection({
         {driverKind !== "antigravity" && !isAdding ? (
           <Button
             type="button"
-            size="xs"
+            size="xs-multiline"
             variant="ghost-muted"
             // The ghost padding would inset the label from the column edge the toggles align to.
-            className="-me-2 ml-auto"
+            className="-me-2 ml-auto max-w-full"
             onClick={() => setIsAdding(true)}
           >
             <PlusIcon className="size-3" />

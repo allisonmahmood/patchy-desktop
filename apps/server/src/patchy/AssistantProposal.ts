@@ -2,6 +2,7 @@
 // (PatchyMakeAssistantTool.ts). Pure: the tool's input, the checks and limits it is held to, the
 // cards the person reads (AssistantProposals.ts) and the IDENTITY.md it writes. Everything that is
 // made comes from the one frozen plan its card was built from, so what is shown is what is made.
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import {
   AssistantName,
   AssistantCheck,
@@ -10,11 +11,12 @@ import {
   type AssistantReachLevel,
   AssistantScheduleWhen,
   isInstant,
-  type ModelSelection,
   PATCHY_MCP_SERVER_NAME,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import type {
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

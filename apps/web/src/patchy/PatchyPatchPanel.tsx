@@ -1,4 +1,4 @@
-import type { PatchyPatch } from "@patchy-desktop/contracts";
+import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
 import { arrayMove } from "@dnd-kit/sortable";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";

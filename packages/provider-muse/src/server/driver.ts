@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ServerProvider } from "@patchy-desktop/contracts";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { MuseSettings } from "../settings.ts";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Effect from "effect/Effect";

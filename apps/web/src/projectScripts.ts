@@ -1,11 +1,11 @@
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   MAX_SCRIPT_ID_LENGTH,
   SCRIPT_RUN_COMMAND_PATTERN,
   type KeybindingCommand,
-  type ProjectId,
-  type ProjectScript,
-  type ServerSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/keybindings";
+import type { ProjectScript } from "@patchy-desktop/contracts/project";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import { resolveProjectScripts } from "@patchy-desktop/shared/projectScripts";
 import * as Schema from "effect/Schema";
 const isScriptRunCommand = Schema.is(SCRIPT_RUN_COMMAND_PATTERN);

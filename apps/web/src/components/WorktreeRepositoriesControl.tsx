@@ -4,7 +4,7 @@ import {
   type WorktreeRepositoryChoice,
 } from "@patchy-desktop/client-runtime/state/thread-repositories";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
-import { trimAsciiWhitespace } from "@patchy-desktop/contracts";
+import { trimAsciiWhitespace } from "@patchy-desktop/contracts/baseSchemas";
 import { foldSearchText } from "@patchy-desktop/shared/path";
 import { FolderGitIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
@@ -168,6 +168,7 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
                   <T>Start from this branch where a repository has it</T>
                 </MenuGroupLabel>
                 <MenuSearchInput
+                  dir="ltr"
                   value={baseBranch}
                   onChange={(event) =>
                     setWorktreeBaseBranch(

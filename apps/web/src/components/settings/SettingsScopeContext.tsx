@@ -1,12 +1,13 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   PATCHY_DESKTOP_PROJECT_FILE_NAME,
   type PatchyDesktopProjectFile,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 import { projectConfigurationFile } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 import { createContext, type ReactNode, useContext } from "react";
 

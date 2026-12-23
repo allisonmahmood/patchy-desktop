@@ -1,12 +1,11 @@
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  EnvironmentId,
-  ThreadId,
-  SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({

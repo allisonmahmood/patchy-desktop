@@ -2,7 +2,7 @@
 // the session's credential: reports, proposals, schedule tools, and the apps door
 // (PatchyAppsTools.ts), each offered only where it applies. Hook:
 // McpHttpServer.ts registers them outside the set the agent-context budget measures.
-import { Toolkit } from "effect/ai";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import {

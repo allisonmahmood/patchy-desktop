@@ -1,4 +1,4 @@
-import type { EnvironmentCloudLinkStateResult } from "@patchy-desktop/contracts";
+import type { EnvironmentCloudLinkStateResult } from "@patchy-desktop/contracts/environmentHttp";
 import type {
   RelayManagedEndpoint,
   RelayManagedEndpointProviderKind,

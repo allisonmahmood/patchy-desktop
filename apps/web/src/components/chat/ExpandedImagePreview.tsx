@@ -1,13 +1,10 @@
-import type { SnapShotSource } from "@patchy-desktop/contracts";
+import type { AssetCreateUrlResult, AssetResource } from "@patchy-desktop/contracts/assets";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { SnapShotSource } from "@patchy-desktop/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
 import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
-import type {
-  AssetCreateUrlResult,
-  AssetResource,
-  EnvironmentId,
-  ScopedThreadRef,
-} from "@patchy-desktop/contracts";
 import { imageMimeType } from "@patchy-desktop/shared/image";
 import { videoMimeType } from "@patchy-desktop/shared/video";
 import { getMessages, msg } from "gt-react";

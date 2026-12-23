@@ -8,8 +8,8 @@ import {
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
-import type { AtomRegistry } from "effect/reactivity";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, msg } from "gt-react";
 import { useClientSettings } from "./useSettings";
 import { useContext } from "react";

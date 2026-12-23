@@ -1,8 +1,5 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type AgentSessionProjectCandidate,
-} from "@patchy-desktop/contracts";
+import type { AgentSessionProjectCandidate } from "@patchy-desktop/contracts/agentSessions";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

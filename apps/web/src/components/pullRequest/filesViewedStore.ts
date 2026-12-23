@@ -3,11 +3,11 @@ import {
   isAtomCommandInterrupted,
   runAtomCommand,
 } from "@patchy-desktop/client-runtime/state/runtime";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestFilesViewedResult,
   PullRequestRef,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/pullRequest";
 
 import { getMessages, msg } from "gt-react";
 

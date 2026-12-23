@@ -1,14 +1,14 @@
+import { McpServerName } from "@patchy-desktop/contracts/agentTools";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   AssistantCheckRead,
   AssistantProposalId,
   type ConnectionAccessCard,
   type ConnectionGrantRow,
-  McpServerName,
   PatchyAssistantError,
   relayConnection,
   relayToolsOff,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import { isOwnPatchyName } from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { stableStringify } from "@patchy-desktop/shared/relaySigning";
@@ -37,6 +37,7 @@ import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
 import { resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { gatewayDenied } from "./gatewayPolicy.ts";
 import { canSuggestPrompt, overridesWithReach } from "./AssistantRegistry.ts";
 import { AssistantsDatabase } from "./AssistantsDatabase.ts";
 import { connectionBinding, GRANT_PREFIX } from "./ConnectionBinding.ts";
@@ -80,7 +81,9 @@ const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
 const make = Effect.gen(function* () {
   const { sql } = yield* AssistantsDatabase;
-  const settings = (yield* ServerSettingsService).getSettings.pipe(Effect.mapError(unavailable));
+  const service = yield* ServerSettingsService;
+  const settings = service.getSettings.pipe(Effect.mapError(unavailable));
+  const gatewayOff = gatewayDenied(service);
   const projections = yield* ProjectionStoreV2;
   const oauth = yield* McpClientOAuth;
   const gateway = yield* McpGateway;
@@ -104,7 +107,7 @@ const make = Effect.gen(function* () {
     const configured = current.mcpServers[server];
     if (configured?.transport?.type !== "http" || isOwnPatchyName(server))
       return { state: "removed" } as const;
-    if (!configured.enabled || !current.mcpGatewayEnabled) return { state: "paused" } as const;
+    if (!configured.enabled || gatewayOff) return { state: "paused" } as const;
     const connection = { server };
     if (threadId) {
       const thread = yield* projections.getThreadShell(threadId).pipe(Effect.mapError(unavailable));
@@ -428,7 +431,7 @@ const make = Effect.gen(function* () {
         const current = yield* settings;
         const configured = current.mcpServers[server];
         if (!configured) return "removed" as const;
-        if (!current.mcpGatewayEnabled || !configured.enabled) return "paused" as const;
+        if (gatewayOff || !configured.enabled) return "paused" as const;
         if (!Equal.equals(configured.transport, live.configured.transport))
           return "changed" as const;
         if (Deferred.isDoneUnsafe(held.revoked)) return "revoked" as const;

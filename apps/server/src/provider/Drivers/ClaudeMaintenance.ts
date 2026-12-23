@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@patchy-desktop/contracts";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import {
   makeCachedProviderMaintenanceResolution,
   makePackageManagedProviderMaintenanceResolver,

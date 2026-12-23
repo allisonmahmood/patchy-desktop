@@ -1,5 +1,6 @@
 // Patchy's glyph and wordmark, square patch icons and round assistant pictures.
-import type { EnvironmentId, PatchyPatch } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
 import { PatchyDesktopWordmark } from "~/components/PatchyDesktopWordmark";
 import { cn } from "~/lib/utils";
 

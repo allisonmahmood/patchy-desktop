@@ -1,4 +1,4 @@
-import { PATCHY_DESKTOP_PROJECT_FILE_NAME } from "@patchy-desktop/contracts";
+import { PATCHY_DESKTOP_PROJECT_FILE_NAME } from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 
 export const projectConfigurationFile = {
   relativePath: PATCHY_DESKTOP_PROJECT_FILE_NAME,

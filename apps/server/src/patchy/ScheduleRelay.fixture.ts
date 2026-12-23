@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- real loopback transport with no outside access
 import * as NodeHttp from "node:http";
-import type { ResolvedMcpServer } from "@patchy-desktop/contracts";
+import type { ResolvedMcpServer } from "@patchy-desktop/contracts/agentTools";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";

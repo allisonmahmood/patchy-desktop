@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@patchy-desktop/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@patchy-desktop/contracts/ipc";
 import { PATCHY_LATEST_RELEASE_URL } from "@patchy-desktop/shared/patchyReleases";
 import { mSource as m, msg } from "gt-react";
 

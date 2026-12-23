@@ -1,5 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import type { DevicePlatform, ScopedThreadRef, ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DevicePlatform } from "@patchy-desktop/contracts/device";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { create } from "zustand";
 
 export interface PreviewMiniPlayerPosition {

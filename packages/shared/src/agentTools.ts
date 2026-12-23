@@ -1,4 +1,5 @@
-import type { ServerSettings, ThreadToolOverrides } from "@patchy-desktop/contracts";
+import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 
 import { mergeProjectDisabledSkills } from "./projectSettings.ts";
 

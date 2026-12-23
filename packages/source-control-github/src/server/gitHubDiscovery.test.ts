@@ -1,4 +1,5 @@
-import { ServerSettings, SourceControlProviderKind } from "@patchy-desktop/contracts";
+import { ServerSettings } from "@patchy-desktop/contracts/settings";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

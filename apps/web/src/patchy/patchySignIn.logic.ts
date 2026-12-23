@@ -3,7 +3,7 @@
 // (Patchy's callback and refusals) and the window's own sign-in. While a sign-in waits on the
 // person, Patchy's own page says what it needs, in the view or in their own browser.
 import { mSource as m, msg } from "gt-react";
-import type { PatchyBuilding, PatchyStatus } from "@patchy-desktop/contracts";
+import type { PatchyBuilding, PatchyStatus } from "@patchy-desktop/contracts/patchy";
 
 /** The one thing a line offers. */
 export type PatchyAction =

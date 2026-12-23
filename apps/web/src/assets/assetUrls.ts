@@ -13,8 +13,10 @@ import {
 } from "@patchy-desktop/client-runtime/state/assets";
 import type { EnvironmentConnectionPhase } from "@patchy-desktop/client-runtime/connection";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import { AssetResource, EnvironmentId } from "@patchy-desktop/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AssetResource } from "@patchy-desktop/contracts/assets";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import { assetEnvironment } from "~/state/assets";
@@ -72,7 +74,7 @@ export function useShownImageAssetUrlState(
   state: AssetUrlState,
 ): AssetUrlState {
   const connectionPhase = useAtomValue(
-    environmentId === null
+    environmentId === null || state._tag !== "Failure"
       ? NO_CONNECTION_PHASE_ATOM
       : environmentPresentations.connectionPhaseAtom(environmentId),
   );

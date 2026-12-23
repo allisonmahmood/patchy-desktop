@@ -1,5 +1,5 @@
 import { toServerClock } from "@patchy-desktop/client-runtime/clock";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { formatDuration } from "@patchy-desktop/shared/orchestrationTimingCopy";
 import { type M, msg } from "gt-react";
 

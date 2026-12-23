@@ -1,10 +1,10 @@
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
 import {
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   MUSE_DEFAULT_MODEL,
-  type ModelSelection,
-  type ServerProviderModel,
-  TextGenerationError,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/model";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { ServerProviderModel } from "@patchy-desktop/contracts/server";
 import type { MuseSettings } from "../settings.ts";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@patchy-desktop/shared/git";
 import { getModelSelectionStringOptionValue } from "@patchy-desktop/shared/model";

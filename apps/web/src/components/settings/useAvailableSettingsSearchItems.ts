@@ -1,6 +1,6 @@
 import { useMessages } from "gt-react";
 import { hasFeatureFlag } from "@patchy-desktop/client-runtime/state/server";
-import { AuthEnvironmentMaintainScope } from "@patchy-desktop/contracts";
+import { AuthEnvironmentMaintainScope } from "@patchy-desktop/contracts/auth";
 
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
@@ -15,7 +15,7 @@ import { useDeveloperMode } from "~/patchy/patchyState";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
-import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
+import { isProviderSettingsEnvironmentAvailable } from "@patchy-desktop/client-runtime/provider-instance-settings";
 import {
   filterAvailableSettingsSearchItems,
   getThreadAutoSettlementSearchAvailability,
@@ -27,12 +27,6 @@ export function useHasSecretProvidersEnvironment() {
   return environments.some((environment) =>
     hasFeatureFlag(environment.serverConfig, "secretProviders"),
   );
-}
-
-/** Patchy's built-in connection is available even when the optional MCP gateway is off. */
-export function useHasMcpGatewayEnvironment() {
-  const { environments } = useEnvironments();
-  return environments.length > 0;
 }
 
 export function useAvailableSettingsSearchItems() {
@@ -54,6 +48,12 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         environment.serverConfig?.environment.capabilities.fastWorktreeCheckout === true,
     ) === true;
+  const hasDeleteOldToolCallsEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig?.environment.capabilities.deleteOldToolCalls === true,
+    ) === true;
   const hasAgentFeedbackEnvironment =
     environments.some(
       (environment) =>
@@ -67,7 +67,6 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig.managedPolicy?.limits?.providers?.allowedDrivers === undefined,
     ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
-  const hasMcpGatewayEnvironment = useHasMcpGatewayEnvironment();
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -100,11 +99,11 @@ export function useAvailableSettingsSearchItems() {
     managedTunnelActive,
     hasPeerLinkHost,
     hasFastWorktreeCheckoutEnvironment,
+    hasDeleteOldToolCallsEnvironment,
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
-    hasMcpGatewayEnvironment,
   });
   return patchySearchItems(
     updates?.manualReleasePage || updates?.githubMacUpdate

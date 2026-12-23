@@ -1,4 +1,4 @@
-import { trimAsciiWhitespace } from "@patchy-desktop/contracts";
+import { trimAsciiWhitespace } from "@patchy-desktop/contracts/baseSchemas";
 
 export function parseRemoteNamesInGitOrder(stdout: string): ReadonlyArray<string> {
   const remoteNames: Array<string> = [];

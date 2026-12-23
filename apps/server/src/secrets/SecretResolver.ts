@@ -1,5 +1,5 @@
 import * as SecretResolverCore from "@patchy-desktop/secret-provider-core/server/SecretResolver";
-import type { ServerSettings } from "@patchy-desktop/contracts";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

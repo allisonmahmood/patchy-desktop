@@ -1,4 +1,5 @@
-import type { AssetResource, ThreadId } from "@patchy-desktop/contracts";
+import type { AssetResource } from "@patchy-desktop/contracts/assets";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   audioMimeTypeFromExtension,
   mediaMimeType,

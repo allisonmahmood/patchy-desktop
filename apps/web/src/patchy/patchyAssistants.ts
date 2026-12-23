@@ -9,19 +9,22 @@ import {
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { persistQuery } from "@patchy-desktop/client-runtime/state/query-persistence";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import {
   type Assistant,
   AssistantList,
   type AssistantPicture,
   AssistantPictureKey,
-  type EnvironmentId,
-  WS_METHODS,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { usePrimarySettings } from "~/hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { computerRows, type Hosted } from "./patchyComputers";
@@ -29,7 +32,7 @@ import { useEnvironmentQuery, useEnvironmentQueryData } from "~/state/query";
 import { environmentThreadShells } from "~/state/threads";
 
 import { useDeveloperMode } from "./patchyState";
-import { useWithoutRunThreads } from "./patchyRunThreads";
+import { readIsRunThread, useWithoutRunThreads } from "./patchyRunThreads";
 import { type Clock, mayWait } from "./patchyToday.logic";
 
 // Streaming ticks and activity on other computers must not invalidate this computer's data.
@@ -303,6 +306,13 @@ export function useConversationAssistant(
     threadId === null ? undefined : assistants?.find((entry) => entry.threadId === threadId);
   return assistant ? { ...assistant, environmentId } : null;
 }
+
+/** Whether a thread belongs to an assistant, so it can't move to another computer. */
+export const readStaysHere = (thread: ScopedThreadRef) =>
+  readIsRunThread(thread) ||
+  appAtomRegistry
+    .get(sidebarAssistants)
+    .some((a) => a.environmentId === thread.environmentId && a.threadId === thread.threadId);
 
 /**
  * Threads for Recent: outside developer mode, neither schedules' run threads nor assistants'

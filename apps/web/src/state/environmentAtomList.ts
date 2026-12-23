@@ -1,5 +1,5 @@
-import type { EnvironmentId } from "@patchy-desktop/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 export const environmentIdsKey = (environmentIds: ReadonlyArray<EnvironmentId>) =>
   environmentIds.join("\n");

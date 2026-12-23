@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ASSISTANT_CITATION_CONTEXT_LENGTH,
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { ASSISTANT_CITATION_CONTEXT_LENGTH } from "@patchy-desktop/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   formatAssistantCitationHref,
   parseAssistantCitationHref,

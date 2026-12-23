@@ -1,5 +1,5 @@
 import { formatDiffCount } from "@patchy-desktop/client-runtime/diff-count";
-import type { PullRequestChangeBreakdown } from "@patchy-desktop/contracts";
+import type { PullRequestChangeBreakdown } from "@patchy-desktop/contracts/pullRequest";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 
 const KIND_LABELS = {

@@ -1,8 +1,11 @@
 // Sessions, scheduled reads and connection grants share this authenticated last hop.
-import { mcpServerVariableRecord } from "@patchy-desktop/contracts";
+import { mcpServerVariableRecord } from "@patchy-desktop/contracts/agentTools";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import { FetchHttpClient, HttpClient, type HttpClientError, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientError from "effect/http/HttpClientError";
 import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import type { McpGatewayUpstream } from "../mcp/McpGateway.ts";
 

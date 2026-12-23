@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { ModelCapabilities } from "@patchy-desktop/contracts";
+import type { ModelCapabilities } from "@patchy-desktop/contracts/model";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { createModelCapabilities } from "@patchy-desktop/shared/model";
 import * as Effect from "effect/Effect";

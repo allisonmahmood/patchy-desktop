@@ -1,4 +1,4 @@
-import type { ServerSettings } from "@patchy-desktop/contracts";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import type { ComponentProps } from "react";
 
 import { Switch } from "../ui/switch";

@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@patchy-desktop/contracts";
+import type { ServerProviderSkill } from "@patchy-desktop/contracts/server";
 import { SKILL_MENTION_PATTERN } from "@patchy-desktop/shared/composerInlineTokens";
 
 /**

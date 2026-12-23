@@ -1,10 +1,11 @@
+import { isProviderCheckPending } from "@patchy-desktop/client-runtime/state/provider-instance-display";
+import type { ExecutionEnvironmentPlatformOs } from "@patchy-desktop/contracts/environment";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import {
   ClaudeSettings,
   CodexSettings,
-  type ExecutionEnvironmentPlatformOs,
-  type ServerProvider,
   type ServerSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -23,7 +24,7 @@ function quoteProviderBinary(
   ) {
     return binaryPath;
   }
-  if (platform === "windows") return `& '${binaryPath.replaceAll("'", "''")}'`;
+  if (platform === "windows") return `& '${binaryPath.replace(/['\u2018-\u201b]/g, "$&$&")}'`;
   if (platform === "darwin" || platform === "linux") {
     if (binaryPath.startsWith("~/") || binaryPath.startsWith("~\\")) {
       return `~/'${binaryPath.slice(2).replaceAll("'", `'"'"'`)}'`;
@@ -36,8 +37,7 @@ function quoteProviderBinary(
 export function getOnboardingProviderState(provider: ServerProvider | undefined) {
   if (provider === undefined) return "checking";
   if (!provider.enabled || provider.status === "disabled") return "disabled";
-  if (!provider.installed && provider.status === "warning" && provider.auth.status === "unknown")
-    return "checking";
+  if (isProviderCheckPending(provider)) return "checking";
   if (!provider.installed) return "install";
   if (provider.auth.status === "unauthenticated") return "signIn";
   if (provider.status === "ready") return "ready";

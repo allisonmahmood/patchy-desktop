@@ -1,4 +1,4 @@
-import type { ScopedProjectRef } from "@patchy-desktop/contracts";
+import type { ScopedProjectRef } from "@patchy-desktop/contracts/environment";
 import { resolveProjectSettings } from "@patchy-desktop/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@patchy-desktop/shared/usageLimits";
 

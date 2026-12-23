@@ -1,10 +1,10 @@
 /// <reference lib="dom" />
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
   IssueListInput,
   IssueListResult,
   IssueTrackerKind,
-  ProjectId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/issue";
 import { expect } from "e2e";
 
 import { test, WEB } from "./patchy-desktop.ts";

@@ -3,13 +3,14 @@
 import {
   AuthOrchestrationReadScope,
   type AuthSessionState,
-  type EnvironmentId,
   sessionGrantsScope,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { sessionDeniesScope } from "@patchy-desktop/client-runtime/state/session";
 import * as Option from "effect/Option";
 import * as Equal from "effect/Equal";
-import { Atom, type AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { environmentQueryDataAtom } from "~/state/query";
 

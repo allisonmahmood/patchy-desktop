@@ -1,4 +1,7 @@
-import type { ThreadLinkedPullRequest, ThreadPullRequestKey } from "@patchy-desktop/contracts";
+import type {
+  ThreadLinkedPullRequest,
+  ThreadPullRequestKey,
+} from "@patchy-desktop/contracts/threadPullRequest";
 
 /**
  * Frozen for migrations 050 and 064: the change request URL parsing and key normalization they

@@ -5,7 +5,8 @@
 import { T, useGT } from "gt-react";
 import { parseScopedThreadKey, scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import type { Assistant, AssistantReset, EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { Assistant, AssistantReset } from "@patchy-desktop/contracts/patchy";
 import { EllipsisIcon, MessageSquareDashedIcon } from "lucide-react";
 import { useState } from "react";
 

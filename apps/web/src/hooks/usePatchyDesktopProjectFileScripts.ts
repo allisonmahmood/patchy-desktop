@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type PatchyDesktopProjectFile,
   type PatchyDesktopProjectFileScript,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 import { projectConfigurationFile } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 

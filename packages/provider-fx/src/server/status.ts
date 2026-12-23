@@ -1,8 +1,8 @@
-import {
-  type ServerProviderAuth,
-  type ServerProviderModel,
-  type ServerProviderSubProvider,
-} from "@patchy-desktop/contracts";
+import type {
+  ServerProviderAuth,
+  ServerProviderModel,
+  ServerProviderSubProvider,
+} from "@patchy-desktop/contracts/server";
 import type { FxSettings } from "../settings.ts";
 import { createModelCapabilities } from "@patchy-desktop/shared/model";
 import { resolveSpawnCommand } from "@patchy-desktop/shared/shell";
@@ -153,7 +153,7 @@ export const buildInitialFxProviderSnapshot = (
 ): Effect.Effect<ServerProviderDraft> =>
   Effect.map(DateTime.now, (now) =>
     snapshot(settings, DateTime.formatIso(now), {
-      installed: settings.enabled,
+      installed: false,
       version: null,
       status: "warning",
       auth: { status: "unknown" },

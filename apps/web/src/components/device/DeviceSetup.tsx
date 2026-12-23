@@ -1,7 +1,8 @@
 import { DeviceHostUpdates } from "./DeviceHostUpdates";
-import type { DevicePlatform, DeviceServiceState, EnvironmentId } from "@patchy-desktop/contracts";
+import { AuthSettingsWriteScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DevicePlatform, DeviceServiceState } from "@patchy-desktop/contracts/device";
 import { Check, CircleAlert } from "lucide-react";
-import { AuthSettingsWriteScope } from "@patchy-desktop/contracts";
 import { useAtomMount } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";

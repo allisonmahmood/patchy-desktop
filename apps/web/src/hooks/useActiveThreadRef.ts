@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { useState } from "react";
 
 function toThreadRef(

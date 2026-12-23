@@ -1,9 +1,5 @@
-import {
-  RunId,
-  ThreadId,
-  TurnItemId,
-  type OrchestrationV2TurnItem,
-} from "@patchy-desktop/contracts";
+import { RunId, ThreadId, TurnItemId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@patchy-desktop/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

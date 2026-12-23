@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import {
   PatchyDesktopProjectFile,
   PATCHY_DESKTOP_PROJECT_FILE_SCHEMA_URL,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 
 import { fromLenientJson } from "./schemaJson.ts";
 

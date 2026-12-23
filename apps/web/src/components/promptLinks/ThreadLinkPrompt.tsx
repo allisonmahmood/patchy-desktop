@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { withoutPromptLinkParams } from "@patchy-desktop/shared/promptLinks";
 import { parseThreadLinkPrompt } from "@patchy-desktop/shared/promptLinksCopy";
 import { useLocation, useNavigate } from "@tanstack/react-router";

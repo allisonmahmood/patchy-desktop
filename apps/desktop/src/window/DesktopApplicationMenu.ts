@@ -4,7 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { DesktopUpdateChannel } from "@patchy-desktop/contracts";
+import type { DesktopUpdateChannel } from "@patchy-desktop/contracts/ipc";
 import { PATCHY_LATEST_RELEASE_URL } from "@patchy-desktop/shared/patchyReleases";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
@@ -495,12 +495,13 @@ export const make = Effect.gen(function* () {
                 label: m(msg({ context: "Window menu item" })`Minimize`),
                 click: (_item, window) => window?.minimize(),
               },
-          {
-            role: "zoom",
-            label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
-          },
+          // Electron's zoom role does nothing off macOS.
           ...(environment.platform === "darwin"
             ? [
+                {
+                  role: "zoom" as const,
+                  label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
+                },
                 { type: "separator" as const },
                 { role: "front" as const, label: m(msg("Bring All to Front")) },
               ]

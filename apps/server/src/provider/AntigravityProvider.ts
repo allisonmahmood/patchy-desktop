@@ -1,16 +1,16 @@
 import { ANTIGRAVITY_BUILTIN_SKILL_SCOPE } from "./Drivers/AntigravitySkills.ts";
 import { resolveProviderProbeTimeoutMs } from "@patchy-desktop/provider-core/server/snapshotProbe";
-import {
-  ANTIGRAVITY_DEFAULT_MODEL,
-  ProviderDriverKind,
-  type AntigravitySettings,
-  type ProviderSetupError,
-  type RuntimeMode,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerProviderSlashCommand,
-  type ServerProviderUsageLimits,
-} from "@patchy-desktop/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@patchy-desktop/contracts/model";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
+import type { ProviderSetupError } from "@patchy-desktop/contracts/providerSetup";
+import type { ServerProviderUsageLimits } from "@patchy-desktop/contracts/providerUsageLimits";
+import type {
+  ServerProvider,
+  ServerProviderModel,
+  ServerProviderSlashCommand,
+} from "@patchy-desktop/contracts/server";
+import type { AntigravitySettings } from "@patchy-desktop/contracts/settings";
 import { createModelCapabilities } from "@patchy-desktop/shared/model";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
   BrowserNavigationTarget,
-  EnvironmentId,
   PreviewUrlResolution,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/previewAutomation";
 import { isLoopbackHost, normalizePreviewUrl } from "@patchy-desktop/shared/preview";
 import {
   isLocalLoopbackHost,

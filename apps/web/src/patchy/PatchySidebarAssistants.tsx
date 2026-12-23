@@ -4,11 +4,9 @@
 // Recent (the base's list without assistants' conversations or run threads, patchyAssistants.ts).
 import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type Assistant,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { Assistant } from "@patchy-desktop/contracts/patchy";
 import { useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { ChevronRightIcon, PlusIcon, SunIcon } from "lucide-react";
 import { useState } from "react";

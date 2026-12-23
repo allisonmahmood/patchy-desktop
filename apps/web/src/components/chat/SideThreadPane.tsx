@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
+import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { sideThreadKindOf } from "@patchy-desktop/client-runtime/side-thread";
 import { formatSubagentDisplayTitle } from "@patchy-desktop/client-runtime/state/subagent-display";
 import { selectLatestSubagentsByChildThread } from "@patchy-desktop/client-runtime/state/thread-relationships";
@@ -12,11 +13,9 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  isOrchestrationV2WorkActive,
-  type ScopedThreadRef,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import { isOrchestrationV2WorkActive } from "@patchy-desktop/contracts/orchestrationV2";
 import { threadContextRecord } from "@patchy-desktop/shared/composerContextReferences";
 import { deriveSubagentElapsedMs } from "@patchy-desktop/shared/orchestrationTiming";
 import { T, useGT, useMessages } from "gt-react";
@@ -37,7 +36,7 @@ import {
   useRightPanelStore,
 } from "../../rightPanelStore";
 import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
-import { useEnvironmentProviders } from "../../state/environments";
+import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentShellStatus } from "../../state/shell";
@@ -182,7 +181,7 @@ export default function SideThreadPane(props: {
     unlistedDetail.error,
   );
   const projection = useQuietThreadProjection(threadRef)?.projection;
-  const providers = useEnvironmentProviders().get(parentRef.environmentId);
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(parentRef.environmentId));
   const thread = shell ?? projection?.thread ?? null;
   // `EnvironmentThreadShell` omits `creationSource`; read the underlying wire shell or projection thread.
   const threadMeta = shell?.source ?? projection?.thread ?? null;
@@ -250,7 +249,7 @@ export default function SideThreadPane(props: {
       toastManager.add({
         type: "error",
         title: gt`Could not delete the side chat`,
-        ...(error instanceof Error ? { description: error.message } : {}),
+        description: thrownErrorMessage(error, m),
       });
     }
   };

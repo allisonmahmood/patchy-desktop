@@ -1,5 +1,5 @@
 import type { LinkedThreadTarget } from "@patchy-desktop/client-runtime/linked-thread";
-import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 
 /** A linked environment's thread as a right panel tab, read through `viaEnvironmentId`. */
 export type LinkedThreadSurface = {

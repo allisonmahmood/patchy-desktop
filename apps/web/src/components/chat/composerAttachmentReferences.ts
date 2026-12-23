@@ -6,7 +6,7 @@ import {
 import {
   type ComposerContextReference,
   ensureInlineContextReferences,
-} from "../../lib/composerContextReferences";
+} from "@patchy-desktop/client-runtime/composer-editor/inline-context-references";
 
 export function insertAttachmentReferencesForDraft(input: {
   target: ComposerThreadTarget;

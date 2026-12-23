@@ -1,14 +1,9 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { scopeProject, scopeThreadShell } from "@patchy-desktop/client-runtime/state/models";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type EnvironmentMachineKind,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@patchy-desktop/contracts/environment";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { compileResolvedKeybindingsConfig } from "@patchy-desktop/shared/keybindings";
 import {
   createMemoryHistory,
@@ -20,7 +15,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -40,7 +36,7 @@ const PROJECT_ID = ProjectId.make("project-render");
 const CODEX = ProviderInstanceId.make("codex");
 const AT = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
 
-// The defaults are desktop-only; the browser test binds the same keys everywhere.
+// Users can bind Ctrl+Tab back to the recent thread switcher.
 const TEST_KEYBINDINGS = compileResolvedKeybindingsConfig([
   { key: "ctrl+tab", command: "thread.recent.next" },
   { key: "ctrl+shift+tab", command: "thread.recent.previous" },

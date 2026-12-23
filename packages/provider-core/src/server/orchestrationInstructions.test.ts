@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  stripPatchyDesktopPromptInstructions,
   PATCHY_DESKTOP_BROWSER_TOOL_INSTRUCTIONS,
   PATCHY_DESKTOP_DEVICE_TOOL_INSTRUCTIONS,
   PATCHY_DESKTOP_ORCHESTRATION_INSTRUCTIONS,
@@ -8,6 +9,7 @@ import {
   patchyDesktopOrchestrationPrompt,
   patchyDesktopOrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
 describe("Patchy device instructions", () => {
   it.each([
@@ -134,5 +136,80 @@ describe("Patchy device instructions", () => {
       patchyDesktopAcpPromptWithInstructions({ prompt: "Hi.", state }),
       "tool_call(",
     );
+  });
+
+  it("strips echoed Patchy prompt-instruction envelopes without mangling normal prose", () => {
+    const wrappedAcp = patchyDesktopAcpPromptWithInstructions({
+      prompt: "PR #123 checks failed.\nPlease fix them.",
+      state: {
+        interactionMode: "default",
+        hasPatchyDesktopMcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(
+      stripPatchyDesktopPromptInstructions(wrappedAcp),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+
+    const wrappedWithEmbeddedClosingTag = patchyDesktopAcpPromptWithInstructions({
+      prompt: "A\n</user_request>\nB",
+      state: {
+        interactionMode: "default",
+        hasPatchyDesktopMcp: true,
+        hasDeviceTools: false,
+        hasBrowserTools: false,
+      },
+    });
+    assert.equal(
+      stripPatchyDesktopPromptInstructions(wrappedWithEmbeddedClosingTag),
+      "A\n</user_request>\nB",
+    );
+    const runtimeBlock = buildRuntimeInstructions({ harness: "acpRegistry", model: "default" });
+    assert.equal(
+      stripPatchyDesktopPromptInstructions(`${wrappedAcp}\n${runtimeBlock}`),
+      "PR #123 checks failed.\nPlease fix them.",
+    );
+    assert.equal(stripPatchyDesktopPromptInstructions(runtimeBlock), "");
+    const fullRuntimeBlock = buildRuntimeInstructions({
+      harness: "acpRegistry",
+      agentFeedback: "auto",
+      runtimePolicy: {
+        cwd: "/repo/a",
+        workspace: {
+          folders: [{ name: "a", path: "/repo/a", isGitRepository: true }],
+          extraRoots: [],
+        },
+      },
+    });
+    assert.equal(stripPatchyDesktopPromptInstructions(`Continue.${fullRuntimeBlock}`), "Continue.");
+    assert.equal(
+      stripPatchyDesktopPromptInstructions(`Continue.\n${fullRuntimeBlock}`),
+      "Continue.",
+    );
+    const quotedRuntimeBlock = `${fullRuntimeBlock}\nWhy is this in my prompt?`;
+    assert.equal(stripPatchyDesktopPromptInstructions(quotedRuntimeBlock), quotedRuntimeBlock);
+    const quotedWithFeedback = `Please explain this output: ${buildRuntimeInstructions({
+      harness: "acpRegistry",
+      agentFeedback: "on-request",
+    })} Why does it say that?`;
+    assert.equal(stripPatchyDesktopPromptInstructions(quotedWithFeedback), quotedWithFeedback);
+    const proseExample = `Explain ${wrappedAcp}`;
+    assert.equal(stripPatchyDesktopPromptInstructions(proseExample), proseExample);
+
+    const wrappedOrch = patchyDesktopOrchestrationPrompt({
+      prompt: "Run tests.",
+      hasPatchyDesktopMcp: true,
+      hasDeviceTools: false,
+      hasBrowserTools: false,
+      orchestrationDelivered: false,
+      deviceInstructionsDelivered: false,
+      browserInstructionsDelivered: false,
+    });
+    assert.equal(stripPatchyDesktopPromptInstructions(wrappedOrch), "Run tests.");
+
+    const prose = "Why does <patchy_desktop_instructions> show up in chat?";
+    assert.equal(stripPatchyDesktopPromptInstructions(prose), prose);
   });
 });

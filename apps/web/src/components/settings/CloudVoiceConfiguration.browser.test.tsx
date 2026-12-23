@@ -1,9 +1,9 @@
 import { PrimaryConnectionTarget } from "@patchy-desktop/client-runtime/connection";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   DEFAULT_READ_ALOUD_SETTINGS,
   EMPTY_SPEECH_SYNTHESIS_CATALOG,
-  EnvironmentId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/readAloud";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

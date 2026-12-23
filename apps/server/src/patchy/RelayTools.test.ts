@@ -1,13 +1,12 @@
 import { assert, it } from "@effect/vitest";
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { relayToolsOff, relayRouting } from "@patchy-desktop/contracts/patchy";
+import { ProviderMcpSignInError } from "@patchy-desktop/contracts/provider";
 import {
   DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  relayToolsOff,
-  relayRouting,
-  ProviderMcpSignInError,
   ServerSettings,
   ClientServerSettingsPatch,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import {
   applyServerSettingsPatch,
   setProjectMcpServer,
@@ -134,7 +133,6 @@ it("persists only the chosen connection's switches and keeps native settings ind
   };
   const base = {
     ...DEFAULT_SERVER_SETTINGS,
-    mcpGatewayEnabled: true,
     mcpServers: { gmail, work: gmail },
     disabledAgentMcpServers: ["calendar"],
   };

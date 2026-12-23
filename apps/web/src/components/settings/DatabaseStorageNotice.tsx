@@ -5,11 +5,11 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   databaseReclaimMinutes,
   type DatabaseStorageStatus,
-  type EnvironmentId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import * as Schema from "effect/Schema";
 import { useMessages, msg, T, useGT, Var } from "gt-react";
 import { type ReactNode, useState } from "react";

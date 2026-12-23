@@ -16,7 +16,7 @@ import type {
   IssueReaction,
   IssueReactionContent,
   IssueState,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/issue";
 import { decodeJsonResult } from "@patchy-desktop/shared/schemaJson";
 import type { TrackerIssueSummary } from "@patchy-desktop/source-control-core/server/IssueTracker";
 

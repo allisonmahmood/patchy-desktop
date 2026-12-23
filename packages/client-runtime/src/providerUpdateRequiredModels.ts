@@ -1,4 +1,6 @@
-import { PROVIDER_DISPLAY_NAMES, type ServerProvider } from "@patchy-desktop/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@patchy-desktop/contracts/model";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import { foldSearchText } from "@patchy-desktop/shared/path";
 import { compareSemverVersions, parseSemver } from "@patchy-desktop/shared/semver";
 import { mSource, msg, select, part } from "gt-i18n";
 import { formatConjunctionList } from "./listFormat.ts";
@@ -21,12 +23,12 @@ type UpdateRequiredProvider = Pick<
 >;
 
 function matchingUpdateRequiredModels(provider: UpdateRequiredProvider, searchQuery: string) {
-  const query = searchQuery.trim().toLocaleLowerCase();
+  const query = foldSearchText(searchQuery.trim());
   return (provider.updateRequiredModels ?? []).filter(
     (model) =>
       query.length === 0 ||
-      model.name.toLocaleLowerCase().includes(query) ||
-      model.slug.toLocaleLowerCase().includes(query),
+      foldSearchText(model.name).includes(query) ||
+      foldSearchText(model.slug).includes(query),
   );
 }
 

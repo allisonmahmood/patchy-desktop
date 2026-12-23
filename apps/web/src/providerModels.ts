@@ -1,13 +1,14 @@
 import {
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
+  type ModelCapabilities,
+} from "@patchy-desktop/contracts/model";
+import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type ModelCapabilities,
   type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@patchy-desktop/contracts/server";
 import { createModelCapabilities, resolveSelectableModel } from "@patchy-desktop/shared/model";
 
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({

@@ -1,8 +1,8 @@
 import {
-  AdvertisedEndpoint,
   DesktopServerExposureModeSchema,
   DesktopServerExposureStateSchema,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/ipc";
+import { AdvertisedEndpoint } from "@patchy-desktop/contracts/remoteAccess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

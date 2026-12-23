@@ -1,4 +1,4 @@
-import type { PullRequestRef, PullRequestStack } from "@patchy-desktop/contracts";
+import type { PullRequestRef, PullRequestStack } from "@patchy-desktop/contracts/pullRequest";
 import { CheckIcon } from "lucide-react";
 import { MenuItem, MenuGroupLabel } from "../ui/menu";
 import { PullRequestStackLayerContent } from "./PullRequestStackLayerContent";

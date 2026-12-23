@@ -7,7 +7,7 @@ import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { newMessageId } from "~/lib/utils";
-import type { Assistant } from "@patchy-desktop/contracts";
+import type { Assistant } from "@patchy-desktop/contracts/patchy";
 import { readThreadShell } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";

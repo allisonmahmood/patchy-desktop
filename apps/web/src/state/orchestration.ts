@@ -1,4 +1,4 @@
-import { ORCHESTRATION_V2_WS_METHODS } from "@patchy-desktop/contracts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@patchy-desktop/contracts/orchestrationV2";
 import { createOrchestrationEnvironmentAtoms } from "@patchy-desktop/client-runtime/state/orchestration";
 import { createEnvironmentRpcCommand } from "@patchy-desktop/client-runtime/state/runtime";
 

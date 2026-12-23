@@ -1,21 +1,20 @@
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
+import type { CheckpointScopeId, RunId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ThreadTurnRepositoryDiff } from "@patchy-desktop/contracts/checkpointDiff";
+import type { VcsStatusResult } from "@patchy-desktop/contracts/git";
 import {
   repositoryRewindCheckpoint,
+  type OrchestrationV2Checkpoint,
+  type OrchestrationV2CheckpointFileTotals,
+  type OrchestrationV2CheckpointScope,
+  type OrchestrationV2ThreadProjection,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import {
   TASK_FOLDER_DEFAULT_REPOSITORIES_MAX,
   type TaskFolder,
-} from "@patchy-desktop/contracts";
-import type {
-  CheckpointScopeId,
-  OrchestrationV2Checkpoint,
-  OrchestrationV2CheckpointFileTotals,
-  OrchestrationV2CheckpointScope,
-  OrchestrationV2ThreadProjection,
-  RunId,
-  ThreadTurnRepositoryDiff,
-  VcsStatusResult,
-  WorkspaceFolder,
-} from "@patchy-desktop/contracts";
+  type WorkspaceFolder,
+} from "@patchy-desktop/contracts/workspaceFolders";
 import { quoteGitPatchPath, unquoteGitPatchPath } from "@patchy-desktop/shared/gitPatchPath";
 import { fileBasename, isAbsolutePath } from "@patchy-desktop/shared/path";
 

@@ -1,9 +1,6 @@
 /// <reference lib="dom" />
-import {
-  DEFAULT_TERMINAL_ID,
-  TERMINAL_WRITE_MAX_LENGTH,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { DEFAULT_TERMINAL_ID, TERMINAL_WRITE_MAX_LENGTH } from "@patchy-desktop/contracts/terminal";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

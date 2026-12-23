@@ -1,4 +1,4 @@
-import { IssueTrackerKind } from "@patchy-desktop/contracts";
+import { IssueTrackerKind } from "@patchy-desktop/contracts/issue";
 
 export const LINEAR_KIND = IssueTrackerKind.make("linear");
 export const LINEAR_HOST = "linear.app";

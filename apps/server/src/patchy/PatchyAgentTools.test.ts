@@ -1,11 +1,6 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerSettings,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { it as effectIt } from "@effect/vitest";

@@ -1,8 +1,8 @@
-import { AuthSettingsWriteScope } from "@patchy-desktop/contracts";
+import { AuthSettingsWriteScope } from "@patchy-desktop/contracts/auth";
+import type { SshDeviceHostConfig } from "@patchy-desktop/contracts/device";
 import { readEnvironmentScope } from "../../state/session";
 import { useRef, useState } from "react";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import type { SshDeviceHostConfig } from "@patchy-desktop/contracts";
 import { deviceEnvironment } from "../../state/device";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {

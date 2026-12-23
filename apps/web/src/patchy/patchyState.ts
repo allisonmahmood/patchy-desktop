@@ -9,15 +9,16 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
   runAtomCommand,
 } from "@patchy-desktop/client-runtime/state/runtime";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import {
   isPatchyAddress,
-  type EnvironmentId,
   type PatchyPatch,
   type PatchyStatus,
-  type ScopedThreadRef,
-  WS_METHODS,
-} from "@patchy-desktop/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+} from "@patchy-desktop/contracts/patchy";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 import { create } from "zustand";
 

@@ -2,7 +2,8 @@
 // fresh and how the line says why (PatchyFreshStart.tsx), how long before it does, and how long a
 // finished chat stays in Recent (PatchyDeveloperModeSection.tsx).
 import { mSource as m, msg } from "gt-react";
-import type { AssistantReset, OrchestrationV2ThreadShell } from "@patchy-desktop/contracts";
+import type { OrchestrationV2ThreadShell } from "@patchy-desktop/contracts/orchestrationV2";
+import type { AssistantReset } from "@patchy-desktop/contracts/patchy";
 
 /** A divider in an assistant's conversation, just before the message that started fresh. */
 export interface FreshStartItem {

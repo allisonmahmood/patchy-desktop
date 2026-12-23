@@ -1,9 +1,5 @@
-import {
-  ClaudeSettings,
-  CodexSettings,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@patchy-desktop/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { ClaudeSettings, CodexSettings } from "@patchy-desktop/contracts/settings";
 import {
   AcpProviderCapabilities,
   makeAcpAdapter,

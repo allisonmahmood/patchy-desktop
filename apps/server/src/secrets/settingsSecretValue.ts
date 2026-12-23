@@ -2,9 +2,9 @@ import {
   isSecretReference,
   secretReferencesInSettings,
   SettingsSecretUnresolvedError,
-  type SettingsSecretValue,
   withSettingsSecrets,
-} from "@patchy-desktop/contracts";
+  type SettingsSecretValue,
+} from "@patchy-desktop/contracts/settingsSecretValue";
 import type * as SecretResolver from "@patchy-desktop/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";

@@ -1,20 +1,21 @@
+import { McpServerName } from "@patchy-desktop/contracts/agentTools";
+import type { OrchestrationV2AppThread } from "@patchy-desktop/contracts/orchestrationV2";
 import {
   type ApprovedAssistantCheck,
   type AssistantCheck,
   AssistantCheckRead,
-  McpServerName,
-  type OrchestrationV2AppThread,
   relayConnection,
   relayToolsOff,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import { isOwnPatchyName } from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { stableStringify } from "@patchy-desktop/shared/relaySigning";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import type { McpSchema } from "effect/ai";
+import type * as McpSchema from "effect/ai/McpSchema";
 
+import { gatewayDenied } from "./gatewayPolicy.ts";
 import { connectionBinding } from "./ConnectionBinding.ts";
 import { McpGateway } from "../mcp/McpGateway.ts";
 import { expandEnvironmentReferences } from "../mcp/mcpEnvironmentReferences.ts";
@@ -84,7 +85,9 @@ export const makeConnections = Effect.fn("WatchmanConnections.makeConnections")(
   hash: Hash,
 ) {
   const relay = Option.getOrUndefined(yield* Effect.serviceOption(McpGateway))?.scheduleRelay;
-  const settings = (yield* ServerSettingsService).getSettings.pipe(
+  const service = yield* ServerSettingsService;
+  const gatewayOff = gatewayDenied(service);
+  const settings = service.getSettings.pipe(
     Effect.mapError(() => hold("Couldn’t read connection settings.")),
   );
   const env = yield* HostProcess.Environment;
@@ -99,12 +102,7 @@ export const makeConnections = Effect.fn("WatchmanConnections.makeConnections")(
   // Like the foreground gateway, honor an explicit thread block until reach sync completes.
   const routes = Effect.fn("WatchmanConnections.routes")(function* (thread: Thread, only?: string) {
     const current = yield* settings;
-    if (
-      !relay ||
-      !current.mcpGatewayEnabled ||
-      assistantForThread(thread.id)?.threadId !== thread.id
-    )
-      return [];
+    if (!relay || gatewayOff || assistantForThread(thread.id)?.threadId !== thread.id) return [];
     const servers = resolveAgentTools(current, thread.projectId).servers;
     const toolOverrides = overridesWithReach(
       thread,

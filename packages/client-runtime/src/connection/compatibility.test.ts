@@ -1,8 +1,8 @@
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

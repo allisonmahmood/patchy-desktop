@@ -1,7 +1,5 @@
-import type {
-  OrchestrationProjectShell,
-  SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+import type { OrchestrationProjectShell } from "@patchy-desktop/contracts/orchestrationProject";
+import type { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import { canonicalizeGitCafePullRequestUrl } from "@patchy-desktop/source-control-definitions/registry";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

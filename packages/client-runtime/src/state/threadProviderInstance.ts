@@ -1,8 +1,6 @@
-import {
-  resolveOfficialAcpRegistryIconUrl,
-  type EnvironmentId,
-  type ProviderDriverKind,
-} from "@patchy-desktop/contracts";
+import { resolveOfficialAcpRegistryIconUrl } from "@patchy-desktop/contracts/acpRegistry";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
@@ -37,8 +35,12 @@ export function resolveThreadProviderInstance(
   return {
     ...entry,
     showBadge: shouldShowInstanceBadge(
-      { ...entry, enabled: snapshot.enabled },
-      providers.map((provider) => ({ driverKind: provider.driver, enabled: provider.enabled })),
+      { ...entry, enabled: snapshot.enabled, acpRegistryAgentId: snapshot.acpRegistryAgentId },
+      providers.map((provider) => ({
+        driverKind: provider.driver,
+        enabled: provider.enabled,
+        acpRegistryAgentId: provider.acpRegistryAgentId,
+      })),
     ),
   };
 }

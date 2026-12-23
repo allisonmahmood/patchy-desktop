@@ -1,6 +1,6 @@
 // Patchy prototype: at startup, every folder in the projects folder is listed as a project, so the
 // patches someone already has on this machine show up beside the ones made with New patch.
-import { CommandId, ProjectId } from "@patchy-desktop/contracts";
+import { CommandId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

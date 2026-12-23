@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { availableScratchWorkspaceRoot } from "@patchy-desktop/client-runtime/operations/projects";
-import { AuthOrchestrationOperateScope, type EnvironmentId } from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { UnplugIcon } from "lucide-react";
 import { useState } from "react";

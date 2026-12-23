@@ -2,16 +2,15 @@
 // it natively (PatchyReach.ts decides), the `patchy` server in its tools. A thread's overrides or its
 // assistant's record turn it, the CLI and the instructions off. Hooks: ProviderSessionManager, ws.ts
 // (tools.list, terminals).
-import {
-  type AgentToolsList,
-  type McpServerConfig,
-  PATCHY_MCP_SERVER_NAME,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ServerSettings,
-  ThreadId,
-  type ThreadToolOverrides,
-} from "@patchy-desktop/contracts";
+import type {
+  AgentToolsList,
+  McpServerConfig,
+  ThreadToolOverrides,
+} from "@patchy-desktop/contracts/agentTools";
+import { type ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import type { McpProviderSessionTools } from "@patchy-desktop/provider-core/server/mcpSession";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
@@ -114,6 +113,18 @@ export function resolveAgentTools(
   connection: PatchyConnection | undefined = readPatchyConnection(),
 ): McpProviderSessionTools {
   return routed(settings, thread, connection, true).tools;
+}
+
+/**
+ * The same tools for a session already running, recording nothing: its credential keeps the sign-in
+ * it was issued under, so what the session was set up with must too, or it never follows a change.
+ */
+export function refreshedAgentTools(
+  settings: ServerSettings,
+  thread: RoutedThread,
+  connection: PatchyConnection | undefined = readPatchyConnection(),
+): McpProviderSessionTools {
+  return routed(settings, thread, connection, false).tools;
 }
 
 /**

@@ -1,7 +1,7 @@
 import {
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
   type AssistantCitation,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/assistantCitations";
 import { T, useGT, Var } from "gt-react";
 import {
   use,
@@ -268,6 +268,7 @@ export function AssistantCitationCommentEditor({
                   size="xs"
                   disabled={submitDisabled}
                   onPointerDown={(event) => event.preventDefault()}
+                  data-citation-save=""
                   onClick={submit}
                 />
               }

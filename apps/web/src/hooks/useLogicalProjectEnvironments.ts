@@ -1,11 +1,8 @@
 import { availableScratchWorkspaceRoot } from "@patchy-desktop/client-runtime/operations/projects";
 import { isScratchProject } from "@patchy-desktop/client-runtime/state/projects";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  resolveEnvironmentMachineKind,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts/server";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import {

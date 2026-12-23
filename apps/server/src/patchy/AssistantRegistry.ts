@@ -2,18 +2,23 @@
 // terminals, `report`) know about assistants, kept by the assistants and schedules services. Keyed by
 // thread: its conversation and its schedules' run threads are the assistant; another thread in its
 // folder is not, though threads launched from one of them resolve their tools under its record.
+import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import type {
+  ComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@patchy-desktop/contracts/composerContext";
 import {
-  type AssistantReachLevel,
-  type ComposerContextRecord,
   isDelegatedAppThread,
   type OrchestrationV2AppThread,
+  type OrchestrationV2Run,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import {
+  type AssistantReachLevel,
   MentionedAssistant,
-  type OrchestrationMessageContext,
   PATCHY_ASSISTANT_MENTION_KIND,
   PATCHY_MCP_SERVER_NAME,
-  type RuntimeMode,
-  type ThreadToolOverrides,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -58,6 +63,9 @@ export interface RegisteredRunThread {
 
 let runThreads = new Map<string, RegisteredRunThread>();
 let runThreadsVersion = 0;
+
+/** View run still reads the steps of every job on these threads. */
+export const runThreadIds = () => [...runThreads.keys()];
 // A scheduled task can also start a turn in an ordinary chat. Tool discovery is synchronous.
 const scheduledTurns = new Map<string, string>();
 
@@ -351,6 +359,7 @@ export interface AssistantPrompt {
 
 /** What the base resolves a turn's policy from, as far as a run's mode needs it. */
 export interface RunModeInput {
+  readonly run?: OrchestrationV2Run;
   readonly messageId?: string;
   readonly thread: {
     readonly id: string;

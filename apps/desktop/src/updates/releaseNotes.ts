@@ -1,4 +1,4 @@
-import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@patchy-desktop/contracts";
+import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@patchy-desktop/contracts/ipc";
 
 import { desktopUpdateChannelOf } from "@patchy-desktop/shared/cliRelease";
 
@@ -62,7 +62,7 @@ function stripMarkup(input: string, keepBold = false): string {
       .replace(/<h([1-6])\b[^>]*>/gi, (_, level: string) => `\n${"#".repeat(Number(level))} `)
       .replace(/<\/(?:p|div|li|h[1-6]|ul|ol|blockquote)>/gi, "\n")
       .replace(/<\/?(?:strong|b)\b[^>]*>/gi, "**")
-      .replace(/<[^>]*>/g, "")
+      .replace(/<(?=[a-z!/])[^>]*>/gi, "")
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1"),
   );
   return keepBold ? markdown : markdown.replace(/\*\*([^*]+)\*\*/g, "$1");

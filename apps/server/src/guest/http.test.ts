@@ -4,20 +4,23 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   EventId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+} from "@patchy-desktop/contracts/baseSchemas";
+import {
   GUEST_HISTORY_ROUTE,
   GUEST_ROUTE_PREFIX,
   GUEST_SHARE_PARAM,
-  GuestStreamEvent,
-  MessageId,
+  guestSessionCookieName,
+} from "@patchy-desktop/contracts/guestShare";
+import { GuestStreamEvent } from "@patchy-desktop/contracts/guestStream";
+import {
   OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2TurnItem,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  TurnItemId,
-  guestSessionCookieName,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
 import * as RelayClient from "@patchy-desktop/shared/relayClient";
 import { assert, it } from "@effect/vitest";
@@ -26,7 +29,7 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HttpRouter } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -101,6 +104,7 @@ const makeLayerGuest = () => {
           hostname: "env.patchyDesktop.test",
           origin: null,
           protocol: "http2",
+          connectedOrConfiguredAt: Effect.succeed(0),
         }),
       }),
     ),
@@ -318,7 +322,7 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
       const streamResponse = yield* Effect.promise(() =>
         handler(
           new Request(
-            `http://localhost${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${shareId}&compactTurnItems=1&dedupeBodies=1&compactIds=1`,
+            `http://localhost${GUEST_ROUTE_PREFIX}/stream?${GUEST_SHARE_PARAM}=${shareId}&compactTurnItems=1&dedupeBodies=1&compactIds=1&textDeltas=1&compactItemBodies=1&pruneOffWindowMessages=1`,
             {
               headers: { cookie },
             },
@@ -342,8 +346,22 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
         decodedEvent.item.projection.visibleTurnItems.some((row) => row.item.id === latestItemId),
       );
       assert.deepStrictEqual(seenStreamOptions, [
-        { compactTurnItems: false, dedupeBodies: false, compactIds: false },
-        { compactTurnItems: true, dedupeBodies: true, compactIds: true },
+        {
+          compactTurnItems: false,
+          dedupeBodies: false,
+          compactIds: false,
+          textDeltas: false,
+          compactItemBodies: false,
+          pruneOffWindowMessages: false,
+        },
+        {
+          compactTurnItems: true,
+          dedupeBodies: true,
+          compactIds: true,
+          textDeltas: true,
+          compactItemBodies: true,
+          pruneOffWindowMessages: true,
+        },
       ]);
 
       const defaultHistoryResponse = yield* Effect.promise(() =>
@@ -363,7 +381,7 @@ it.live("negotiates compact guest SSE snapshots and history pages on the wire", 
       const historyResponse = yield* Effect.promise(() =>
         handler(
           new Request(
-            `http://localhost${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${shareId}&cursor=${encodeURIComponent(historyCursor!)}&compactIds=1`,
+            `http://localhost${GUEST_HISTORY_ROUTE}?${GUEST_SHARE_PARAM}=${shareId}&cursor=${encodeURIComponent(historyCursor!)}&compactIds=1&compactItemBodies=1`,
             { headers: { cookie } },
           ),
         ),

@@ -2,7 +2,7 @@
 // chat and full-window: the tool's name, reload, the switch to the other of those two views, open
 // in the system browser, close, and Publish while the page is a local dev preview being built.
 import { T, useGT } from "gt-react";
-import type { PatchyPatch } from "@patchy-desktop/contracts";
+import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
 import { ExternalLinkIcon, Maximize2Icon, PanelRightIcon, RotateCwIcon, XIcon } from "lucide-react";
 
 import { Button } from "~/components/ui/button";

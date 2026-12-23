@@ -1,12 +1,14 @@
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  OrchestrationV2ProviderCapabilities,
+  OrchestrationV2ProviderSession,
+} from "@patchy-desktop/contracts/orchestrationV2";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type CodexSettings,
-  type OrchestrationV2ProviderCapabilities,
-  type OrchestrationV2ProviderSession,
   type ProviderInstanceId,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerInstance";
+import type { CodexSettings } from "@patchy-desktop/contracts/settings";
 import type * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import type * as McpProviderSessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
@@ -202,3 +204,9 @@ export const layerAppServerClientFactory: Layer.Layer<
     });
   }),
 );
+
+export function enabledSkillNames(
+  skills: ReadonlyArray<{ readonly name: string; readonly enabled: boolean }>,
+): ReadonlySet<string> {
+  return new Set(skills.flatMap((skill) => (skill.enabled ? [skill.name] : [])));
+}

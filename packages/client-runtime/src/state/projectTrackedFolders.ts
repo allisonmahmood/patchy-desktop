@@ -1,8 +1,8 @@
 import {
   PROJECT_TRACKED_FOLDERS_MAX,
   type ProjectTrackedFolder,
-  type WorkspaceScannedFolder,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/project";
+import type { WorkspaceScannedFolder } from "@patchy-desktop/contracts/workspaceFolders";
 
 /**
  * Folders a project's `.code-workspace` file lists that the project does not cover yet. The

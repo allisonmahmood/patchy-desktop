@@ -1,10 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  type EnvironmentId,
-  type ThreadId,
   hostPressureCulprit,
   hostPressureRanking,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/resourceTelemetry";
 import { useGT } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 

@@ -1,4 +1,4 @@
-import { CommandId, type ThreadId } from "@patchy-desktop/contracts";
+import { CommandId, type ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -5,9 +5,9 @@ import {
   type AssistantRun,
   type AssistantScheduleWhen,
   isInstant,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 
-import { type Clock, missedText, timeOfDay } from "./patchyToday.logic";
+import { type Clock, missedText, resumesText, timeOfDay } from "./patchyToday.logic";
 
 export interface PicturePreview {
   readonly src: string | null;
@@ -79,7 +79,9 @@ function clockTime(timeOfDay: string, clock: Clock = {}): string {
 export function runResult(run: AssistantRun, clock: Clock = {}): string {
   switch (run.status) {
     case "running":
-      return m(msg("Running"));
+      return run.resumeAt === undefined
+        ? m(msg("Running"))
+        : resumesText(run.resumeAt, new Date(), clock);
     case "waiting":
       return m(msg("Waiting for you"));
     case "stopping":

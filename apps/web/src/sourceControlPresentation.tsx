@@ -1,5 +1,5 @@
 import type { ElementType } from "react";
-import type { SourceControlProviderInfo } from "@patchy-desktop/contracts";
+import type { SourceControlProviderInfo } from "@patchy-desktop/contracts/sourceControl";
 import { sourceControlClients } from "@patchy-desktop/client-runtime/source-control-clients";
 import type {
   ChangeRequestTerminology,

@@ -1,13 +1,15 @@
 import * as NodeUtil from "node:util";
+import type {
+  SourceControlProviderAuth,
+  SourceControlProviderDiscoveryItem,
+  SourceControlProviderInfo,
+  SourceControlProviderKind,
+} from "@patchy-desktop/contracts/sourceControl";
 import {
   VcsProcessExitError,
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
-  type SourceControlProviderAuth,
-  type SourceControlProviderDiscoveryItem,
-  type SourceControlProviderInfo,
-  type SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/vcs";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { SpawnExecutableResolution } from "@patchy-desktop/shared/shell";
 import type * as Cause from "effect/Cause";

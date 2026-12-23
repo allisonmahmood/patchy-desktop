@@ -1,4 +1,5 @@
-import type { AssetResource, EnvironmentId } from "@patchy-desktop/contracts";
+import type { AssetResource } from "@patchy-desktop/contracts/assets";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { use, useEffect, useRef, useState } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";

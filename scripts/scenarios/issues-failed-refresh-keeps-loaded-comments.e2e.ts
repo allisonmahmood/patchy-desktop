@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { IssueComment, IssueDetail, IssueRef } from "@patchy-desktop/contracts";
+import type { IssueComment, IssueDetail, IssueRef } from "@patchy-desktop/contracts/issue";
 import { expect } from "e2e";
 
 import { test, WEB } from "./patchy-desktop.ts";

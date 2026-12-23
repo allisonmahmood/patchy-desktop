@@ -2,9 +2,9 @@ import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   ComposerContextId,
   type PullRequestContextMetadata,
-  type PullRequestLinkedThreadsResult,
   type ReviewCommentContextRecord,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/composerContext";
+import type { PullRequestLinkedThreadsResult } from "@patchy-desktop/contracts/pullRequest";
 import { sanitizeComposerContextLabel } from "@patchy-desktop/shared/composerContextReferences";
 
 import { sourceControlClients, type ChangeRequestTerminology } from "./sourceControlClients.ts";

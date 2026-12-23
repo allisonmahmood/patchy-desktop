@@ -1,4 +1,5 @@
-import { EnvironmentId, type PatchySignInStarted } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PatchySignInStarted } from "@patchy-desktop/contracts/patchy";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { connectRemoteCallback } from "./patchyRemoteSignIn";
