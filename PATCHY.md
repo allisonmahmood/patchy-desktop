@@ -192,8 +192,13 @@ userData `patchy-desktop-dev` / `patchy-desktop`, recovery folder
 another install's profiles or database (legacy-profile imports and dev seeding point nowhere).
 Named "Patchy" in the window, title, welcome page and Settings › About;
 Patchy's mark replaces the base app's logos and wordmark; a light paper/ink/yellow palette in the default
-light theme; Remote access, the phone and project-import sections are hidden; product analytics are off
-unless `PATCHY_DESKTOP_TELEMETRY_ENABLED=true`.
+light theme; Remote access, the phone and project-import sections are hidden.
+
+**Usage data and feedback come to Patchy.** Released builds send the base's events, and feedback a
+person approved, to our PostHog project (`apps/server/src/patchy/PatchyIngest.ts`). Their names start
+with `desktop.`. The base decides what is collected: Minimal by default (counts, versions, agents and
+models), Full to add error and crash reports, or Off, in Settings › General. `DO_NOT_TRACK`,
+`PATCHY_DESKTOP_TELEMETRY_ENABLED=false` and CI turn it off. Development builds send nothing.
 
 **Every agent session is connected to Patchy** (`apps/server/src/patchy/`), through the app's live
 connection: the sign-in (Signing in to Patchy, below), or the test file. When connected:
