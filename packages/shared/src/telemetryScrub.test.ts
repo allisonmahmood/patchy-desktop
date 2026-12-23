@@ -11,9 +11,9 @@ describe("scrubFeedback", () => {
     ],
     [
       "known values only as whole words",
-      "pd_feedback failed for patchy-desktop and Bob, not bobcat",
-      ["patchy-desktop", "Bob", "x"],
-      "pd_feedback failed for patchy-desktop and [redacted], not bobcat",
+      "pd_feedback failed for pd and Bob, not bobcat",
+      ["pd", "Bob", "x"],
+      "pd_feedback failed for pd and [redacted], not bobcat",
     ],
     [
       "URLs with credentials before emails inside them",
