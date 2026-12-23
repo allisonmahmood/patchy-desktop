@@ -38,7 +38,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { ingestBody, sendsToPatchy } from "../patchy/PatchyIngest.ts";
+import { developmentStatus, ingestBody, sendsToPatchy } from "../patchy/PatchyIngest.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { projectEvent } from "./eventProjection.ts";
@@ -235,6 +235,10 @@ export const make = Effect.gen(function* () {
       ),
   });
   const resolveStatus = (configuredTier: TelemetryTier | undefined): ServerTelemetryStatus => {
+    // Patchy: a release sends to Patchy. A development build with no collector named sends nowhere,
+    // so it collects nothing and never says a report was sent.
+    if (telemetryConfig.ingestHost === "" && !sendsToPatchy(ServerConfig.telemetryChannel))
+      return developmentStatus(configuredTier);
     const status = resolveTelemetryStatus({ env: hostEnvironment, configuredTier, deniedByPolicy });
     // A cached PATH does not establish consent from the current login shell.
     return hostEnvironment.PATCHY_DESKTOP_DESKTOP_SHELL_DISCOVERY_PENDING === "1" &&
@@ -359,9 +363,6 @@ export const make = Effect.gen(function* () {
 
   const postEvents = (tier: SendingTier, events: ReadonlyArray<BufferedAnalyticsEvent>) => {
     const installId = events[0]?.installId ?? null;
-    // Patchy: with no collector named, a release sends to Patchy and a development build nowhere.
-    if (telemetryConfig.ingestHost === "" && !sendsToPatchy(ServerConfig.telemetryChannel))
-      return Effect.void;
     return HttpClientRequest.post(`${telemetryConfig.ingestHost}/v2/events`).pipe(
       ingestBody(telemetryConfig.ingestHost)({
         schemaVersion: 2,

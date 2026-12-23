@@ -116,6 +116,18 @@ export function resolveAgentTools(
 }
 
 /**
+ * The same tools for a session already running, recording nothing: its credential keeps the sign-in
+ * it was issued under, so what the session was set up with must too, or it never follows a change.
+ */
+export function refreshedAgentTools(
+  settings: ServerSettings,
+  thread: RoutedThread,
+  connection: PatchyConnection | undefined = readPatchyConnection(),
+): McpProviderSessionTools {
+  return routed(settings, thread, connection, false).tools;
+}
+
+/**
  * A thread's route from the same inputs its sessions resolve from, for a seam that reads them live:
  * a door call just before it is sent, a terminal as it opens. Read-only: a live check never moves
  * what a session was set up with.

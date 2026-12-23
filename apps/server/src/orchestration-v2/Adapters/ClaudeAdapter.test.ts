@@ -537,6 +537,8 @@ it.effect("keeps the newer MCP catalog across sessions and excludes echoed crede
           tools: [],
           permissionMode: "default",
           mcpServers: { files: { command, args } },
+          // Patchy: every session without Patchy denies the person's own server of that name.
+          settings: { deniedMcpServers: [{ serverName: "patchy" }] },
         },
         directory,
         routes,

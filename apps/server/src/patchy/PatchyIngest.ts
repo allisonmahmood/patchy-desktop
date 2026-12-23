@@ -1,6 +1,8 @@
 // Sends usage data and approved feedback to Patchy's own PostHog project. The base batches events
 // for a collector with its own format; a release has none, so AnalyticsService.ts uses this. The
 // base still decides what is collected, and PATCHY_DESKTOP_TELEMETRY_HOST still names a collector.
+import type { ServerTelemetryStatus } from "@patchy-desktop/contracts/server";
+import { DEFAULT_TELEMETRY_TIER, type TelemetryTier } from "@patchy-desktop/contracts/settings";
 import type { ReleaseChannel } from "@patchy-desktop/shared/releaseResource";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
@@ -24,6 +26,14 @@ export interface IngestBatch {
 
 /** Development builds and tests send nothing. Only `patchy-dist` builds a release channel. */
 export const sendsToPatchy = (channel: ReleaseChannel) => channel !== "dev";
+
+/** Settings shows it as held off by the build, whatever level was saved. */
+export const developmentStatus = (saved: TelemetryTier | undefined): ServerTelemetryStatus => ({
+  effectiveTier: "off",
+  configuredTier: saved ?? DEFAULT_TELEMETRY_TIER,
+  lockedBy: "environment",
+  lockDetail: "development build",
+});
 
 /** One PostHog request for a batch. It creates no person profile and looks up no location. */
 export const patchyIngestRequest = (batch: IngestBatch) =>

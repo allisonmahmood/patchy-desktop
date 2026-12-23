@@ -5042,7 +5042,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     ) {
       // Unlike Patchy's own endpoint, the user's servers do not depend on reaching
       // Patchy, so an external OpenCode server gets them too.
-      const servers = mcpSession?.tools?.servers ?? [];
+      // Patchy: one the gateway relays is that endpoint, with this session's credential. Not those.
+      const relayed = `${mcpSession?.endpoint}/up/`;
+      const servers = (mcpSession?.tools?.servers ?? []).filter(
+        ({ transport }) =>
+          !connection.external || transport.type !== "http" || !transport.url.startsWith(relayed),
+      );
       if (servers.length === 0 && state.userMcp.length === 0) return;
       const prefix = yield* userMcpPrefixFor(threadId);
       const wanted = new Set(servers.map((server) => `${prefix}-${server.name}`));

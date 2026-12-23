@@ -11,6 +11,7 @@ import {
   type McpStdioTransport,
 } from "@patchy-desktop/contracts/agentTools";
 import type { McpProviderSessionConfig } from "@patchy-desktop/provider-core/server/mcpSession";
+import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { resolveSpawnCommand } from "@patchy-desktop/shared/shell";
 import * as Clock from "effect/Clock";
@@ -197,7 +198,8 @@ export const prepareClaudeStdio = Effect.fn("ClaudeAdapter.prepareStdio")(
         (deny) =>
           !(
             "serverName" in deny &&
-            session.tools?.disabledAgentMcpServers?.includes(deny.serverName)
+            session.tools !== undefined &&
+            Patchy.disabledAgentServers(session.tools).includes(deny.serverName)
           ),
       ) ||
       (options.managedSettings && hasPolicy(options.managedSettings)) ||

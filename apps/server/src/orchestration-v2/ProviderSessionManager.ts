@@ -72,7 +72,10 @@ import {
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
 // Patchy: shared resolution plus Patchy MCP, decided on the session's own agent, not the thread's.
-import { resolveAgentTools as resolvePatchyAgentTools } from "../patchy/PatchyAgentTools.ts";
+import {
+  refreshedAgentTools,
+  resolveAgentTools as resolvePatchyAgentTools,
+} from "../patchy/PatchyAgentTools.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import { credentialStamp } from "../patchy/PatchyReach.ts"; // Patchy: a credential's sign-in
 import {
@@ -869,7 +872,7 @@ export const layerWithOptions = (
               Effect.orElseSucceed(() => undefined),
             );
             if (!mcpGatewayEnabled || settings === undefined) return session;
-            const configured = resolvePatchyAgentTools(settings, {
+            const configured = refreshedAgentTools(settings, {
               ...thread,
               providerInstanceId: session.providerInstanceId,
             });
