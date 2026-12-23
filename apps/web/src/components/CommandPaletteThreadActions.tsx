@@ -1,4 +1,5 @@
-import type { ContextMenuItem, ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ContextMenuItem } from "@patchy-desktop/contracts/ipc";
 import {
   ArchiveIcon,
   CheckIcon,

@@ -1,6 +1,6 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "@patchy-desktop/contracts";
+import { TrimmedNonEmptyString } from "@patchy-desktop/contracts/baseSchemas";
 import type {
   IssueActor,
   IssueComment,
@@ -10,8 +10,8 @@ import type {
   IssueState,
   IssueTemplate,
   IssueViewerPermissions,
-  PullRequestState,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/issue";
+import type { PullRequestState } from "@patchy-desktop/contracts/pullRequest";
 import { decodeJsonResult } from "@patchy-desktop/shared/schemaJson";
 import type { TrackerIssueSummary } from "@patchy-desktop/source-control-core/server/IssueTracker";
 

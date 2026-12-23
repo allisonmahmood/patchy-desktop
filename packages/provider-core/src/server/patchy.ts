@@ -3,7 +3,8 @@ import * as Effect from "effect/Effect";
 // person's own switched off, the CLI where the app provides one, the instructions for its route
 // (`wording`), and an assistant's identity and memory. The server registers its session
 // (setPatchySession) and the assistants' context (setAssistantSource); unregistered, each is a no-op.
-import { PATCHY_MCP_SERVER_NAME, type ResolvedMcpServer } from "@patchy-desktop/contracts";
+import type { ResolvedMcpServer } from "@patchy-desktop/contracts/agentTools";
+import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
 
 import type { McpProviderSessionConfig, McpProviderSessionTools } from "./mcpSession.ts";
 

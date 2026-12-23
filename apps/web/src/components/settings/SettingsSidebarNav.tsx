@@ -72,7 +72,6 @@ import {
 } from "./settingsSearch";
 import {
   useAvailableSettingsSearchItems,
-  useHasMcpGatewayEnvironment,
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
@@ -166,7 +165,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const developerMode = useDeveloperMode();
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = patchySettingsNavGroups(
-    settingsNavGroups(useHasSecretProvidersEnvironment(), useHasMcpGatewayEnvironment()),
+    settingsNavGroups(useHasSecretProvidersEnvironment()),
     developerMode,
   );
   const label = (to: SettingsPath) => patchySettingsLabel(to, developerMode);

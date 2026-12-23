@@ -2,6 +2,13 @@
 // told, the prompt its trigger sends, how a base run's status maps to how our run went, which
 // occurrences were missed, what a reply to a card carries, and what a run's steps show.
 // AssistantSchedules.ts applies them.
+import type { ComposerContextRecord } from "@patchy-desktop/contracts/composerContext";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2RunStatus,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
+} from "@patchy-desktop/contracts/orchestrationV2";
 import {
   ASSISTANT_CARD_REPLY_KIND,
   type AssistantCard,
@@ -9,12 +16,7 @@ import {
   type AssistantRunStep,
   type AssistantScheduleWhen,
   CardReplyAsk,
-  type ComposerContextRecord,
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2RunStatus,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import {
   formatComposerContextReference,
   sanitizeComposerContextLabel,

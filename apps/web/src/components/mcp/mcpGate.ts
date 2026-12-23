@@ -1,7 +1,7 @@
 import type {
   EnvironmentCloudLinkStateResult,
   EnvironmentConnectReachability,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/environmentHttp";
 import type { Discovery } from "@patchy-desktop/client-runtime/relay";
 import type { RelayManagedEndpoint } from "@patchy-desktop/contracts/relay";
 

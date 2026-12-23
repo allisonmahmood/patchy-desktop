@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { type ReactNode, useState } from "react";
 
 import { useFaviconForThreadUrl } from "~/browserFaviconStore";

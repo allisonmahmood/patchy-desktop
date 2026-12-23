@@ -1,9 +1,6 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@patchy-desktop/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  IssueTrackerKind,
-  ProjectId,
-  ThreadId,
-  type ThreadIssueLink,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { IssueTrackerKind, type ThreadIssueLink } from "@patchy-desktop/contracts/issue";
 import { expect, it } from "vite-plus/test";
 
 import "~/index.css";

@@ -15,11 +15,11 @@ import {
   type PreviewStreamViewport,
   previewStreamHostSetupMessage,
 } from "@patchy-desktop/client-runtime/preview/server-browser-stream";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PreviewStreamHostSetup,
   PreviewViewportSetting,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/preview";
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -102,6 +102,7 @@ interface TouchGesture {
   readonly startY: number;
   lastX: number;
   lastY: number;
+  readonly startedInPage: boolean;
   panning: boolean;
 }
 
@@ -724,6 +725,7 @@ export function ServerBrowserSurface(props: {
           startY: clientY,
           lastX: clientX,
           lastY: clientY,
+          startedInPage: point !== null,
           panning: false,
         };
         const last = lastProbeRef.current;
@@ -745,12 +747,9 @@ export function ServerBrowserSurface(props: {
         return;
       }
       if (!touch || touch.pointerId !== pointerId) return;
+      const moved = Math.hypot(clientX - touch.startX, clientY - touch.startY) >= TAP_SLOP_PX;
       if (type === "pointermove") {
-        if (
-          !touch.panning &&
-          Math.hypot(clientX - touch.startX, clientY - touch.startY) < TAP_SLOP_PX
-        )
-          return;
+        if (!touch.panning && !moved) return;
         touch.panning = true;
         if (point)
           queueWheel(
@@ -765,7 +764,8 @@ export function ServerBrowserSurface(props: {
       }
       touchRef.current = null;
       const probe = probeRef.current;
-      if (touch.panning) {
+      // A release can land past the slop with no pointermove before it.
+      if (touch.panning || moved || !touch.startedInPage) {
         probeRef.current = null;
         return;
       }

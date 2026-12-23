@@ -5,16 +5,16 @@
 import { useParams } from "@tanstack/react-router";
 import { useEnvironmentIdentities } from "~/state/environments";
 import { useGT } from "gt-react";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   PATCHY_ASSISTANT_MENTION_KIND,
   PATCHY_PATCH_MENTION_KIND,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 
 import type { ComposerTrigger } from "~/composer-logic";
 import { extendReplacementRangeForTrailingSpace } from "~/composer-logic";
 import { ContextChipShell } from "~/components/contextChipParts";
-import { formatInlineContextReference } from "~/lib/composerContextReferences";
+import { formatInlineContextReference } from "@patchy-desktop/client-runtime/composer-editor/inline-context-references";
 
 import { useAssistants } from "./patchyAssistants";
 import { matchPatchyMentions, mentionReference, type PatchyMention } from "./patchyMentions.logic";

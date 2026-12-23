@@ -1,7 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { DEFAULT_TERMINAL_ID, type TerminalSessionSnapshot } from "@patchy-desktop/contracts";
+import {
+  DEFAULT_TERMINAL_ID,
+  type TerminalSessionSnapshot,
+} from "@patchy-desktop/contracts/terminal";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { type PtyExitEvent, type PtyProcess } from "@patchy-desktop/shared/PtyAdapter";
 import { SpawnExecutableResolution } from "@patchy-desktop/shared/shell";

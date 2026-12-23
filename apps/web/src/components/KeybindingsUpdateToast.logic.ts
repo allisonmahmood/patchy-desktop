@@ -1,4 +1,4 @@
-import type { ServerConfigStreamEvent } from "@patchy-desktop/contracts";
+import type { ServerConfigStreamEvent } from "@patchy-desktop/contracts/server";
 
 const KEYBINDINGS_TOAST_COOLDOWN_MS = 2_000;
 

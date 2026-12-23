@@ -1,4 +1,7 @@
-import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@patchy-desktop/contracts";
+import type {
+  ThreadLinkedPullRequest,
+  ThreadPullRequestLink,
+} from "@patchy-desktop/contracts/threadPullRequest";
 
 import { parseUrl } from "./url.ts";
 

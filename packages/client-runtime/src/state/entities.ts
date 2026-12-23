@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import * as Schema from "effect/Schema";
 
 export class InvalidScopedProjectKeyError extends Schema.TaggedError<InvalidScopedProjectKeyError>()(

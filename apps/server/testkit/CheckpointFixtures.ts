@@ -1,19 +1,20 @@
 import {
   CheckpointId,
   CheckpointRef,
-  type CheckpointScopeId,
   EventId,
   NodeId,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2CheckpointScope,
-  type OrchestrationV2DomainEvent,
-  ProviderDriverKind,
-  ProviderInstanceId,
+  type CheckpointScopeId,
   type ProviderThreadId,
   type RunId,
   type ThreadId,
-  type OrchestrationV2ProviderCapabilities,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2CheckpointScope,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderCapabilities,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -151,6 +152,7 @@ export function checkpointStoreTestLayer(
 ): Layer.Layer<CheckpointStore.CheckpointStore> {
   return Layer.succeed(CheckpointStore.CheckpointStore, {
     isGitRepository: () => Effect.succeed(false),
+    prepareProjectCheckpoint: unused("CheckpointStore.prepareProjectCheckpoint"),
     captureCheckpoint: unused("CheckpointStore.captureCheckpoint"),
     resolveCleanHead: () => Effect.succeed(null),
     captureHeadCheckpoint: unused("CheckpointStore.captureHeadCheckpoint"),
@@ -158,6 +160,7 @@ export function checkpointStoreTestLayer(
     copyCheckpointRef: () => Effect.succeed(false),
     copyCheckpointRefIfUnchanged: () => Effect.succeed(false),
     restoreCheckpoint: unused("CheckpointStore.restoreCheckpoint"),
+    saveIndex: unused("CheckpointStore.saveIndex"),
     diffCheckpoints: unused("CheckpointStore.diffCheckpoints"),
     listAuthoredPaths: () => Effect.succeed(null),
     deleteCheckpointRefs: () => Effect.void,

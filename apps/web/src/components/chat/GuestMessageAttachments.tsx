@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@patchy-desktop/contracts";
+import type { ChatAttachment } from "@patchy-desktop/contracts/chatAttachment";
 import { useGT, useMessages } from "gt-react";
 import { formatAttachmentSize } from "@patchy-desktop/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";

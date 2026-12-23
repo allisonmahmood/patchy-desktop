@@ -1,9 +1,6 @@
-import {
-  type Assistant,
-  AssistantPictureKey,
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { type Assistant, AssistantPictureKey } from "@patchy-desktop/contracts/patchy";
 import { imageMimeType } from "@patchy-desktop/shared/image";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";

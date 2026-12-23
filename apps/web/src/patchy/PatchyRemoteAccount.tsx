@@ -5,9 +5,9 @@ import {
 import {
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
-  type EnvironmentId,
-  type PatchyStatus,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PatchyStatus } from "@patchy-desktop/contracts/patchy";
 import { mSource as m, msg, useGT } from "gt-react";
 import { useState } from "react";
 import { create } from "zustand";

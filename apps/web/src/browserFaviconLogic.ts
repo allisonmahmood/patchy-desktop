@@ -1,4 +1,7 @@
-import { FAVICON_CAPTURED_AT_MAX, FAVICON_DATA_URL_MAX_LENGTH } from "@patchy-desktop/contracts";
+import {
+  FAVICON_CAPTURED_AT_MAX,
+  FAVICON_DATA_URL_MAX_LENGTH,
+} from "@patchy-desktop/contracts/ipc";
 import { isWildcardHost } from "@patchy-desktop/shared/hostClassification";
 
 import { isLocalLoopbackHost, normalizeHostname } from "./browser/browserTargetResolver";

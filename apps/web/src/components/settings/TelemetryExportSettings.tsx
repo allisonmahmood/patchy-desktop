@@ -3,7 +3,7 @@ import type {
   OtlpEndpointCheckResult,
   OtlpSignal,
   ServerObservability,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/server";
 import { useEffect, useEffectEvent, useState } from "react";
 import { mSource, msg, T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";

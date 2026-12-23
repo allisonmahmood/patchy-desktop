@@ -1,5 +1,8 @@
 // Proposals for assistants, schedules and local connection access show Desktop's own card
 // (AssistantProposals.ts) and wait for the person. Registered beside report in PatchyMcpTools.ts.
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
 import {
   AssistantMissedRuns,
   AssistantScheduleId,
@@ -7,15 +10,14 @@ import {
   AssistantCheck,
   AssistantCheckStatus,
   AssistantRunStatus,
-  ModelSelection,
-  OrchestratorMcpFailure,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";

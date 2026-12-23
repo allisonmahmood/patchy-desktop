@@ -147,7 +147,7 @@ keeps its own home.
 Each variable can be set before the command to override it. Extra arguments go to
 `scripts/dev-runner.ts` (for example `--port`). Without a connection file the app starts "not
 connected" and behaves like the plain shell with a "Sign in to Patchy" row.
-`PATCHY_DESKTOP_ELECTRON_FLAGS` adds Chromium switches to the dev Electron (for example the
+`PATCHY_DESKTOP_DESKTOP_EXTRA_ELECTRON_ARGS` adds Chromium switches to the dev Electron (for example the
 no-background-throttling switches used to film it on a hidden workspace). A dev run restarts
 Electron when the desktop bundle rebuilds, and the bundle's watcher also fires on git writes in the
 repo, so don't commit while an agent turn you care about is running.
@@ -180,7 +180,7 @@ sign-in, and gives agents its signed-in CLI. Without one, the app signs in for r
 Run both commands from the repo root. On a window parked on a hidden Hyprland
 workspace, forced captures (`page.screenshot`, `Page.captureScreenshot`) hang once a `<webview>` is
 showing and a special workspace stalls everything; on a regular hidden workspace, with
-`PATCHY_DESKTOP_ELECTRON_FLAGS` switching off background throttling, `Page.startScreencast` still
+`PATCHY_DESKTOP_DESKTOP_EXTRA_ELECTRON_ARGS` switching off background throttling, `Page.startScreencast` still
 delivers every repaint, webview content included.
 
 ## What it does
@@ -463,6 +463,11 @@ machine-name line ("Setting up <host>") shows only in developer mode. Outside de
 person can pair a host and finish setup without a local agent. Once a local agent is ready, the
 welcome page is Patchy's own card (`PatchyFirstOpen.tsx`). A linked computer can use the same
 card to create its first assistant. Only conversations count as signs the home was used before.
+
+**Moving a chat.** Continue on another machine… moves any chat to a linked computer with its files,
+the base's way. Its agent then works as that computer: the MCP gateway there decides its tools under
+that computer's own sign-in, and the chat's tool switches start fresh, so a chat with Patchy off has
+it on after a move. An assistant's conversation and its scheduled runs stay where they are.
 
 **Connected computers.** See [Run agents on another computer](docs/user/patchy-host.md) for pairing,
 services, schedules and agent links. Each assistant, draft, run and proposal is identified by its
@@ -1757,11 +1762,12 @@ Outside tools (MCP servers) are connected once, in the app, for every agent: the
 gateway and its screen, reached outside developer mode as Settings › Connections. There is no
 connection hub of Patchy's own; a Patchy-level one is later work.
 
-- **The gateway is on.** Patchy turns the base's `mcpGatewayEnabled` on once per home, like Auto
-  (`PatchyHomeDefaults.ts`, marked `mcp_gateway_on`), so a home made before this gets it too, once,
-  and a person's later "off" in Labs holds. With it on, the base signs each HTTP server in itself
+- **The gateway is always on**, unless a managed policy denies it (`patchy/gatewayPolicy.ts` applies
+  that to Watchman's reads and approved local apps too). The base signs each HTTP server in itself
   and keeps the token: agents get the app's own address for it (`/mcp/up/<name>`) and their
-  session's credential, never the server's token.
+  session's credential, never the server's token. Claude reaches command servers the same way, at
+  `/mcp/up/~<name>`. Nothing filters those calls, so a command server with a tool switched off is
+  withheld, and a connection grant never reaches one.
 - **Where a person finds it** (`apps/web/src/patchy/PatchyConnections.tsx`). Outside developer mode
   the base's Tools page is named Connections in the settings nav (under Agents), its breadcrumb and
   settings search, since Patchy's own Tools are the company's patches; the base's group headed
@@ -2085,15 +2091,22 @@ Installer updates
   `apps/web/src/bundledDev.test.ts` resolves that same module outside the workspace.
 - `apps/desktop/src/updates/DesktopUpdates.ts` selects the GitHub updater only for an
   unmanaged installed Mac app without another feed. It shares the base's pollers, action
-  reservations and shutdown. `updatesTestHarness.ts` supplies an isolated Mac runtime in tests.
+  reservations and shutdown. It downloads in the background on any Mac, where the base waits for a
+  machine that stays on. The base's skip on metered networks stays. `updatesTestHarness.ts` supplies an isolated Mac runtime in tests.
   `packages/contracts/src/ipc.ts` distinguishes the stable Mac feed from manual installs.
 - `apps/web/src/components/settings/useAvailableSettingsSearchItems.ts` keeps the unavailable
   update track out of Settings search and the command palette. `SidebarUpdatePill.tsx`,
   About and the menu pass the confirmed Mac version to the existing restart command.
 
+Usage data
+
+- `apps/server/src/telemetry/AnalyticsService.ts` sends a batch through `patchy/PatchyIngest.ts` when
+  no collector is named. `scripts/patchy-dist.ts` marks a release build, the only kind that sends.
+- `apps/web/src/legalLinks.ts` the privacy policy.
+
 Connection (stage 2)
 
-- `apps/server/src/server.ts` `startPatchySession` after `fixPath`
+- `apps/server/src/server.ts` `startPatchySession`, once `serverStartup.ts` has finished `fixPath`
 - `apps/server/src/orchestration-v2/ProviderSessionManager.ts` resolves tools for a thread through
   `patchy/PatchyAgentTools.ts` with the session's agent. Missing threads use the base resolver.
 - `apps/server/src/ws.ts` imports `listAgentTools` from there too and passes the thread's agent;
@@ -2179,7 +2192,6 @@ Projects, palette and refresh (stage 4)
 - `apps/web/src/components/sidebar/SidebarThreadRow.tsx` a patch's name on its conversations' rows
 - `apps/web/src/components/chat/ChatHeader.tsx`, `DraftHeroHeadline.tsx` a patch's chat names it
 - `apps/desktop/src/app/DesktopUserData.ts` `PATCHY_DESKTOP_USER_DATA`
-- `apps/desktop/scripts/dev-electron.mjs` `PATCHY_DESKTOP_ELECTRON_FLAGS`
 
 The combined build (stage 5)
 
@@ -2379,15 +2391,15 @@ Connections (stage 2)
   in the nav and in search results outside developer mode (`patchySettingsLabel`,
   `patchySearchItems`), and the base's Connections heading is hidden (`patchySettingsNavGroups`)
 - `apps/web/src/components/settings/SettingsBreadcrumb.tsx` and `CommandPaletteSettingsItems.tsx`
-  name Connections consistently. `useAvailableSettingsSearchItems.ts` keeps Connections reachable
-  with the gateway off and hides developer settings from both searches.
+  name Connections consistently. `useAvailableSettingsSearchItems.ts` hides developer settings from
+  both searches.
 - `LabsSettingsPanel.tsx`, `settingsSearch.ts`, `CommandPalette.tsx` and `Sidebar.tsx` reserve
-  project folders, simulator hosts and fast worktree checkout for developer mode. Guest links
-  require Remote access. Thread groups start on once per home, like the gateway. Turning either
-  off in Labs persists across restarts. An older home stores no distinction between the previous
-  off default and an explicit off until this first upgrade.
-- `chat/minimapAudioSync.ts` keeps desktop system audio off until enabled on this device.
-  The packaged Mac app declares the screen and audio permissions in `scripts/patchy-dist.ts`.
+  project folders, fast worktree checkout and Delete old tool calls for developer mode. Guest links
+  and join request notifications (`SettingsPanels.tsx`) require Remote access. Thread groups start
+  on once per home. Turning them off in Labs persists across restarts. An older home stores no
+  distinction between the previous off default and an explicit off until this first upgrade.
+- `Sidebar.tsx` and `shortcuts/chatRouteCommands.ts` apply the sidebar's computer filter only in
+  developer mode, where its menu shows.
 - `routes/welcome.tsx` and `onboarding/WelcomePage.tsx` keep an explicit agent setup open and
   let Set up all finish before moving to the first assistant.
 - `apps/web/src/components/settings/ToolsSettingsPanel.tsx` the Patchy row, `patchy` taken as a
@@ -2400,7 +2412,7 @@ Connected computers (including adjacent tests)
   and `cloud/{pinnedRuntime,selfUpdate,servicePreflight}.ts` support versioned host archives.
   `components/InstallPatchyDesktopCommands.tsx` uses the matching GitHub tag.
 - `packages/shared/src/{threadLinks,promptLinks}.ts`, `packages/client-runtime/src/threadReference.test.ts`,
-  server `auth/McpOAuth.ts`, web `components/settings/pairingUrls.ts` and `hooks/useCopyToClipboard.test.ts`
+  server `auth/McpOAuth.ts`, `packages/client-runtime/src/environmentAccess.ts` and web `hooks/useCopyToClipboard.test.ts`
   cover direct pairing and app links when there is no hosted client.
 - `packages/contracts/src/project.ts`, `packages/shared/package.json` and `src/projectScripts.ts` support the
   original project manifest and shell names. On the server this reaches `mcp/toolkits/project/handlers.ts`,
@@ -2421,9 +2433,9 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 ## Rough or faked
 
 - **Plain Settings.** Outside developer mode a person now sees
-  Pull requests and Issues switches under General (the links they switch stay hidden), an MCP
-  gateway row under Labs (on by default since Connections), and Read aloud under Voice, whose local
-  models that need reference clips can't download (the scrub points those downloads nowhere). Prompt
+  Pull requests and Issues switches under General (the links they switch stay hidden), and Read
+  aloud under Voice, whose local models that need reference clips can't download (the scrub points
+  those downloads nowhere). Prompt
   suggestions are on by default for ordinary chats. Thread groups start on and pop-outs start off.
   A chat whose folder
   disappeared shows the base's "Workspace folder missing" warning with project controls. A chat
@@ -2469,10 +2481,7 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
     off.
   - A sign-in notice already in a chat keeps its Sign in button after the connection is switched
     off for that assistant or removed: the rule is checked when a notice is written, not shown.
-  - Settings search still finds Labs' "MCP gateway" row, and Codex's own "MCP client … failed to
-    start" warning shows in a chat as the agent words it.
-  - A home that had deliberately left the gateway off before is taken as never set and turned on
-    once, like Auto.
+  - Codex's own "MCP client … failed to start" warning shows in a chat as the agent words it.
   - Still in the base's words: the page's "Applying settings for All projects on <computer>" line, the
     import list's description and column headings.
   - The Patchy row sits above the server table's column headings, not in the table.

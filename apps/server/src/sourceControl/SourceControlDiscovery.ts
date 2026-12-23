@@ -1,8 +1,8 @@
-import {
-  type SourceControlDiscoveryResult,
-  type VcsDiscoveryItem,
-  type VcsDriverKind,
-} from "@patchy-desktop/contracts";
+import type {
+  SourceControlDiscoveryResult,
+  VcsDiscoveryItem,
+} from "@patchy-desktop/contracts/sourceControl";
+import type { VcsDriverKind } from "@patchy-desktop/contracts/vcs";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

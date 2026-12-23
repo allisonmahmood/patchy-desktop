@@ -1,4 +1,5 @@
-import { DesktopSshEnvironmentTargetSchema, EnvironmentId } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { DesktopSshEnvironmentTargetSchema } from "@patchy-desktop/contracts/ipc";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

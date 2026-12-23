@@ -1,16 +1,16 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   OrchestratorMcpFailure,
-  type OrchestratorMcpEnvironmentLinksResult,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadInput,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
-  type PeerLinkError,
-  RuntimeMode,
-} from "@patchy-desktop/contracts";
+  type OrchestratorMcpEnvironmentLinksResult,
+} from "@patchy-desktop/contracts/orchestratorMcp";
+import type { PeerLinkError } from "@patchy-desktop/contracts/peerLink";
+import { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";

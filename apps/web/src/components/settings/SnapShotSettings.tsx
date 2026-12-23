@@ -1,13 +1,15 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import type {
+  DesktopSnapShotShortcutAvailability,
+  DesktopSnapShotSetupAction,
+} from "@patchy-desktop/contracts/ipc";
 import {
   isModifierPairShortcut,
   type ClientSettingsPatch,
-  type DesktopSnapShotShortcutAvailability,
-  type DesktopSnapShotSetupAction,
   type SnapShotShortcut,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { PlayIcon } from "lucide-react";
 import { settlePromise } from "@patchy-desktop/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
@@ -247,6 +249,7 @@ export function SnapShotSettings() {
 
   const {
     recording,
+    hint: recordingHint,
     stopRecording,
     input: shortcutInput,
   } = useSnapShotShortcutRecorder({
@@ -269,7 +272,7 @@ export function SnapShotSettings() {
   });
 
   const shortcutStatus = recording
-    ? gt`Press your shortcut. Esc cancels.`
+    ? (recordingHint ?? gt`Press your shortcut. Esc cancels.`)
     : candidateConflict
       ? gt`Patchy already uses this for "${{ command: commandLabel(candidateConflict, messages) }}".`
       : shortcutCheck.status === "checking"
@@ -434,7 +437,13 @@ export function SnapShotSettings() {
                     ? gt`Choose a window to capture from any app.`
                     : gt`Capture the window you're using without switching apps.`
                 }
-                status={managedShortcut ? undefined : shortcutStatus}
+                status={
+                  managedShortcut ? undefined : (
+                    <span role="status" className={shortcutStatus ? undefined : "sr-only"}>
+                      {shortcutStatus}
+                    </span>
+                  )
+                }
                 control={
                   managedShortcut ? (
                     <Button

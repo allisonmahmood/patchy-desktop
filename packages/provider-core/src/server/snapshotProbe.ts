@@ -1,8 +1,8 @@
+import type { CustomModelSetting, ModelCapabilities } from "@patchy-desktop/contracts/model";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
+import type { ServerProviderUsageLimits } from "@patchy-desktop/contracts/providerUsageLimits";
 import type {
-  CustomModelSetting,
-  ProviderDriverKind,
-  ModelCapabilities,
-  RuntimeMode,
   ServerProvider,
   ServerProviderAuth,
   ServerProviderSkill,
@@ -10,8 +10,7 @@ import type {
   ServerProviderModel,
   ServerProviderUpdateRequiredModel,
   ServerProviderState,
-  ServerProviderUsageLimits,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/server";
 import * as Effect from "effect/Effect";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";

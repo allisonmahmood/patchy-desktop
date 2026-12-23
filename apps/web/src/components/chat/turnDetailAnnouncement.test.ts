@@ -1,4 +1,5 @@
-import { MessageId, RunId, type ScreenReaderAnnouncements } from "@patchy-desktop/contracts";
+import { MessageId, RunId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScreenReaderAnnouncements } from "@patchy-desktop/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";

@@ -10,18 +10,18 @@ import {
   type VoiceInputState,
 } from "@patchy-desktop/client-runtime/voice-input";
 import type { PreparedConnection } from "@patchy-desktop/client-runtime/connection";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { EnvironmentInternalError } from "@patchy-desktop/contracts/environmentHttp";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@patchy-desktop/contracts/settings";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
-  ClientSettings,
-  EnvironmentId,
   EnvironmentSpeechStatus,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
-} from "@patchy-desktop/contracts";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/speech";
 import { resolveSpeechVocabulary } from "@patchy-desktop/shared/speech";
 import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";

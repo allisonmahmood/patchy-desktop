@@ -1,8 +1,8 @@
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import type {
   PullRequestListEntry,
   PullRequestSummary,
-  ScopedThreadRef,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/pullRequest";
 import { textDirection } from "~/textDirection";
 import {
   ArrowLeftIcon,
@@ -58,10 +58,22 @@ const DEFAULT_DETAIL_TABS = [
   { value: "code", label: msg({ context: "pull request tab" })`Code` },
 ] as const;
 
-export function PullRequestListGhost({ rows = 7, caption }: { rows?: number; caption?: string }) {
+export function PullRequestListGhost({
+  rows = 7,
+  caption,
+  ariaLabel,
+}: {
+  rows?: number;
+  caption?: string;
+  ariaLabel?: string;
+}) {
   const gt = useGT();
   return (
-    <div role="status" aria-label={caption ?? gt`Loading pull requests`} className="space-y-0.5">
+    <div
+      role="status"
+      aria-label={ariaLabel ?? caption ?? gt`Loading pull requests`}
+      className="space-y-0.5"
+    >
       {/* Outside the pulse so the explanation stays readable. */}
       {caption ? (
         <p className="px-3 pb-1 text-xs font-medium text-muted-foreground">{caption}</p>
@@ -247,7 +259,7 @@ export function PullRequestDetailGhost({
                 <PullRequestDetailTitleRow>
                   {seed ? (
                     <h1
-                      className="min-w-0 flex-1 truncate text-base font-semibold leading-snug"
+                      className="line-clamp-2 min-w-0 flex-1 wrap-anywhere text-base font-semibold leading-snug"
                       dir={textDirection(seed.title)}
                     >
                       {seed.title}

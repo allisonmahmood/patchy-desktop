@@ -1,10 +1,7 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProjectId,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@patchy-desktop/contracts";
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import { isAgentMcpServerOff } from "@patchy-desktop/shared/agentTools";
 import { describe, expect, it } from "vite-plus/test";
 

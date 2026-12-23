@@ -6,7 +6,7 @@ import {
   FX_DRIVER_KIND,
   makeFxAdapter,
 } from "@patchy-desktop/provider-fx/testing";
-import { ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

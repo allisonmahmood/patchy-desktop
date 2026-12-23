@@ -1,4 +1,4 @@
-import type { UsageTokenTotals } from "@patchy-desktop/contracts";
+import type { UsageTokenTotals } from "@patchy-desktop/contracts/usage";
 import {
   isModelCostUnknown,
   splitOutputTokens,

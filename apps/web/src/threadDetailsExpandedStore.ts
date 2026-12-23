@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
-import type { ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { useSyncExternalStore } from "react";
 
 import { createMemoryStorage } from "./lib/storage";

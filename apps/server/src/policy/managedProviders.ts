@@ -1,20 +1,24 @@
+import type {
+  ManagedProviderInstance,
+  ManagedProviderLimits,
+  ManagedPolicySummary,
+} from "@patchy-desktop/contracts/managedPolicy";
 import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
   defaultInstanceIdForDriver,
-  disallowedProviderMessage,
-  type ManagedProviderInstance,
-  type ManagedProviderLimits,
-  type ManagedPolicySummary,
   ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
+} from "@patchy-desktop/contracts/providerInstance";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
+import {
+  AntigravitySettings,
+  ClaudeSettings,
+  CodexSettings,
+  disallowedProviderMessage,
   resolveProviderInstanceEnabled,
-  type RuntimeMode,
   type ServerSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { acpRegistryClient } from "@patchy-desktop/provider-acp-registry/client";
 import { cursorClient } from "@patchy-desktop/provider-cursor/client";
 import { fxClient } from "@patchy-desktop/provider-fx/client";
@@ -417,6 +421,12 @@ export function makeManagedProviders(
         : null,
       reviewGuideModelSelection: allowedSelection(settings, settings.reviewGuideModelSelection)
         ? settings.reviewGuideModelSelection
+        : null,
+      speechPostProcessingModelSelection: allowedSelection(
+        settings,
+        settings.speechPostProcessingModelSelection,
+      )
+        ? settings.speechPostProcessingModelSelection
         : null,
     };
     cache.set(settings, result);

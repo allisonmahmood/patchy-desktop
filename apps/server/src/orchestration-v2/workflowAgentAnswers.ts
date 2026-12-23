@@ -1,4 +1,4 @@
-import type { OrchestrationV2WorkflowAgent } from "@patchy-desktop/contracts";
+import type { OrchestrationV2WorkflowAgent } from "@patchy-desktop/contracts/orchestrationV2";
 
 import { field, text } from "./unknownField.ts";
 

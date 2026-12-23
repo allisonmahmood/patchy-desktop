@@ -1,4 +1,5 @@
-import { NonNegativeInt, ThreadId, type VcsError } from "@patchy-desktop/contracts";
+import { NonNegativeInt, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { VcsError } from "@patchy-desktop/contracts/vcs";
 import * as Schema from "effect/Schema";
 
 import type { ProjectionRepositoryError } from "../persistence/Errors.ts";

@@ -1,4 +1,4 @@
-import { SecretProviderKind } from "@patchy-desktop/contracts";
+import { SecretProviderKind } from "@patchy-desktop/contracts/settings";
 import { defineSecretProvider } from "@patchy-desktop/secret-provider-core/shared/definition";
 import * as Schema from "effect/Schema";
 

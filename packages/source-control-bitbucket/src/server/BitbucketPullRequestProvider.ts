@@ -1,16 +1,14 @@
 import {
   resolvePullRequestAuthorFilter,
-  SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+  type PullRequestCapabilities,
+  type PullRequestViewerPermissions,
+} from "@patchy-desktop/contracts/pullRequest";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { rollupCheckStatuses } from "@patchy-desktop/source-control-core/server/pullRequestChecks";
-import type {
-  PullRequestCapabilities,
-  PullRequestViewerPermissions,
-} from "@patchy-desktop/contracts";
 
 import * as BitbucketApi from "./BitbucketApi.ts";
 import * as BitbucketPullRequestApi from "./BitbucketPullRequestApi.ts";
@@ -267,6 +265,10 @@ export const make = Effect.gen(function* () {
         Effect.map(([pullRequest, checks]) => ({ state: pullRequest.state, checks })),
         Effect.mapError(fail("getChangeRequestChecks")),
       ),
+
+    getCheckLogs: (input) => api.readCheckLogs(input).pipe(Effect.mapError(fail("getCheckLogs"))),
+
+    rerunChecks: (input) => api.rerunChecks(input).pipe(Effect.mapError(fail("rerunChecks"))),
 
     getChangeRequestPreview: (input) =>
       api.getPullRequest({ repository: input.repository, number: input.number }).pipe(

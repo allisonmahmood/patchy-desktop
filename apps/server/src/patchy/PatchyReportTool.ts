@@ -2,12 +2,14 @@
 // thread from the session's credential, so nothing in the call can name another run. Offered only to
 // a schedule's run thread; the schedules service records it (AssistantRegistry.ts carries the hook).
 // Registered with the layer's other tools (PatchyMcpTools.ts).
-import { OrchestratorMcpFailure } from "@patchy-desktop/contracts";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";

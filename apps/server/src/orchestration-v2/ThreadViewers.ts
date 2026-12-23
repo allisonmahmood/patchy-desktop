@@ -1,4 +1,4 @@
-import type { HtmlPreviewTheme } from "@patchy-desktop/contracts";
+import type { HtmlPreviewTheme } from "@patchy-desktop/contracts/preview";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

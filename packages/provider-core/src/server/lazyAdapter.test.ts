@@ -1,13 +1,12 @@
 import { assert, it } from "@effect/vitest";
 import {
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
-  TextGenerationError,
   ThreadId,
-  type OrchestrationV2ProviderCapabilities,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
+import type { OrchestrationV2ProviderCapabilities } from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

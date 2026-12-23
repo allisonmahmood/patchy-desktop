@@ -1,9 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  type ModelSelection,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@patchy-desktop/contracts";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 
 import { resolveProviderCatalog, type ModelManifestData } from "./ModelManifest.ts";
 import {
@@ -252,6 +249,23 @@ describe("Claude model catalog", () => {
 
     assert.include(slugs, "codex-2/gpt-6-astra");
     assert.include(slugs, "codex-2/gpt-6.1-sol");
+  });
+
+  it("keeps the modelPicker label of a model the family aliases resolve to", () => {
+    // Claude Code 2.1.352 lists the alias rows first, then the labeled modelPicker row for the same id.
+    const reported = [
+      { value: "default", resolvedModel: "acme/route[1m]", displayName: "Default (recommended)" },
+      { value: "opus", resolvedModel: "acme/route[1m]", displayName: "acme/route[1m]" },
+      { value: "sonnet", resolvedModel: "acme/route[1m]", displayName: "acme/route[1m]" },
+      { value: "haiku", resolvedModel: "acme/route[1m]", displayName: "acme/route[1m]" },
+      { value: "acme/route[1m]", resolvedModel: "acme/route[1m]", displayName: "route · gateway" },
+    ].map((model) => ({ ...model, description: "" }));
+
+    const route = claudeReportedModels(BUNDLED_CLAUDE_MODEL_CATALOG, [], reported).models.find(
+      (model) => model.slug.startsWith("acme/route"),
+    );
+
+    assert.strictEqual(route?.name, "route · gateway");
   });
 
   it.each([

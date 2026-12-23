@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import { EventId, ProjectId } from "@patchy-desktop/contracts";
+import { EventId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";

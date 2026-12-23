@@ -8,7 +8,7 @@ import {
   wantedOlderSettledPages,
   type OlderSettledScope,
 } from "@patchy-desktop/client-runtime/state/threads";
-import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import { useEffect, useState } from "react";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

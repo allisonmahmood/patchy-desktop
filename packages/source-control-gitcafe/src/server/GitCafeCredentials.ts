@@ -1,7 +1,7 @@
 import {
   requireSettingsSecretLiteral,
   type SettingsSecretUnresolvedError,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settingsSecretValue";
 import { normalizeHost } from "@patchy-desktop/source-control-core/server/pullRequestUtils";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";

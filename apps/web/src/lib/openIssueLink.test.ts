@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  SourceControlProviderKind,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({ openIssue: vi.fn() }));
@@ -18,8 +14,16 @@ vi.mock("../rightPanelStore", () => ({
   PULL_REQUESTS_PANEL_REF: { environmentId: "pulls", threadId: "pulls" },
   useRightPanelStore: { getState: () => ({ openIssue: state.openIssue }) },
 }));
+vi.mock("../rpc/atomRegistry", () => ({
+  appAtomRegistry: {
+    get: () => new Map([[environmentId, { environment: { capabilities: { issues: true } } }]]),
+  },
+}));
+vi.mock("../state/server", () => ({
+  environmentServerConfigsAtom: {},
+}));
 vi.mock("../state/entities", () => ({
-  useProjects: () => [
+  readProjects: () => [
     {
       id: ProjectId.make("project"),
       environmentId,
@@ -32,8 +36,6 @@ vi.mock("../state/entities", () => ({
       },
     },
   ],
-  useServerConfigs: () =>
-    new Map([[environmentId, { environment: { capabilities: { issues: true } } }]]),
 }));
 
 const { useOpenIssueLink } = await import("./openIssueLink");

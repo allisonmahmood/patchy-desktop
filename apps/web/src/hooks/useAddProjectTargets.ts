@@ -1,9 +1,7 @@
 import { canCreateProjectInEnvironment } from "@patchy-desktop/client-runtime/operations/projects";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
-import {
-  AuthSourceControlWriteScope,
-  resolveEnvironmentMachineKind,
-} from "@patchy-desktop/contracts";
+import { AuthSourceControlWriteScope } from "@patchy-desktop/contracts/auth";
+import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts/server";
 
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import { useEnvironments } from "../state/environments";

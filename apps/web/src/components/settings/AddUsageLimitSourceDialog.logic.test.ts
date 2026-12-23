@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import { applyServerSettingsPatch } from "@patchy-desktop/shared/serverSettings";
 import { describe, expect, it } from "vite-plus/test";
 

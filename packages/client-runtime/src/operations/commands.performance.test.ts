@@ -2,14 +2,16 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
+  TurnItemId,
+} from "@patchy-desktop/contracts/baseSchemas";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2RpcSchemas,
-  TurnItemId,
   type OrchestrationV2Command,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 import { describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

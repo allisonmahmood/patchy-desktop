@@ -1,4 +1,4 @@
-import type { ProjectTrackedFolder } from "@patchy-desktop/contracts";
+import type { ProjectTrackedFolder } from "@patchy-desktop/contracts/project";
 import {
   hasTrailingPathSeparator,
   resolveProjectPathForDispatch,

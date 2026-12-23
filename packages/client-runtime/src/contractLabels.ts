@@ -2,21 +2,26 @@
  * Translatable copies of the English labels in `@patchy-desktop/contracts` helpers. Same ids, same
  * English; apps call these instead of the contracts helpers so the text follows the UI language.
  */
+import type { BrowserImportFailureReason } from "@patchy-desktop/contracts/browserImport";
 import {
-  type BrowserImportFailureReason,
-  isRuntimeModeAbove,
   managedCapabilityDenial as contractsManagedCapabilityDenial,
   managedUpdatesDenial as contractsManagedUpdatesDenial,
   type ManagedPolicySummary,
-  type ProjectCloneSnapshot,
-  type ProjectCloneStage,
-  type ProviderRuntimeModeLimit,
+} from "@patchy-desktop/contracts/managedPolicy";
+import {
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
-  type RuntimeMode,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import type {
+  ProjectCloneSnapshot,
+  ProjectCloneStage,
+} from "@patchy-desktop/contracts/projectClone";
+import { isRuntimeModeAbove, type RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@patchy-desktop/contracts/server";
+import {
   type WorktreeSetupStageId,
   worktreeSetupStageLabel as contractsWorktreeSetupStageLabel,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/worktreeSetup";
 import type { IdleCompactionMode } from "@patchy-desktop/contracts/settings";
 import { mSource, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";

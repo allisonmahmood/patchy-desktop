@@ -1,9 +1,9 @@
-import {
-  type BackgroundScope,
-  type ClientActivityReportInput,
-  type EnvironmentId,
-  WS_METHODS,
-} from "@patchy-desktop/contracts";
+import type {
+  BackgroundScope,
+  ClientActivityReportInput,
+} from "@patchy-desktop/contracts/background";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

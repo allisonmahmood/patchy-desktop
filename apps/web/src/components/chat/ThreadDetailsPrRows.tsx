@@ -1,11 +1,8 @@
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-  VcsStatusResult,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { VcsStatusResult } from "@patchy-desktop/contracts/git";
+import type { ThreadPullRequestLink } from "@patchy-desktop/contracts/threadPullRequest";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
 import {
   pullRequestListLines,

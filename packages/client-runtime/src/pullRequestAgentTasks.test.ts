@@ -1,4 +1,4 @@
-import { IsoDateTime, ProjectId, ThreadId } from "@patchy-desktop/contracts";
+import { IsoDateTime, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -8,7 +8,7 @@ import * as NodePath from "node:path";
 import {
   DEFAULT_SERVER_SETTINGS,
   type ServerSettings as ContractServerSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -16,12 +16,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
-import {
-  setAutoModeOnce,
-  setGatewayOnce,
-  setRecentWindowOnce,
-  setThreadGroupsOnce,
-} from "./PatchyHomeDefaults.ts";
+import { setAutoModeOnce, setRecentWindowOnce, setThreadGroupsOnce } from "./PatchyHomeDefaults.ts";
 
 /**
  * Runs `use` on a home with a real database and settings at the base's defaults; `start` opens the
@@ -51,7 +46,6 @@ const withHome = <A, E>(
       const start = Effect.all([
         setRecentWindowOnce(),
         setAutoModeOnce(),
-        setGatewayOnce(),
         setThreadGroupsOnce(),
       ]).pipe(
         Effect.asVoid,
@@ -122,21 +116,6 @@ describe("Auto by default", () => {
         settings.current = { ...settings.current, defaultRuntimeMode: "approval-required" };
         yield* start;
         assert.equal(settings.current.defaultRuntimeMode, "approval-required");
-      }),
-    ),
-  );
-});
-
-describe("The MCP gateway", () => {
-  it.effect("is on once per home, and a person's later off holds", () =>
-    withHome(({ settings, start }) =>
-      Effect.gen(function* () {
-        assert.isFalse(settings.current.mcpGatewayEnabled);
-        yield* start;
-        assert.isTrue(settings.current.mcpGatewayEnabled);
-        settings.current = { ...settings.current, mcpGatewayEnabled: false };
-        yield* start;
-        assert.isFalse(settings.current.mcpGatewayEnabled);
       }),
     ),
   );

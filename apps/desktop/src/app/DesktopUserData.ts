@@ -34,6 +34,7 @@ export class DesktopUserDataInitializationError extends Schema.TaggedError<Deskt
 export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPath")(
   function* (input: {
     readonly appDataDirectory: string;
+    readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
   }) {
@@ -43,6 +44,9 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     // oxlint-disable-next-line effecttsgo/process-env-in-effect -- read once at startup, like the home
     const patchyUserData = process.env.PATCHY_DESKTOP_USER_DATA?.trim();
     if (patchyUserData) return patchyUserData;
+    if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
+      return path.resolve(input.userDataDirectoryOverride);
+    }
     const names = input.isDevelopment
       ? { current: "patchy-desktop-dev", legacy: "Patchy (Dev legacy)" }
       : { current: "patchy-desktop", legacy: "Patchy (Legacy)" };

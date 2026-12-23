@@ -1,4 +1,6 @@
-import type { ProjectId, ProjectScript, ServerSettings } from "@patchy-desktop/contracts";
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProjectScript } from "@patchy-desktop/contracts/project";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 
 import { compatScriptKeys } from "./patchyProjectCompatibility.ts";
 
@@ -68,7 +70,8 @@ export function settleProjectScript(scripts: readonly ProjectScript[]): ProjectS
  * Leading spaces omit scripts from Bash history with ignorespace/ignoreboth,
  * zsh with HIST_IGNORE_SPACE, and fish. Only the first line is prefixed, so later
  * entries from multiline input may still enter history. PowerShell/PSReadLine history is not suppressed.
+ * Lines end in CR, the byte Enter sends: PSReadLine does not run a line on a typed LF.
  */
 export function projectScriptTerminalInput(command: string): string {
-  return ` ${command}\r`;
+  return ` ${command.replace(/\r?\n/g, "\r")}\r`;
 }

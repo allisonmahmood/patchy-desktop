@@ -3,7 +3,7 @@
 // waits for that sign-in, and Close returns to where the person was. The browser client cannot
 // host a signed-in page outside a chat, so it offers the system browser instead.
 import { T, Var } from "gt-react";
-import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts";
+import { DEFAULT_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts/browserProfile";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 

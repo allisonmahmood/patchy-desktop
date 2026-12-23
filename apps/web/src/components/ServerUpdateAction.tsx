@@ -2,18 +2,18 @@ import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AuthEnvironmentMaintainScope,
-  type AuthSessionState,
   sessionGrantsScope,
-} from "@patchy-desktop/contracts";
-import { managedUpdatesDenial } from "@patchy-desktop/client-runtime/contract-labels";
-import type { AsyncResult } from "effect/reactivity";
-import { environmentSession } from "~/state/session";
+  type AuthSessionState,
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  DesktopUpdateChannel,
-  EnvironmentId,
   ServerInstallation,
   ServerSelfUpdateCapability,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/environment";
+import type { DesktopUpdateChannel } from "@patchy-desktop/contracts/ipc";
+import { managedUpdatesDenial } from "@patchy-desktop/client-runtime/contract-labels";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import { environmentSession } from "~/state/session";
 import {
   serverUpdateFailureText,
   type ServerUpdateStage,

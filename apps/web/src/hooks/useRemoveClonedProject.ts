@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { useRouter } from "@tanstack/react-router";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import type { ScopedProjectRef } from "@patchy-desktop/contracts";
+import type { ScopedProjectRef } from "@patchy-desktop/contracts/environment";
 import { useMessages, msg } from "gt-react";
 
 import { useComposerDraftStore } from "../composerDraftStore";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import {
   codexAuthorizationRequest,
   codexAuthDeliveryUrl,

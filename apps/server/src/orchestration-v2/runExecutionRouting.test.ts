@@ -2,20 +2,21 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
   NodeId,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2TurnItem,
   PlanId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItem,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
 import { makeTurnUsageCheckpoints } from "./turnUsageCheckpoints.ts";
 import * as DateTime from "effect/DateTime";

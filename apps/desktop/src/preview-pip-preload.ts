@@ -1,4 +1,4 @@
-import type { DesktopPreviewRecordingFrame } from "@patchy-desktop/contracts";
+import type { DesktopPreviewRecordingFrame } from "@patchy-desktop/contracts/ipc";
 import { contextBridge, ipcRenderer } from "electron";
 
 import { PREVIEW_PICTURE_IN_PICTURE_FRAME_CHANNEL } from "./ipc/channels.ts";

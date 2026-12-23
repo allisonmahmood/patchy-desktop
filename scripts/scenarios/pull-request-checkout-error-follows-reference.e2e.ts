@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { GitResolvePullRequestResult } from "@patchy-desktop/contracts";
+import type { GitResolvePullRequestResult } from "@patchy-desktop/contracts/git";
 import { expect } from "e2e";
 
 import { test, WEB } from "./patchy-desktop.ts";

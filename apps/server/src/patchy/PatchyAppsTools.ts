@@ -2,19 +2,20 @@
 // a conversation may use (PatchyApps.ts). Each handler decides from the live thread before and after
 // every wait, refuses anything but an explicit allow, and lists and calls only as the sign-in the
 // caller's MCP credential was issued under. Registered in PatchyMcpTools.ts.
-import {
-  OrchestratorMcpFailure,
-  PATCHY_APPS_TOOLS,
-  type ProviderInstanceId,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
+import { PATCHY_APPS_TOOLS } from "@patchy-desktop/contracts/patchy";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { McpSchema, Prompt, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Prompt from "effect/ai/Prompt";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";

@@ -2,7 +2,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import type { OrchestrationV2DomainEvent } from "@patchy-desktop/contracts";
+import type { OrchestrationV2DomainEvent } from "@patchy-desktop/contracts/orchestrationV2";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -11,6 +11,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@patchy-desktop/shared/observability";
+import { runThreadFor } from "../patchy/AssistantRegistry.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 
 // Events that can make a thread a candidate or change its command; streaming items cannot.
@@ -29,7 +30,7 @@ const makeSweep = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const due = DueHint.make();
   yield* forkParked(
-    Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
+    Stream.runForEach(orchestrator.streamReactorEvents("withTurnItems"), (event) =>
       affectsLimitRecovery(event) ? due.invalidate : Effect.void,
     ),
   );
@@ -54,6 +55,9 @@ const makeSweep = Effect.gen(function* () {
         preferences.snoozeLimitedThreads,
       );
       if (command === null) continue;
+      // Patchy arms only observed schedule occurrences. A global snooze must not
+      // claim their first arm, and Stop must not leave the worker free to re-arm.
+      if (command.type === "thread.metadata.update" && runThreadFor(thread.id)) continue;
       acted = true;
       yield* Effect.gen(function* () {
         if (command.type === "thread.metadata.update" && command.limitRecovery != null) {

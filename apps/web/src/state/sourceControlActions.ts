@@ -14,15 +14,16 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
-  type EnvironmentId,
-  type GitResolvePullRequestResult,
-  type SourceControlCloneProtocol,
-  type SourceControlProviderKind,
-  type SourceControlRepositoryVisibility,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { GitResolvePullRequestResult } from "@patchy-desktop/contracts/git";
+import type {
+  SourceControlCloneProtocol,
+  SourceControlProviderKind,
+  SourceControlRepositoryVisibility,
+} from "@patchy-desktop/contracts/sourceControl";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 

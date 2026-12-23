@@ -1,5 +1,6 @@
 import { formatDiffCount } from "@patchy-desktop/client-runtime/diff-count";
-import type { EnvironmentId, PullRequestRef } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestRef } from "@patchy-desktop/contracts/pullRequest";
 import { T } from "gt-react";
 import { useState } from "react";
 

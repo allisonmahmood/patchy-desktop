@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
-import { MessageId, type OrchestrationV2ThreadProjection, RunId } from "@patchy-desktop/contracts";
+import { MessageId, RunId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@patchy-desktop/contracts/orchestrationV2";
 
 import { normalizeAnswerKeys, queueEntry } from "./handlers.ts";
 

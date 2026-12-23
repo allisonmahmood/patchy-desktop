@@ -1,8 +1,8 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ServerSettingsPatch,
   UsageModelPriceOverride,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { getMessages, msg } from "gt-react";
 
 export interface UsagePriceTarget {

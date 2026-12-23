@@ -1,4 +1,4 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { writeFakeCli } from "@patchy-desktop/provider-testing/fakeCli";
 import { expect } from "e2e";
 import * as Duration from "effect/Duration";

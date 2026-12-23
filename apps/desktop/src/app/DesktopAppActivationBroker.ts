@@ -4,7 +4,7 @@ import {
   type DesktopAppActivationFailure,
   type DesktopAppActivationRequest,
   type DesktopAppActivationResponse,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/desktopAppActivation";
 
 interface PendingActivation {
   readonly request: DesktopAppActivationRequest;

@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { isAtomCommandInterrupted } from "@patchy-desktop/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 

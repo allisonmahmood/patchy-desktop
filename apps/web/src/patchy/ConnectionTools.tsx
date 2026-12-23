@@ -3,16 +3,15 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "@patchy-desktop/client-runtime/state/runtime";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   connectionToolChoices,
   PATCHY_MCP_SERVER_NAME,
-  WS_METHODS,
   type ConnectionGrantRow,
   type ConnectionTool,
-  type EnvironmentId,
-  type McpGatewayServer,
-  type McpGatewayServerInput,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import type { McpGatewayServer, McpGatewayServerInput } from "@patchy-desktop/contracts/provider";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 import {
   ChevronRightIcon,
   EllipsisIcon,

@@ -11,7 +11,10 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import { McpClient, McpClientError, McpProtocol, type McpSchema } from "effect/ai";
+import * as McpClient from "effect/ai/McpClient";
+import * as McpClientError from "effect/ai/McpClientError";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import type * as McpSchema from "effect/ai/McpSchema";
 import * as HttpClient from "effect/http/HttpClient";
 
 /** An app behind the door, by the id agents call it by. */

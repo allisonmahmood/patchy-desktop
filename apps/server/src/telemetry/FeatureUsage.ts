@@ -1,4 +1,5 @@
-import { type OrchestrationV2Command, WS_METHODS } from "@patchy-desktop/contracts";
+import type { OrchestrationV2Command } from "@patchy-desktop/contracts/orchestrationV2";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 
 export interface FeatureUsage {
   readonly feature: string;

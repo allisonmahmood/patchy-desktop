@@ -1,17 +1,19 @@
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import {
   AVAILABLE_CONNECTION_STATE,
   type SupervisorConnectionState,
 } from "@patchy-desktop/client-runtime/connection";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { applyServerSettingsPatch } from "@patchy-desktop/shared/serverSettings";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

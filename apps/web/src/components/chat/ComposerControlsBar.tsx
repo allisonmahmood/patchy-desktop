@@ -11,14 +11,14 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type RuntimeMode,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type {
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@patchy-desktop/contracts/providerInstance";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import type { EffortDisplay } from "@patchy-desktop/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";

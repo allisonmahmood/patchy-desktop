@@ -1,10 +1,8 @@
 import type { PreparedConnection } from "@patchy-desktop/client-runtime/connection";
-import {
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
-  type EnvironmentId,
-  type ProviderRuntimeModeLimit,
-  type RuntimeMode,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@patchy-desktop/contracts/ipc";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@patchy-desktop/contracts/server";
 
 import { desktopLocalBackendId, isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isLoopbackHostname } from "~/environments/primary/target";

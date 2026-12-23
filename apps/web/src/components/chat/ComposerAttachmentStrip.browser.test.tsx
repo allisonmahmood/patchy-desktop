@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import "~/index.css";

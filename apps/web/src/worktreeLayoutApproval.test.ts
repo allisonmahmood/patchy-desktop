@@ -1,12 +1,11 @@
 import {
   AuthFilesystemReadScope,
   AuthTerminalOperateScope,
-  EnvironmentId,
-  ProjectId,
   type AuthEnvironmentScope,
-  type ManagedPolicySummary,
-  type WorktreeLayoutCommand,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ManagedPolicySummary } from "@patchy-desktop/contracts/managedPolicy";
+import type { WorktreeLayoutCommand } from "@patchy-desktop/contracts/workspaceFolders";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const environmentId = EnvironmentId.make("environment:layout");

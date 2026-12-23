@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { OrchestrationV2AppThreadJson } from "@patchy-desktop/contracts";
+import { OrchestrationV2AppThreadJson } from "@patchy-desktop/contracts/orchestrationV2";
 import * as NodeSqliteClient from "@patchy-desktop/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

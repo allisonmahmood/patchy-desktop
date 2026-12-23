@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@patchy-desktop/contracts";
+import type { OrchestrationV2TurnItem } from "@patchy-desktop/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

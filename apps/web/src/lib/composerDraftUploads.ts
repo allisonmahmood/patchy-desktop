@@ -1,4 +1,4 @@
-import type { ScopedProjectRef, ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";

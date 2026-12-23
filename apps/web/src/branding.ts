@@ -1,4 +1,4 @@
-import type { DesktopAppBranding } from "@patchy-desktop/contracts";
+import type { DesktopAppBranding } from "@patchy-desktop/contracts/ipc";
 import {
   formatAppDisplayName,
   resolveHostedAppChannelLabel,

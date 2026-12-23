@@ -1,4 +1,4 @@
-import { OrchestratorMcpFailure } from "@patchy-desktop/contracts";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 

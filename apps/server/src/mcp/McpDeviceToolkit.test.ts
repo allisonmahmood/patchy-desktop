@@ -1,18 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  DeviceHostUnavailableError,
-  DeviceId,
-  DeviceOperationError,
   EnvironmentId,
   EventId,
   MessageId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import {
+  DeviceHostUnavailableError,
+  DeviceId,
+  DeviceOperationError,
+} from "@patchy-desktop/contracts/device";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as NetService from "@patchy-desktop/shared/Net";
 import * as DateTime from "effect/DateTime";
@@ -20,7 +21,8 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as DeviceService from "../device/DeviceService.ts";
@@ -628,11 +630,12 @@ describe("device targeting across hosts", () => {
           const result = yield* call("device_open", { platform: "android", hostId: "local" });
           const { quickStart } = result.structuredContent as { quickStart: string };
           expect(quickStart).toContain(
-            "  & 'C:\\Users\\O''Neil\\Patchy\\agent-device.cmd' snapshot -i  #",
+            "  & 'C:\\Users\\O''Neil\\Patchy\\O’’Brien\\agent-device.cmd' snapshot -i  #",
           );
         }),
       {
-        agentLauncher: () => Effect.succeedSome("C:\\Users\\O'Neil\\Patchy\\agent-device.cmd"),
+        agentLauncher: () =>
+          Effect.succeedSome("C:\\Users\\O'Neil\\Patchy\\O’Brien\\agent-device.cmd"),
       },
     ).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );

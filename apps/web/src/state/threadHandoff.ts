@@ -1,7 +1,7 @@
 import { offersLinkedEnvironments } from "@patchy-desktop/client-runtime/link-request";
 import { createThreadHandoffEnvironmentAtoms } from "@patchy-desktop/client-runtime/state/peerLinks";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import { createThreadDialog } from "../components/chat/threadOverlayRetention";
 import { connectionAtomRuntime } from "../connection/runtime";

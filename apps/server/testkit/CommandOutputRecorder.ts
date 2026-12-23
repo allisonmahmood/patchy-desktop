@@ -1,4 +1,4 @@
-import type { TurnItemId } from "@patchy-desktop/contracts";
+import type { TurnItemId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   appendTerminalOutput,
   EMPTY_TERMINAL_OUTPUT,

@@ -1,4 +1,4 @@
-import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import { createContext, type MouseEvent } from "react";
 
 export interface ComposerContextActions {

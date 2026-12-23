@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as AdapterContract from "@patchy-desktop/provider-testing/adapterContract";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

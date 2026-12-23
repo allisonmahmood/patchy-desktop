@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderOptionSelection,
-  type ServerProviderModel,
-} from "@patchy-desktop/contracts";
+import type { ProviderOptionSelection } from "@patchy-desktop/contracts/model";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProviderModel } from "@patchy-desktop/contracts/server";
 import { createModelCapabilities } from "@patchy-desktop/shared/model";
 import { useState } from "react";
 import { createPortal } from "react-dom";

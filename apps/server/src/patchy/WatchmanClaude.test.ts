@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ClaudeSettings, ProjectId, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { ClaudeSettings } from "@patchy-desktop/contracts/settings";
 import { writeFakeCli } from "@patchy-desktop/provider-testing/fakeCli";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { createModelSelection } from "@patchy-desktop/shared/model";

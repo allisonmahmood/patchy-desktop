@@ -1,16 +1,16 @@
 import {
   CommandId,
   type EnvironmentId,
-  type ModelSelection,
-  type ScopedThreadRef,
   type ThreadId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@patchy-desktop/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
 } from "@patchy-desktop/client-runtime/errors";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, getMessages, msg, plural, part } from "gt-react";
 import {
   squashAtomCommandFailure,
@@ -61,7 +61,7 @@ import {
 } from "../../lib/composerContextRecords";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import { formatInlineContextReference } from "@patchy-desktop/client-runtime/composer-editor/inline-context-references";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.

@@ -1,11 +1,11 @@
 import {
   type ChatAttachment,
   type ChatImageAttachment,
-  isProviderSendTurnSupportedImageMimeType,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type SnapShotAccessibility,
   type SnapShotAccessibilityNode,
-} from "@patchy-desktop/contracts";
+  isProviderSendTurnSupportedImageMimeType,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+} from "@patchy-desktop/contracts/chatAttachment";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 

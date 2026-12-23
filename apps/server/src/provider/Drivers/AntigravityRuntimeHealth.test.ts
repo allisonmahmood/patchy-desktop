@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as McpProviderSessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";

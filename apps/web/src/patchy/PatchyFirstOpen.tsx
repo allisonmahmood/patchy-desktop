@@ -6,13 +6,11 @@ import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProviderInstanceDisplayName } from "@patchy-desktop/client-runtime/state/provider-instance-display";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
-  isManagedDriverAllowed,
-  type ModelSelection,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@patchy-desktop/contracts/managedPolicy";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@patchy-desktop/contracts/settings";
 import { useNavigate } from "@tanstack/react-router";
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";

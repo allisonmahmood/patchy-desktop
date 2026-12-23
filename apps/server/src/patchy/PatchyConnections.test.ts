@@ -2,12 +2,8 @@
 // offered for import or saved, and a conversation offers a sign-in only to a server it gets.
 import { offersSignIn, setThreadServersLookup } from "@patchy-desktop/provider-core/server/patchy";
 import * as Sessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
-import {
-  ProjectId,
-  ThreadId,
-  ProviderInstanceId,
-  ProviderThreadId,
-} from "@patchy-desktop/contracts";
+import { ProjectId, ThreadId, ProviderThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

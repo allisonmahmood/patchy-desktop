@@ -2,13 +2,15 @@
 // chip a pick puts in the message, and the record each chip carries when sent. An assistant's record
 // names it only; the server words its name and job (AssistantMentions.ts), never its reach or
 // memory. A patch's is the sentence the agent reads.
+import type {
+  ComposerContextId,
+  ComposerContextRecord,
+} from "@patchy-desktop/contracts/composerContext";
 import {
-  type ComposerContextId,
-  type ComposerContextRecord,
   PATCHY_ASSISTANT_MENTION_KIND,
   PATCHY_PATCH_MENTION_KIND,
   type PatchyPatch,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import {
   collectComposerContextReferences,
   sanitizeComposerContextLabel,

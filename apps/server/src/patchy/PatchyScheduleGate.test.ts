@@ -1,6 +1,6 @@
 // The base's own scheduling tools never go around the person's Allow: an assistant's family can't
 // use them, no agent changes a task an assistant owns, and an ordinary chat schedules as before.
-import { CommandId, ThreadId } from "@patchy-desktop/contracts";
+import { CommandId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 

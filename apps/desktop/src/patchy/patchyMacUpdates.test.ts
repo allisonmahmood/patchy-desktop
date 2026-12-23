@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
-import { DesktopUpdateStateSchema } from "@patchy-desktop/contracts";
+import { DesktopUpdateStateSchema } from "@patchy-desktop/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -108,6 +108,8 @@ mv "$1.tmp" "$1"
     () => {
       const harness = macHarness({
         savedChannel: "nightly",
+        // The base downloads only on machines that stay on. Laptops get Patchy's updates too.
+        alwaysOn: false,
         prepareInstall: Effect.die("Unexpected native ZIP staging"),
       });
       return Effect.scoped(

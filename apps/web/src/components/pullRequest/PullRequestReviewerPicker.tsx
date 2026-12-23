@@ -1,9 +1,9 @@
 import { useAtomCommand } from "~/state/use-atom-command";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestRef,
   PullRequestReviewerCandidate,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/pullRequest";
 import {
   hostReviewerQuery,
   reviewerCandidateView,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS } from "@patchy-desktop/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@patchy-desktop/contracts/settings";
 import * as Effect from "effect/Effect";
 import { afterEach } from "vite-plus/test";
 

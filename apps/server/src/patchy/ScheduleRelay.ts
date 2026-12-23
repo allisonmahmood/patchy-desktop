@@ -1,10 +1,13 @@
 // A host caller of the MCP gateway. Nothing here issues a provider credential, registers
 // a thread route, or borrows an open MCP session. One listing and its call share a client.
-import { AssistantCheckRead } from "@patchy-desktop/contracts";
+import { AssistantCheckRead } from "@patchy-desktop/contracts/patchy";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { McpClientError, McpSchema } from "effect/ai";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import type * as McpClientError from "effect/ai/McpClientError";
+import type * as McpSchema from "effect/ai/McpSchema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type { McpClientOAuth } from "../mcp/McpClientOAuth.ts";
 import type { McpGatewayUpstream } from "../mcp/McpGateway.ts";
 import { openConnection } from "./ConnectionTools.ts";

@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@patchy-desktop/contracts";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import { T } from "gt-react";
 
 /** What turning on usage access lets Patchy read for this agent. Keep in step with its usage reader. */

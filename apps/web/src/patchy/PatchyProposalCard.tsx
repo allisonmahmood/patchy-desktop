@@ -2,14 +2,14 @@
 // (PatchyRunCards.tsx) and on Today. It answers by id, so replaced cards make nothing.
 // A new assistant takes Create, schedules and connection access take Allow.
 import { T, useGT } from "gt-react";
-import type { AssistantProposal, AssistantProposalCard } from "@patchy-desktop/contracts";
+import type { AssistantProposal, AssistantProposalCard } from "@patchy-desktop/contracts/patchy";
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { cn } from "~/lib/utils";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useOpenThread } from "./openAssistant";

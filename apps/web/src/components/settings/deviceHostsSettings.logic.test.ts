@@ -1,4 +1,5 @@
-import type { EnvironmentId, SshDeviceHostConfig } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { SshDeviceHostConfig } from "@patchy-desktop/contracts/device";
 import { describe, expect, it } from "vite-plus/test";
 import {
   deviceHostRemoved,

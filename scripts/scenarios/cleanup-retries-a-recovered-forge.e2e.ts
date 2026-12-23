@@ -1,4 +1,5 @@
-import { CommandId, ProviderInstanceId, ThreadId } from "@patchy-desktop/contracts";
+import { CommandId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { writeFakeCli } from "@patchy-desktop/provider-testing/fakeCli";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";

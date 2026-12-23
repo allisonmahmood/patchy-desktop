@@ -2,9 +2,23 @@
 // (`<home>/assistants/<id>/`), and one conversation: a base thread in a project rooted there. Its reach
 // is the app's own record, enforced where tools resolve (AssistantRegistry.ts) and mirrored onto the
 // thread; its schedules (AssistantSchedules.ts) pause when it is archived and go when it is deleted.
+import type { AgentToolsList, ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import {
+  CommandId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@patchy-desktop/contracts/baseSchemas";
+import { managedRuntimeModeDenial } from "@patchy-desktop/contracts/managedPolicy";
+import { DEFAULT_MODEL } from "@patchy-desktop/contracts/model";
+import { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+} from "@patchy-desktop/contracts/orchestrationV2";
 import {
   ASSISTANT_FILE_MAX_BYTES,
-  type AgentToolsList,
   type Assistant,
   type AssistantFile,
   type AssistantFileName,
@@ -14,27 +28,18 @@ import {
   AssistantReachLevel,
   type AssistantReset,
   type AssistantSkill,
-  CommandId,
   type CreateAssistantInput,
-  DEFAULT_MODEL,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  managedRuntimeModeDenial,
-  MessageId,
-  ModelSelection,
-  type ProviderInteractionMode,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
   PatchyAssistantError,
   PATCHY_MCP_SERVER_NAME,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  type RuntimeMode,
   type SetAssistantReachInput,
-  ThreadId,
-  type ThreadToolOverrides,
   type UpdateAssistantInput,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  type ProviderInteractionMode,
+  type RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { readImageDimensions } from "@patchy-desktop/shared/imageDimensions";
 import { extractPng } from "@patchy-desktop/shared/png";
@@ -133,12 +138,7 @@ import type { Followed } from "./PatchyFollow.ts";
 import * as PatchyAppsTools from "./PatchyAppsTools.ts";
 import { readPatchyConnection } from "./PatchyConnection.ts";
 import { setThreadServersLookup } from "@patchy-desktop/provider-core/server/patchy";
-import {
-  setAutoModeOnce,
-  setGatewayOnce,
-  setRecentWindowOnce,
-  setThreadGroupsOnce,
-} from "./PatchyHomeDefaults.ts";
+import { setAutoModeOnce, setRecentWindowOnce, setThreadGroupsOnce } from "./PatchyHomeDefaults.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /**
@@ -1954,9 +1954,6 @@ export const make = Effect.gen(function* () {
   );
   yield* setAutoModeOnce().pipe(
     Effect.catchCause((cause) => Effect.logWarning("Auto was not made the default", cause)),
-  );
-  yield* setGatewayOnce().pipe(
-    Effect.catchCause((cause) => Effect.logWarning("The MCP gateway was not turned on", cause)),
   );
   yield* setThreadGroupsOnce().pipe(
     Effect.catchCause((cause) => Effect.logWarning("Thread groups were not turned on", cause)),

@@ -5,11 +5,13 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import { type AssistantProposal, ThreadId, WS_METHODS } from "@patchy-desktop/contracts";
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { AssistantProposal } from "@patchy-desktop/contracts/patchy";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { computerRows } from "./patchyComputers";
 import { useEnvironmentQuery } from "~/state/query";
 

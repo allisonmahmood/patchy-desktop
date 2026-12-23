@@ -7,9 +7,8 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
-  PATCHY_WS_METHODS,
-  type PatchyWsMethod,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import { PATCHY_WS_METHODS, type PatchyWsMethod } from "@patchy-desktop/contracts/patchy";
 
 const M = PATCHY_WS_METHODS;
 const read = AuthOrchestrationReadScope;

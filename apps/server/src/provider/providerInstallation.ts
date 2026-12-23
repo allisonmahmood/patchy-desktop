@@ -1,14 +1,18 @@
 import {
+  ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@patchy-desktop/contracts/providerInstance";
+import {
+  type ProviderInstallCancelInput,
+  type ProviderInstallState,
+  type ProviderSetupInput,
+  ProviderSetupError,
+} from "@patchy-desktop/contracts/providerSetup";
+import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
-  ProviderDriverKind,
-  type ProviderInstallCancelInput,
-  type ProviderInstallState,
-  type ProviderInstanceId,
-  ProviderSetupError,
-  type ProviderSetupInput,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { resolveCommandPath } from "@patchy-desktop/shared/shell";
 import type { VendorCliInstallDriver } from "@patchy-desktop/shared/vendorCliInstall";
 import * as Context from "effect/Context";

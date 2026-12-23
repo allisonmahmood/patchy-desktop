@@ -1,11 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ScheduledTaskId,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, NodeId, ScheduledTaskId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { projectThreadAwarenessV2 } from "@patchy-desktop/shared/agentAwareness";
 import * as DateTime from "effect/DateTime";
 

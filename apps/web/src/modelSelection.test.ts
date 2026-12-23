@@ -1,9 +1,6 @@
-import {
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@patchy-desktop/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 import { createModelSelection } from "@patchy-desktop/shared/model";

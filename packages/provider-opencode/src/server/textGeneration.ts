@@ -2,12 +2,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
-import {
-  NonNegativeInt,
-  ProviderDriverKind,
-  settingsSecretLiteral,
-  TextGenerationError,
-} from "@patchy-desktop/contracts";
+import { NonNegativeInt } from "@patchy-desktop/contracts/baseSchemas";
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import { settingsSecretLiteral } from "@patchy-desktop/contracts/settingsSecretValue";
 import { brokenVersionDetail } from "@patchy-desktop/provider-core/server/compatibility";
 import type { OpenCodeSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@patchy-desktop/shared/model";

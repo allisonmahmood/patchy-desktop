@@ -4,10 +4,8 @@ import {
   connectionRouteLabelText,
   connectionRoutes,
 } from "@patchy-desktop/client-runtime/connection";
-import type {
-  DesktopSshEnvironmentTarget,
-  EnvironmentMachineKind,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentMachineKind } from "@patchy-desktop/contracts/environment";
+import type { DesktopSshEnvironmentTarget } from "@patchy-desktop/contracts/ipc";
 import * as Option from "effect/Option";
 import { mSource, msg, useMessages } from "gt-react";
 import type { ReactNode } from "react";

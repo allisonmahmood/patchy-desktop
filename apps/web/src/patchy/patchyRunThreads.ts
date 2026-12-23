@@ -4,11 +4,14 @@
 // Hooks: Sidebar.tsx (through useRecentThreads), CommandPalette.tsx.
 import { createEnvironmentRpcQueryAtomFamily } from "@patchy-desktop/client-runtime/state/runtime";
 import { persistQuery } from "@patchy-desktop/client-runtime/state/query-persistence";
-import { RunThreadList, WS_METHODS } from "@patchy-desktop/contracts";
-import { Atom } from "effect/reactivity";
+import { RunThreadList } from "@patchy-desktop/contracts/patchy";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
+import * as Atom from "effect/reactivity/Atom";
 
 import { useCommandPaletteThreadItems } from "~/components/CommandPaletteThreadItems";
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { getClientSettings } from "~/hooks/useSettings";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAtomValue } from "@effect/atom-react";
 import { computerRows } from "./patchyComputers";
 import { environmentThreadShells } from "~/state/threads";
@@ -45,15 +48,22 @@ function useHiddenRunThreadKeys(): ReadonlySet<string> {
   return useAtomValue(useDeveloperMode() ? none : hiddenKeys);
 }
 
-/** Threads for a list, run threads left out unless developer mode is on. */
-export function useWithoutRunThreads<
-  T extends { readonly environmentId: string; readonly id: string },
->(threads: ReadonlyArray<T>): ReadonlyArray<T> {
-  const hidden = useHiddenRunThreadKeys();
-  return hidden.size === 0
+type Listed = { readonly environmentId: string; readonly id: string };
+
+const without = <T extends Listed>(threads: ReadonlyArray<T>, hidden: ReadonlySet<string>) =>
+  hidden.size === 0
     ? threads
     : threads.filter((thread) => !hidden.has(`${thread.environmentId}:${thread.id}`));
-}
+
+/** Threads for a list, run threads left out unless developer mode is on. */
+export const useWithoutRunThreads = <T extends Listed>(threads: ReadonlyArray<T>) =>
+  without(threads, useHiddenRunThreadKeys());
+
+/** The same, read once in an event. The palette's own rows keep the list loaded. */
+export const readWithoutRunThreads = <T extends Listed>(threads: ReadonlyArray<T>) =>
+  getClientSettings().patchyDeveloperMode
+    ? threads
+    : without(threads, appAtomRegistry.get(hiddenKeys));
 
 /**
  * The palette's thread rows and message matches (`thread:<environment>:<thread>`), run threads left

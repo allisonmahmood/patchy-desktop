@@ -5,12 +5,9 @@ import {
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { scopedProjectKey } from "@patchy-desktop/client-runtime/environment";
-import type {
-  EnvironmentId,
-  ProjectCloneSnapshot,
-  ProjectId,
-  ScopedProjectRef,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@patchy-desktop/contracts/environment";
+import type { ProjectCloneSnapshot } from "@patchy-desktop/contracts/projectClone";
 import { type M, getMessages, msg, plural, part, type Msg } from "gt-react";
 import { create } from "zustand";
 

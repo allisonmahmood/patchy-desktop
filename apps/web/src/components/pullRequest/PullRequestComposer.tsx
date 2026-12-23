@@ -1,9 +1,6 @@
 import { sourceControlClients } from "@patchy-desktop/client-runtime/source-control-clients";
-import type {
-  EnvironmentId,
-  PullRequestDetailView,
-  PullRequestRef,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestDetailView, PullRequestRef } from "@patchy-desktop/contracts/pullRequest";
 import { MessageSquareIcon, Trash2Icon, XIcon } from "lucide-react";
 import { T, useGT, plural, part, select } from "gt-react";
 import { useRef, useState } from "react";

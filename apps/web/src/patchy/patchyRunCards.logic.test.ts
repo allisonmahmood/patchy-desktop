@@ -1,4 +1,4 @@
-import type { AssistantCard, AssistantRun } from "@patchy-desktop/contracts";
+import type { AssistantCard, AssistantRun } from "@patchy-desktop/contracts/patchy";
 import { describe, expect, it } from "vite-plus/test";
 
 import { givesUpAt, placeRunItems, runItemId, runItems } from "./patchyRunCards.logic.ts";

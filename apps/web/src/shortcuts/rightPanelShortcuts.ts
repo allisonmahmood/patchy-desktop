@@ -1,4 +1,4 @@
-import type { KeybindingCommand } from "@patchy-desktop/contracts";
+import type { KeybindingCommand } from "@patchy-desktop/contracts/keybindings";
 
 import { isContextMenuOpen } from "../contextMenuFallback";
 

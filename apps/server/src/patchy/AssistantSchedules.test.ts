@@ -7,34 +7,41 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@patchy-desktop/contracts/auth";
+import {
+  CommandId,
+  EnvironmentId,
+  type ProjectId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { ManagedPolicySummary } from "@patchy-desktop/contracts/managedPolicy";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+  OrchestrationV2DomainEvent,
+} from "@patchy-desktop/contracts/orchestrationV2";
 import {
   ASSISTANT_CARD_REPLY_KIND,
   type AssistantCheck,
   AssistantPictureKey,
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  CommandId,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  type ManagedPolicySummary,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2DomainEvent,
   PATCHY_ASSISTANT_RPCS,
   type PatchyAssistantError,
-  type ProjectId,
-  ProviderInstanceId,
-  type ProviderInteractionMode,
-  type ProviderRequestKind,
-  type ProviderRuntimeModeLimit,
-  RpcScopeAuthorization,
-  type RuntimeMode,
-  ScheduledTaskId,
-  type ServerSettings,
-  ThreadId,
-  type ThreadToolOverrides,
   UpdateAssistantInput,
-  WS_METHODS,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type {
+  ProviderInteractionMode,
+  ProviderRequestKind,
+  RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
+import { RpcScopeAuthorization, WS_METHODS } from "@patchy-desktop/contracts/rpc";
+import type { ProviderRuntimeModeLimit } from "@patchy-desktop/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import {
   projectComposerContextForProvider,
@@ -60,7 +67,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import * as McpClientOAuth from "../mcp/McpClientOAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -133,6 +140,8 @@ interface FakeRun {
   readonly ordinal: number;
   readonly userMessageId: string;
   readonly requestedAt: DateTime.Utc;
+  providerInstanceId?: ProviderInstanceId;
+  usageLimitContinuationOfRunId?: string;
   status: string;
 }
 
@@ -337,11 +346,21 @@ const makeWorld = Effect.gen(function* () {
       }),
   } as unknown as ThreadLaunch.ThreadLaunchService["Service"];
 
+  const limitsByRun = new Map<string, string>();
+  const armed = new Map<string, { runId: string; resetAt: string; autoResume: boolean }>();
   const orchestrator = {
+    autoArmLimitRecovery: ({
+      threadId,
+      limitRecovery,
+    }: {
+      threadId: string;
+      limitRecovery: { runId: string; resetAt: string; autoResume: boolean };
+    }) => Effect.sync(() => armed.set(threadId, limitRecovery)),
     dispatch: (command: {
       type: string;
       threadId: string;
       runId?: string;
+      limitRecovery?: { runId: string; resetAt: string; autoResume: boolean };
       toolOverrides?: ThreadToolOverrides;
       title?: string;
       modelSelection?: FakeThread["modelSelection"];
@@ -351,6 +370,12 @@ const makeWorld = Effect.gen(function* () {
       Effect.gen(function* () {
         const thread = threads.get(command.threadId);
         if (thread === undefined) return yield* Effect.fail("Thread not found.");
+        if (command.type === "thread.metadata.update" && command.limitRecovery)
+          armed.set(command.threadId, command.limitRecovery);
+        if (command.type === "thread.stop") {
+          const recovery = armed.get(command.threadId);
+          if (recovery) recovery.autoResume = false;
+        }
         if (command.type === "thread.tool-overrides.set")
           thread.toolOverrides = command.toolOverrides;
         // As the base does, a thread isn't archived over work it delegated that still acts here;
@@ -429,7 +454,7 @@ const makeWorld = Effect.gen(function* () {
       readonly turnItemRunId?: string;
     },
   ) => ({
-    thread: threads.get(threadId),
+    thread: { ...threads.get(threadId), limitRecovery: armed.get(threadId) },
     runs: [...runs.values()].filter(
       (run) =>
         run.threadId === threadId &&
@@ -440,19 +465,33 @@ const makeWorld = Effect.gen(function* () {
         message.threadId === threadId &&
         (filter?.messageIds === undefined || filter.messageIds.includes(message.id)),
     ),
-    turnItems: [...requests.values()]
-      .filter(
-        (request) =>
-          request.threadId === threadId &&
-          request.runId === filter?.turnItemRunId &&
-          request.status === "pending",
-      )
-      .map((request) => ({
-        type: request.kind === "user_input" ? "user_input_request" : "approval_request",
-        requestId: request.id,
-        requestKind: request.kind,
-        status: "waiting",
-      })),
+    turnItems:
+      filter?.turnItemRunId && limitsByRun.has(filter.turnItemRunId)
+        ? [
+            {
+              type: "error",
+              status: "failed",
+              runId: filter.turnItemRunId,
+              failure: {
+                class: "usage_limit",
+                message: "Limit reached",
+                resetAt: limitsByRun.get(filter.turnItemRunId),
+              },
+            },
+          ]
+        : [...requests.values()]
+            .filter(
+              (request) =>
+                request.threadId === threadId &&
+                request.runId === filter?.turnItemRunId &&
+                request.status === "pending",
+            )
+            .map((request) => ({
+              type: request.kind === "user_input" ? "user_input_request" : "approval_request",
+              requestId: request.id,
+              requestKind: request.kind,
+              status: "waiting",
+            })),
     // The base asks for these to see whether a fresh-session occurrence still waits on
     // background work; none does here.
     providerThreads: [],
@@ -461,6 +500,39 @@ const makeWorld = Effect.gen(function* () {
   });
 
   const projections = {
+    getLimitRecoveryCandidates: ({
+      threadId,
+      autoResume,
+    }: {
+      threadId: string;
+      autoResume: boolean;
+    }) =>
+      Effect.gen(function* () {
+        const run = [...runs.values()].findLast((r) => r.threadId === threadId);
+        if (
+          !run ||
+          !autoResume ||
+          !limitsByRun.has(run.id) ||
+          run.providerInstanceId !== threads.get(threadId)?.modelSelection.instanceId
+        )
+          return [];
+        const limitRecovery = armed.get(threadId);
+        if (limitRecovery?.runId === run.id && !limitRecovery.autoResume) return [];
+        return [
+          {
+            id: threadId,
+            status: "failed",
+            lastErrorClass: "usage_limit",
+            latestRunId: run.id,
+            latestRunRequestedAt: run.requestedAt,
+            updatedAt: yield* DateTime.now,
+            archivedAt: null,
+            pendingRuntimeRequest: null,
+            limitRecovery,
+            usageLimitResetAt: limitsByRun.get(run.id),
+          },
+        ];
+      }),
     findThread: (id: string) => Effect.succeed(threads.get(id) ?? null),
     getThreadRecords: (threadId: string, _fields: unknown, filter?: { runIds?: string[] }) =>
       refuse.reads
@@ -742,6 +814,7 @@ const makeWorld = Effect.gen(function* () {
     providers,
     limits,
     threadManagement,
+    projections,
     delegates,
     launchGate,
     archive,
@@ -754,6 +827,32 @@ const makeWorld = Effect.gen(function* () {
       for (const event of heldRunEvents.events.splice(0)) yield* PubSub.publish(events, event);
     }),
     addRun,
+    armed,
+    limit: (id: string, resetAt: string) => {
+      const run = runs.get(id)!;
+      run.providerInstanceId = threads.get(run.threadId)!.modelSelection.instanceId;
+      limitsByRun.set(id, resetAt);
+      return moveRun(id, "failed");
+    },
+    continueRun: (id: string) =>
+      Effect.gen(function* () {
+        const threadId = runs.get(id)!.threadId;
+        const runId = yield* addRun(threadId, "running");
+        const run = runs.get(runId)!;
+        run.usageLimitContinuationOfRunId = id;
+        const thread = threads.get(threadId)!;
+        const policy = yield* Effect.result(
+          runThreadRuntimeMode({
+            thread,
+            modelSelection: thread.modelSelection,
+            messageId: run.userMessageId,
+            run: run as unknown as OrchestrationV2Run,
+          }),
+        );
+        yield* publishRun(run, "run.created");
+        if (policy._tag === "Failure") yield* moveRun(runId, "failed");
+        return runId;
+      }),
     /** Waits until a launch is held at the gate, and names its thread. */
     launchHeld: Queue.take(launchStarted),
     /** Sets a run's status as the base would, with no event (one a follower hasn't seen yet). */
@@ -992,7 +1091,6 @@ describe("scheduled MCP reads", () => {
     const fixture = yield* workspaceFixture;
     world.settings.current = {
       ...world.settings.current,
-      mcpGatewayEnabled: true,
       mcpServers: {
         mail: { enabled: true, transport: fixture.mail.transport },
         calendar: { enabled: true, transport: fixture.calendar.transport },
@@ -1180,6 +1278,34 @@ describe("scheduled MCP reads", () => {
     ),
   );
 
+  it.effect(
+    "managed gateway denial blocks discovery and a previously approved job after restart",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* TestClock.setTime(START);
+          const world = yield* makeWorld;
+          const scope = yield* Scope.make();
+          const before = yield* world.start(scope);
+          const { owner, approve, calls } = yield* connected(before, world);
+          const schedule = yield* approve();
+          yield* Scope.close(scope, Exit.void);
+          world.settings.managedPolicy = {
+            organization: "Example Corp",
+            lockedSettings: [],
+            limits: { mcpGateway: false },
+          };
+          const { schedules } = yield* world.start(yield* Effect.scope);
+          yield* Effect.flip(schedules.listTools(owner.id, mail));
+          const result = yield* schedules.runNow(schedule.id);
+          assert.equal(result.lastCheck?.outcome, "held");
+          assert.isNull(result.lastCheck?.lastSuccessAt);
+          assert.isEmpty(calls);
+          assert.equal(yield* world.pendingSends, 0);
+        }),
+      ),
+  );
+
   it.effect("pins the grant and tool contracts from proposal through each check", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
@@ -1196,7 +1322,6 @@ describe("scheduled MCP reads", () => {
         const saved = world.settings.current;
         const { projectId } = world.threads.get(owner.threadId!)!;
         for (const settings of [
-          { ...saved, mcpGatewayEnabled: false },
           { ...saved, mcpToolBlocks: [{ server: "mail", disabled: [mail.tool] }] },
           {
             ...saved,
@@ -1318,7 +1443,12 @@ describe("scheduled MCP reads", () => {
         const schedule = yield* approve();
         const { gateway } = services;
         state.pending = true;
-        for (const revoke of [gateway.serverChanged("mail"), gateway.policyChanged]) {
+        for (const revoke of [
+          gateway.serverChanged("mail"),
+          gateway
+            .policyChanged(world.settings.current)
+            .pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, world.projections)),
+        ]) {
           const entered = Promise.withResolvers<void>();
           state.onCall = () => entered.resolve();
           const pending = yield* Effect.forkChild(services.schedules.runNow(schedule.id));
@@ -1710,6 +1840,7 @@ describe("conditional schedules", () => {
   const checkedSchedule = Effect.fn("test.checkedSchedule")(function* (
     services: Services,
     world: World,
+    timeoutMinutes?: number,
   ) {
     connect();
     const assistant = yield* services.assistants.create({ name: "Wren" });
@@ -1731,10 +1862,203 @@ describe("conditional schedules", () => {
       assistantId: assistant.id,
       instruction: "Prepare options",
       when: { type: "interval", everyMs: 60_000 },
+      ...(timeoutMinutes === undefined ? {} : { timeoutMinutes }),
       check,
     });
     return { schedule, assistant };
   });
+  const limited = Effect.fnUntraced(function* (services: Services, world: World) {
+    const { schedule } = yield* checkedSchedule(services, world, 5);
+    yield* services.schedules.runNow(schedule.id);
+    const sent = yield* world.nextSend;
+    const reset = iso(START + 6 * 60_000);
+    assert.isFalse(world.settings.current.autoResumeLimitedThreads);
+    yield* world.limit(sent.runId, reset);
+    const [row] = yield* waitFor(
+      runsOf(services, schedule.id),
+      (runs) => runs[0]?.resumeAt === reset,
+      "an automatic resume",
+    );
+    assert.equal(row?.status, "running");
+    assert.equal(row?.waitingSince, null);
+    assert.isTrue(world.armed.get(sent.threadId)?.autoResume);
+    return { schedule, sent, row: row! };
+  });
+
+  it.effect("keeps a single occurrence through two limits, occupied slots and a fast report", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, sent, row } = yield* limited(services, world);
+        yield* advance(6 * 60_000);
+        assert.isEmpty(world.interrupts);
+        assert.equal(yield* world.pendingSends, 0);
+        assert.equal((yield* Effect.flip(services.schedules.runNow(schedule.id))).reason, "busy");
+        const second = yield* world.continueRun(sent.runId);
+        yield* advance(60_000);
+        assert.equal(yield* world.pendingSends, 0);
+        const reset = iso(START + 8 * 60_000);
+        yield* world.limit(second, reset);
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (rows) => rows[0]?.resumeAt === reset,
+          "second limit",
+        );
+        yield* advance(60_000);
+        yield* world.holdRunEvents();
+        const last = yield* world.continueRun(second);
+        yield* reportForThread(sent.threadId, { summary: "All done", needsAttention: true });
+        yield* world.releaseRunEvents;
+        yield* world.moveRun(last, "completed");
+        const rows = yield* waitFor(
+          runsOf(services, schedule.id),
+          (rows) => rows.some((r) => r.status === "attention"),
+          "final report",
+        );
+        const attempts = rows.filter((r) => r.trigger !== "missed");
+        assert.lengthOf(attempts, 1);
+        assert.equal(attempts[0]?.id, row.id);
+        assert.equal(attempts[0]?.baseRunId, last);
+        assert.equal(attempts[0]?.trigger, "manual");
+        assert.equal(attempts[0]?.startedAt, reset);
+        assert.isUndefined(attempts[0]?.resumeAt);
+        assert.equal(attempts[0]?.summary, "All done");
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("a provider change ends the parked occurrence and frees the next slot", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, sent, row } = yield* limited(services, world);
+        const previous = world.threads.get(sent.threadId)!.modelSelection.instanceId;
+        const instanceId = ProviderInstanceId.make(previous === "codex" ? "claudeAgent" : "codex");
+        world.providers.push({ instanceId });
+        yield* services.assistants.update({
+          id: schedule.assistantId,
+          backgroundModelSelection: { instanceId, model: "test" },
+        });
+        assert.equal(world.threads.get(sent.threadId)?.modelSelection.instanceId, instanceId);
+        yield* advance(20_000);
+        const [ended] = yield* runsOf(services, schedule.id);
+        assert.equal(ended?.id, row.id);
+        assert.equal(ended?.status, "failed");
+        assert.isUndefined(ended?.resumeAt);
+        const cards = yield* services.schedules.listCards({ assistantId: schedule.assistantId });
+        assert.lengthOf(cards, 1);
+        assert.include(cards[0]?.error, "provider changed");
+        assert.isFalse(world.armed.get(sent.threadId)?.autoResume);
+        world.watch.response = "A new decision for tomorrow";
+        yield* advance(40_000);
+        const history = yield* waitFor(
+          runsOf(services, schedule.id),
+          (rows) => rows.length === 2,
+          "the next scheduled slot",
+        );
+        assert.equal(history[0]?.status, "running", history[0]?.error ?? undefined);
+        const next = yield* world.nextSend;
+        assert.equal(yield* world.pendingSends, 0);
+        assert.notEqual(next.runId, sent.runId);
+        assert.isNotNull(next.mode);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("the sweep follows a continuation before its event without posting a failure", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, sent, row } = yield* limited(services, world);
+        yield* advance(6 * 60_000);
+        yield* world.holdRunEvents();
+        const retry = yield* world.continueRun(sent.runId);
+        yield* advance(20_000);
+        const rows = yield* runsOf(services, schedule.id);
+        assert.lengthOf(rows, 1);
+        assert.equal(rows[0]?.id, row.id);
+        assert.equal(rows[0]?.baseRunId, retry);
+        assert.equal(rows[0]?.status, "running");
+        assert.isUndefined(rows[0]?.resumeAt);
+        assert.isEmpty(yield* services.schedules.listCards({ assistantId: schedule.assistantId }));
+        yield* world.releaseRunEvents;
+        yield* settle;
+        assert.lengthOf(yield* runsOf(services, schedule.id), 1);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("cancel disarms a parked job and refuses a racing continuation", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, sent, row } = yield* limited(services, world);
+        yield* services.schedules.cancelRun(row.id);
+        assert.isFalse(world.armed.get(sent.threadId)?.autoResume);
+        const late = yield* world.continueRun(sent.runId);
+        yield* settle;
+        assert.equal(world.runs.get(late)?.status, "failed");
+        const rows = yield* runsOf(services, schedule.id);
+        assert.lengthOf(rows, 1);
+        assert.equal(rows[0]?.status, "cancelled");
+        assert.isUndefined(rows[0]?.resumeAt);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("recovers across an offline reset and starts a new timeout on the resumed run", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const world = yield* makeWorld;
+        const scope = yield* Scope.make();
+        const { schedule, sent, row } = yield* limited(yield* world.start(scope), world);
+        yield* Scope.close(scope, Exit.void);
+        yield* TestClock.adjust("7 minutes");
+        const services = yield* world.start(yield* Effect.scope);
+        const next = yield* world.continueRun(sent.runId);
+        yield* advance(4 * 60_000);
+        assert.isEmpty(world.interrupts);
+        yield* advance(65_000);
+        const rows = yield* waitFor(
+          runsOf(services, schedule.id),
+          (runs) => runs.some((r) => r.status === "timed_out"),
+          "restarted time limit",
+        );
+        assert.equal(rows.find((r) => r.id === row.id)?.baseRunId, next);
+        assert.deepEqual(world.interrupts, [next]);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("rechecks the original Watchman source before resuming the job", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, sent } = yield* limited(services, world);
+        yield* disconnect;
+        const retry = yield* world.continueRun(sent.runId);
+        assert.equal(world.runs.get(retry)?.status, "failed");
+        const [row] = yield* waitFor(
+          runsOf(services, schedule.id),
+          (rows) => rows[0]?.status === "failed",
+          "source refusal",
+        );
+        assert.include(row?.error, "no longer has access");
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+  it.effect("a revision change during cooldown refuses the original job", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        const { schedule, sent } = yield* limited(services, world);
+        yield* services.schedules.update({ id: schedule.id, title: "Changed after approval" });
+        const retry = yield* world.continueRun(sent.runId);
+        assert.equal(world.runs.get(retry)?.status, "failed");
+        const [row] = yield* waitFor(
+          runsOf(services, schedule.id),
+          (rows) => rows[0]?.status === "failed",
+          "revision refusal",
+        );
+        assert.include(row?.error, "changed or stopped");
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
   it.effect("stopping a schedule wins while a replacement is checking Claude sign-in", () =>
     withServer(({ assistants, schedules }, world) =>
       Effect.gen(function* () {

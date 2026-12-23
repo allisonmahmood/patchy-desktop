@@ -1,18 +1,14 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { AtomCommandResult } from "@patchy-desktop/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/shell";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@patchy-desktop/contracts/settings";
 import { createModelSelection } from "@patchy-desktop/shared/model";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

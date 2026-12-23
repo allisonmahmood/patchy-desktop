@@ -5,8 +5,8 @@ import {
   AuthTokenExchangeGrantType,
   AuthEnvironmentBootstrapTokenType,
   AuthAccessTokenType,
-  EnvironmentHttpApi,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import { EnvironmentHttpApi } from "@patchy-desktop/contracts/environmentHttp";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

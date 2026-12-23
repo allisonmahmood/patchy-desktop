@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ProviderInstallState } from "@patchy-desktop/contracts";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { ProviderInstallState } from "@patchy-desktop/contracts/providerSetup";
 import { collectUint8StreamText } from "@patchy-desktop/provider-core/server/collectStreamText";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import {

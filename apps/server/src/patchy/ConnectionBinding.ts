@@ -1,4 +1,4 @@
-import type { McpGatewayServerInput } from "@patchy-desktop/contracts";
+import type { McpGatewayServerInput } from "@patchy-desktop/contracts/provider";
 import { stableStringify } from "@patchy-desktop/shared/relaySigning";
 import type * as Effect from "effect/Effect";
 import type { McpGatewayUpstream } from "../mcp/McpGateway.ts";

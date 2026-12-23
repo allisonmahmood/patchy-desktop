@@ -6,14 +6,15 @@ import type {
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type AuthEnvironmentScope,
   type AuthSessionState,
-} from "@patchy-desktop/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@patchy-desktop/contracts/settings";
+} from "@patchy-desktop/contracts/auth";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  DEFAULT_CLIENT_SETTINGS,
+} from "@patchy-desktop/contracts/settings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@patchy-desktop/shared/keybindings";
 import {
   createMemoryHistory,
@@ -23,7 +24,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -52,6 +54,7 @@ const state = vi.hoisted(() => ({
   releaseUploads: vi.fn(),
   clearDraft: vi.fn(),
   toast: vi.fn(),
+  refreshFavicon: vi.fn(),
 }));
 
 // Session grants come from the server; each test drives them through these atoms.
@@ -67,6 +70,10 @@ vi.mock(import("@patchy-desktop/client-runtime/state/session"), async (original)
     })) as typeof actual.createEnvironmentSessionAtoms,
   };
 });
+vi.mock(import("../../state/assets"), async (original) => ({
+  ...(await original()),
+  refreshProjectFaviconUrl: state.refreshFavicon,
+}));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: (() => ({ environments })) as never,
@@ -81,6 +88,15 @@ vi.mock(import("~/state/entities"), async (original) => ({
   useServerConfigs: (() =>
     new Map(
       environments.map((environment) => [environment.environmentId, environment.serverConfig]),
+    )) as never,
+  useProjectOrganizationEnvironmentIds: (() =>
+    new Set(
+      environments
+        .filter(
+          (environment) =>
+            environment.serverConfig?.environment.capabilities.projectOrganization === true,
+        )
+        .map((environment) => environment.environmentId),
     )) as never,
   waitForProjectRemoval: async () => true,
 }));

@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@patchy-desktop/contracts";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,

@@ -1,12 +1,12 @@
 // Shared with the client settings form; keep schema code browser-safe.
+import { TrimmedString } from "@patchy-desktop/contracts/baseSchemas";
+import { CustomModelSetting } from "@patchy-desktop/contracts/model";
 import {
-  CustomModelSetting,
   makeBinaryPathSetting,
   makeProviderSettingsSchema,
   secretSetting,
-  SettingsSecretValue,
-  TrimmedString,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
+import { SettingsSecretValue } from "@patchy-desktop/contracts/settingsSecretValue";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

@@ -1,9 +1,9 @@
-import type {
-  PreviewAutomationResizeInput,
-  PreviewViewportPresetId,
-  PreviewViewportSetting,
-} from "@patchy-desktop/contracts";
-import { PREVIEW_VIEWPORT_PRESET_IDS } from "@patchy-desktop/contracts";
+import {
+  type PreviewViewportPresetId,
+  type PreviewViewportSetting,
+  PREVIEW_VIEWPORT_PRESET_IDS,
+} from "@patchy-desktop/contracts/preview";
+import type { PreviewAutomationResizeInput } from "@patchy-desktop/contracts/previewAutomation";
 
 export interface PreviewViewportPreset {
   readonly id: PreviewViewportPresetId;

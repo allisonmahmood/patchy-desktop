@@ -1,13 +1,15 @@
 import {
   CommandId,
   MessageId,
-  type ModelSelection,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2StoredEvent,
   ProjectId,
-  ProviderInstanceId,
   type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2StoredEvent,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as Quiescence from "@patchy-desktop/shared/Quiescence";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -56,6 +58,7 @@ export interface StoryOptions extends Pick<
 > {
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
+  readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
 }
 
 export interface StoryRunner<Key extends string> {
@@ -78,6 +81,7 @@ const run = Effect.fn("Story.run")(function* (
     name,
     defaultModel,
     providers,
+    settings,
     ...harnessOptions
   }: StoryOptions & {
     readonly providers: ReadonlyArray<readonly [string, StubAdapter.StoryProviderConfig]>;
@@ -116,6 +120,7 @@ const run = Effect.fn("Story.run")(function* (
           databaseLayer: layerDatabase,
           runEffectWorker: false,
           settings: {
+            ...settings,
             providerInstances: Object.fromEntries(
               adapters.map(({ instanceId, driver }) => [instanceId, { driver, enabled: true }]),
             ),

@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@patchy-desktop/contracts";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 

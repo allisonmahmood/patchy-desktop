@@ -1,4 +1,4 @@
-import { EDITORS, type EditorId } from "@patchy-desktop/contracts";
+import { EDITORS, type EditorId } from "@patchy-desktop/contracts/editor";
 
 import { getLocalFileManagerName } from "~/lib/utils";
 import { mSource, msg } from "gt-react";

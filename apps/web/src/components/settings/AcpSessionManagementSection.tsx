@@ -1,19 +1,18 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import {
   AcpRegistryOperationError,
+  type AcpRegistryConfigurableProvider,
+  type AcpRegistrySession,
+} from "@patchy-desktop/contracts/acpRegistry";
+import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { useEnvironmentScope, readEnvironmentScope } from "~/state/session";
-import type {
-  AcpRegistryConfigurableProvider,
-  AcpRegistrySession,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ServerProvider,
-} from "@patchy-desktop/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -515,7 +514,7 @@ function InstanceSessionManagement(
                     className="flex min-w-0 items-center justify-between gap-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-xs text-foreground">
+                      <p dir="auto" className="truncate text-xs text-foreground">
                         {session.title ?? session.sessionId}
                       </p>
                       <code className="block truncate text-3xs text-muted-foreground">

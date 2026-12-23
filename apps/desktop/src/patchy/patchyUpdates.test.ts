@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DesktopUpdateStateSchema } from "@patchy-desktop/contracts";
+import { DesktopUpdateStateSchema } from "@patchy-desktop/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

@@ -1,4 +1,4 @@
-import { ThreadId, TurnItemId } from "@patchy-desktop/contracts";
+import { ThreadId, TurnItemId } from "@patchy-desktop/contracts/baseSchemas";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@patchy-desktop/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";

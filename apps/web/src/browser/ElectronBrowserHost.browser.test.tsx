@@ -1,12 +1,8 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ThreadId,
-  type ClientSettings,
-  type DesktopPreviewBridge,
-  type PreviewSessionSnapshot,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DesktopPreviewBridge } from "@patchy-desktop/contracts/ipc";
+import type { PreviewSessionSnapshot } from "@patchy-desktop/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@patchy-desktop/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";

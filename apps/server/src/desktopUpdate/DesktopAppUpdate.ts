@@ -1,10 +1,10 @@
+import type { DesktopUpdateState } from "@patchy-desktop/contracts/ipc";
+import type { DesktopUpdateStatusReport } from "@patchy-desktop/contracts/resourceTelemetry";
 import {
   ServerSelfUpdateError,
-  type DesktopUpdateState,
-  type DesktopUpdateStatusReport,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/server";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";

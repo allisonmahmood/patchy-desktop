@@ -1,4 +1,4 @@
-import { AgentFeedbackKind, AgentFeedbackTrace } from "@patchy-desktop/contracts";
+import { AgentFeedbackKind, AgentFeedbackTrace } from "@patchy-desktop/contracts/agentFeedback";
 import { resolvePatchyDesktopMcpToolId } from "@patchy-desktop/shared/patchyDesktopMcpToolPresentation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -74,7 +74,7 @@ export const FeedbackAwaitingApproval = Schema.Struct({
 export type FeedbackAwaitingApproval = typeof FeedbackAwaitingApproval.Type;
 
 export const FEEDBACK_OFF_MESSAGE =
-  "Agent feedback is off. Turn it on in Patchy under Settings > Labs, then try again.";
+  "Agent feedback is off. Turn it on in Patchy under Settings > Maintenance, then try again.";
 
 export class FeedbackOffError extends Schema.TaggedError<FeedbackOffError>()(
   "FeedbackOffError",
@@ -177,6 +177,10 @@ const PATCHY_DESKTOP_CLI_COMMANDS: ReadonlyArray<string> = [
   "patchy-desktop thread send",
   "patchy-desktop thread show",
   "patchy-desktop thread configure",
+  "patchy-desktop usage",
+  "patchy-desktop usage limits",
+  "patchy-desktop usage tokens",
+  "patchy-desktop usage cost",
   "patchy-desktop feedback",
   "patchy-desktop feedback list",
   "patchy-desktop workflow",
@@ -216,6 +220,7 @@ const PATCHY_DESKTOP_CLI_COMMANDS: ReadonlyArray<string> = [
   "patchy-desktop policy check",
   "patchy-desktop policy templates",
   "patchy-desktop policy settings",
+  "patchy-desktop policy sign",
   "patchy-desktop triage",
   "patchy-desktop connect",
   "patchy-desktop connect link",

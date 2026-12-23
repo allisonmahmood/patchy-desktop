@@ -1,7 +1,7 @@
 import {
   isOrchestrationV2WorkActive,
   type OrchestrationV2Subagent,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 
 export function deriveSubagentElapsedMs(
   agent: {

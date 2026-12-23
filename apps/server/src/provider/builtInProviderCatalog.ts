@@ -1,8 +1,8 @@
 import type {
   ProviderDriverKind,
   ProviderInstanceId,
-  ServerProvider,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import type * as Stream from "effect/Stream";
 import type { ManagedServerProvider } from "@patchy-desktop/provider-core/server/snapshot";
 

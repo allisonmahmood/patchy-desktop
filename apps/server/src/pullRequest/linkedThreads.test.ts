@@ -1,10 +1,9 @@
-import {
-  ProjectId,
-  ThreadId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type ThreadPullRequestLink,
-} from "@patchy-desktop/contracts";
+import { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import type { ThreadPullRequestLink } from "@patchy-desktop/contracts/threadPullRequest";
 import { assert, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

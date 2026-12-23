@@ -3,6 +3,20 @@
 // base records success at dispatch and keeps no history, so outcomes, cards, timeouts and misses come
 // from its events here; each change is announced (`changes`), so clients never ask on a timer.
 import {
+  CommandId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ScheduledTaskId,
+  ThreadId,
+} from "@patchy-desktop/contracts/baseSchemas";
+import { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Run,
+  OrchestrationV2RuntimeRequest,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import {
   assistantBackgroundMode,
   type AssistantCard,
   type AssistantCheck,
@@ -12,31 +26,22 @@ import {
   type AssistantSchedule,
   type AssistantScheduleList,
   AssistantScheduleWhen,
-  CommandId,
   type CreateAssistantScheduleInput,
-  MessageId,
   DEFAULT_RUN_TIMEOUT_MINUTES,
   isInstant,
-  isRuntimeModeAbove,
   type ListAssistantCardsInput,
   type ListAssistantRunsInput,
-  ModelSelection,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RuntimeRequest,
   PatchyAssistantError,
-  ProjectId,
-  ProviderInstanceId,
-  type ProviderRequestKind,
-  RunId,
   type RunAssistantScheduleNowInput,
-  type RuntimeMode,
-  type ScheduledTask,
-  ScheduledTaskError,
-  ScheduledTaskId,
-  ThreadId,
   type UpdateAssistantScheduleInput,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import {
+  isRuntimeModeAbove,
+  type ProviderRequestKind,
+  type RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
+import { type ScheduledTask, ScheduledTaskError } from "@patchy-desktop/contracts/scheduledTask";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import { latestRootProviderFailure } from "@patchy-desktop/shared/orchestrationV2ThreadError";
 import * as Context from "effect/Context";
@@ -98,7 +103,13 @@ import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import * as Watchman from "./Watchman.ts";
 import type { ToolQuery, ScheduleTools } from "./WatchmanConnections.ts";
 import { hold } from "./WatchmanSandbox.ts";
-import { checkRevision, type GateResult } from "./ScheduleCheckGate.ts";
+import { limitRecoveryCommand } from "../orchestration-v2/usageLimitRecovery.ts";
+import {
+  checkRevision,
+  previousAttemptId,
+  unsentRetry,
+  type GateResult,
+} from "./ScheduleCheckGate.ts";
 import { setScheduleBoundThreads } from "./PatchyRecent.ts";
 
 /** The base task a schedule's id names: the create's idempotency key, so a replay rewrites it. */
@@ -166,6 +177,7 @@ interface RunRow {
   readonly assistant_id: string;
   readonly run_thread_id: string;
   readonly base_run_id: string | null;
+  readonly resume_at: string | null;
   readonly trigger: AssistantRun["trigger"];
   readonly status: AssistantRun["status"];
   readonly started_at: string;
@@ -221,6 +233,7 @@ const toRun = (row: RunRow): AssistantRun => ({
       : row.status,
   startedAt: row.started_at,
   waitingSince: row.waiting_since,
+  ...(row.resume_at && !row.stop_requested ? { resumeAt: row.resume_at } : {}),
   finishedAt: row.finished_at,
   summary: row.summary,
   error: row.error,
@@ -906,14 +919,15 @@ const make = Effect.gen(function* () {
   );
 
   /** Ends a going run as `status`, unless it already ended; true when this call ended it. */
-  const finish = (id: string, status: AssistantRun["status"], error: string | null) =>
+  const finish = (row: RunRow, status: AssistantRun["status"], error: string | null) =>
     nowIso.pipe(
       Effect.flatMap(
         (now) => sql<{ readonly id: string }>`
           UPDATE assistant_runs
-          SET status = ${status}, finished_at = ${now}, waiting_since = NULL,
+          SET status = ${status}, finished_at = ${now}, waiting_since = NULL, resume_at = NULL,
               error = ${error}, card = ${CARD_STATUSES.has(status) ? 1 : 0}
-          WHERE id = ${id} AND status IN ('running', 'waiting')
+          WHERE id = ${row.id} AND base_run_id IS ${row.base_run_id}
+            AND stop_requested IS ${row.stop_requested} AND status IN ('running', 'waiting')
           RETURNING id
         `,
       ),
@@ -975,8 +989,22 @@ const make = Effect.gen(function* () {
     if (read?._tag === "Failure") return;
     const run = read?.success;
     if (run === undefined) {
-      yield* finish(row.id, row.stop_requested, stopError(row, row.stop_requested));
+      yield* finish(row, row.stop_requested, stopError(row, row.stop_requested));
     } else if (TERMINAL_BASE_RUN.has(run.status)) {
+      if (
+        run.status === "failed" &&
+        (row.resume_at || (yield* failureOf(run))?.class === "usage_limit")
+      ) {
+        // A parked attempt is terminal to the provider. Stop disarms it under
+        // the dispatch lock, or interrupts the continuation that won the race.
+        yield* orchestrator
+          .dispatch({
+            type: "thread.stop",
+            threadId: run.threadId,
+            commandId: yield* command("stop-recovery"),
+          })
+          .pipe(Effect.mapError(failed("The pending resume could not be cancelled")));
+      }
       yield* observeRun(run);
     } else {
       yield* stopBaseRun(row, row.stop_requested === "cancelled" ? "Cancelled" : "Timed out");
@@ -1016,6 +1044,73 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(dbFailed)),
     );
 
+  // A continuation has a new message and no scheduledTaskId. Only a chain of
+  // same-thread runs ending in this schedule's own message inherits its approval.
+  const occurrence = Effect.fn("AssistantSchedules.occurrence")(function* (
+    run: OrchestrationV2Run,
+    taskId: string,
+  ) {
+    const ancestors: RunId[] = [];
+    let root = run;
+    for (let id = previousAttemptId(root); id !== undefined; id = previousAttemptId(root)) {
+      const parent = yield* baseRunOf(run.threadId, id);
+      if (
+        !parent ||
+        parent.threadId !== run.threadId ||
+        parent.ordinal >= root.ordinal ||
+        (root.manualContinuationOfRunId === id && parent.status !== "failed")
+      )
+        return;
+      ancestors.push(id);
+      root = parent;
+    }
+    const { messages } = yield* projections
+      .getThreadRecords(run.threadId, ["messages"], { messageIds: [root.userMessageId] })
+      .pipe(Effect.mapError(failed("A run's message could not be read")));
+    const message = messages.find((candidate) => candidate.id === root.userMessageId);
+    if (message?.scheduledTaskId !== taskId) return;
+    return { root, message, ancestors };
+  });
+
+  // Use the worker's eligibility query and locked arm. It owns delivery, retry
+  // backoff and durable Stop decisions even when the global preference is off.
+  const parkLimitedRun = Effect.fn("AssistantSchedules.parkLimitedRun")(function* (
+    run: OrchestrationV2Run,
+    row: RunRow,
+  ) {
+    const now = yield* DateTime.now;
+    const [candidate] = yield* projections
+      .getLimitRecoveryCandidates({
+        threadId: run.threadId,
+        now,
+        autoResume: true,
+        snooze: false,
+        includePendingResumes: true,
+      })
+      .pipe(Effect.mapError(failed("The usage limit could not be read")));
+    if (candidate?.latestRunId !== run.id || !candidate.usageLimitResetAt) return false;
+    const arm = limitRecoveryCommand(candidate, true, DateTime.toEpochMillis(now));
+    if (arm?.type === "thread.metadata.update" && arm.limitRecovery) {
+      yield* orchestrator
+        .autoArmLimitRecovery({
+          commandId: arm.commandId,
+          threadId: run.threadId,
+          limitRecovery: arm.limitRecovery,
+        })
+        .pipe(Effect.mapError(failed("The run could not be scheduled to resume")));
+    } else if (candidate.limitRecovery?.runId !== run.id || !candidate.limitRecovery.autoResume) {
+      return false;
+    }
+    const resumedAt = candidate.usageLimitResetAt;
+    const parked = yield* sql`
+      UPDATE assistant_runs SET status = 'running', waiting_since = NULL, resume_at = ${resumedAt}
+      WHERE id = ${row.id} AND base_run_id = ${run.id} AND status IN ('running','waiting')
+        AND stop_requested IS NULL AND resume_at IS NOT ${resumedAt} RETURNING id
+    `.pipe(Effect.mapError(dbFailed));
+    if (parked.length) yield* changed;
+    return true;
+  });
+
   const failureOf = (run: OrchestrationV2Run) =>
     projections
       .getThreadRecords(run.threadId, ["turnItems"], {
@@ -1024,7 +1119,7 @@ const make = Effect.gen(function* () {
         turnItemStatuses: ["failed"],
       })
       .pipe(
-        Effect.map(({ turnItems }) => latestRootProviderFailure(run, turnItems)?.message ?? null),
+        Effect.map(({ turnItems }) => latestRootProviderFailure(run, turnItems)),
         Effect.orElseSucceed(() => null),
       );
 
@@ -1038,7 +1133,7 @@ const make = Effect.gen(function* () {
       const link = (yield* sql<LinkRow>`
         SELECT * FROM assistant_schedule_links WHERE run_thread_id = ${run.threadId}
       `.pipe(Effect.mapError(dbFailed)))[0];
-      if (link === undefined) return;
+      if (link === undefined || unsentRetry(run)) return;
       const recorded = () =>
         sql<RunRow>`
           SELECT r.*, '' AS title FROM assistant_runs r
@@ -1049,23 +1144,36 @@ const make = Effect.gen(function* () {
         );
       let row = yield* recorded();
       if (row === undefined) {
-        const { messages } = yield* projections
-          .getThreadRecords(run.threadId, ["messages"], { messageIds: [run.userMessageId] })
-          .pipe(Effect.mapError(failed("A run's message could not be read")));
-        const message = messages.find((candidate) => candidate.id === run.userMessageId);
-        if (message?.scheduledTaskId !== link.task_id) return;
+        const attempt = yield* occurrence(run, link.task_id);
+        if (!attempt) return;
+        const { root, ancestors, message } = attempt;
+        if (ancestors.length) {
+          // Advance only from a predecessor. An older event racing report or
+          // restart must never put the clock or a finished card back.
+          yield* announced(
+            sql`
+            UPDATE assistant_runs SET origin_run_id = ${root.id}, base_run_id = ${run.id},
+              status = 'running', started_at = ${DateTime.formatIso(run.requestedAt)},
+              resume_at = NULL, waiting_since = NULL, finished_at = NULL, reported = 0,
+              needs_attention = 0, summary = NULL, error = NULL, card = 0, acknowledged_at = NULL
+            WHERE schedule_id = ${link.id} AND run_thread_id = ${run.threadId}
+              AND base_run_id IN ${sql.in(ancestors)} AND stop_requested IS NULL
+              AND status IN ('running','waiting','failed')
+          `.pipe(Effect.mapError(dbFailed)),
+          );
+        }
         // The base names a run-now's message after its trigger.
         const trigger = message.id.endsWith(":manual") ? "manual" : "scheduled";
         const id = yield* uuid;
         yield* withPrune(
           link.id,
           sql`
-            INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, base_run_id,
+            INSERT INTO assistant_runs (id, schedule_id, assistant_id, run_thread_id, base_run_id, origin_run_id,
               trigger, status, started_at, time_limit_minutes, schedule_title)
-            VALUES (${id}, ${link.id}, ${link.assistant_id}, ${run.threadId}, ${run.id},
+            VALUES (${id}, ${link.id}, ${link.assistant_id}, ${run.threadId}, ${run.id}, ${root.id},
               ${trigger}, 'running', ${DateTime.formatIso(run.requestedAt)}, ${link.timeout_minutes},
               ${link.title})
-            ON CONFLICT (run_thread_id, base_run_id) DO NOTHING
+            ON CONFLICT DO NOTHING
           `,
         );
         row = yield* recorded();
@@ -1080,8 +1188,9 @@ const make = Effect.gen(function* () {
             owner.archived_at !== null ||
             !current ||
             current.deleted_at !== null ||
-            (revision !== undefined && String(current.revision) !== revision) ||
-            (current.check_json !== null && current.enabled !== 1))
+            (ancestors.length === 0 &&
+              ((revision !== undefined && String(current.revision) !== revision) ||
+                (current.check_json !== null && current.enabled !== 1))))
         ) {
           yield* requestStop(row, "cancelled");
           return;
@@ -1117,7 +1226,7 @@ const make = Effect.gen(function* () {
       if (row.stop_requested !== null) {
         // Asked to stop, it ends as asked. A queued run the base wouldn't dequeue may have done some
         // work between its start and the interrupt; that is accepted.
-        yield* finish(row.id, row.stop_requested, stopError(row, row.stop_requested));
+        yield* finish(row, row.stop_requested, stopError(row, row.stop_requested));
       } else if (move.kind === "completed") {
         // It finished: its report decides. Quiet is only logged.
         yield* announced(
@@ -1131,11 +1240,51 @@ const make = Effect.gen(function* () {
         `.pipe(Effect.mapError(dbFailed)),
         );
       } else {
+        const failure = run.status === "failed" && !row.resume_at ? yield* failureOf(run) : null;
+        if (row.resume_at || failure?.class === "usage_limit") {
+          if (yield* parkLimitedRun(run, row)) return;
+          // A continuation committed before its event arrived also removes the old
+          // candidate. Follow it before posting a failure or consuming its refusal.
+          const { runs, thread } = yield* projections
+            .getThreadRecords(run.threadId, ["runs"])
+            .pipe(Effect.mapError(failed("The run thread could not be read")));
+          const next = ScheduledTasks.followContinuation(run, runs);
+          if (next.id !== run.id) return yield* observeRun(next);
+          if (thread.limitRecovery?.runId === run.id && !thread.limitRecovery.autoResume) {
+            yield* finish(row, "cancelled", null);
+            return;
+          }
+          if (row.resume_at) {
+            const reason =
+              thread.modelSelection.instanceId !== run.providerInstanceId
+                ? "The background provider changed while the run was waiting for its usage limit to reset."
+                : "The run reached its usage limit and could no longer resume.";
+            const ended = yield* finish(row, "failed", reason);
+            // Switching back later must not revive a failed occurrence. The
+            // orchestrator checks that this is still the run holding the limit.
+            if (ended && thread.limitRecovery?.runId === run.id) {
+              yield* orchestrator
+                .dispatch({
+                  type: "thread.metadata.update",
+                  commandId: yield* command("cancel-resume"),
+                  threadId: run.threadId,
+                  limitRecovery: {
+                    runId: run.id,
+                    resetAt: thread.limitRecovery.resetAt,
+                    autoResume: false,
+                    snooze: false,
+                  },
+                })
+                .pipe(Effect.ignoreCause({ log: true, message: "The pending resume changed" }));
+            }
+            return yield* syncRunThread(link);
+          }
+        }
         const refusal = refusedStarts.get(run.threadId);
         refusedStarts.delete(run.threadId);
         const error =
-          run.status !== "failed" ? move.error : (refusal ?? (yield* failureOf(run)) ?? move.error);
-        yield* finish(row.id, move.status, error);
+          run.status !== "failed" ? move.error : (refusal ?? failure?.message ?? move.error);
+        yield* finish(row, move.status, error);
       }
       // Idle again: it takes up whatever changed in its assistant meanwhile.
       yield* syncRunThread(link);
@@ -1335,7 +1484,7 @@ const make = Effect.gen(function* () {
         continue;
       }
       const limit = row.time_limit_minutes ?? DEFAULT_RUN_TIMEOUT_MINUTES;
-      if (Date.parse(row.started_at) + limit * 60_000 > nowMs) continue;
+      if (!row.resume_at && Date.parse(row.started_at) + limit * 60_000 > nowMs) continue;
       const read =
         row.base_run_id === null
           ? undefined
@@ -1343,6 +1492,11 @@ const make = Effect.gen(function* () {
       const run = read?._tag === "Success" ? read.success : undefined;
       if (run !== undefined && TERMINAL_BASE_RUN.has(run.status)) {
         yield* observeRun(run);
+        continue;
+      }
+      if (row.resume_at) {
+        if (read?._tag !== "Failure" && !run)
+          yield* finish(row, "failed", "The run was removed before it could resume.");
         continue;
       }
       yield* requestStop(row, "timed_out");
@@ -1574,6 +1728,12 @@ const make = Effect.gen(function* () {
         (!task.enabled ||
           link.enabled !== 1 ||
           (trigger === "manual" && (yield* ManualCheckRevision) !== link.revision)))
+    )
+      return skip;
+    // A resumed occurrence still owns the original scheduler outcome receipt.
+    if (
+      (yield* activeRuns(sql`r.schedule_id = ${link.id} AND
+          (r.resume_at IS NOT NULL OR r.origin_run_id <> r.base_run_id)`)).length
     )
       return skip;
     const live = Effect.gen(function* () {
@@ -2493,7 +2653,7 @@ const make = Effect.gen(function* () {
       // Unreadable now, it is left going: the time limit's checks settle it later.
       if (read?._tag === "Failure") continue;
       const run = read?.success;
-      if (run === undefined) yield* finish(row.id, "failed", "Patchy stopped before it finished.");
+      if (run === undefined) yield* finish(row, "failed", "Patchy stopped before it finished.");
       else yield* observeRun(run);
     }
   }).pipe(Effect.withSpan("AssistantSchedules.reconcileRuns"));
@@ -2611,6 +2771,19 @@ const make = Effect.gen(function* () {
       if (event.type === "run.created" || event.type === "run.updated") {
         return observeRun(event.payload);
       }
+      if (
+        event.type === "thread.metadata-updated" &&
+        event.payload.limitRecovery?.autoResume === false
+      ) {
+        return announced(
+          sql`
+          UPDATE assistant_runs SET status = 'cancelled', finished_at = ${DateTime.formatIso(event.occurredAt)},
+            resume_at = NULL
+          WHERE run_thread_id = ${event.threadId} AND base_run_id = ${event.payload.limitRecovery.runId}
+            AND resume_at IS NOT NULL AND stop_requested IS NULL
+        `.pipe(Effect.mapError(dbFailed), Effect.asVoid),
+        );
+      }
       return event.type === "runtime-request.updated"
         ? observeRequest(event.threadId, event.runId, event.payload)
         : Effect.void;
@@ -2668,7 +2841,26 @@ const make = Effect.gen(function* () {
       const conversation = yield* findThread(assistant.thread_id).pipe(
         Effect.orElseSucceed(() => null),
       );
-      const revision = checkRevision(input.messageId ?? "");
+      let messageId = input.messageId;
+      if (owner && input.run && previousAttemptId(input.run)) {
+        const attempt = yield* occurrence(input.run, taskIdOf(owner.scheduleId)).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (!attempt) return yield* refuse("The original scheduled run could not be verified.");
+        const [record] = yield* sql<Pick<RunRow, "status" | "stop_requested">>`
+          SELECT status, stop_requested FROM assistant_runs
+          WHERE schedule_id = ${owner.scheduleId} AND run_thread_id = ${input.thread.id}
+            AND (origin_run_id = ${attempt.root.id} OR base_run_id = ${attempt.root.id})
+        `.pipe(Effect.mapError(() => refuse("The original scheduled run could not be verified.")));
+        if (
+          record?.stop_requested ||
+          record?.status === "cancelled" ||
+          record?.status === "timed_out"
+        )
+          return yield* refuse("The scheduled run was stopped.");
+        messageId = attempt.message.id;
+      }
+      const revision = checkRevision(messageId ?? "");
       if (revision !== undefined && owner) {
         const link = yield* requireLink(owner.scheduleId).pipe(
           Effect.orElseSucceed(() => undefined),

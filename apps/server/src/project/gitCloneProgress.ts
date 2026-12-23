@@ -1,4 +1,4 @@
-import type { ProjectCloneStage } from "@patchy-desktop/contracts";
+import type { ProjectCloneStage } from "@patchy-desktop/contracts/projectClone";
 
 export interface GitCloneProgressLine {
   readonly stage: ProjectCloneStage;

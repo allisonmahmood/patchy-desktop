@@ -1,12 +1,10 @@
-import type {
-  BranchNamingOptions,
-  ChatAttachment,
-  ModelSelection,
-  ProjectId,
-  PullRequestReviewGuide,
-  ServerProviderAuth,
-  TextGenerationError,
-} from "@patchy-desktop/contracts";
+import type { ServerProviderAuth } from "@patchy-desktop/contracts/server";
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ChatAttachment } from "@patchy-desktop/contracts/chatAttachment";
+import type { TextGenerationError } from "@patchy-desktop/contracts/git";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { PullRequestReviewGuide } from "@patchy-desktop/contracts/pullRequestReviewGuide";
+import type { BranchNamingOptions } from "@patchy-desktop/contracts/settings";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 
@@ -57,7 +55,7 @@ export interface BranchNameGenerationInput {
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
-  /** How long to wait for the model's answer once the provider is ready, not for it to start. */
+  /** Limits the model's answer, and separately any wait for a provider update. Startup is not counted. */
   responseTimeout?: `${number} ${Duration.Unit}` | undefined;
 }
 

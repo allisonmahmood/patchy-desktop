@@ -1,4 +1,4 @@
-import { DesktopThemeSchema, type DesktopTheme } from "@patchy-desktop/contracts";
+import { DesktopThemeSchema, type DesktopTheme } from "@patchy-desktop/contracts/ipc";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

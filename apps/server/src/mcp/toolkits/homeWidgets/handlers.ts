@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, type HomeWidgetError } from "@patchy-desktop/contracts";
+import type { HomeWidgetError } from "@patchy-desktop/contracts/homeWidget";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as HomeWidgets from "../../../homeWidgets.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

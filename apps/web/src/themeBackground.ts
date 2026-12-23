@@ -1,6 +1,6 @@
 import { resolveAssetUrl } from "@patchy-desktop/client-runtime/state/assets";
 import { executeAtomQuery } from "@patchy-desktop/client-runtime/state/runtime";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { assetEnvironment } from "./state/assets";

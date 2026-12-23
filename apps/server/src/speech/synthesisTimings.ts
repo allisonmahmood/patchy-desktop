@@ -1,4 +1,7 @@
-import type { SpeechSynthesisLevel, SpeechSynthesisWord } from "@patchy-desktop/contracts";
+import type {
+  SpeechSynthesisLevel,
+  SpeechSynthesisWord,
+} from "@patchy-desktop/contracts/readAloud";
 import { READ_ALOUD_LEVEL_INTERVAL_MS, readAloudLevel } from "@patchy-desktop/shared/read-aloud";
 
 /** Players keep lame's encoder delay at the start of each MP3 stream the PCM becomes. */
@@ -165,8 +168,8 @@ export function alignedWords(text: string) {
           open = {
             start: open ? open.start : offset,
             end: offset + character.length,
-            startSeconds: open ? open.startSeconds : round(startSeconds),
-            endSeconds: round(endSeconds),
+            startSeconds: open && voiced ? open.startSeconds : round(startSeconds),
+            endSeconds: open && endSeconds === startSeconds ? open.endSeconds : round(endSeconds),
           };
           if (endSeconds > startSeconds) voiced = true;
         }

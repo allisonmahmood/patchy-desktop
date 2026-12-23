@@ -2,6 +2,11 @@ import {
   capitalizeTerm,
   sourceControlClients,
 } from "@patchy-desktop/client-runtime/source-control-clients";
+import type { EnvironmentId, MessageId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  ChatFileAttachment,
+  ChatImageAttachment,
+} from "@patchy-desktop/contracts/chatAttachment";
 import {
   COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS,
   COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
@@ -11,27 +16,20 @@ import {
   COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS,
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
-} from "@patchy-desktop/contracts";
-import type {
-  ChatFileAttachment,
-  ChatImageAttachment,
-  ComposerContextId,
-  ComposerContextRecord,
-  EnvironmentContextRecord,
-  EnvironmentId,
-  FileContextRecord,
-  ImageContextRecord,
-  KnownComposerContextRecord,
-  MessageId,
-  OrchestrationMessageContext,
-  PreviewAnnotationContextRecord,
-  PreviewAnnotationPayload,
-  ResponseContextRecord,
-  ReviewCommentContextRecord,
-  TerminalContextRecord,
-  ThreadContextRecord,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+  type ComposerContextId,
+  type ComposerContextRecord,
+  type EnvironmentContextRecord,
+  type FileContextRecord,
+  type ImageContextRecord,
+  type KnownComposerContextRecord,
+  type OrchestrationMessageContext,
+  type PreviewAnnotationContextRecord,
+  type ResponseContextRecord,
+  type ReviewCommentContextRecord,
+  type TerminalContextRecord,
+  type ThreadContextRecord,
+} from "@patchy-desktop/contracts/composerContext";
+import type { PreviewAnnotationPayload } from "@patchy-desktop/contracts/ipc";
 import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@patchy-desktop/shared/composerContextLegacy";
 import { graphemeCutIndex, trimCutPrefix } from "@patchy-desktop/shared/String";
@@ -51,7 +49,7 @@ import {
 import {
   type ComposerContextReference,
   producerIdFromComposerContextId,
-} from "./composerContextReferences";
+} from "@patchy-desktop/client-runtime/composer-editor/inline-context-references";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "~/composerDraftStore";
 import type { AttachmentUploadState } from "./attachmentUploadState";
 import {
@@ -434,19 +432,6 @@ export function environmentContextReference(
   record: EnvironmentContextRecord,
 ): ComposerContextReference {
   return { kind: "environment", contextId: record.contextId, label: record.label };
-}
-
-export function environmentContextRecord(
-  environmentId: EnvironmentId,
-  label: string,
-): EnvironmentContextRecord {
-  return {
-    version: 1,
-    kind: "environment",
-    contextId: toKindScopedComposerContextId("environment", environmentId),
-    label: sanitizeComposerContextLabel(label, "environment"),
-    environmentId,
-  };
 }
 
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {

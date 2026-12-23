@@ -1,4 +1,4 @@
-import type { ScheduledTaskWebhookFilter } from "@patchy-desktop/contracts";
+import type { ScheduledTaskWebhookFilter } from "@patchy-desktop/contracts/scheduledTask";
 
 import {
   hasWebhookWildcard,

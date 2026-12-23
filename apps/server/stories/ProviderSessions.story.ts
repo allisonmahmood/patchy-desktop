@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderDriverKind } from "@patchy-desktop/contracts";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import { makeProviderFailure } from "@patchy-desktop/provider-core/server/failure";
 
 import { Provider, Story, Thread } from "../testkit/story/Story.ts";

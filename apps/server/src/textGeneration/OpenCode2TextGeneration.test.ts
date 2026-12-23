@@ -1,17 +1,14 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeURL from "node:url";
-import {
-  ChatAttachmentId,
-  ChatImageAttachment,
-  ProviderInstanceId,
-} from "@patchy-desktop/contracts";
+import { ChatAttachmentId, ChatImageAttachment } from "@patchy-desktop/contracts/chatAttachment";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderHost from "@patchy-desktop/provider-core/server/ProviderHost";
 import * as TestProviderHost from "@patchy-desktop/provider-testing/TestProviderHost";

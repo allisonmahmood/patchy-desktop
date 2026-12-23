@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProvider } from "@patchy-desktop/contracts";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 
 import type { ProviderInstance } from "@patchy-desktop/provider-core/server/driver";
 import type { ServerProviderDraft } from "@patchy-desktop/provider-core/server/snapshotProbe";

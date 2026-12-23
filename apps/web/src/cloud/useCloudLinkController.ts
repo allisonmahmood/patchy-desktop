@@ -1,11 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useAuth } from "@clerk/react";
 import { findErrorTraceId, thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
-import {
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
-  type EnvironmentId,
-} from "@patchy-desktop/contracts";
+import { AuthRelayReadScope, AuthRelayWriteScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { ManagedRelay } from "@patchy-desktop/client-runtime/relay";
 import {
   isAtomCommandInterrupted,

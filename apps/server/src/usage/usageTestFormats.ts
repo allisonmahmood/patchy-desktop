@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@patchy-desktop/contracts";
+import type { UsageProviderKind } from "@patchy-desktop/contracts/usage";
 import type { TranscriptUsageFormat } from "@patchy-desktop/provider-core/server/usage";
 import { piUsageFormat } from "@patchy-desktop/provider-pi/server/usage";
 import { grokUsageFormat } from "./grokTranscriptUsage.ts";

@@ -1,4 +1,5 @@
-import { ProviderInstanceId, type ApprovedAssistantCheck } from "@patchy-desktop/contracts";
+import type { ApprovedAssistantCheck } from "@patchy-desktop/contracts/patchy";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { renderRunPrompt } from "./AssistantRunRules.ts";

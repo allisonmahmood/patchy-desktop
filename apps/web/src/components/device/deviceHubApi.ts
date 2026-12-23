@@ -1,6 +1,6 @@
 import { withDeviceHubQuery } from "@patchy-desktop/client-runtime/state/deviceHubAccess";
 import type { DeviceHubAccess } from "@patchy-desktop/client-runtime/state/deviceHubAccess";
-import type { DevicePlatform } from "@patchy-desktop/contracts";
+import type { DevicePlatform } from "@patchy-desktop/contracts/device";
 
 export interface DeviceAxElement {
   readonly id: string;

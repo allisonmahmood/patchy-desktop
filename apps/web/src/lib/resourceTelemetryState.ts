@@ -1,10 +1,12 @@
-import { AuthDiagnosticsReadScope } from "@patchy-desktop/contracts";
-import { AuthEnvironmentMaintainScope } from "@patchy-desktop/contracts";
+import {
+  AuthDiagnosticsReadScope,
+  AuthEnvironmentMaintainScope,
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ResourceTelemetryHistoryInput,
   ResourceTelemetrySnapshot,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/resourceTelemetry";
 import * as Cause from "effect/Cause";
 import { msg, useMessages } from "gt-react";
 

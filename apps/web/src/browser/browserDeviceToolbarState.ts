@@ -1,4 +1,4 @@
-import type { PreviewViewportSetting } from "@patchy-desktop/contracts";
+import type { PreviewViewportSetting } from "@patchy-desktop/contracts/preview";
 
 export async function commitViewportAndAspectRatio(
   setting: PreviewViewportSetting,

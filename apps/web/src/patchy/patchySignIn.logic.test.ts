@@ -1,4 +1,4 @@
-import type { PatchyStatus } from "@patchy-desktop/contracts";
+import type { PatchyStatus } from "@patchy-desktop/contracts/patchy";
 import { describe, expect, it } from "vite-plus/test";
 
 import { watchRemoteAttempt } from "./patchyRemoteSignIn";

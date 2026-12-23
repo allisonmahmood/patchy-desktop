@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ChatAttachmentId } from "@patchy-desktop/contracts";
+import { ChatAttachmentId } from "@patchy-desktop/contracts/chatAttachment";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@patchy-desktop/shared/composerContextReferences";
 import { formatThreadTitleContext, VOICE_MESSAGE } from "./threadTitleContext.ts";
 

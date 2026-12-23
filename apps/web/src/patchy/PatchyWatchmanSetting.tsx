@@ -1,4 +1,5 @@
-import type { EnvironmentId, ServerProvider } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { useGT } from "gt-react";
 
 import { SettingsRow, SettingResetButton } from "~/components/settings/settingsLayout";

@@ -1,4 +1,4 @@
-import type { ProviderRuntimeModeLimit } from "@patchy-desktop/contracts";
+import type { ProviderRuntimeModeLimit } from "@patchy-desktop/contracts/server";
 import type { ClaudeBypassAvailability } from "../orchestration-v2/Adapters/ClaudeModeAvailability.ts";
 
 /** Match the adapter: bypass is unavailable if Claude's settings couldn't be read. */

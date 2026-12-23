@@ -8,13 +8,13 @@ import {
   getBrowseParentPath,
   suggestedTrackedFolders,
 } from "@patchy-desktop/client-runtime/state/projects";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
   PROJECT_TRACKED_FOLDERS_MAX,
-  type EnvironmentId,
   type ProjectTrackedFolder,
-  type WorkspaceFolderState,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/project";
+import type { WorkspaceFolderState } from "@patchy-desktop/contracts/workspaceFolders";
 import { FolderIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { useId, useState } from "react";

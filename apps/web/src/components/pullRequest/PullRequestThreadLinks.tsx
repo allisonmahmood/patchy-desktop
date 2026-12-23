@@ -7,12 +7,9 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  PullRequestRef,
-  ScopedThreadRef,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { PullRequestRef } from "@patchy-desktop/contracts/pullRequest";
 import { MessageSquareIcon } from "lucide-react";
 import { useMessages, Select, msg, T, useGT, select, plural, part } from "gt-react";
 import { useState } from "react";

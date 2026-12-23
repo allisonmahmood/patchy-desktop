@@ -1,4 +1,5 @@
-import type { DevicePlatform, PreviewViewportSetting } from "@patchy-desktop/contracts";
+import type { DevicePlatform } from "@patchy-desktop/contracts/device";
+import type { PreviewViewportSetting } from "@patchy-desktop/contracts/preview";
 
 import type { BrowserSurfaceContentPresentation } from "~/browser/browserSurfaceStore";
 import {

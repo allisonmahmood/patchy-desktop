@@ -1,9 +1,6 @@
-// Where usage data and approved feedback go: Patchy's own PostHog project.
-//
-// The base app batches events for a collector that speaks its own format. A release has no such
-// collector, so AnalyticsService.ts hands each batch here instead. What is collected, the levels in
-// Settings and the retries stay the base's. A collector named by PATCHY_DESKTOP_TELEMETRY_HOST
-// still gets the base's format.
+// Sends usage data and approved feedback to Patchy's own PostHog project. The base batches events
+// for a collector with its own format; a release has none, so AnalyticsService.ts uses this. The
+// base still decides what is collected, and PATCHY_DESKTOP_TELEMETRY_HOST still names a collector.
 import type { ReleaseChannel } from "@patchy-desktop/shared/releaseResource";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 

@@ -1,5 +1,6 @@
 import { settlePromise } from "@patchy-desktop/client-runtime/state/runtime";
-import type { EnvironmentId, PatchyPatch } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
 import { useGT } from "gt-react";
 import { ImageIcon } from "lucide-react";
 import type { MouseEvent } from "react";

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { VcsProcessExitError } from "@patchy-desktop/contracts";
+import { VcsProcessExitError } from "@patchy-desktop/contracts/vcs";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import type * as SourceControlHost from "@patchy-desktop/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@patchy-desktop/source-control-testing/TestSourceControlHost";

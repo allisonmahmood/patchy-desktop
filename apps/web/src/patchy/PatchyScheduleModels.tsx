@@ -1,15 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import type {
-  Assistant,
-  EnvironmentId,
-  ModelSelection,
-  ProviderInstanceId,
-  ServerProvider,
-  UnifiedSettings,
-  UpdateAssistantInput,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { Assistant, UpdateAssistantInput } from "@patchy-desktop/contracts/patchy";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import type { UnifiedSettings } from "@patchy-desktop/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@patchy-desktop/shared/model";
 import { useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";

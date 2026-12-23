@@ -1,8 +1,6 @@
-import type {
-  EnvironmentId,
-  ProviderInstanceId,
-  ProviderRuntimeModeLimit,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ProviderRuntimeModeLimit } from "@patchy-desktop/contracts/server";
 import { createContext } from "react";
 
 import { useEnvironmentQuery } from "./query";

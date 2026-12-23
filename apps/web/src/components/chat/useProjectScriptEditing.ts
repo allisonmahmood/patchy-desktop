@@ -1,15 +1,14 @@
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 
-import type {
-  KeybindingCommand,
-  ProjectId,
-  ProjectScript,
-  EnvironmentId,
-  ServerSettings,
-} from "@patchy-desktop/contracts";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@patchy-desktop/contracts";
-import type { UnifiedSettings } from "@patchy-desktop/contracts/settings";
+import {
+  AuthSettingsWriteScope,
+  EnvironmentAuthorizationError,
+} from "@patchy-desktop/contracts/auth";
+import type { ProjectId, EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { KeybindingCommand } from "@patchy-desktop/contracts/keybindings";
+import type { ProjectScript } from "@patchy-desktop/contracts/project";
+import type { ServerSettings, UnifiedSettings } from "@patchy-desktop/contracts/settings";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -19,7 +18,7 @@ import {
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/shell";
 import { resolveProjectScripts } from "@patchy-desktop/shared/projectScripts";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRef } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {

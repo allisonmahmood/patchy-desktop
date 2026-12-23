@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "../errors/translatable.ts";
-import { MessageId, type ProviderUploadFeedbackResult } from "@patchy-desktop/contracts";
+import { MessageId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProviderUploadFeedbackResult } from "@patchy-desktop/contracts/provider";
 
 import {
   isAtomCommandInterrupted,

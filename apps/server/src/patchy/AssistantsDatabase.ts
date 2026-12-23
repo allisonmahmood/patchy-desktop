@@ -321,6 +321,19 @@ const migrations = [
       yield* sql`PRAGMA user_version = 12`;
     }),
   ],
+  [
+    13,
+    "RunRecovery",
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      // A run stopped by a usage limit finishes later as another provider run. Its row keeps the
+      // first run's id, so the late one updates that row and the card it belongs to.
+      yield* sql`ALTER TABLE assistant_runs ADD COLUMN resume_at TEXT`;
+      yield* sql`ALTER TABLE assistant_runs ADD COLUMN origin_run_id TEXT`;
+      yield* sql`CREATE UNIQUE INDEX assistant_runs_by_origin ON assistant_runs (run_thread_id, origin_run_id)`;
+      yield* sql`PRAGMA user_version = 13`;
+    }),
+  ],
 ] as const;
 
 export const LATEST_MIGRATION_ID = Math.max(...migrations.map(([id]) => id));

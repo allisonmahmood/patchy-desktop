@@ -10,27 +10,27 @@ import { makeManualOnlyProviderMaintenanceCapabilities } from "@patchy-desktop/p
 import { fromRunner } from "@patchy-desktop/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@patchy-desktop/shared/FeatureFlags";
 import * as SourceControlRateLimit from "@patchy-desktop/source-control-core/server/SourceControlRateLimit";
+import { AuthEnvironmentScope } from "@patchy-desktop/contracts/auth";
 import {
-  AuthEnvironmentScope,
   AuthSessionId,
-  CALM_HOST_PRESSURE,
   EventId,
   NodeId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   TurnItemId,
-  VcsProcessSpawnError,
   type EnvironmentId,
-  type ProjectEntry,
-  type PullRequestDiffResult,
+} from "@patchy-desktop/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@patchy-desktop/contracts/environment";
+import type { VcsStatusLocalResult, VcsStatusRemoteResult } from "@patchy-desktop/contracts/git";
+import type { ProjectEntry } from "@patchy-desktop/contracts/project";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { PullRequestDiffResult } from "@patchy-desktop/contracts/pullRequest";
+import {
+  CALM_HOST_PRESSURE,
   type ResourceMonitorSnapshotEvent,
-  type ReviewDiffPreviewResult,
-  type ServerProvider,
-  type VcsStatusLocalResult,
-  type VcsStatusRemoteResult,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/resourceTelemetry";
+import type { ReviewDiffPreviewResult } from "@patchy-desktop/contracts/review";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import { VcsProcessSpawnError } from "@patchy-desktop/contracts/vcs";
 import * as Clock from "effect/Clock";
 import type * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -104,7 +104,7 @@ import * as ServerSettings from "../src/serverSettings.ts";
 import * as SourceControlBuiltInDrivers from "../src/sourceControl/builtInDrivers.ts";
 import * as SourceControlProviderRegistry from "../src/sourceControl/SourceControlProviderRegistry.ts";
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
-import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
+import { layerTestAnalytics } from "../testkit/AnalyticsFixtures.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
@@ -274,14 +274,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
       readHistory: () => Effect.succeed(input.telemetrySnapshots),
     }),
     ResourceAttribution.layer,
-    Layer.succeed(
-      AnalyticsService.AnalyticsService,
-      AnalyticsService.AnalyticsService.of({
-        record: Effect.fn("wireBench.AnalyticsService.record")(() => Effect.succeed(false)),
-        flush: Effect.void,
-        recordOwners: Effect.fn("wireBench.AnalyticsService.recordOwners")(() => Effect.void),
-      }),
-    ),
+    layerTestAnalytics,
     Layer.effect(
       ProviderRegistry.ProviderRegistry,
       Effect.map(ProviderRegistry.ProviderRegistry, (base) =>

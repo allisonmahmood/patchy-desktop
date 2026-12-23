@@ -1,21 +1,25 @@
+import type { ResolvedMcpServer } from "@patchy-desktop/contracts/agentTools";
+import { isManagedSettingPath } from "@patchy-desktop/contracts/managedPolicy";
 import {
   connectionToolChoices,
-  isManagedSettingPath,
   relayConnection,
+  type SetConnectionTool,
+} from "@patchy-desktop/contracts/patchy";
+import {
   type ProviderMcpSignInStartInput,
-  type ServerSettings,
   ProviderMcpSignInError,
   type McpGatewayServerInput,
-  type ResolvedMcpServer,
-  type SetConnectionTool,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/provider";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import { isOwnPatchyName } from "@patchy-desktop/provider-core/server/patchy";
 import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
 import * as FiberMap from "effect/FiberMap";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { McpClient, McpProtocol } from "effect/ai";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import * as McpClient from "effect/ai/McpClient";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
 import type { McpGateway, McpGatewayUpstream } from "../mcp/McpGateway.ts";
 import { gatewayStillAllows } from "../mcp/mcpGatewayPolicy.ts";
 import type { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
@@ -177,7 +181,7 @@ export const makeToolRefresh = Effect.fn("ConnectionTools.makeRefresh")(function
     input: McpGatewayServerInput,
     current: ServerSettings,
   ) {
-    if (Option.isNone(gateway) || !current.mcpGatewayEnabled) return;
+    if (Option.isNone(gateway)) return;
     const relay = gateway.value;
     const refreshed = new Set<string>();
     const { server } = input;

@@ -1,4 +1,4 @@
-import type { DpopFailureReason } from "@patchy-desktop/contracts";
+import type { DpopFailureReason } from "@patchy-desktop/contracts/baseSchemas";
 import {
   HOSTED_CHAT_PLAN_TUNNEL_LIMITS,
   type RelayEnvironmentStatusResponse,

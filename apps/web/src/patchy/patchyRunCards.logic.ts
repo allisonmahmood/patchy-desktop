@@ -2,7 +2,11 @@
 // person's time (a report, a failure, a timeout, no report) is a card, one waiting on them a card
 // they answer; anything else is only logged. Each sits before the first message sent after it. The
 // default assistant's proposals (a new assistant, its schedules) are cards of the same rows.
-import type { AssistantCard, AssistantProposal, AssistantRun } from "@patchy-desktop/contracts";
+import type {
+  AssistantCard,
+  AssistantProposal,
+  AssistantRun,
+} from "@patchy-desktop/contracts/patchy";
 
 export type RunItem =
   | { readonly kind: "card"; readonly at: string; readonly card: AssistantCard }

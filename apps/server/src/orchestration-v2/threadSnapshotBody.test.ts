@@ -1,19 +1,20 @@
 import { assert, it } from "@effect/vitest";
 import {
-  EnvironmentHttpApi,
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2ThreadDetailSnapshot,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2TurnItem,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@patchy-desktop/contracts/environmentHttp";
+import type {
+  OrchestrationV2ThreadDetailSnapshot,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

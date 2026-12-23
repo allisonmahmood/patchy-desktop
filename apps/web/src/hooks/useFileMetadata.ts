@@ -1,9 +1,7 @@
-import {
-  AuthFilesystemReadScope,
-  FILESYSTEM_METADATA_PATH_MAX_LENGTH,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@patchy-desktop/contracts";
+import { AuthFilesystemReadScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import { FILESYSTEM_METADATA_PATH_MAX_LENGTH } from "@patchy-desktop/contracts/filesystem";
 import {
   joinPath,
   parseFileUrlHref,

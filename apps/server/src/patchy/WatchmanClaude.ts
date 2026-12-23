@@ -1,4 +1,5 @@
-import { type ClaudeSettings, TrimmedNonEmptyString } from "@patchy-desktop/contracts";
+import { TrimmedNonEmptyString } from "@patchy-desktop/contracts/baseSchemas";
+import type { ClaudeSettings } from "@patchy-desktop/contracts/settings";
 import { collectUint8StreamText } from "@patchy-desktop/provider-core/server/collectStreamText";
 import type { ProviderTextGeneration } from "@patchy-desktop/provider-core/server/textGeneration";
 import { resolveSpawnCommand } from "@patchy-desktop/shared/shell";
@@ -8,7 +9,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { hasClaudeManagedMcpConfig } from "../provider/Drivers/ClaudeHome.ts";
 import {
   customClaudeApiEndpointHost,

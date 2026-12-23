@@ -1,5 +1,6 @@
-import { SourceControlProviderKind } from "@patchy-desktop/contracts";
-import { ProjectId, type VcsStatusResult } from "@patchy-desktop/contracts";
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { VcsStatusResult } from "@patchy-desktop/contracts/git";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

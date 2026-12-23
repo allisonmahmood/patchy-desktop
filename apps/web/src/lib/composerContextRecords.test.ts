@@ -1,11 +1,9 @@
+import { EnvironmentId, MessageId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  EnvironmentId,
-  MessageId,
   OrchestrationMessageContext,
-  ThreadId,
   type PreviewAnnotationContextRecord,
-  type PreviewAnnotationPayload,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/composerContext";
+import type { PreviewAnnotationPayload } from "@patchy-desktop/contracts/ipc";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -1,9 +1,7 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
-import {
-  AuthOrchestrationOperateScope,
-  type EditorId,
-  type EnvironmentId,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { EditorId } from "@patchy-desktop/contracts/editor";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
 import { useMessages, T, useGT, Var } from "gt-react";
 

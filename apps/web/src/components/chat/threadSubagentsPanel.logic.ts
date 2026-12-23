@@ -8,15 +8,14 @@ import {
   type SubagentShellTimingSource,
 } from "@patchy-desktop/client-runtime/state/thread-subagents";
 import { resolveActiveThreadRun } from "@patchy-desktop/client-runtime/state/thread-workflows";
+import type { NodeId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   isOrchestrationV2WorkActive,
-  type NodeId,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2TurnItemStatus,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 export type PanelSubagentStopTarget = OverviewSubagentStopTarget;

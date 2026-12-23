@@ -6,7 +6,8 @@ import {
   issueCommentDraftAtom,
 } from "@patchy-desktop/client-runtime/state/issues";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { IssueCommentAudience, IssueRef } from "@patchy-desktop/contracts/issue";
 import { useMessages, msg, useGT } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
 import { useContext, useRef } from "react";

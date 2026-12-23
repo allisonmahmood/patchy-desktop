@@ -1,13 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  CommandId,
-  EventId,
-  type OrchestrationProjectShell,
-  type RepositoryIdentity,
-  type ServerSettings,
-  SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+import { CommandId, EventId } from "@patchy-desktop/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@patchy-desktop/contracts/environment";
+import type { OrchestrationProjectShell } from "@patchy-desktop/contracts/orchestrationProject";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import type { PullRequestProviderApi } from "@patchy-desktop/source-control-core/server/PullRequestProvider";
 import * as SourceControlRateLimit from "@patchy-desktop/source-control-core/server/SourceControlRateLimit";

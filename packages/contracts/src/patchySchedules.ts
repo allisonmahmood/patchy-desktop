@@ -273,6 +273,8 @@ export const AssistantRun = Schema.Struct({
   startedAt: Schema.String,
   /** Since when it has waited on an approval or a question; null otherwise. */
   waitingSince: Schema.NullOr(Schema.String),
+  /** Set while a usage limit has it stopped: when it carries on by itself. It is still `running`. */
+  resumeAt: Schema.optionalKey(Schema.String),
   finishedAt: Schema.NullOr(Schema.String),
   /** What the run reported, in its own words. */
   summary: Schema.NullOr(Schema.String),

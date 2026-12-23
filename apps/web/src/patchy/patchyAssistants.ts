@@ -9,17 +9,18 @@ import {
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { isThreadWorking } from "@patchy-desktop/client-runtime/state/thread-inbox";
 import { persistQuery } from "@patchy-desktop/client-runtime/state/query-persistence";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   type Assistant,
   AssistantList,
   type AssistantPicture,
   AssistantPictureKey,
-  type EnvironmentId,
-  WS_METHODS,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { usePrimarySettings } from "~/hooks/useSettings";

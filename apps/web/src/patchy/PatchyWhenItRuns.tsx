@@ -3,13 +3,14 @@
 // (`patchySchedules.logic.ts`): a time on chosen days or once, running a skill or an instruction.
 import { mSource as m, T, msg, useGT } from "gt-react";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import type {
   Assistant,
   AssistantMissedRuns,
+  AssistantRun,
   AssistantSchedule,
-  EnvironmentId,
-  ModelSelection,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import { ClockIcon, PencilIcon, PlayIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -43,6 +44,7 @@ import {
   usePatchyClock,
 } from "./patchyAssistants";
 import { ScheduleCheck } from "./PatchyScheduleCheck";
+import { CancelRunButton } from "./PatchyToday";
 import { runResult, scheduleWhen } from "./patchyProfile.logic";
 import {
   draftOf,
@@ -200,12 +202,24 @@ export function WhenItRuns(props: {
                 {runResult(run, { ...clock, timeZone })}
                 <span className="text-muted-foreground"> · {run.scheduleTitle}</span>
               </span>
+              {/* Stopped by a usage limit, it can wait for days, and no card asks for an answer. */}
+              {run.resumeAt === undefined ? null : (
+                <CancelPausedRun environmentId={environmentId} runId={run.id} />
+              )}
             </li>
           ))}
         </ol>
       ) : null}
     </>
   );
+}
+
+function CancelPausedRun(props: {
+  readonly environmentId: EnvironmentId;
+  readonly runId: AssistantRun["id"];
+}) {
+  const [stopping, setStopping] = useState(false);
+  return <CancelRunButton {...props} stopping={stopping} onCancelling={setStopping} />;
 }
 
 function ScheduleRow(props: {

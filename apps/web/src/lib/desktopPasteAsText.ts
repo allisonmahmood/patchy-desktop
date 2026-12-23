@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@patchy-desktop/contracts";
+import type { DesktopBridge } from "@patchy-desktop/contracts/ipc";
 
 import { focusedThreadPopout } from "../threadPopoutStore";
 

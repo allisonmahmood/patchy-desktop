@@ -8,7 +8,7 @@ import {
   providerInstanceTabMetrics,
 } from "@patchy-desktop/client-runtime/state/provider-instance-display";
 
-import { ProviderDriverKind } from "@patchy-desktop/contracts";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import {
   AnthropicIcon,
   AntigravityIcon,

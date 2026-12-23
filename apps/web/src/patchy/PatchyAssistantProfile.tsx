@@ -10,14 +10,14 @@ import {
   type AtomCommandResult,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import {
-  type Assistant,
-  type AssistantFileName,
-  type AssistantReachLevel,
-  type EnvironmentId,
-  type PatchyAssistantError,
-  type RuntimeMode,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  Assistant,
+  AssistantFileName,
+  AssistantReachLevel,
+  PatchyAssistantError,
+} from "@patchy-desktop/contracts/patchy";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, PencilIcon } from "lucide-react";
 import { useRef, useState } from "react";

@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderFailure } from "@patchy-desktop/contracts";
+import type { OrchestrationV2ProviderFailure } from "@patchy-desktop/contracts/orchestrationV2";
 import { makeProviderFailure } from "@patchy-desktop/provider-core/server/failure";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { directoryCandidateNames } from "@patchy-desktop/shared/directoryEntries";

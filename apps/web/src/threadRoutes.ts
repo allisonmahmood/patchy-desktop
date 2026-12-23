@@ -1,7 +1,8 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import type { EnvironmentShellStatus } from "@patchy-desktop/client-runtime/state/shell";
 import type { EnvironmentThreadState } from "@patchy-desktop/client-runtime/state/threads";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import * as Option from "effect/Option";
 import type { DraftId } from "./composerDraftStore";
 
@@ -39,6 +40,18 @@ export function resolveThreadRouteRenderState(input: {
   environmentUnreachable?: boolean;
 }): ThreadRouteRenderState {
   if (input.draftThreadExists || (input.serverThreadExists && !input.serverThreadDeleted)) {
+    return "ready";
+  }
+  // Lists leave some threads out, and only a live list proves one is gone. Until then a saved
+  // conversation opens as a listed thread does.
+  const saved = Option.getOrUndefined(input.unlistedThreadDetail.data)?.thread;
+  if (
+    !input.bootstrapComplete &&
+    !input.serverThreadExists &&
+    input.unlistedThreadDetail.status !== "deleted" &&
+    saved?.deletedAt === null &&
+    saved.archivedAt === null
+  ) {
     return "ready";
   }
   if (input.environmentUnreachable) {

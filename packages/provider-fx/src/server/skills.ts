@@ -5,7 +5,7 @@
  *
  * @module provider-fx/server/skills
  */
-import type { ServerProviderSkill } from "@patchy-desktop/contracts";
+import type { ServerProviderSkill } from "@patchy-desktop/contracts/server";
 import { resolveEntryType } from "@patchy-desktop/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

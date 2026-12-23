@@ -1,11 +1,11 @@
 import { parseScopedThreadKey } from "@patchy-desktop/client-runtime/environment";
-import {
-  AuthPreviewOperateScope,
-  type DesktopPreviewBridge,
-  type DesktopPreviewOpenLinkEvent,
-  type EnvironmentId,
-  FILL_PREVIEW_VIEWPORT,
-} from "@patchy-desktop/contracts";
+import { AuthPreviewOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  DesktopPreviewBridge,
+  DesktopPreviewOpenLinkEvent,
+} from "@patchy-desktop/contracts/ipc";
+import { FILL_PREVIEW_VIEWPORT } from "@patchy-desktop/contracts/preview";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@patchy-desktop/client-runtime/state/runtime";
 import { type ComponentProps, useState } from "react";

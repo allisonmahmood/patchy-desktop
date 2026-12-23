@@ -1,18 +1,20 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   MessageId,
-  type ModelSelection,
   NodeId,
-  type ProviderApprovalDecision,
-  ProviderInstanceId,
   ProviderSessionId,
-  type ProviderTurnId,
   RunAttemptId,
   RunId,
-  type RuntimeMode,
-  type RuntimeRequestId,
   ThreadId,
-} from "@patchy-desktop/contracts";
+  type ProviderTurnId,
+  type RuntimeRequestId,
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type {
+  ProviderApprovalDecision,
+  RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
 import { AcpScript, makeAcpContractDriver } from "@patchy-desktop/provider-acp/testing";
 import * as AdapterContract from "@patchy-desktop/provider-testing/adapterContract";
 import * as AdapterHarness from "@patchy-desktop/provider-testing/adapterHarness";

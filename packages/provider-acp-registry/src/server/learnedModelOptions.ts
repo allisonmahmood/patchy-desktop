@@ -1,10 +1,7 @@
-import {
-  ProviderOptionDescriptor,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-  type ServerSettings,
-} from "@patchy-desktop/contracts";
+import { ProviderOptionDescriptor } from "@patchy-desktop/contracts/model";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@patchy-desktop/contracts/server";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import { createModelCapabilities } from "@patchy-desktop/shared/model";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

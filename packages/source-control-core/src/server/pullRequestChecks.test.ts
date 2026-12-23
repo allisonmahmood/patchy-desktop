@@ -1,4 +1,7 @@
-import type { PullRequestCheck, PullRequestCheckStatus } from "@patchy-desktop/contracts";
+import type {
+  PullRequestCheck,
+  PullRequestCheckStatus,
+} from "@patchy-desktop/contracts/pullRequest";
 import { describe, expect, it } from "vite-plus/test";
 
 import { dedupeChecks } from "./pullRequestChecks.ts";

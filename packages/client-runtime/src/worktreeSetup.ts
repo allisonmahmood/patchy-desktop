@@ -1,4 +1,5 @@
-import type { OrchestrationV2Run, WorktreeSetupSnapshot } from "@patchy-desktop/contracts";
+import type { OrchestrationV2Run } from "@patchy-desktop/contracts/orchestrationV2";
+import type { WorktreeSetupSnapshot } from "@patchy-desktop/contracts/worktreeSetup";
 import * as DateTime from "effect/DateTime";
 
 type SetupRun = Pick<OrchestrationV2Run, "startedAt" | "status" | "userMessageId" | "requestedAt">;

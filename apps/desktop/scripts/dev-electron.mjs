@@ -114,15 +114,18 @@ function log(message) {
   console.error(`[dev-electron] ${message}`);
 }
 
+// Side-by-side dev windows (each with its own PATCHY_DESKTOP_DESKTOP_USER_DATA_DIR) keep each other.
+const keepOtherDevApps = process.env.PATCHY_DESKTOP_DESKTOP_KEEP_OTHER_DEV_APPS === "1";
+
 // Checkout-scoped cleanup; Windows has no pgrep/pkill, as before.
 function findDevApps() {
-  return hostPlatform === "win32"
+  return hostPlatform === "win32" || keepOtherDevApps
     ? Promise.resolve([])
     : DevAppCleanup.runDevAppCleanup(DevAppCleanup.findDevApps(desktopDir));
 }
 
 function terminateDevApps() {
-  return hostPlatform === "win32"
+  return hostPlatform === "win32" || keepOtherDevApps
     ? Promise.resolve()
     : DevAppCleanup.runDevAppCleanup(DevAppCleanup.terminateDevApps(desktopDir));
 }
@@ -135,8 +138,10 @@ function startApp() {
   const electronArgs = [
     devSupervisedLaunchFlag,
     ...(remoteDebuggingPort ? [`--remote-debugging-port=${remoteDebuggingPort}`] : []),
-    // Patchy prototype: extra Chromium switches for a dev run (scripts/patchy-dev.sh passes them).
-    ...(process.env.PATCHY_DESKTOP_ELECTRON_FLAGS?.trim().split(/\s+/).filter(Boolean) ?? []),
+    // e.g. --use-mock-keychain, so a test instance never touches the login keychain.
+    ...(process.env.PATCHY_DESKTOP_DESKTOP_EXTRA_ELECTRON_ARGS?.trim()
+      .split(/\s+/)
+      .filter(Boolean) ?? []),
   ];
   const launchArgs = devProtocolClient
     ? electronArgs

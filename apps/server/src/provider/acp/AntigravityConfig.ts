@@ -1,4 +1,4 @@
-import type { OrchestrationV2ProviderCapabilities } from "@patchy-desktop/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@patchy-desktop/contracts/orchestrationV2";
 import { AcpProviderCapabilities } from "@patchy-desktop/provider-acp/server/capabilities";
 import type { AcpSessionModeState } from "@patchy-desktop/provider-acp/server/sessionConfig";
 import type * as EffectAcpSchema from "effect-acp/compat";

@@ -1,7 +1,7 @@
 import {
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
   type AssistantCitation,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/assistantCitations";
 import {
   collectAssistantCitations,
   formatAssistantCitationHref,

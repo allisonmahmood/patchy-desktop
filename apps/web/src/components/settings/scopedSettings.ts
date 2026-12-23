@@ -1,21 +1,21 @@
 import { errorDisplayMessage } from "@patchy-desktop/client-runtime/errors";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   ClientSettingsSchema,
-  type ClientSettingsPatch,
-  type EnvironmentId,
   globalIdleCompaction,
   idleCompactionPatch,
   isNullableProjectSettingsOverride,
   readsIdleCompactionModes,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  type ProjectId,
+  ServerSettings,
+  type ClientSettingsPatch,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
-  ServerSettings,
-  type PatchyDesktopProjectFile,
   type ServerSettingsPatch,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
+import type { PatchyDesktopProjectFile } from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 import type { EnvironmentConnectionPhase } from "@patchy-desktop/client-runtime/connection";
+import { isSettingsConfigPending } from "@patchy-desktop/client-runtime/state/shared-settings";
 import { resolveServerBackgroundActivitySettings } from "@patchy-desktop/shared/backgroundActivitySettings";
 import {
   clearProjectSettingsOverrides,
@@ -26,7 +26,7 @@ import {
 import { applyServerSettingsPatch } from "@patchy-desktop/shared/serverSettings";
 import * as Equal from "effect/Equal";
 import * as Cause from "effect/Cause";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { type M, mSource, getMessages, msg } from "gt-react";
 
 import { resolveVersionMismatch } from "../../versionSkew";
@@ -150,7 +150,8 @@ export function selectScopedSettingsEnvironments<T extends ScopedSettingsEnviron
     connectedEnvironments.find((candidate) => candidate.environmentId === primaryEnvironmentId) ??
     connectedEnvironments[0] ??
     null;
-  return { environments, connectedEnvironments, environment };
+  const configPending = isSettingsConfigPending(environments);
+  return { environments, connectedEnvironments, environment, configPending };
 }
 
 export interface ScopedSettingsTarget {

@@ -1,4 +1,5 @@
-import type { SecretReference, SecretSourceCheckResult } from "@patchy-desktop/contracts";
+import type { SecretReference } from "@patchy-desktop/contracts/secretReference";
+import type { SecretSourceCheckResult } from "@patchy-desktop/contracts/settingsSecretValue";
 import * as SecretResolver from "@patchy-desktop/secret-provider-core/server/SecretResolver";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

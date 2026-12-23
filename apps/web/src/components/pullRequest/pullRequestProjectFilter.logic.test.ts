@@ -1,4 +1,4 @@
-import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { pullRequestFilterProjects } from "@patchy-desktop/client-runtime/pull-request-project-filter";
 

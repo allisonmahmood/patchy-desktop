@@ -1,7 +1,7 @@
 // Reuse the sidebar list. Tier 1 pages only join the palette once the person types.
 // Enter opens a patch full-window, Cmd/Ctrl+Enter opens it beside the conversation.
 import { useGT } from "gt-react";
-import type { PatchyPatch } from "@patchy-desktop/contracts";
+import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
 import { LayoutGridIcon, SquarePenIcon, SquarePlusIcon } from "lucide-react";
 
 import {

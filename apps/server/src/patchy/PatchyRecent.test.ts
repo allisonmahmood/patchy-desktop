@@ -1,13 +1,14 @@
 // Recent tidying itself: the base's own settling sweep (ThreadSettlementService.make), run against
 // stand-in services with the clock held, with what `keptInRecent` keeps.
+import { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2ThreadShell,
+} from "@patchy-desktop/contracts/orchestrationV2";
 import {
   DEFAULT_SERVER_SETTINGS,
-  type OrchestrationV2Command,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
   type ServerSettings as ContractServerSettings,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { assert, describe, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -19,7 +20,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as GitManager from "../git/GitManager.ts";
 import * as PendingSettleScripts from "../orchestration-v2/PendingSettleScripts.ts";
@@ -185,6 +186,7 @@ const sweep = (
       Layer.mock(PullRequestService.PullRequestService)({
         subscribeMerges: Effect.succeed(Stream.never),
         subscribeRefreshes: Stream.never,
+        pollsChecks: () => false,
       }),
       Layer.succeed(
         ServerSettings.ServerSettingsService,
@@ -195,6 +197,7 @@ const sweep = (
           updateSettings: () => Effect.die("unexpected"),
           updateProviderInstance: () => Effect.die("unexpected"),
           updateProjectMcpServer: () => Effect.die("unexpected"),
+          updateProjectSettingsOverrides: () => Effect.die("unexpected"),
           withSettingsSnapshot: (use) => use(current),
           streamChanges: Stream.fromPubSub(changes),
           subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),

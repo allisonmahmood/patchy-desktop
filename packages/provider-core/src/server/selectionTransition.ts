@@ -1,7 +1,5 @@
-import type {
-  ModelSelection,
-  OrchestrationV2ProviderCapabilities,
-} from "@patchy-desktop/contracts";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { OrchestrationV2ProviderCapabilities } from "@patchy-desktop/contracts/orchestrationV2";
 
 export interface ProviderSelectionTransitionInput {
   readonly current: ModelSelection;

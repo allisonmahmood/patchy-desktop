@@ -42,6 +42,14 @@ describe("OtelEnvironment", () => {
       resourceAttributes: { team: "core", message: "hello world" },
       warnings: [],
     },
+    {
+      name: "trims whitespace around keys and values without touching encoded spaces",
+      env: {
+        OTEL_RESOURCE_ATTRIBUTES: "team=core, host.name = build-7 ,message=%20kept%20",
+      },
+      resourceAttributes: { team: "core", "host.name": "build-7", message: " kept " },
+      warnings: [],
+    },
   ])("resource attributes: $name", ({ env, resourceAttributes, warnings }) =>
     Effect.gen(function* () {
       const resolved = yield* load(env);
@@ -278,4 +286,57 @@ describe("isRelayTracingEnabled", () => {
       );
     }),
   );
+});
+
+describe("resolveTelemetryStatus", () => {
+  const tierOf = (
+    env: Record<string, string>,
+    configuredTier?: "off" | "minimal" | "full",
+    deniedByPolicy?: string,
+  ) => {
+    const status = OtelEnvironment.resolveTelemetryStatus({ env, configuredTier, deniedByPolicy });
+    return [status.effectiveTier, status.lockDetail ?? null] as const;
+  };
+
+  it("uses the saved choice, with Minimal as the default", () => {
+    assert.deepStrictEqual(tierOf({}), ["minimal", null]);
+    assert.deepStrictEqual(tierOf({}, "full"), ["full", null]);
+    assert.deepStrictEqual(tierOf({}, "off"), ["off", null]);
+  });
+
+  it("lets an opt-out win over every opt-in", () => {
+    assert.deepStrictEqual(tierOf({ PATCHY_DESKTOP_TELEMETRY_TIER: "full" }, "full", "Acme"), [
+      "off",
+      "Acme",
+    ]);
+    assert.deepStrictEqual(tierOf({ DO_NOT_TRACK: "1", PATCHY_DESKTOP_TELEMETRY_TIER: "full" }), [
+      "off",
+      "DO_NOT_TRACK",
+    ]);
+    assert.deepStrictEqual(
+      tierOf({ PATCHY_DESKTOP_TELEMETRY_ENABLED: "false", PATCHY_DESKTOP_TELEMETRY_TIER: "full" }),
+      ["off", "PATCHY_DESKTOP_TELEMETRY_ENABLED"],
+    );
+    assert.deepStrictEqual(tierOf({ CI: "true" }, "full"), ["off", "CI"]);
+  });
+
+  it("locks to the environment's tier, and reads an unknown tier as off", () => {
+    assert.deepStrictEqual(tierOf({ PATCHY_DESKTOP_TELEMETRY_TIER: "Full" }, "off"), [
+      "full",
+      "PATCHY_DESKTOP_TELEMETRY_TIER",
+    ]);
+    assert.deepStrictEqual(tierOf({ PATCHY_DESKTOP_TELEMETRY_TIER: "everything" }, "full"), [
+      "off",
+      "PATCHY_DESKTOP_TELEMETRY_TIER",
+    ]);
+    // `PATCHY_DESKTOP_TELEMETRY_ENABLED=true` turns telemetry on at the saved tier, never above it.
+    assert.deepStrictEqual(
+      tierOf({ CI: "true", PATCHY_DESKTOP_TELEMETRY_ENABLED: "true" }, "off"),
+      ["minimal", "PATCHY_DESKTOP_TELEMETRY_ENABLED"],
+    );
+    assert.deepStrictEqual(tierOf({ PATCHY_DESKTOP_TELEMETRY_ENABLED: "true" }, "full"), [
+      "full",
+      "PATCHY_DESKTOP_TELEMETRY_ENABLED",
+    ]);
+  });
 });

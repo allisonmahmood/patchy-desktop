@@ -7,7 +7,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
+import * as Prompt from "effect/cli/Prompt";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
@@ -436,6 +439,7 @@ const serviceProtectCommand = Command.make("protect", {
             return yield* Console.log(unsupported);
           }
           const userUnitDir = (yield* Path.Path).dirname(unitPath);
+          const restart = yield* resolveHostCliHint("service restart", flags.baseDir);
 
           if (flags.undo) {
             const installed = yield* ServiceProtection.installedProtection(
@@ -460,7 +464,7 @@ const serviceProtectCommand = Command.make("protect", {
             if (!(yield* confirm(flags.yes, "Remove Patchy service protection?"))) return;
             yield* ServiceProtection.removeProtection(installed);
             return yield* Console.log(
-              "Removed Patchy service protection. The server's OOM score returns to normal after `patchy-desktop service restart`.",
+              `Removed Patchy service protection. The server's OOM score returns to normal after \`${restart}\`.`,
             );
           }
 
@@ -500,8 +504,8 @@ const serviceProtectCommand = Command.make("protect", {
           yield* ServiceProtection.applyProtection(plan);
           yield* Console.log(
             memoryController
-              ? "Protected Patchy. Memory protection applies now; the server takes its OOM score after `patchy-desktop service restart`. Undo with `patchy-desktop service protect --undo`."
-              : "Protected Patchy's OOM score; the server takes it after `patchy-desktop service restart`. Memory protection applies once the kernel's memory controller is enabled. Undo with `patchy-desktop service protect --undo`.",
+              ? `Protected Patchy. Memory protection applies now; the server takes its OOM score after \`${restart}\`. Undo with \`patchy-desktop service protect --undo\`.`
+              : `Protected Patchy's OOM score; the server takes it after \`${restart}\`. Memory protection applies once the kernel's memory controller is enabled. Undo with \`patchy-desktop service protect --undo\`.`,
           );
         }).pipe(Effect.provide(ProcessRunner.layer)),
       );

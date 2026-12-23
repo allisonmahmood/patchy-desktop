@@ -1,4 +1,4 @@
-import type { AssistantReset } from "@patchy-desktop/contracts";
+import type { AssistantReset } from "@patchy-desktop/contracts/patchy";
 import { describe, expect, it } from "vite-plus/test";
 
 import { placeRunItems } from "./patchyRunCards.logic.ts";

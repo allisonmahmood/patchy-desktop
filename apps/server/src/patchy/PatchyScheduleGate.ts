@@ -2,7 +2,8 @@
 // assistant's conversation, its run threads and work launched from them use no scheduling tool of
 // the base's, and no agent changes or deletes a schedule an assistant owns. Ordinary chats keep the
 // base's behaviour. Hook: OrchestratorMcpService.ts, in schedule, update and delete.
-import { CommandId, OrchestratorMcpFailure } from "@patchy-desktop/contracts";
+import { CommandId } from "@patchy-desktop/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
 import { scheduledTaskIdForCommand } from "../scheduledTasks/ScheduledTaskService.ts";

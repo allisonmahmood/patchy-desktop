@@ -1,3 +1,4 @@
+import { pastedSecretReferenceFiles } from "@patchy-desktop/client-runtime/secret-request";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { useParams } from "@tanstack/react-router";
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
@@ -8,12 +9,10 @@ import {
   projectSubdirectory,
 } from "@patchy-desktop/client-runtime/operations/projects";
 import { resolvePastedPath } from "@patchy-desktop/shared/path";
-import {
-  type EnvironmentId,
-  type ProjectIgnoredFile,
-  type ScopedProjectRef,
-  resolveEnvironmentMachineKind,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@patchy-desktop/contracts/environment";
+import type { ProjectIgnoredFile } from "@patchy-desktop/contracts/project";
+import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts/server";
 import {
   type CloneProtocol,
   cloneUrlForProtocol,
@@ -214,7 +213,8 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
       draft &&
       !draft.promotedTo &&
       draft.environmentId === request.projectRef.environmentId &&
-      draft.projectId === request.projectRef.projectId
+      draft.projectId === request.projectRef.projectId &&
+      pastedSecretReferenceFiles(drafts.getComposerDraft(draftId)?.prompt ?? "").length === 0
     ) {
       drafts.setDraftThreadContext(draftId, {
         projectRef: targetRef,
@@ -411,6 +411,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
               </Label>
               <Input
                 id={`${id}-path`}
+                dir="ltr"
                 value={destinationPath}
                 onChange={(event) => {
                   setPathOverride(resolvePastedPath(destinationPath, event.target.value));
@@ -444,6 +445,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
                 {canSearchFiles && (allIgnoredFiles.data?.truncated || fileQuery.length > 0) ? (
                   // Native search inputs clear on Escape even during IME composition.
                   <Input
+                    dir="ltr"
                     size="sm"
                     type="text"
                     role="searchbox"

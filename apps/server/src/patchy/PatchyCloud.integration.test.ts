@@ -7,7 +7,8 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { beforeEach, vi } from "vite-plus/test";
 
-import { ThreadId, ProjectId, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ThreadId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { layerEmpty } from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Watchman from "./Watchman.ts";

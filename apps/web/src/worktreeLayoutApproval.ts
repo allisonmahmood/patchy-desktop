@@ -3,13 +3,9 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import {
-  AuthFilesystemReadScope,
-  AuthTerminalOperateScope,
-  type EnvironmentId,
-  type ProjectId,
-  type WorktreeLayoutCommand,
-} from "@patchy-desktop/contracts";
+import { AuthFilesystemReadScope, AuthTerminalOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { WorktreeLayoutCommand } from "@patchy-desktop/contracts/workspaceFolders";
 import { getMessages, msg } from "gt-react";
 
 import { appAtomRegistry } from "./rpc/atomRegistry";

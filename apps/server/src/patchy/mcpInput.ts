@@ -1,4 +1,4 @@
-import { TrimmedNonEmptyString } from "@patchy-desktop/contracts";
+import { TrimmedNonEmptyString } from "@patchy-desktop/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
 

@@ -1,6 +1,6 @@
 // Patchy prototype: the reads behind `RecentReads` (PatchyRecent.ts), from the base's projections and
 // terminals. Hook: server.ts gives the settling worker `withProjections` in place of the projections.
-import type { ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

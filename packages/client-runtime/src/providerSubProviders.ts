@@ -1,4 +1,4 @@
-import type { ServerProviderSubProvider } from "@patchy-desktop/contracts";
+import type { ServerProviderSubProvider } from "@patchy-desktop/contracts/server";
 
 export interface SubProviderGroup<Model> {
   readonly subProvider: ServerProviderSubProvider;

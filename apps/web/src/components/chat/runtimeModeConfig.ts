@@ -2,11 +2,9 @@ import {
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@patchy-desktop/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
-} from "@patchy-desktop/contracts";
+import type { ManagedPolicySummary } from "@patchy-desktop/contracts/managedPolicy";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
+import type { ProviderRuntimeModeLimit } from "@patchy-desktop/contracts/server";
 import { mSource, msg, type Msg } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 import {

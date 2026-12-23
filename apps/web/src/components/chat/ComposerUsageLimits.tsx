@@ -1,4 +1,5 @@
-import type { EnvironmentId, UsageLimitsReport } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { UsageLimitsReport } from "@patchy-desktop/contracts/providerUsageLimits";
 import type { TimestampFormat } from "@patchy-desktop/contracts/settings";
 import { limitsNotice } from "@patchy-desktop/shared/usageLimitsCopy";
 import { mSource, msg, T, useGT, useMessages, plural, part } from "gt-react";

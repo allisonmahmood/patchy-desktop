@@ -1,5 +1,5 @@
 import { Discovery } from "@patchy-desktop/client-runtime/relay";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 

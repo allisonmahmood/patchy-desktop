@@ -12,15 +12,15 @@ import {
   type ThreadPendingUserInput,
   userInputDraftKey,
 } from "@patchy-desktop/client-runtime/state/thread-requests";
-import {
-  AuthOrchestrationOperateScope,
-  type Assistant,
-  type AssistantMissedRuns,
-  type AssistantProposal,
-  type AssistantRun,
-  type AssistantSchedule,
-  type EnvironmentId,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  Assistant,
+  AssistantMissedRuns,
+  AssistantProposal,
+  AssistantRun,
+  AssistantSchedule,
+} from "@patchy-desktop/contracts/patchy";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, PlayIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -345,14 +345,44 @@ interface RunStop {
   readonly onCancelling: (cancelling: boolean) => void;
 }
 
-/** A waiting run's time limit, and Cancel, which stops it as the person's own choice. */
+/** Stops a run as the person's own choice. */
+export function CancelRunButton(props: {
+  readonly environmentId: EnvironmentId;
+  readonly runId: AssistantRun["id"];
+  readonly stopping: boolean;
+  readonly onCancelling: (cancelling: boolean) => void;
+}) {
+  const gt = useGT();
+  const cancel = useAtomCommand(cancelAssistantRun, { reportFailure: false });
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      disabled={props.stopping}
+      onClick={async () => {
+        props.onCancelling(true);
+        const result = await cancel({
+          environmentId: props.environmentId,
+          input: { id: props.runId },
+        });
+        if (result._tag === "Failure") {
+          props.onCancelling(false);
+          toastManager.add({ type: "error", title: gt`Couldn't cancel the run` });
+        }
+      }}
+    >
+      <T>Cancel run</T>
+    </Button>
+  );
+}
+
+/** A waiting run's time limit, and Cancel. */
 export function RunWaitControls(
   props: { readonly environmentId: EnvironmentId; readonly run: AssistantRun } & RunStop,
 ) {
   const gt = useGT();
   const { run, stopping, environmentId } = props;
   const clock = usePatchyClock();
-  const cancel = useAtomCommand(cancelAssistantRun, { reportFailure: false });
   const limit = givesUpAt(run);
   return (
     <>
@@ -361,21 +391,12 @@ export function RunWaitControls(
           {stopping ? gt`Stopping` : gt`Gives up at ${{ time: timeOfDay(limit, clock) }}`}
         </span>
       )}
-      <Button
-        size="xs"
-        variant="ghost"
-        disabled={stopping}
-        onClick={async () => {
-          props.onCancelling(true);
-          const result = await cancel({ environmentId, input: { id: run.id } });
-          if (result._tag === "Failure") {
-            props.onCancelling(false);
-            toastManager.add({ type: "error", title: gt`Couldn't cancel the run` });
-          }
-        }}
-      >
-        <T>Cancel run</T>
-      </Button>
+      <CancelRunButton
+        environmentId={environmentId}
+        runId={run.id}
+        stopping={stopping}
+        onCancelling={props.onCancelling}
+      />
     </>
   );
 }

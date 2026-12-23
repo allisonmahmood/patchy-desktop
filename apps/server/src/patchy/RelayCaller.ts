@@ -1,14 +1,12 @@
-import type { ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
-import {
-  HttpClient,
-  type HttpClientRequest,
-  HttpServerResponse,
-  HttpServerRequest,
-} from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { hasLoopbackPeer } from "../auth/utils.ts";
 import type { McpGatewayRoute } from "../mcp/McpGateway.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";

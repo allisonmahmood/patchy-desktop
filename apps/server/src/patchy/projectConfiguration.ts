@@ -1,4 +1,4 @@
-import { PATCHY_DESKTOP_PROJECT_FILE_NAME } from "@patchy-desktop/contracts";
+import { PATCHY_DESKTOP_PROJECT_FILE_NAME } from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 import { COMPAT_PROJECT_FILE_NAME } from "@patchy-desktop/shared/patchyProjectCompatibility";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";

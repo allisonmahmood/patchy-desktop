@@ -1,7 +1,9 @@
 import { pullRequestReferenceHostTarget } from "@patchy-desktop/client-runtime/change-request-links";
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
-import { EnvironmentId, ProjectId, type ScopedThreadRef } from "@patchy-desktop/contracts";
-import { AsyncResult, type AtomRegistry } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   readPullRequestDetailSnapshot,

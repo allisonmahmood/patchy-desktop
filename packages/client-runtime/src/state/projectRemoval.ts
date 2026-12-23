@@ -1,4 +1,5 @@
-import { type EnvironmentId, isListedThreadLineage } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { isListedThreadLineage } from "@patchy-desktop/contracts/orchestrationV2";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { mSource, msg, plural, part } from "gt-i18n";

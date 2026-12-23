@@ -1,4 +1,5 @@
-import type { EnvironmentId, EnvironmentMachineKind } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@patchy-desktop/contracts/environment";
 import { useGT } from "gt-react";
 
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";

@@ -1,11 +1,10 @@
 import {
   AuthDiagnosticsReadScope,
   sessionGrantsScope,
-  type ServerConfig,
   type SessionGrantInput,
-  type UsageAccessRequest,
-  type UsageSummary,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import type { ServerConfig } from "@patchy-desktop/contracts/server";
+import type { UsageAccessRequest, UsageSummary } from "@patchy-desktop/contracts/usage";
 
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { mSource, msg } from "gt-i18n";

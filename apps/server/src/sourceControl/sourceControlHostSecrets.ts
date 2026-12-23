@@ -1,10 +1,9 @@
+import type { SecretReference } from "@patchy-desktop/contracts/secretReference";
+import { secretSettingsFields, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import {
   isSecretReference,
   secretReferencesInSettings,
-  secretSettingsFields,
-  type SecretReference,
-  type ServerSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settingsSecretValue";
 import type * as SecretResolver from "@patchy-desktop/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 

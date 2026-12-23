@@ -1,10 +1,12 @@
 import {
-  ProviderApprovalDecision,
   ProviderSessionId,
-  ProviderUserInputAnswers,
   RuntimeRequestId,
   ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import {
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+} from "@patchy-desktop/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

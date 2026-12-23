@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
-  ServerConfig,
   ServerInstallation,
   ServerSelfUpdateCapability,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/environment";
+import type { ServerConfig } from "@patchy-desktop/contracts/server";
 import type { ServerUpdateState } from "@patchy-desktop/client-runtime/state/server";
 import { compareSemverVersions, parseSemver } from "@patchy-desktop/shared/semver";
 import * as Schema from "effect/Schema";

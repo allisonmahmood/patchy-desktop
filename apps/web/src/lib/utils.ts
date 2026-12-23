@@ -1,5 +1,6 @@
-import { MessageId, ProjectId, ThreadId } from "@patchy-desktop/contracts";
+import { MessageId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { isMacPlatform } from "@patchy-desktop/shared/keybindings";
+import { normalizeSearchText } from "@patchy-desktop/shared/searchRanking";
 import { type CxOptions, cx } from "class-variance-authority";
 import * as Hex from "effect/encoding/Hex";
 import { mSource, msg } from "gt-react";
@@ -20,20 +21,10 @@ export function cn(...inputs: CxOptions) {
   return twMerge(cx(inputs));
 }
 
-export { isMacPlatform };
+export { isMacPlatform, normalizeSearchText };
 
 export function isWindowsPlatform(platform: string): boolean {
   return /^win(dows)?/i.test(platform);
-}
-
-export function normalizeSearchText(value: string): string {
-  return value
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/ς/g, "σ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 export function getLocalFileManagerName(

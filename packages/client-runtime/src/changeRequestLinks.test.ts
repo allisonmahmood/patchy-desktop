@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type RepositoryIdentity,
-  SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@patchy-desktop/contracts/environment";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

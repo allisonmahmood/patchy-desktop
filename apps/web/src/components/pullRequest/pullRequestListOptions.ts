@@ -1,4 +1,7 @@
-import type { PullRequestInvolvement, PullRequestListState } from "@patchy-desktop/contracts";
+import type {
+  PullRequestInvolvement,
+  PullRequestListState,
+} from "@patchy-desktop/contracts/pullRequest";
 import {
   CalendarArrowDownIcon,
   CalendarArrowUpIcon,

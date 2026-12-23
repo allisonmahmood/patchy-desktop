@@ -1,5 +1,6 @@
 import type { RunResult } from "@cursor/sdk";
-import { ProviderInstanceId, TextGenerationError } from "@patchy-desktop/contracts";
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { CursorSettings } from "../settings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

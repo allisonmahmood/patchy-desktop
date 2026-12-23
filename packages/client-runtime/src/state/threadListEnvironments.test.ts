@@ -1,6 +1,8 @@
-import { EnvironmentId, type ServerConfig } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ServerConfig } from "@patchy-desktop/contracts/server";
 import type { SnoozePresetSetting } from "@patchy-desktop/contracts/settings";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createThreadListEnvironmentsAtom } from "./threadListEnvironments.ts";

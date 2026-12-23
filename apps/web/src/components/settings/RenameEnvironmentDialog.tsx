@@ -1,9 +1,7 @@
-import {
-  AuthSettingsWriteScope,
-  ENVIRONMENT_NAME_MAX_LENGTH,
-  type EnvironmentId,
-  type ServerConfig,
-} from "@patchy-desktop/contracts";
+import { AuthSettingsWriteScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { ENVIRONMENT_NAME_MAX_LENGTH } from "@patchy-desktop/contracts/environment";
+import type { ServerConfig } from "@patchy-desktop/contracts/server";
 import { useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 
@@ -96,7 +94,6 @@ function RenameEnvironmentForm({
           </Label>
           <Input
             id="environment-label"
-            dir="auto"
             value={name}
             onChange={(event) =>
               setDraft(event.target.value === target.label ? null : event.target.value)

@@ -1,16 +1,11 @@
 // The apps door and the one decision behind it: which conversation is calling, how far it reaches
 // Patchy, and whether a tool only reads. Each case resolves a thread's session tools first, as the
 // server does before it hands the session the app server's credential.
-import {
-  type AssistantReachLevel,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerSettings,
-  ThreadId,
-  type ThreadToolOverrides,
-} from "@patchy-desktop/contracts";
+import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { AssistantReachLevel } from "@patchy-desktop/contracts/patchy";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -19,7 +14,8 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import { McpClient, McpClientError } from "effect/ai";
+import * as McpClient from "effect/ai/McpClient";
+import * as McpClientError from "effect/ai/McpClientError";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";

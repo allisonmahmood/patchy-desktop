@@ -1,5 +1,7 @@
-import { EnvironmentId, type VcsRef } from "@patchy-desktop/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { VcsRef } from "@patchy-desktop/contracts/git";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

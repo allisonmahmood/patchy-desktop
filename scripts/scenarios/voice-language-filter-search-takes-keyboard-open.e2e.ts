@@ -1,4 +1,7 @@
-import type { EnvironmentSpeechModel, EnvironmentSpeechStatus } from "@patchy-desktop/contracts";
+import type {
+  EnvironmentSpeechModel,
+  EnvironmentSpeechStatus,
+} from "@patchy-desktop/contracts/speech";
 import { expect } from "e2e";
 
 import { test, WEB } from "./patchy-desktop.ts";

@@ -1,9 +1,7 @@
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@patchy-desktop/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { PreviewSessionSnapshot } from "@patchy-desktop/contracts/preview";
+import { DEFAULT_CLIENT_SETTINGS } from "@patchy-desktop/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as previewRuntime from "./browser/previewRuntime";

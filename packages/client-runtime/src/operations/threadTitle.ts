@@ -1,6 +1,6 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type { ChatAttachment } from "@patchy-desktop/contracts";
+import type { ChatAttachment } from "@patchy-desktop/contracts/chatAttachment";
 import { assistantCitationsToPlainText } from "@patchy-desktop/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@patchy-desktop/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@patchy-desktop/shared/composerInlineTokens";

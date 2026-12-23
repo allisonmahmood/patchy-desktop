@@ -1,6 +1,6 @@
 import { useMessages } from "gt-react";
 import { useLayoutEffect } from "react";
-import type { RunId } from "@patchy-desktop/contracts";
+import type { RunId } from "@patchy-desktop/contracts/baseSchemas";
 import type { ToolCallVisibility } from "@patchy-desktop/contracts/settings";
 import type { TimelineEntry } from "../../session-logic";
 import {

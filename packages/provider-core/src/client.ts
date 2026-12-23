@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@patchy-desktop/contracts";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import type * as Schema from "effect/Schema";
 
 export type ProviderSettingsSchema = {

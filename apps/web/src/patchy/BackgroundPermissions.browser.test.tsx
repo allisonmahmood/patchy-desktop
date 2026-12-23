@@ -1,4 +1,4 @@
-import type { RuntimeMode } from "@patchy-desktop/contracts";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

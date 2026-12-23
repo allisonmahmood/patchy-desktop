@@ -1,8 +1,6 @@
-import {
-  AuthOrchestrationReadScope,
-  EnvironmentHttpApi,
-  requiredScopesForProjectMutation,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationReadScope } from "@patchy-desktop/contracts/auth";
+import { EnvironmentHttpApi } from "@patchy-desktop/contracts/environmentHttp";
+import { requiredScopesForProjectMutation } from "@patchy-desktop/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 

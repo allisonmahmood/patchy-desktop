@@ -1,5 +1,19 @@
-import type { ScheduledTask } from "@patchy-desktop/contracts";
+import type { OrchestrationV2Run } from "@patchy-desktop/contracts/orchestrationV2";
+import type { ScheduledTask } from "@patchy-desktop/contracts/scheduledTask";
 import * as Effect from "effect/Effect";
+
+export const isAssistantTask = (id: string) => id.startsWith("scheduled-task:patchy-schedule:");
+
+export const unsentRetry = (run: OrchestrationV2Run) =>
+  run.status === "cancelled" &&
+  run.startedAt === null &&
+  (run.usageLimitContinuationOfRunId !== undefined || run.manualContinuationOfRunId !== undefined);
+
+// A continuation keeps its original approval. Ignore message text and client-chosen id prefixes.
+export const previousAttemptId = (run: OrchestrationV2Run) =>
+  run.restartContinuationOfRunId ??
+  run.usageLimitContinuationOfRunId ??
+  run.manualContinuationOfRunId;
 
 export const checkRevision = (id: string) => /^scheduled-task-message:check-(\d+):/.exec(id)?.[1];
 
@@ -35,7 +49,7 @@ export function makeScheduleCheckGate() {
       trigger: "manual" | "scheduled" | "webhook",
       occupied = false,
     ) => {
-      if (!task.id.startsWith("scheduled-task:patchy-schedule:")) return Effect.undefined;
+      if (!isAssistantTask(task.id)) return Effect.undefined;
       if (!gate) return Effect.succeed({ action: "defer" } as const);
       if (trigger === "webhook" || task.gateScript !== undefined) {
         return Effect.succeed({ action: "skip" } as const);

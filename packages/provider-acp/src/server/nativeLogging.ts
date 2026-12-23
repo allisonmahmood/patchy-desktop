@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import { causeErrorTag } from "@patchy-desktop/shared/observability";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";

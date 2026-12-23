@@ -1,4 +1,4 @@
-import type { McpHttpTransport } from "@patchy-desktop/contracts";
+import type { McpHttpTransport } from "@patchy-desktop/contracts/agentTools";
 
 const googleIssuer = "https://accounts.google.com";
 // Discovery includes broader permissions than Google's MCP setup guide recommends.

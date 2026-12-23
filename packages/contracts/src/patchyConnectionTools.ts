@@ -76,7 +76,7 @@ export function relayRouting(settings: ServerSettings, projectId: ProjectId | nu
     if (entry.disabled.length && same(entry, relayConnection(settings, projectId, entry.server)))
       relayOnly.add(entry.server);
   }
-  return { enabled: settings.mcpGatewayEnabled, relayOnly };
+  return { relayOnly };
 }
 
 export function relayToolsOff(

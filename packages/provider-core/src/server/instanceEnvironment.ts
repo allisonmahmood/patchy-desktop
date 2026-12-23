@@ -1,4 +1,4 @@
-import type { ProviderInstanceEnvironment } from "@patchy-desktop/contracts";
+import type { ProviderInstanceEnvironment } from "@patchy-desktop/contracts/providerInstance";
 import { stripAppImageRuntimeEnv } from "@patchy-desktop/shared/appImageRuntimeEnv";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { vendorCliInstallDirectories } from "@patchy-desktop/shared/vendorCliInstall";

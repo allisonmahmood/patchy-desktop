@@ -1,4 +1,5 @@
-import { type AssistantRun, type AssistantSchedule, RunId } from "@patchy-desktop/contracts";
+import { RunId } from "@patchy-desktop/contracts/baseSchemas";
+import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts/patchy";
 import {
   derivePendingThreadRequests,
   type ThreadPendingUserInput,
@@ -20,6 +21,7 @@ import {
   nextMidnight,
   oneClickQuestion,
   keepWaiting,
+  resumesText,
   shownDescription,
   startOfDay,
 } from "./patchyToday.logic.ts";
@@ -329,5 +331,16 @@ describe("a question answered in place", () => {
     expect(
       key({ questions: [{ ...question, options: [reworded, question.options[1]!] }] }),
     ).not.toBe(shown);
+  });
+});
+
+describe("resumesText", () => {
+  it("names the day only when a usage limit lifts on another one", () => {
+    const clock = { locale: "en-US", timeZone: "UTC" };
+    const now = new Date("2026-11-26T08:30:00Z");
+    // ICU writes a narrow no-break space before AM and PM.
+    const text = (at: string) => resumesText(at, now, clock).replace(/\u202f/g, " ");
+    expect(text("2026-11-26T13:00:00Z")).toBe("Resumes at 1:00 PM");
+    expect(text("2026-11-28T13:00:00Z")).toBe("Resumes Sat 28 at 1:00 PM");
   });
 });

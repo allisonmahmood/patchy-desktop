@@ -1,7 +1,7 @@
 // Patchy prototype: when a person's message to an assistant's conversation starts a fresh session in
 // that conversation. The assistants service asks this as the base takes the message in, and records
 // the reset; the base's own fresh start (`freshContext`) does the rest.
-import type { OrchestrationV2ThreadShell } from "@patchy-desktop/contracts";
+import type { OrchestrationV2ThreadShell } from "@patchy-desktop/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import { isSlashCommandMessage } from "../orchestration-v2/ContextHandoffDelivery.ts";

@@ -1,4 +1,4 @@
-import { isPatchyAddress, type PatchyPatch } from "@patchy-desktop/contracts";
+import { isPatchyAddress, type PatchyPatch } from "@patchy-desktop/contracts/patchy";
 
 /** Build the editor link on the configured instance, never from a supplied URL. */
 export function iconEditorUrl(

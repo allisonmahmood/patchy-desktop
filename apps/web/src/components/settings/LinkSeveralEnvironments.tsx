@@ -8,11 +8,8 @@ import {
   runLinkBatch,
 } from "@patchy-desktop/client-runtime/link-batch";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
-import {
-  AuthAccessWriteScope,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
-} from "@patchy-desktop/contracts";
+import { AuthAccessWriteScope, type AuthMcpClientAccess } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import * as Result from "effect/Result";
 import { T, useGT, useMessages, plural, part, n } from "gt-react";
 import { useId, useRef, useState } from "react";
@@ -327,7 +324,9 @@ export function LinkSeveralEnvironmentsDialog({
                             className="size-4 shrink-0 text-muted-foreground"
                           />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium">{machine.label}</span>
+                            <span dir="auto" className="block truncate font-medium">
+                              {machine.label}
+                            </span>
                             {outcome?.kind === "failed" && outcome.detail !== null ? (
                               <span className="block text-xs text-destructive">
                                 {outcome.detail}

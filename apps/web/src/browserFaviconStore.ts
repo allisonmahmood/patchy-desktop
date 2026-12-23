@@ -4,11 +4,8 @@ import {
   scopedThreadKey,
   scopeProjectRef,
 } from "@patchy-desktop/client-runtime/environment";
-import type {
-  DesktopPreviewFavicon,
-  ScopedProjectRef,
-  ScopedThreadRef,
-} from "@patchy-desktop/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { DesktopPreviewFavicon } from "@patchy-desktop/contracts/ipc";
 import * as Option from "effect/Option";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

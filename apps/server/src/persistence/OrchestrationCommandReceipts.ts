@@ -4,7 +4,7 @@ import {
   NonNegativeInt,
   ProjectId,
   ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
 import * as NodeSqliteClient from "@patchy-desktop/shared/nodeSqliteClient";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";

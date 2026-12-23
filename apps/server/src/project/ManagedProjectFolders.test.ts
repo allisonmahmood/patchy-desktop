@@ -1,13 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  CommandId,
-  ProjectId,
-  ThreadId,
-  VcsProcessSpawnError,
-  VcsProcessTimeoutError,
-} from "@patchy-desktop/contracts";
+import { CommandId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { VcsProcessSpawnError, VcsProcessTimeoutError } from "@patchy-desktop/contracts/vcs";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

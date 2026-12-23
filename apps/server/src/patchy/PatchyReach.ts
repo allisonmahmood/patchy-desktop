@@ -2,13 +2,10 @@
 // its instructions, its terminals and every door listing and call ask. Patchy is the agent's own
 // server only at `all` on an agent that takes one; otherwise the apps door. Anything stale, missing
 // or failed resolves to less reach.
-import {
-  type AssistantReachLevel,
-  PATCHY_MCP_SERVER_NAME,
-  type ProviderInstanceId,
-  type ServerSettings,
-  type ThreadToolOverrides,
-} from "@patchy-desktop/contracts";
+import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
+import { type AssistantReachLevel, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 
 import type { PatchyRoute, PatchySessionRoute } from "@patchy-desktop/provider-core/server/patchy";
 

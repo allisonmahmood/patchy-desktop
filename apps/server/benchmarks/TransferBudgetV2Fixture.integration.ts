@@ -1,3 +1,4 @@
+import type { ApplicationProjectEvent } from "@patchy-desktop/contracts/applicationEvent";
 import {
   CheckpointId,
   CheckpointRef,
@@ -8,18 +9,21 @@ import {
   NodeId,
   PlanId,
   ProjectId,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
   ThreadId,
   TurnItemId,
-  type ApplicationProjectEvent,
+} from "@patchy-desktop/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@patchy-desktop/contracts/environment";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2TurnItem,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import {
+  ProviderInstanceId,
   type ProviderDriverKind,
-  type OrchestrationV2DomainEvent,
-  type RepositoryIdentity,
-  type OrchestrationV2TurnItem,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import {
   diagnosticOutput,

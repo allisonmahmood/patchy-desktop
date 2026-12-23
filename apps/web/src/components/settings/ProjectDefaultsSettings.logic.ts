@@ -1,4 +1,6 @@
-import type { ModelSelection, ProjectId, ServerProvider } from "@patchy-desktop/contracts";
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import type { UnifiedSettings } from "@patchy-desktop/contracts/settings";
 import { mSource, msg } from "gt-react";
 

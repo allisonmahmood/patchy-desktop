@@ -1,8 +1,6 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ScopedProjectRef,
-  type PatchyDesktopProjectFile,
-} from "@patchy-desktop/contracts";
+import type { ScopedProjectRef } from "@patchy-desktop/contracts/environment";
+import { DEFAULT_SERVER_SETTINGS } from "@patchy-desktop/contracts/settings";
+import type { PatchyDesktopProjectFile } from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 import {
   resolveNewThreadEnvMode,
   resolveProjectSettings,

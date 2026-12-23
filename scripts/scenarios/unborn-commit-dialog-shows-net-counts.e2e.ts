@@ -29,7 +29,7 @@ test(
       messages: ["first"],
     });
 
-    await patchyDesktop.open(thread);
+    await patchyDesktop.open(thread, { threadDetailsItems: { gitActions: true } });
     await screen.getByRole("button", "Git action options").tap();
     await screen.getByRole("menuitem", "Commit").tap();
     const row = screen.getByRole("button", "Open new.txt in editor");

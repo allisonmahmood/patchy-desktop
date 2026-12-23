@@ -1,5 +1,5 @@
 import { formatProviderSkillDisplayName } from "@patchy-desktop/shared/inlineSkills";
-import type { ServerProviderSkill } from "@patchy-desktop/contracts";
+import type { ServerProviderSkill } from "@patchy-desktop/contracts/server";
 import {
   dedupeProviderSkillsByName,
   isProviderSkillUserInvocable,

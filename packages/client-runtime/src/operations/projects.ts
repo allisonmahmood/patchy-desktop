@@ -1,16 +1,14 @@
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
-import type {
-  CommandId,
-  EnvironmentId,
-  ProjectMutation,
-  ProjectTrackedFolder,
-  ProjectId,
-  ServerConfig,
-  ServerSettings,
-  SourceControlDiscoveryResult,
-  SourceControlRepositoryInfo,
-} from "@patchy-desktop/contracts";
-import { FilesystemBrowseError, SourceControlProviderKind } from "@patchy-desktop/contracts";
+import type { CommandId, EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { FilesystemBrowseError } from "@patchy-desktop/contracts/filesystem";
+import type { ProjectMutation, ProjectTrackedFolder } from "@patchy-desktop/contracts/project";
+import type { ServerConfig } from "@patchy-desktop/contracts/server";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
+import {
+  type SourceControlDiscoveryResult,
+  type SourceControlRepositoryInfo,
+  SourceControlProviderKind,
+} from "@patchy-desktop/contracts/sourceControl";
 import {
   cloneUrlProtocol,
   cloneUrlRepositoryPath,

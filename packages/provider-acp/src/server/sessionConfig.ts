@@ -1,4 +1,7 @@
-import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@patchy-desktop/contracts";
+import type {
+  ProviderOptionChoice,
+  ProviderOptionDescriptor,
+} from "@patchy-desktop/contracts/model";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 export interface AcpSessionMode {

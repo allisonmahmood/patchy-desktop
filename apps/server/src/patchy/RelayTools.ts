@@ -1,7 +1,7 @@
 // Sessions may have tools turned off. Grants are always restricted, even with no tools left.
 // All other results (including streamed tool output) stay opaque.
 import { visit } from "jsonc-parser";
-import type { ServerSettings } from "@patchy-desktop/contracts";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -9,7 +9,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Base64 from "effect/encoding/Base64";
-import { HttpServerResponse } from "effect/http";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 const parse = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),

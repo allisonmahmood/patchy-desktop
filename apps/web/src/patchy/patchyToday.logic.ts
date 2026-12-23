@@ -9,7 +9,7 @@ import type {
   ThreadPendingUserInput,
   ThreadUserInputQuestion,
 } from "@patchy-desktop/client-runtime/state/thread-requests";
-import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts";
+import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts/patchy";
 
 /**
  * How dates and times are written; the person's own locale and zone unless a test fixes them, and
@@ -166,6 +166,23 @@ export function nextMidnight(now: Date): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
 }
 
+/** Weekday then day ("Thu 26"), whichever order the locale would put them in. */
+function shortDay(iso: string, clock: Clock): string {
+  const zone = clock.timeZone === undefined ? {} : { timeZone: clock.timeZone };
+  const date = new Date(iso);
+  const weekday = date.toLocaleDateString(clock.locale, { weekday: "short", ...zone });
+  return `${weekday} ${date.toLocaleDateString(clock.locale, { day: "numeric", ...zone })}`;
+}
+
+/** When a run stopped by a usage limit carries on: "Resumes at 1:00 PM", with its day if later. */
+export function resumesText(resumeAt: string, now: Date, clock: Clock = {}): string {
+  const time = timeOfDay(resumeAt, clock);
+  const day = shortDay(resumeAt, clock);
+  return day === shortDay(now.toISOString(), clock)
+    ? m(msg`Resumes at ${{ time }}`)
+    : m(msg`Resumes ${{ day }} at ${{ time }}`);
+}
+
 /**
  * Missed occurrences in a few words: "Missed Thu 26", "Missed Thu 26 and Fri 27", "Missed 3 times
  * since Thu 26". It never says why: the server only knows Patchy wasn't running then.
@@ -174,13 +191,7 @@ export function missedText(
   missed: { readonly firstAt: string; readonly lastAt: string; readonly count: number },
   clock: Clock = {},
 ): string {
-  const zone = clock.timeZone === undefined ? {} : { timeZone: clock.timeZone };
-  // Weekday then day ("Thu 26"), whichever order the locale would put them in.
-  const day = (iso: string) => {
-    const date = new Date(iso);
-    const weekday = date.toLocaleDateString(clock.locale, { weekday: "short", ...zone });
-    return `${weekday} ${date.toLocaleDateString(clock.locale, { day: "numeric", ...zone })}`;
-  };
+  const day = (iso: string) => shortDay(iso, clock);
   if (missed.count <= 1) return m(msg`Missed ${{ first: day(missed.firstAt) }}`);
   if (missed.count === 2)
     return m(msg`Missed ${{ first: day(missed.firstAt) }} and ${{ last: day(missed.lastAt) }}`);

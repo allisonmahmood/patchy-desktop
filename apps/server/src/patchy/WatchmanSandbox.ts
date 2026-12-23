@@ -1,5 +1,5 @@
 import * as NodeWorkerThreads from "node:worker_threads";
-import { AssistantCheckRead } from "@patchy-desktop/contracts";
+import { AssistantCheckRead } from "@patchy-desktop/contracts/patchy";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

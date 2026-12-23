@@ -1,10 +1,10 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ProviderUsageAccess,
   withProviderUsageAccess,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerInstance";
 import { resolveProviderInstanceDisplayName } from "@patchy-desktop/client-runtime/state/provider-instance-display";
 import { usageAccessReadsLabel } from "@patchy-desktop/client-runtime/state/usage-access";
 import {

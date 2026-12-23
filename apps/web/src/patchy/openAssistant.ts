@@ -2,7 +2,7 @@
 // chat) opens in the base's chat view; an assistant's profile is a page of its own at
 // `/patchy?assistant=<id>` (routes/_chat.patchy.tsx); Today is home (`/`).
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 
 import { buildThreadRouteParams } from "~/threadRoutes";

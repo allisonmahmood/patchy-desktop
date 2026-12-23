@@ -2,7 +2,7 @@ import {
   workflowMemberCachedLabel,
   type RuntimeSubagent,
 } from "@patchy-desktop/client-runtime/state/subagentRuntime";
-import { isOrchestrationV2WorkActive } from "@patchy-desktop/contracts";
+import { isOrchestrationV2WorkActive } from "@patchy-desktop/contracts/orchestrationV2";
 import { deriveSubagentElapsedMs } from "@patchy-desktop/shared/orchestrationTiming";
 import { msg, useMessages } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";

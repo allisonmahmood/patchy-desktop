@@ -3,7 +3,7 @@ import { isOwnPatchyName, signInOffered } from "@patchy-desktop/provider-core/se
 // that is never imported or saved, and no chat offers a sign-in to one, or to an app server it doesn't
 // get. Hooks: ws.ts (imports), serverSettings.ts (saves), ProviderEventIngestor.ts and
 // McpSignInNotices.ts (sign-ins); Assistants.ts installs the thread lookup.
-import { type ServerSettingsPatch, ServerSettingsError } from "@patchy-desktop/contracts";
+import { type ServerSettingsPatch, ServerSettingsError } from "@patchy-desktop/contracts/settings";
 import * as Effect from "effect/Effect";
 
 /** The servers agents' own configs name, less any called `patchy`: never offered for import. */

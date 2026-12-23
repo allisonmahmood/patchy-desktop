@@ -1,12 +1,14 @@
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
-  resolveProjectProviderInstanceEnabled,
-  type ModelSelection,
   type ServerProvider,
-  type ProjectId,
+} from "@patchy-desktop/contracts/server";
+import {
+  resolveProjectProviderInstanceEnabled,
   type ServerSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { parseCliArgs } from "@patchy-desktop/shared/cliArgs";
 import { exhaustedUsageWindow } from "@patchy-desktop/shared/usageLimits";
 import * as Schema from "effect/Schema";

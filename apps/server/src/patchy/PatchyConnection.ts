@@ -10,7 +10,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { PATCHY_APPS_TOOLS, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts";
+import { PATCHY_APPS_TOOLS, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
 import {
   type PatchySession,
   type PatchyWording,

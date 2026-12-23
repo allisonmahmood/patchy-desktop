@@ -1,4 +1,4 @@
-import type { EnvironmentTheme } from "@patchy-desktop/contracts";
+import type { EnvironmentTheme } from "@patchy-desktop/contracts/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const publishedThemes = vi.hoisted(() => ({

@@ -1,8 +1,5 @@
-import type {
-  ClientSettingsPatch,
-  DesktopSnapShotState,
-  SnapShotSound,
-} from "@patchy-desktop/contracts";
+import type { DesktopSnapShotState } from "@patchy-desktop/contracts/ipc";
+import type { ClientSettingsPatch, SnapShotSound } from "@patchy-desktop/contracts/settings";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
@@ -161,6 +158,9 @@ export function createRecordingRequestTracker() {
       if (currentRequest) return null;
       currentRequest = Symbol();
       return currentRequest;
+    },
+    isActive() {
+      return currentRequest !== null;
     },
     clear() {
       currentRequest = null;

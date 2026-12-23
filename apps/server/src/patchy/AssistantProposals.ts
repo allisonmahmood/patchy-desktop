@@ -2,6 +2,7 @@
 // person approves and answered by id. A message the person sends instead replaces
 // it. The tool call waits for the answer (at most an hour), so it works on every agent; Stop, the
 // run ending, or an archive or delete of its conversation closes it. Kept in `assistants.sqlite`.
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   type AnswerAssistantProposalInput,
   type AssistantProposal,
@@ -9,8 +10,7 @@ import {
   type AssistantProposalState,
   type ListAssistantProposalsInput,
   PatchyAssistantError,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchy";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";

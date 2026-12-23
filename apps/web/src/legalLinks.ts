@@ -1,1 +1,1 @@
-export const PRIVACY_POLICY_URL = "https://hosted.invalid/privacy-policy";
+export const PRIVACY_POLICY_URL = "https://patchyhq.com/cloud/privacy";

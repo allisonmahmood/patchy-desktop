@@ -1,11 +1,9 @@
 import { resolveProviderProbeTimeoutMs } from "@patchy-desktop/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
-import type {
-  ChatAttachment,
-  ModelSelection,
-  ProviderApprovalDecision,
-} from "@patchy-desktop/contracts";
+import type { ChatAttachment } from "@patchy-desktop/contracts/chatAttachment";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { ProviderApprovalDecision } from "@patchy-desktop/contracts/providerPolicy";
 import type {
   Agent,
   Command,
