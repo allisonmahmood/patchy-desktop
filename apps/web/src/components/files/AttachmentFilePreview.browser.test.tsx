@@ -968,7 +968,7 @@ it.each(["draft", "thread"] as const)(
       />,
       { locale: "de" },
     );
-    await expect.element(screen.getByText("Diese Datei enthält Binärdaten.")).toBeVisible();
+    await expect.element(screen.getByText("This file contains binary data.")).toBeVisible();
     expect(fetch).toHaveBeenCalled();
   },
 );

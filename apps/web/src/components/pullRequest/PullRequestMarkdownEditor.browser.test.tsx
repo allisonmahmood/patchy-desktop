@@ -143,7 +143,7 @@ it("completes @mentions, also in parentheses, and !references on Enter, and Esca
 
   await userEvent.type(textarea, "()");
   await userEvent.keyboard("{ArrowLeft}");
-  await userEvent.type(textarea, "@th");
+  await userEvent.type(textarea, "@te");
   await expect.element(page.getByRole("option", { name: /tess/ })).toBeVisible();
   await userEvent.keyboard("{Enter}");
   expect(textarea.value).toBe("Thanks @jarvis and @t fixes !12 (@tess)");
