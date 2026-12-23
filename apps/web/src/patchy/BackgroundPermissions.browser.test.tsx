@@ -40,4 +40,7 @@ it("lets jobs use Auto, reflects a narrower chat, and can follow chat again", as
   await expect.element(choice("Auto Limited by chat")).toHaveAttribute("aria-checked", "true");
   await choice("Follow chat Supervised").click();
   await expect.element(button("Follow chat")).toBeVisible();
+  await screen.rerender(<Picker chat="auto" />);
+  await button("Supervised").click();
+  await expect.element(choice("Auto Limited by chat")).toHaveAttribute("aria-disabled", "true");
 });

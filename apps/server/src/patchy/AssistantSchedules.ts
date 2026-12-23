@@ -17,7 +17,6 @@ import {
   MessageId,
   DEFAULT_RUN_TIMEOUT_MINUTES,
   isInstant,
-  isRuntimeModeAbove,
   type ListAssistantCardsInput,
   type ListAssistantRunsInput,
   ModelSelection,
@@ -68,6 +67,7 @@ import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { ASSISTANTS_DIR, assistantFolder, readAssistantSkills } from "./AssistantContext.ts";
 import {
+  type RunModeInput,
   type RunReport,
   assistantForThread,
   clearRunThreads,
@@ -136,17 +136,6 @@ const backgroundModel = (row: AssistantRow, conversation: OrchestrationV2AppThre
   row.background_model_json === null
     ? conversation.modelSelection
     : decodeModel(row.background_model_json);
-const backgroundMode = (
-  row: AssistantRow,
-  conversation: OrchestrationV2AppThread,
-  model: ModelSelection,
-) =>
-  assistantBackgroundMode({
-    chat: conversation.runtimeMode,
-    choice: row.background_runtime_mode,
-    differentProvider: conversation.modelSelection.instanceId !== model.instanceId,
-    plan: conversation.interactionMode === "plan",
-  });
 const decodeWhen = Schema.decodeUnknownSync(Schema.fromJsonString(AssistantScheduleWhen));
 const encodeWhen = Schema.encodeSync(Schema.fromJsonString(AssistantScheduleWhen));
 
@@ -411,6 +400,28 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const ids = yield* IdAllocator.IdAllocatorV2;
+
+  // Delegated work inherits the stored thread mode. Apply provider limits when writing it
+  // as well as when a queued turn starts, when either provider or the chat may have changed.
+  const backgroundMode = Effect.fn("AssistantSchedules.backgroundMode")(function* (
+    assistant: AssistantRow,
+    conversation: OrchestrationV2AppThread,
+    jobId: string,
+    thread?: RunModeInput["thread"],
+  ) {
+    const known = yield* providers.getProviders;
+    const chat = known.find((agent) => agent.instanceId === conversation.modelSelection.instanceId);
+    const job = known.find((agent) => agent.instanceId === jobId);
+    if (!chat || !job) return "approval-required" as const;
+    const mode = assistantBackgroundMode({
+      chat: providerRuntimeMode(conversation.runtimeMode, chat.supportedRuntimeModes),
+      choice: assistant.background_runtime_mode,
+      differentProvider: chat.instanceId !== job.instanceId,
+      plan: conversation.interactionMode === "plan" || thread?.interactionMode === "plan",
+      ...(thread && { stored: thread.runtimeMode }),
+    });
+    return providerRuntimeMode(mode, job.supportedRuntimeModes);
+  });
 
   const root = path.join(config.baseDir, ASSISTANTS_DIR);
   const dbFailed = failed("Patchy's assistants database could not be read or written");
@@ -746,7 +757,7 @@ const make = Effect.gen(function* () {
         title: runThreadTitle(assistant, link),
         titleRenamed: true,
         modelSelection,
-        runtimeMode: backgroundMode(assistant, conversation, modelSelection),
+        runtimeMode: yield* backgroundMode(assistant, conversation, modelSelection.instanceId),
         interactionMode: conversation.interactionMode,
         ...(conversation.toolOverrides === undefined
           ? {}
@@ -1133,7 +1144,7 @@ const make = Effect.gen(function* () {
       const send = <E>(dispatch: Effect.Effect<unknown, E>) =>
         dispatch.pipe(Effect.ignoreCause({ log: true, message: "A run thread kept its settings" }));
       const modelSelection = backgroundModel(assistant, conversation);
-      const runtimeMode = backgroundMode(assistant, conversation, modelSelection);
+      const runtimeMode = yield* backgroundMode(assistant, conversation, modelSelection.instanceId);
       if (!sameModel(thread.modelSelection, modelSelection)) {
         yield* send(
           orchestrator.dispatch({
@@ -1562,9 +1573,10 @@ const make = Effect.gen(function* () {
       yield* syncRunThread(link);
       const { owner, conversation } = yield* live;
       const thread = yield* findThread(link.run_thread_id);
-      return (
-        thread !== null && sameModel(thread.modelSelection, backgroundModel(owner, conversation))
-      );
+      if (!thread || !sameModel(thread.modelSelection, backgroundModel(owner, conversation)))
+        return false;
+      const mode = yield* backgroundMode(owner, conversation, thread.modelSelection.instanceId);
+      return thread.runtimeMode === mode && thread.interactionMode === conversation.interactionMode;
     });
     if (link.check_json === null) {
       if (occupied) return skip;
@@ -1575,7 +1587,7 @@ const make = Effect.gen(function* () {
         reason:
           ready._tag === "Failure"
             ? "Its assistant couldn't be read. Run it again."
-            : "The background model isn’t ready.",
+            : "The background model or permissions aren’t ready.",
       };
     }
 
@@ -1673,7 +1685,7 @@ const make = Effect.gen(function* () {
             ? allowed.failure.message
             : busy
               ? "The previous job is still running. This one couldn’t start."
-              : "The background model isn’t ready.",
+              : "The background model or permissions aren’t ready.",
         ),
       );
       return skip;
@@ -2663,26 +2675,10 @@ const make = Effect.gen(function* () {
       }
       refusedStarts.delete(input.thread.id);
       if (conversation === null) return "approval-required" as const;
-      const known = yield* providers.getProviders;
-      const chat = known.find(
-        (agent) => agent.instanceId === conversation.modelSelection.instanceId,
-      );
-      const job = known.find((agent) => agent.instanceId === input.modelSelection.instanceId);
-      if (!chat || !job) return "approval-required" as const;
-      const differentProvider = chat.instanceId !== job.instanceId;
-      // A queued job may still target a provider the person has since changed.
-      if (backgroundModel(assistant, conversation).instanceId !== job.instanceId)
+      const jobId = input.modelSelection.instanceId;
+      if (backgroundModel(assistant, conversation).instanceId !== jobId)
         return "approval-required" as const;
-      const allowed = assistantBackgroundMode({
-        chat: providerRuntimeMode(conversation.runtimeMode, chat.supportedRuntimeModes),
-        choice: assistant.background_runtime_mode,
-        differentProvider,
-        plan: conversation.interactionMode === "plan" || input.thread.interactionMode === "plan",
-      });
-      const mode = isRuntimeModeAbove(input.thread.runtimeMode, allowed)
-        ? allowed
-        : input.thread.runtimeMode;
-      return providerRuntimeMode(mode, job.supportedRuntimeModes);
+      return yield* backgroundMode(assistant, conversation, jobId, input.thread);
     }).pipe(
       Effect.catchIf(
         (error) => error._tag !== "RuntimePolicyResolveError",

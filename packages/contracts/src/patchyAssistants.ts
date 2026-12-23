@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 
 export const PATCHY_ASSISTANT_WS_METHODS = {
   listAssistants: "patchy.listAssistants",
@@ -94,17 +94,25 @@ export const Assistant = Schema.Struct({
 });
 export type Assistant = typeof Assistant.Type;
 
-/** Across providers only Full access transfers implicitly. Auto must be chosen for Background. */
+// Auto and Auto-accept edits are not ordered. OpenCode Auto asks before edits, for example.
+function commonMode(left: RuntimeMode, right: RuntimeMode): RuntimeMode {
+  if (left === right || right === "full-access") return left;
+  if (left === "full-access") return right;
+  return "approval-required";
+}
+
+/** A different provider can use its own permissions only under a Full access chat. */
 export function assistantBackgroundMode(input: {
   readonly chat: RuntimeMode;
   readonly choice: RuntimeMode | null;
   readonly differentProvider: boolean;
   readonly plan: boolean;
+  readonly stored?: RuntimeMode;
 }): RuntimeMode {
-  const { chat, choice, differentProvider, plan } = input;
-  if (differentProvider && plan) return "approval-required";
-  if (choice !== null && !isRuntimeModeAbove(choice, chat)) return choice;
-  return differentProvider && chat !== "full-access" ? "approval-required" : chat;
+  const { chat, choice, differentProvider, plan, stored } = input;
+  if (differentProvider && (plan || chat !== "full-access")) return "approval-required";
+  const allowed = commonMode(chat, choice ?? chat);
+  return stored === undefined ? allowed : commonMode(allowed, stored);
 }
 
 export const AssistantRef = Schema.Struct({ id: AssistantId });

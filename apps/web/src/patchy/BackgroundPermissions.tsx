@@ -30,8 +30,10 @@ export function BackgroundPermissions(props: {
     const mode = assistantBackgroundMode({ ...props, choice });
     return props.options.some((option) => option.mode === mode) ? mode : "approval-required";
   };
-  const current = runtimeModeConfig[effective(props.choice)];
-  const label = props.choice === null ? gt`Follow chat` : messages(current.label);
+  const mode = effective(props.choice);
+  const current = runtimeModeConfig[mode];
+  const label =
+    props.choice === null && mode === props.chat ? gt`Follow chat` : messages(current.label);
   return (
     <Menu>
       <MenuTrigger

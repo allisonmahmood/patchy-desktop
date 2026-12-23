@@ -2953,7 +2953,7 @@ describe("a run's permissions", () => {
           const start = () => starting(runThread, "full-access", job.modelSelection.instanceId);
           assert.equal(yield* start(), "auto");
           chat.runtimeMode = "auto";
-          assert.equal(yield* start(), "auto");
+          assert.equal(yield* start(), "approval-required");
           chat.runtimeMode = "approval-required";
           assert.equal(yield* start(), "approval-required");
           chat.runtimeMode = "full-access";
@@ -2979,6 +2979,48 @@ describe("a run's permissions", () => {
           yield* after.assistants.update({ id: scout.id, backgroundRuntimeMode: null });
           assert.equal(job.runtimeMode, "full-access");
           assert.equal(yield* start(), "full-access");
+        }),
+      ),
+  );
+
+  it.effect(
+    "stores only permissions the provider can run and keeps incompatible modes Supervised",
+    () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { scout, runThread } = yield* scheduled(services);
+          const chat = world.threads.get(scout.threadId!)!;
+          const job = world.threads.get(runThread)!;
+          const instanceId = chat.modelSelection.instanceId;
+          world.providers.push({ instanceId });
+          chat.runtimeMode = "auto";
+          yield* services.assistants.update({
+            id: scout.id,
+            backgroundRuntimeMode: "auto-accept-edits",
+          });
+          assert.equal(job.runtimeMode, "approval-required");
+          assert.equal(
+            yield* starting(runThread, "auto-accept-edits", instanceId),
+            "approval-required",
+          );
+          yield* services.assistants.update({ id: scout.id, backgroundRuntimeMode: "auto" });
+          assert.equal(job.runtimeMode, "auto");
+          assert.equal(
+            yield* starting(runThread, "auto-accept-edits", instanceId),
+            "approval-required",
+          );
+
+          chat.runtimeMode = "full-access";
+          const pi = ProviderInstanceId.make("pi");
+          world.providers.push({
+            instanceId: pi,
+            supportedRuntimeModes: ["approval-required", "full-access"],
+          });
+          yield* services.assistants.update({
+            id: scout.id,
+            backgroundModelSelection: { instanceId: pi, model: "test" },
+          });
+          assert.equal(job.runtimeMode, "approval-required");
         }),
       ),
   );

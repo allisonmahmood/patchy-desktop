@@ -1590,7 +1590,7 @@ a run it moves.
   is made; and one hidden **run thread** per schedule, a base thread in the assistant's project,
   bound to the task with its assistant's Background settings, chat interaction mode and mirrored reach.
   Each run starts a new provider session. Idle threads follow model, name and mode changes. A busy
-  thread catches up when its run ends. Dispatch rechecks the effective model before handoff.
+  thread catches up when its run ends. Dispatch checks the model and permissions before handoff.
 - **A run is the assistant.** Run threads join the registry (`AssistantRegistry.ts`) by thread id
   before they are launched, so every seam treats them as the assistant: identity, memory and skills in
   the standing context, reach enforced where tools resolve, the turn header ("From: a schedule").
@@ -1599,13 +1599,14 @@ a run it moves.
   want to know today (never the assistant's own files). Threads launched from a run thread follow its
   reach. The record isn't mirrored onto run threads' overrides: each run starts a fresh session,
   which resolves it.
-- **A run starts no broader than its conversation.** At turn start, `runThreadRuntimeMode` checks
-  the current Background choice against the permissions the chat provider supports. The narrower
-  of that result and the run thread's mode wins, even for an already queued job. Both providers
-  must know the requested mode for it to be inherited. An empty list of modes means all modes.
-  Across providers, only Full access transfers implicitly. Auto varies by provider, so select
-  Auto explicitly for Background when chat allows it. Plan across providers, an unknown or stale
-  provider, an unsupported mode or an unreadable conversation gives the run Supervised access.
+- **A run starts no broader than its conversation.** Desktop applies both providers' supported
+  modes when creating and syncing the run thread because delegated work inherits its stored mode.
+  At turn start, `runThreadRuntimeMode` checks the current settings again against that stored mode.
+  On the same provider, Full access allows any supported choice. Auto and Auto-accept edits can
+  grant different actions, so a mismatch between them results in Supervised. Across providers,
+  only a Full access chat outside Plan allows a job above Supervised. The job can follow Full
+  access or use its own lower setting, such as Auto. An unknown or stale provider, unsupported
+  mode or unreadable conversation gives the run Supervised access.
   An archived or unreadable assistant's run is refused before the agent gets the prompt. The
   assistant's card explains why and offers Run again.
 - **Only schedules start turns there.** Outside Developer mode the sidebar and the command palette
@@ -2725,8 +2726,9 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
 - A dispatch that fails before the base makes its run (the agent switched off, say) is recorded with
   the base's own words: the plain reason for an unreadable assistant comes from the turn's policy,
   which only a run that exists reaches.
-- A thread on an agent without Auto keeps Auto as its stored mode while running Supervised; work it
-  delegates to another agent inherits the stored mode, as the base's delegation does for any thread.
+- Ordinary chat threads on an agent without Auto can store Auto while running Supervised. Work
+  they delegate inherits the stored mode. Schedule threads apply the provider's limit during sync.
+  A change after dispatch can still leave a busy thread's stored mode out of date until it finishes.
 - Moving a conversation to Plan just as one of its runs starts can leave that one run outside Plan.
 - A deletion made in another window can leave a profile open there showing that assistant's draft
   until it is closed or refreshed.
