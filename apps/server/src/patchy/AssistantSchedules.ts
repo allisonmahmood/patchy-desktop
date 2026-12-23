@@ -1653,6 +1653,7 @@ const make = Effect.gen(function* () {
           nextRunAt: task.nextRunAt,
           lastRunAt: task.lastRunAt,
           now,
+          occupied: yield* recovering(link.id),
         });
         if (!dispatchFailed && missed === null && expectedAt === link.expected_at) continue;
         yield* sql
@@ -1661,9 +1662,7 @@ const make = Effect.gen(function* () {
               if (dispatchFailed) {
                 yield* recordUnstarted(link, "scheduled", task.lastRunAt!, task.lastRunError);
               }
-              // A skipped slot belongs to the still-running occurrence, not an outage.
-              if (missed !== null && !(yield* recovering(link.id)))
-                yield* recordMissed(link, missed);
+              if (missed !== null) yield* recordMissed(link, missed);
               yield* setExpected(link.id, expectedAt);
             }),
           )
@@ -2795,8 +2794,13 @@ const make = Effect.gen(function* () {
       // recorded and the base does what it would have.
       yield* Effect.gen(function* () {
         yield* tasks.setEnabled({ id: task.id, enabled: false }).pipe(Effect.mapError(taskFailed));
+        // Its last run may still wait on a usage limit. Nobody changed what was approved, so a new
+        // revision would only refuse the resume.
+        const waiting = assistant?.archived_at == null && (yield* recovering(link.id));
         yield* sql`
-          UPDATE assistant_schedule_links SET enabled = 0, revision = revision + 1, expected_at = NULL WHERE id = ${link.id}
+          UPDATE assistant_schedule_links SET enabled = ${waiting ? link.enabled : 0},
+            revision = revision + ${waiting ? 0 : 1}, expected_at = NULL
+          WHERE id = ${link.id}
         `.pipe(Effect.mapError(dbFailed));
         if (late && link.check_json !== null) {
           yield* recordUnstarted(

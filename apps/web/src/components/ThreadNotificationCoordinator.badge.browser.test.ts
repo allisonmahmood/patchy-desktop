@@ -88,6 +88,7 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
     return () => state.settingsListeners.delete(listener);
   }) as never,
   getClientSettings: (() => ({
+    patchyDeveloperMode: true, // Patchy: where a project filter applies
     notificationMode: state.mode,
     inAppNotificationsEnabled: state.inApp,
     notificationsOnlyWhenNeeded: state.onlyWhenNeeded,

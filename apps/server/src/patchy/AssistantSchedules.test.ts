@@ -1854,6 +1854,7 @@ describe("conditional schedules", () => {
     services: Services,
     world: World,
     timeoutMinutes?: number,
+    until?: string,
   ) {
     connect();
     const assistant = yield* services.assistants.create({ name: "Wren" });
@@ -1874,14 +1875,14 @@ describe("conditional schedules", () => {
     const schedule = yield* services.schedules.create({
       assistantId: assistant.id,
       instruction: "Prepare options",
-      when: { type: "interval", everyMs: 60_000 },
+      when: { type: "interval", everyMs: 60_000, ...(until === undefined ? {} : { until }) },
       ...(timeoutMinutes === undefined ? {} : { timeoutMinutes }),
       check,
     });
     return { schedule, assistant };
   });
-  const limited = Effect.fnUntraced(function* (services: Services, world: World) {
-    const { schedule } = yield* checkedSchedule(services, world, 5);
+  const limited = Effect.fnUntraced(function* (services: Services, world: World, until?: string) {
+    const { schedule } = yield* checkedSchedule(services, world, 5, until);
     yield* services.schedules.runNow(schedule.id);
     const sent = yield* world.nextSend;
     const reset = iso(START + 6 * 60_000);
@@ -1965,6 +1966,69 @@ describe("conditional schedules", () => {
         assert.lengthOf(yield* runsOf(services, schedule.id), 1);
         assert.equal(yield* world.pendingSends, 0);
       }),
+    ),
+  );
+
+  it.effect("days with Patchy closed are still missed while a run waits", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const world = yield* makeWorld;
+        const scope = yield* Scope.make();
+        const first = yield* world.start(scope);
+        const owner = yield* first.assistants.create({ name: "Wren" });
+        const schedule = yield* first.schedules.create({
+          assistantId: owner.id,
+          instruction: "Prepare privately",
+          when: daily(10, 1),
+        });
+        yield* first.schedules.runNow(schedule.id);
+        const sent = yield* world.nextSend;
+        yield* world.limit(sent.runId, iso(START + 5 * 24 * 3_600_000));
+        yield* waitFor(runsOf(first, schedule.id), (rows) => !!rows[0]?.resumeAt, "limit");
+        yield* Scope.close(scope, Exit.void);
+        yield* TestClock.adjust("3 days");
+        const services = yield* world.start(yield* Effect.scope);
+        yield* advance(65_000);
+        const missed = yield* waitFor(
+          Effect.map(
+            services.schedules.list(owner.id),
+            ({ schedules }) => schedules.find(({ id }) => id === schedule.id)?.missed,
+          ),
+          (found) => found != null,
+          "the missed days",
+        );
+        assert.equal(missed?.count, 3);
+        assert.equal(missed?.firstAt, iso(local({ day: 30, hour: 10, minute: 1 })));
+        const waiting = (yield* runsOf(services, schedule.id)).filter((r) => r.resumeAt);
+        assert.lengthOf(waiting, 1);
+      }).pipe(Effect.ensuring(disconnect)),
+    ),
+  );
+
+  it.effect("a check's last run still resumes after quitting across its end time", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(START);
+        const world = yield* makeWorld;
+        const scope = yield* Scope.make();
+        const until = iso(START + 4 * 60_000);
+        const { schedule, sent } = yield* limited(yield* world.start(scope), world, until);
+        yield* Scope.close(scope, Exit.void);
+        yield* TestClock.adjust("7 minutes");
+        const services = yield* world.start(yield* Effect.scope);
+        const next = yield* world.continueRun(sent.runId);
+        assert.equal(world.runs.get(next)?.status, "running");
+        yield* reportForThread(sent.threadId, { summary: "Finished late", needsAttention: true });
+        yield* world.moveRun(next, "completed");
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (rows) => rows.some((row) => row.summary === "Finished late"),
+          "the late report",
+        );
+        yield* advance(3 * 60_000);
+        assert.equal(yield* world.pendingSends, 0);
+      }).pipe(Effect.ensuring(disconnect)),
     ),
   );
 

@@ -1685,7 +1685,7 @@ a run it moves.
   continues it, its time limit starts again, and `origin_run_id` stays the first. A resumed turn
   carries no schedule of its own, so it is traced back to the schedule's own message, and refused if
   the check was changed or stopped meanwhile. Slots that come due while it waits or finishes are
-  skipped. Every 15 s a waiting run is looked at again: one that can no longer resume (its
+  skipped, not called missed. Ones that passed with Patchy closed are missed as ever. Every 15 s a waiting run is looked at again: one that can no longer resume (its
   assistant moved to another provider, or its thread is gone) fails with a card that says so, and
   the next slot runs.
 - **Time limit.** A run still going after the limit it started with (its schedule's `timeoutMinutes`
@@ -2066,7 +2066,7 @@ Watchman schedules
 - `policy/fixtures/current.json` lists tool switches and the Watchman model among the settings a
   managed policy can hold.
   With these, usage data and the December 23 base, the hook budget moves from 220 files (+2,601 /
-  -802) to 233 (+2,992 / -884).
+  -802) to 234 (+2,993 / -884).
 - `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` store an atomic
   Watchman default. `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`
   place its picker beside text generation and include it in reset and search.
@@ -2292,6 +2292,8 @@ Base tests and test tooling
   base app is whole (Patchy's own browser tests set `patchyDeveloperMode: false` to see Patchy's)
 - `apps/web/src/cloud/publicConfig.test.ts` turns Remote access on for the base's checks of it
   (`apps/web/src/patchy/remoteAccess.test.ts` checks it stays off without the switch)
+- `apps/web/src/components/ThreadNotificationCoordinator.badge.browser.test.ts` runs in developer mode,
+  where a project filter applies
 - `scripts/dev-runner.test.ts` seeding takes `seed: true`, and the default doesn't seed
 - `apps/desktop/src/app/DesktopUserData.test.ts`, `DesktopAppIdentity.test.ts` the legacy profiles
   are `Patchy (Legacy)` and `Patchy (Dev legacy)`

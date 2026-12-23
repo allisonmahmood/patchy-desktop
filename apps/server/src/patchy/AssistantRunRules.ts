@@ -25,7 +25,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
+import { isMissedFixedTimeRun, nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import { SKILL_FILE, SKILLS_DIR } from "./AssistantContext.ts";
 
 /** Why a delete is refused while something of the assistant still acts. */
@@ -183,6 +183,8 @@ export function missedSince(input: {
   readonly nextRunAt: string | null;
   readonly lastRunAt: string | null;
   readonly now: DateTime.DateTime;
+  /** A run waiting on a usage limit, or resumed after it, holds the slot due now: skipped, not missed. */
+  readonly occupied?: boolean;
 }): {
   readonly expectedAt: string | null;
   readonly missed: {
@@ -206,7 +208,9 @@ export function missedSince(input: {
   while (missed.length < MAX_OCCURRENCES) {
     const occurrence = nextScheduledRunAt(input.when, from);
     if (occurrence === null || DateTime.toEpochMillis(occurrence) > until) break;
-    missed.push(DateTime.toEpochMillis(occurrence));
+    // Older ones passed with Patchy closed, whatever was waiting.
+    if (!input.occupied || isMissedFixedTimeRun(input.when, occurrence, input.now))
+      missed.push(DateTime.toEpochMillis(occurrence));
     from = occurrence;
   }
   if (missed.length === 0) return settled;
