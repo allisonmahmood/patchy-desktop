@@ -2062,11 +2062,11 @@ Watchman schedules
   to resume a run thread to its schedule, and delivers the resume.
 - `orchestration-v2/StepRetention.ts` keeps the steps of schedules' run threads, which View run reads.
 - `peer/handoff/ThreadHandoff.ts` offers and accepts no move for an assistant's conversation or a run
-  thread.
+  thread. `useThreadActionMenu.ts` and `Sidebar.tsx` leave it out of their menus (`readStaysHere`).
 - `policy/fixtures/current.json` lists tool switches and the Watchman model among the settings a
   managed policy can hold.
   With these, usage data and the December 23 base, the hook budget moves from 220 files (+2,601 /
-  -802) to 228 (+2,904 / -870).
+  -802) to 232 (+2,961 / -877).
 - `packages/contracts/src/settings.ts` and `packages/shared/src/serverSettings.ts` store an atomic
   Watchman default. `apps/web/src/components/settings/SettingsPanels.tsx` and `settingsSearch.ts`
   place its picker beside text generation and include it in reset and search.
@@ -2119,6 +2119,16 @@ Installer updates
 - `apps/web/src/components/settings/useAvailableSettingsSearchItems.ts` keeps the unavailable
   update track out of Settings search and the command palette. `SidebarUpdatePill.tsx`,
   About and the menu pass the confirmed Mac version to the existing restart command.
+
+Sessions and the sign-in
+
+- `orchestration-v2/ProviderSessionManager.ts` refreshes a live session's tools without recording it
+  as set up afresh, so it still follows a change of account. `Adapters/ClaudeStdio.ts` accepts the
+  denial of a personal `patchy`, so command servers stay behind the gateway.
+- `packages/provider-opencode/src/server/v2/adapter.ts` keeps connections the gateway relays from an
+  OpenCode server the person runs: they carry this session's credential.
+- `mcp/toolkits/previewControls/handlers.ts` refuses a session from an earlier sign-in, as the other
+  preview tools do.
 
 Usage data
 
@@ -2422,8 +2432,9 @@ Connections (stage 2)
   and join request notifications (`SettingsPanels.tsx`) require Remote access. Thread groups start
   on once per home. Turning them off in Labs persists across restarts. An older home stores no
   distinction between the previous off default and an explicit off until this first upgrade.
-- `Sidebar.tsx` and `shortcuts/chatRouteCommands.ts` apply the sidebar's computer filter only in
-  developer mode, where its menu shows.
+- `Sidebar.tsx` applies the sidebar's computer filter and project scope only in developer mode, where
+  their menus show. `sidebar/SidebarThreadRow.tsx` keeps search results plain outside it, and
+  `shortcuts/chatRouteCommands.ts` starts a plain chat there, as New chat does.
 - `routes/welcome.tsx` and `onboarding/WelcomePage.tsx` keep an explicit agent setup open and
   let Set up all finish before moving to the first assistant.
 - `apps/web/src/components/settings/ToolsSettingsPanel.tsx` the Patchy row, `patchy` taken as a
