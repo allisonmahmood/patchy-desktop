@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  SourceControlProviderKind,
-  type PullRequestDetailView,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestDetailView } from "@patchy-desktop/contracts/pullRequest";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import { expect, it, vi } from "vite-plus/test";
 
 const linkState = vi.hoisted(() => ({

@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type PullRequestSummary } from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestSummary } from "@patchy-desktop/contracts/pullRequest";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

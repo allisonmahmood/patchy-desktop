@@ -1,7 +1,8 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
-import type { DesktopSnapShotState } from "@patchy-desktop/contracts";
+import type { DesktopSnapShotState } from "@patchy-desktop/contracts/ipc";
 import * as Option from "effect/Option";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { msg, type M } from "gt-react";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";

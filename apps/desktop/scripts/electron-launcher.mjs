@@ -18,7 +18,7 @@ const APP_BUNDLE_ID = isDevelopment
   ? `com.patchyhq.patchydesktop.dev.${devBundleIdSuffix || "local"}`
   : "com.patchyhq.patchydesktop";
 const APP_PROTOCOL_SCHEMES = isDevelopment ? ["patchy-desktop-dev"] : ["patchy-desktop"];
-const LAUNCHER_VERSION = 21;
+const LAUNCHER_VERSION = 22;
 const developmentMacIconPngPath = NodePath.join(
   repoRoot,
   "assets",
@@ -84,8 +84,8 @@ function setPlistJson(plistPath, key, value) {
   throw new Error(`Failed to update plist key "${key}" at ${plistPath}: ${details}`.trim());
 }
 
-function runChecked(command, args) {
-  const result = NodeChildProcess.spawnSync(command, args, { encoding: "utf8" });
+function runChecked(command, args, input) {
+  const result = NodeChildProcess.spawnSync(command, args, { encoding: "utf8", input });
   if (result.status === 0) {
     return;
   }
@@ -106,11 +106,12 @@ function shellSingleQuote(value) {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-function makeDevelopmentEnvironmentScript(environment) {
+export function makeDevelopmentEnvironmentScript(environment) {
   const envEntries = [
     ["VITE_DEV_SERVER_URL", environment.VITE_DEV_SERVER_URL],
     ["PATCHY_DESKTOP_PORT", environment.PATCHY_DESKTOP_PORT],
     ["PATCHY_DESKTOP_HOME", environment.PATCHY_DESKTOP_HOME],
+    ["PATCHY_DESKTOP_DESKTOP_USER_DATA_DIR", environment.PATCHY_DESKTOP_DESKTOP_USER_DATA_DIR],
     ["PATCHY_DESKTOP_COMMIT_HASH", environment.PATCHY_DESKTOP_COMMIT_HASH],
     ["PATCHY_DESKTOP_OTLP_TRACES_URL", environment.PATCHY_DESKTOP_OTLP_TRACES_URL],
     ["PATCHY_DESKTOP_OTLP_EXPORT_INTERVAL_MS", environment.PATCHY_DESKTOP_OTLP_EXPORT_INTERVAL_MS],
@@ -185,10 +186,9 @@ function registerMacLauncherBundle(appBundlePath) {
   }
 
   for (const scheme of APP_PROTOCOL_SCHEMES) {
-    runChecked("osascript", [
-      "-l",
-      "JavaScript",
-      "-e",
+    runChecked(
+      "osascript",
+      ["-l", "JavaScript", "-"],
       [
         'ObjC.import("CoreServices");',
         `const scheme = $.NSString.alloc.initWithUTF8String(${JSON.stringify(scheme)});`,
@@ -196,7 +196,7 @@ function registerMacLauncherBundle(appBundlePath) {
         "const status = $.LSSetDefaultHandlerForURLScheme(scheme, bundle);",
         "if (status !== 0) throw new Error(`LSSetDefaultHandlerForURLScheme failed: ${status}`);",
       ].join(" "),
-    ]);
+    );
   }
 }
 
@@ -268,9 +268,7 @@ function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "Patchy uses screen access for window snapshots and to start chat minimap audio sync. Sync stops video immediately.",
-    NSAudioCaptureUsageDescription:
-      "The chat minimap reacts to system audio, including calls and alerts. Audio stays on this Mac and is never saved.",
+      "Patchy captures the active window when you use the snapshot shortcut.",
     NSDocumentsFolderUsageDescription: "Patchy reads project files you open in the desktop app.",
   };
 }

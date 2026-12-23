@@ -1,7 +1,7 @@
 import {
   remoteAccessTroubleshootingUrl,
   type RemoteAccessTroubleshootingSection,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/environmentHttp";
 import type { RelayEnvironmentStatusResponse } from "@patchy-desktop/contracts/relay";
 import * as DateTime from "effect/DateTime";
 
@@ -11,6 +11,7 @@ import type {
   ConnectionHop,
   SupervisorConnectionState,
 } from "./model.ts";
+import { presentConnectionState } from "./presentation.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -25,10 +26,11 @@ export interface ConnectionDiagnosisHop {
 export interface ConnectionDiagnosis {
   /** Names the part that failed, e.g. "Mac mini's tunnel is offline". */
   readonly headline: string;
+  readonly retryAttempt: number | null;
   readonly hops: ReadonlyArray<ConnectionDiagnosisHop>;
   readonly steps: ReadonlyArray<string>;
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
-  /** The troubleshooting guide section for this failure. Null for direct routes, except a pending Remote access sign-in. */
+  /** The troubleshooting guide section for this failure. Null for direct routes, except a missing Remote access sign-in. */
   readonly moreInfoUrl: string | null;
 }
 
@@ -72,7 +74,7 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
   if (failure?._tag === "ConnectionBlockedError" && failure.serverUpdateRequired) {
     return { hop: "server", cause: "outdated" };
   }
-  if (failure?.reason === "session-pending") {
+  if (failure?.reason === "session-pending" && failure.failureCause === undefined) {
     return { hop: "device", cause: "session_pending" };
   }
   if (failure?.hop !== undefined) {
@@ -108,6 +110,8 @@ function headline(
       return resolve(msg("This device is offline"));
     case "session_pending":
       return resolve(msg("This device is still loading its Remote access sign-in"));
+    case "sign_in_missing":
+      return resolve(msg("This device's Remote access sign-in did not load"));
     case "approval_pending":
       return resolve(msg`${{ host }} is waiting for someone to approve this device`);
     case "outdated":
@@ -128,6 +132,8 @@ function headline(
       return resolve(msg`${{ host }} is not linked to your Remote access account`);
     case "relay_error":
       return resolve(msg("Remote access returned an error"));
+    case "server_error":
+      return resolve(msg`Patchy on ${{ host }} returned an error`);
     case "tunnel_pending":
       return resolve(msg`${{ host }}'s tunnel is still being set up`);
     case "tunnel_not_enabled":
@@ -192,6 +198,11 @@ function steps(
       return [
         resolve(msg("Wait a moment. Patchy retries on its own.")),
         resolve(msg("If it keeps waiting, reload or restart Patchy on this device.")),
+      ];
+    case "sign_in_missing":
+      return [
+        resolve(msg("Reload or restart Patchy on this device.")),
+        resolve(msg("If it still does not load, sign in to Remote access again in Settings.")),
       ];
     case "approval_pending": {
       const code =
@@ -266,6 +277,13 @@ function steps(
       return [
         resolve(msg("Wait a few minutes. Patchy retries on its own.")),
         resolve(msg("If it keeps failing, copy the diagnostics and report it.")),
+      ];
+    case "server_error":
+      return [
+        resolve(msg`Retry. If it keeps failing, restart Patchy on ${{ host }}.`),
+        resolve(
+          msg`If that doesn't help, copy the diagnostics and check Patchy's log on ${{ host }} for the trace ID.`,
+        ),
       ];
     case "tunnel_not_enabled":
       return [
@@ -356,6 +374,7 @@ function helpSection(
     case "clock_skew":
       return "the-clock-is-off";
     case "session_pending":
+    case "sign_in_missing":
     case "approval_pending":
     case "session_expired":
     case "session_revoked":
@@ -370,6 +389,8 @@ function helpSection(
     case "tunnel_down":
     case "tunnel_pending":
       return "the-hosts-tunnel-is-offline";
+    case "server_error":
+      return "patchy-desktop-on-the-host-returned-an-error";
     case "origin_unreachable":
     case "invalid_response":
       return "the-tunnel-works-but-patchy-desktop-does-not-answer";
@@ -484,11 +505,13 @@ export function presentConnectionDiagnosis(
 
   return {
     headline: headline(host, located, failure, resolve),
+    retryAttempt:
+      presentConnectionState(input.state).phase === "reconnecting" ? input.state.attempt : null,
     hops,
     steps: steps(host, located, failure, relayPath, resolve),
     facts,
     moreInfoUrl:
-      relayPath || located.cause === "session_pending"
+      relayPath || located.cause === "session_pending" || located.cause === "sign_in_missing"
         ? remoteAccessTroubleshootingUrl(helpSection(located, failure))
         : null,
   };

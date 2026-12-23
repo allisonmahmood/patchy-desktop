@@ -5,7 +5,8 @@ import {
   codexAuthDeliveryUrl,
   readCodexAuthDelivery,
 } from "@patchy-desktop/shared/codexAuthHandoff";
-import { EnvironmentId, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { receiveCodexAuthCallback, cancelCodexAuthCallback } from "./CodexAuthCallback.ts";
 
 // Holds every probe socket until all ports are read, so one call never returns the same port twice.

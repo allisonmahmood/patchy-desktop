@@ -1,8 +1,5 @@
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

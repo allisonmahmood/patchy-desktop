@@ -1,14 +1,11 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  DEFAULT_UNIFIED_SETTINGS,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderAuthState,
-  type ServerProvider,
-  type UnifiedSettings,
-} from "@patchy-desktop/contracts";
-import { AsyncResult, type Atom } from "effect/reactivity";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ProviderAuthState } from "@patchy-desktop/contracts/providerSetup";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@patchy-desktop/contracts/settings";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

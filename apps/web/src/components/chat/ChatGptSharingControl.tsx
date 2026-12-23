@@ -1,5 +1,5 @@
 import { usesChatGptSharing } from "@patchy-desktop/shared/usageLimits";
-import type { ServerProvider } from "@patchy-desktop/contracts";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { T, useGT } from "gt-react";
 import { useId } from "react";
 import { OpenAI } from "../Icons";

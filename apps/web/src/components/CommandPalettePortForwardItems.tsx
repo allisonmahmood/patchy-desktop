@@ -1,9 +1,6 @@
-import {
-  AuthTerminalOperateScope,
-  type DesktopPortForward,
-  type EnvironmentId,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+import { AuthTerminalOperateScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DesktopPortForward } from "@patchy-desktop/contracts/ipc";
 import { useAtomValue } from "@effect/atom-react";
 import { useMessages, useGT } from "gt-react";
 import { CableIcon, ClipboardCopyIcon, ExternalLinkIcon, SquareIcon } from "lucide-react";

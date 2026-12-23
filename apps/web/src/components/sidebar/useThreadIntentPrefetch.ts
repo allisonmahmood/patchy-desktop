@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { useEffect, useRef } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";

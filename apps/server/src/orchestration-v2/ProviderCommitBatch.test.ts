@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { MessageId, ProviderDriverKind, ProviderTurnId, ThreadId } from "@patchy-desktop/contracts";
+import { MessageId, ProviderTurnId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
 import * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";

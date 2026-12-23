@@ -1,8 +1,8 @@
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  ProjectId,
   TaskFolderError,
   type WorktreeLayoutCommandKind,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/workspaceFolders";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

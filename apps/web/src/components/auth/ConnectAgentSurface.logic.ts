@@ -2,9 +2,9 @@ import {
   type AuthMcpApprovalDecision,
   type AuthMcpApprovalDetails,
   type AuthMcpClientAccess,
-  isRuntimeModeAbove,
   parseMcpApprovalCode,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import { isRuntimeModeAbove } from "@patchy-desktop/contracts/providerPolicy";
 import { isLoopbackHost } from "@patchy-desktop/shared/preview";
 
 /**

@@ -1,9 +1,9 @@
-import {
-  type OrchestrationV2ProviderCapabilities,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  TextGenerationError,
-} from "@patchy-desktop/contracts";
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
+import type { OrchestrationV2ProviderCapabilities } from "@patchy-desktop/contracts/orchestrationV2";
+import type {
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@patchy-desktop/contracts/providerInstance";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

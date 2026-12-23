@@ -1,4 +1,5 @@
-import { ProviderDriverKind, type ServerProvider } from "@patchy-desktop/contracts";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { compareSemverVersions } from "@patchy-desktop/shared/semver";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

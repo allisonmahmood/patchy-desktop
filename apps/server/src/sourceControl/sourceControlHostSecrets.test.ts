@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { DeviceHostId, SecretProviderId, UsageLimitSourceId } from "@patchy-desktop/contracts";
+import { DeviceHostId } from "@patchy-desktop/contracts/device";
+import { SecretProviderId } from "@patchy-desktop/contracts/secretReference";
+import { UsageLimitSourceId } from "@patchy-desktop/contracts/usageLimitSourceId";
 import * as SecretResolver from "@patchy-desktop/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 

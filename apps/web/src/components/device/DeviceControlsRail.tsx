@@ -1,4 +1,4 @@
-import type { DeviceHostSummary, DevicePlatform } from "@patchy-desktop/contracts";
+import type { DeviceHostSummary, DevicePlatform } from "@patchy-desktop/contracts/device";
 import {
   Camera,
   ChevronLeft,

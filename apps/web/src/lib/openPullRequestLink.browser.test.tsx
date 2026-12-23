@@ -1,6 +1,7 @@
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { scopeThreadRef, scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../test/render";

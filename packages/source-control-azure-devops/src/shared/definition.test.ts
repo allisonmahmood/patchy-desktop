@@ -1,4 +1,4 @@
-import { SourceControlProviderKind } from "@patchy-desktop/contracts";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import type { ChangeRequestProjectIdentity } from "@patchy-desktop/source-control-core/shared/definition";
 import {
   makeSourceControlDefinitionRegistry,

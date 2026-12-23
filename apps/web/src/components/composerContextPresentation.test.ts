@@ -1,4 +1,6 @@
-import { ChatAttachmentId, ComposerContextId, EnvironmentId } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { ChatAttachmentId } from "@patchy-desktop/contracts/chatAttachment";
+import { ComposerContextId } from "@patchy-desktop/contracts/composerContext";
 import { describe, expect, it } from "vite-plus/test";
 
 import { composerFileNeedsReattach } from "~/composerDraftStore";

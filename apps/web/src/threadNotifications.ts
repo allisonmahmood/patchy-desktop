@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import type { ClientSettings } from "@patchy-desktop/contracts/settings";
 import { msg, type Msg } from "gt-react";
 

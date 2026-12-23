@@ -594,6 +594,13 @@ export function resolvePatchyDesktopMcpToolDefinition(
     if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
   }
   if (name === "pd_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
+  if (
+    name === "pd_thread_configure" &&
+    fields &&
+    (fields.modelSelection ?? asSummaryInput(fields.args)?.modelSelection) === undefined
+  ) {
+    return PATCHY_DESKTOP_MCP_TOOLS.pd_thread_configuration!;
+  }
   const action = fields?.action;
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(PATCHY_DESKTOP_MCP_TOOLS, actionTool)
@@ -605,8 +612,6 @@ export function resolvePatchyDesktopMcpToolDefinition(
 const ACTION_SUMMARIES: Readonly<
   Record<string, (input: SummaryInput) => PatchyDesktopMcpToolSummaryAction | undefined>
 > = {
-  pd_thread_configure: ({ modelSelection }) =>
-    modelSelection === undefined ? "thread-configuration" : "thread-configure",
   schedule_task: ({ scheduledTaskId }) =>
     scheduledTaskId === undefined ? "schedule-create" : "schedule-update",
 };

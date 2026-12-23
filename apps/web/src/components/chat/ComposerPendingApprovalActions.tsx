@@ -1,10 +1,9 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ProviderApprovalDecision,
-  type ProviderApprovalOption,
-  type RuntimeRequestId,
-} from "@patchy-desktop/contracts";
+import { AuthSettingsWriteScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, RuntimeRequestId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  ProviderApprovalDecision,
+  ProviderApprovalOption,
+} from "@patchy-desktop/contracts/providerPolicy";
 import { PROJECT_APPROVAL_LABEL } from "@patchy-desktop/client-runtime/state/thread-requests";
 import { msg, useGT, useMessages } from "gt-react";
 import { memo } from "react";

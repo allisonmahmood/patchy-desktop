@@ -2,7 +2,8 @@ import {
   mapAtomCommandResult,
   type AtomCommandResult,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import type { PreviewSessionSnapshot, ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { PreviewSessionSnapshot } from "@patchy-desktop/contracts/preview";
 
 import type { BrowserSettingsReadError, OpenPreviewMutation } from "~/browser/openFileInPreview";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";

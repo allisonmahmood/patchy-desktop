@@ -2,8 +2,8 @@
 import type {
   ProviderInstanceConfigMap,
   ProviderInstanceId,
-  SecretReference,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerInstance";
+import type { SecretReference } from "@patchy-desktop/contracts/secretReference";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 

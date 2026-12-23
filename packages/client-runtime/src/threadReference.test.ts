@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@patchy-desktop/contracts/threadPullRequest";
 import {
   decodeComposerContextFragment,
   encodeComposerContextFragment,

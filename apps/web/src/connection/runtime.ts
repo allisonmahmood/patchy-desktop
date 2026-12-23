@@ -1,3 +1,4 @@
+import * as ClientState from "@patchy-desktop/client-runtime/state/client-state";
 import { Connection, type ConnectionTarget } from "@patchy-desktop/client-runtime/connection";
 import { ClientCapabilities } from "@patchy-desktop/client-runtime/platform";
 import type { ServerConfigSubscriptionOptions } from "@patchy-desktop/client-runtime/state/server";
@@ -9,7 +10,7 @@ import {
 import { PullRequestDiffLoader } from "@patchy-desktop/client-runtime/state/pull-requests";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { isGuestPage } from "../guestPage";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
@@ -46,7 +47,10 @@ const layerSnapshotLoader = Layer.mergeAll(
   Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
 );
 
+const layerClientState = ClientState.layer();
+
 type ConnectionLayerSource =
+  | typeof layerClientState
   | typeof Connection.layer
   | typeof layerSnapshotLoader
   | typeof Runtime.layer
@@ -54,7 +58,8 @@ type ConnectionLayerSource =
   | typeof BackgroundActivityReporter.layerObserver
   | typeof BackgroundActivityReporter.layer;
 
-const layerProvidedClientConnection = layerSnapshotLoader.pipe(
+const layerProvidedClientConnection = layerClientState.pipe(
+  Layer.provideMerge(layerSnapshotLoader),
   Layer.provideMerge(
     Connection.layerWithOptions({
       ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,

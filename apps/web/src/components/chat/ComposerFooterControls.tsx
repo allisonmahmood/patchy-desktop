@@ -1,4 +1,6 @@
-import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@patchy-desktop/contracts";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { createModelSelection } from "@patchy-desktop/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";

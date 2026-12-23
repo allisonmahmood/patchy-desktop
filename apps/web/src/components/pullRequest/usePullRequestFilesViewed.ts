@@ -1,5 +1,6 @@
 import { useMessages } from "gt-react";
-import type { EnvironmentId, PullRequestRef } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestRef } from "@patchy-desktop/contracts/pullRequest";
 import { useSyncExternalStore } from "react";
 
 import { pullRequestEnvironment } from "~/state/pullRequests";

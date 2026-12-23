@@ -1,19 +1,15 @@
-import { groupBy } from "effect/Array";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
-import type {
-  ModelSelection,
-  NodeId,
-  OrchestrationV2AppThread,
-  OrchestrationV2Subagent,
-  OrchestrationV2SubagentWorkflow,
-  OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import type { NodeId, RunId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2SubagentWorkflow,
+  type OrchestrationV2TurnItem,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 import { graphemeCutIndex } from "@patchy-desktop/shared/String";
 import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -106,6 +102,22 @@ export function isActiveSubagentStatus(status: RuntimeSubagentStatus): boolean {
 
 export function isLiveSubagentTurnItem(item: OrchestrationV2TurnItem): boolean {
   return item.type === "subagent" && isOrchestrationV2WorkActive(item.status);
+}
+
+/** Follow-ups queued to one linked-environment thread are separate items but one subagent. */
+export function countLiveSubagentTurnItems(items: Iterable<OrchestrationV2TurnItem>): number {
+  let count = 0;
+  const remoteThreads = new Set<string>();
+  for (const item of items) {
+    if (item.type !== "subagent" || !isOrchestrationV2WorkActive(item.status)) continue;
+    if (item.remoteChild !== undefined) {
+      const key = `${item.remoteChild.environmentId}:${item.remoteChild.threadId}`;
+      if (remoteThreads.has(key)) continue;
+      remoteThreads.add(key);
+    }
+    count += 1;
+  }
+  return count;
 }
 
 /** A child can finish after another prompt. Only join a wake to a known launching turn. */
@@ -242,7 +254,7 @@ function workflowMembersToRuntime(
 export function promptTitle(prompt: string): string {
   if (prompt.length <= 80) return prompt;
   // The limit counts UTF-16 units, so find the last code point that fits.
-  const characters = Array.from(prompt);
+  const characters = Array.from(prompt.slice(0, 79));
   let end = 0;
   for (let units = 0; units + characters[end]!.length <= 77; end++) {
     units += characters[end]!.length;
@@ -330,7 +342,7 @@ export function deriveWorkflowGroups(
   const workflows = agents
     .filter((agent) => agent.kind === "workflow")
     .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt) || a.id.localeCompare(b.id));
-  const members = groupBy(
+  const members = Arr.groupBy(
     agents.filter((agent) => agent.kind !== "workflow" && agent.parentAgentId !== null),
     (agent) => agent.parentAgentId!,
   );

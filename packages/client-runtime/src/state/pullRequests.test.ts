@@ -1,4 +1,4 @@
-import { ProjectId } from "@patchy-desktop/contracts";
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import { expect, it } from "@effect/vitest";
 
 import {

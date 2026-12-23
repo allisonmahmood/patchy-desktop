@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   PATCHY_DESKTOP_PROJECT_FILE_NAME,
-  type EnvironmentId,
   type PatchyDesktopProjectFile,
   type PatchyDesktopProjectFileScript,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 import { parsePatchyDesktopProjectFile } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 
 import { useProjectFileQuery } from "~/components/files/projectFilesQueryState";

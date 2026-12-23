@@ -1,13 +1,11 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 
 import { isTransportConnectionErrorMessage } from "../errors/transport.ts";

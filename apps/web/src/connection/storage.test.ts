@@ -2,7 +2,7 @@ import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
 } from "@patchy-desktop/client-runtime/connection";
-import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { ConnectionCatalogDocument, Persistence } from "@patchy-desktop/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

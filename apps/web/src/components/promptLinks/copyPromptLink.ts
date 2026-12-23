@@ -6,11 +6,9 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@patchy-desktop/shared/composerContextReferences";
-import {
-  type ModelSelection,
-  repositoryGroupingKeyOf,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import { repositoryGroupingKeyOf } from "@patchy-desktop/contracts/environment";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import { trimMessageText } from "@patchy-desktop/shared/model";
 import {
   buildNewThreadLink,

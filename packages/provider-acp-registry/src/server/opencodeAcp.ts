@@ -1,7 +1,5 @@
-import {
-  type OrchestrationV2UserInputQuestion,
-  TrimmedNonEmptyString,
-} from "@patchy-desktop/contracts";
+import { TrimmedNonEmptyString } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2UserInputQuestion } from "@patchy-desktop/contracts/orchestrationV2";
 import type { AcpAdapterFlavor } from "@patchy-desktop/provider-acp/server/adapter";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";

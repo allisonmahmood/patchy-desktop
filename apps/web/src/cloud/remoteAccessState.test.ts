@@ -1,4 +1,4 @@
-import type { EnvironmentCloudLinkStateResult } from "@patchy-desktop/contracts";
+import type { EnvironmentCloudLinkStateResult } from "@patchy-desktop/contracts/environmentHttp";
 import { describe, expect, it } from "vite-plus/test";
 
 import { cloudChangeReplacesLink } from "./remoteAccessState";

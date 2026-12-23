@@ -1,10 +1,10 @@
 import { translatableError, thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   type DeviceHostSummary,
   type DevicePlatformAvailability,
-  type EnvironmentId,
   SshDeviceHostConfig,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/device";
 import * as Schema from "effect/Schema";
 import { getMessages, msg } from "gt-react";
 

@@ -1,10 +1,6 @@
-import {
-  AuthFilesystemReadScope,
-  AuthTerminalOperateScope,
-  EnvironmentId,
-  ProjectId,
-  type WorktreeLayoutCommand,
-} from "@patchy-desktop/contracts";
+import { AuthFilesystemReadScope, AuthTerminalOperateScope } from "@patchy-desktop/contracts/auth";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { WorktreeLayoutCommand } from "@patchy-desktop/contracts/workspaceFolders";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 

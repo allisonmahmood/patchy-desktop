@@ -1,5 +1,5 @@
-import type { ExecutionEnvironmentCapabilities } from "@patchy-desktop/contracts";
-import { ThreadId } from "@patchy-desktop/contracts";
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@patchy-desktop/contracts/environment";
 import { describe, expect, it } from "@effect/vitest";
 import { planThreadPullRequestMutation } from "./threadPullRequestCompatibility.ts";
 

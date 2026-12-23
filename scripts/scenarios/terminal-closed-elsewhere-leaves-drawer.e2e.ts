@@ -1,4 +1,4 @@
-import { ThreadId } from "@patchy-desktop/contracts";
+import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 

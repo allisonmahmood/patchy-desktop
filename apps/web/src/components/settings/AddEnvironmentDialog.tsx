@@ -4,10 +4,10 @@ import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-re
 import { useAtomValue } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
-import {
-  type DesktopDiscoveredSshHost,
-  type DesktopSshEnvironmentTarget,
-} from "@patchy-desktop/contracts";
+import type {
+  DesktopDiscoveredSshHost,
+  DesktopSshEnvironmentTarget,
+} from "@patchy-desktop/contracts/ipc";
 import {
   RelayConnectionRegistration,
   RelayConnectionTarget,
@@ -438,6 +438,7 @@ export function AddEnvironmentDialog({
             <T>Host</T>
           </span>
           <Input
+            dir="ltr"
             value={savedBackendHost}
             onChange={(event) => handleSavedBackendHostChange(event.target.value)}
             placeholder="backend.example.com"
@@ -450,6 +451,7 @@ export function AddEnvironmentDialog({
             <T>Pairing code</T>
           </span>
           <Input
+            data-broadcast-field
             value={savedBackendPairingCode}
             onChange={(event) => setSavedBackendPairingCode(event.target.value)}
             placeholder={gt`PAIRCODE`}

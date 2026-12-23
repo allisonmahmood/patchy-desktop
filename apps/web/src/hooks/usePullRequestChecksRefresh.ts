@@ -1,5 +1,5 @@
 import { pullRequestChecksRefreshIntervalMs } from "@patchy-desktop/client-runtime/pull-request-checks";
-import type { PullRequestCheck } from "@patchy-desktop/contracts";
+import type { PullRequestCheck } from "@patchy-desktop/contracts/pullRequest";
 
 import { useLiveRefresh } from "./useLiveRefresh";
 

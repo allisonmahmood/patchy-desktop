@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { splitFilePathPosition } from "@patchy-desktop/shared/fileLinks";
 import { type M, msg } from "gt-react";
 

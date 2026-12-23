@@ -1,9 +1,9 @@
 import type {
   AuthClientMetadataDeviceType,
   AuthClientPresentationMetadata,
-  ClientOs,
-  DesktopBridge,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import type { ClientOs } from "@patchy-desktop/contracts/baseSchemas";
+import type { DesktopBridge } from "@patchy-desktop/contracts/ipc";
 
 export interface BrowserIdentity {
   readonly userAgent: string;

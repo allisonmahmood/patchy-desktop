@@ -4,13 +4,11 @@ import {
   useComposerDraftModelState,
 } from "../../composerDraftStore";
 import { draftModelSelectionApplies } from "../../lib/chatThreadActions";
-import {
-  type ModelSelection,
-  type ProjectId,
-  ProviderDriverKind,
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@patchy-desktop/contracts";
+import type { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,

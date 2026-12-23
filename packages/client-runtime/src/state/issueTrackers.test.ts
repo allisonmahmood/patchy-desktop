@@ -1,4 +1,4 @@
-import { IssueTrackerAccountId, IssueTrackerKind } from "@patchy-desktop/contracts";
+import { IssueTrackerAccountId, IssueTrackerKind } from "@patchy-desktop/contracts/issue";
 import { describe, expect, it } from "vite-plus/test";
 
 import { boundIssueTrackerScopes, issueTrackerBindingFor } from "./issueTrackers.ts";

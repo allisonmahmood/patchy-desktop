@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@patchy-desktop/contracts";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as ProviderHost from "@patchy-desktop/provider-core/server/ProviderHost";
 import type { ProviderUsageScan } from "@patchy-desktop/provider-core/server/usage";
 import { writeFileStringAtomically } from "@patchy-desktop/shared/atomicWrite";

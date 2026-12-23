@@ -1,20 +1,20 @@
-import { AuthSettingsWriteScope } from "@patchy-desktop/contracts";
-import { useEnvironmentsWithScope } from "../../state/session";
+import {
+  AuthSettingsWriteScope,
+  EnvironmentAuthorizationError,
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   requiredScopesForServerSettingsPatch,
-  EnvironmentAuthorizationError,
-} from "@patchy-desktop/contracts";
-import { readEnvironmentScope } from "../../state/session";
-import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
-import { useMessages, msg } from "gt-react";
-import {
   DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
   type UnifiedSettings,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
+import { useEnvironmentsWithScope } from "../../state/session";
+import { readEnvironmentScope } from "../../state/session";
+import * as Cause from "effect/Cause";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useMessages, msg } from "gt-react";
 
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
 

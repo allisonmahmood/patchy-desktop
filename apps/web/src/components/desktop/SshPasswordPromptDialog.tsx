@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 import { settlePromise } from "@patchy-desktop/client-runtime/state/runtime";
-import type { DesktopSshPasswordPromptRequest } from "@patchy-desktop/contracts";
+import type { DesktopSshPasswordPromptRequest } from "@patchy-desktop/contracts/ipc";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { type M, msg, T, useGT, Var, useMessages } from "gt-react";

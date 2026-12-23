@@ -4,11 +4,10 @@ import {
   type CommandId,
   EnvironmentId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
-  threadMoveMessageId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/baseSchemas";
+import { threadMoveMessageId } from "@patchy-desktop/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

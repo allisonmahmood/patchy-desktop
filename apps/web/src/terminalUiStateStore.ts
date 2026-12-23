@@ -1,5 +1,5 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
-import { type ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { resolveStorage } from "./lib/storage";

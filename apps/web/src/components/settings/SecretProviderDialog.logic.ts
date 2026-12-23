@@ -1,9 +1,9 @@
+import { SecretProviderId } from "@patchy-desktop/contracts/secretReference";
 import {
-  SecretProviderId,
   SecretProviderKind,
   SecretProviderLabel,
   type SecretProviderConfig,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import {
   OnePasswordSecretProviderConfig,
   type OnePasswordAccount,

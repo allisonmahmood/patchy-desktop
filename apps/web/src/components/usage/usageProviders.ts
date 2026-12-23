@@ -1,6 +1,6 @@
-import type { UsageProviderKind } from "@patchy-desktop/contracts";
-
-import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@patchy-desktop/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@patchy-desktop/contracts/model";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { UsageProviderKind } from "@patchy-desktop/contracts/usage";
 
 import type { UsageMetric } from "./usageShortcuts";
 

@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  IssueTrackerAccountId,
-  IssueTrackerKind,
-  ProjectId,
-  SourceControlProviderKind,
-} from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { IssueTrackerAccountId, IssueTrackerKind } from "@patchy-desktop/contracts/issue";
+import { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mayContainStandaloneIssueLink, resolveIssueLinkTarget } from "./issueLinks.ts";

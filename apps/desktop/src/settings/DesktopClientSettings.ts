@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, type ClientSettings } from "@patchy-desktop/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@patchy-desktop/contracts/settings";
 import { decodeClientSettingsJson } from "@patchy-desktop/shared/clientSettingsFile";
 import { fromLenientJson } from "@patchy-desktop/shared/schemaJson";
 import { resolveSymlinkTarget } from "@patchy-desktop/shared/symlink";

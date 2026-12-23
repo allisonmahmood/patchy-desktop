@@ -1,7 +1,7 @@
 import type { ConnectionTarget } from "@patchy-desktop/client-runtime/connection";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { isLoopbackHostname } from "../environments/primary/target";
 import { environmentPresentations } from "./presentation";
 import { hostEnvironmentIdAtom } from "./primaryEnvironment";

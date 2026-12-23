@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@patchy-desktop/contracts";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 
 import type {
   HttpTransferMeasurement,

@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { useRightPanelStore } from "../rightPanelStore";

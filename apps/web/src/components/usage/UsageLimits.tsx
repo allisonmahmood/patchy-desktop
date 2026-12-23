@@ -1,13 +1,13 @@
+import { AuthProvidersManageScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  type EnvironmentId,
   type ProviderConsumeResetCreditOutcome,
   ProviderConsumeResetCreditInput,
-  ServerProvider,
   ServerProviderResetCredits,
   ServerProviderUsageWindow,
-  UsageProviderKind,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerUsageLimits";
+import { ServerProvider } from "@patchy-desktop/contracts/server";
+import { UsageProviderKind } from "@patchy-desktop/contracts/usage";
 import { useAtomValue } from "@effect/atom-react";
 import { normalizeProviderAccentColor } from "@patchy-desktop/client-runtime/state/provider-instance-display";
 import { resetCreditFailureText } from "@patchy-desktop/client-runtime/state/usage";

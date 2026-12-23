@@ -1,4 +1,4 @@
-import type { ClientSettings, VoiceMicrophoneEntry } from "@patchy-desktop/contracts";
+import type { ClientSettings, VoiceMicrophoneEntry } from "@patchy-desktop/contracts/settings";
 
 import type { BrowserMicrophone } from "./browserMicrophones";
 

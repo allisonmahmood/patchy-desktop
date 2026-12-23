@@ -1,12 +1,9 @@
 import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  type RuntimeMode,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
 import {
   settlePromise,

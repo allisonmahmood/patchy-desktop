@@ -1,7 +1,10 @@
-import { CommandId, ProviderInstanceId, ThreadId } from "@patchy-desktop/contracts";
+import { CommandId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { PATCHY_DESKTOP_HOME } from "../e2e.config.ts";
 import { ScenarioError } from "./shell.ts";

@@ -1,4 +1,4 @@
-import type { HostResourcesSnapshot } from "@patchy-desktop/contracts";
+import type { HostResourcesSnapshot } from "@patchy-desktop/contracts/resourceTelemetry";
 
 /** Callers supply only connected machines hosting the project and selected provider. */
 export function chooseLoadBalancedEnvironment(

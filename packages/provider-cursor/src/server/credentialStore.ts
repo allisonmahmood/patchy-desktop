@@ -1,5 +1,6 @@
 import type { SdkCredentialStore } from "@cursor/sdk";
-import { ProviderSetupError, type ProviderInstanceId } from "@patchy-desktop/contracts";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { ProviderSetupError } from "@patchy-desktop/contracts/providerSetup";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

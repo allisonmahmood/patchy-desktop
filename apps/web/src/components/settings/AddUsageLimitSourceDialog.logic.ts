@@ -1,4 +1,5 @@
-import { type UnifiedSettings, UsageLimitSourceId } from "@patchy-desktop/contracts";
+import type { UnifiedSettings } from "@patchy-desktop/contracts/settings";
+import { UsageLimitSourceId } from "@patchy-desktop/contracts/usageLimitSourceId";
 
 export function sourceIdFromUrl(
   url: string,

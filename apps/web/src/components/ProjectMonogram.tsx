@@ -1,4 +1,4 @@
-import type { ProjectIconColor } from "@patchy-desktop/contracts";
+import type { ProjectIconColor } from "@patchy-desktop/contracts/project";
 import { projectIconColorClassName } from "../projectIconColors";
 import { cn } from "~/lib/utils";
 

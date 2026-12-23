@@ -3,7 +3,7 @@ import type {
   OrchestrationV2WorkflowAgent,
   OrchestrationV2WorkflowPhase,
   OrchestrationV2WorkflowRunHandles,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 
 import { field, text } from "../unknownField.ts";
 

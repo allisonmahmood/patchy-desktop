@@ -1,4 +1,5 @@
-import { managedCapabilityDenial, type ServerConfig } from "@patchy-desktop/contracts";
+import { managedCapabilityDenial } from "@patchy-desktop/contracts/managedPolicy";
+import type { ServerConfig } from "@patchy-desktop/contracts/server";
 
 /**
  * Whether an environment offers "Share with guest": the user may create links there, and its

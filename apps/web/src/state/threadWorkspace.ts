@@ -1,13 +1,10 @@
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
-import { threadCanStartHandoff } from "@patchy-desktop/client-runtime/state/peerLinks";
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadWorkspaceDestination,
-} from "@patchy-desktop/contracts";
-import { Atom } from "effect/reactivity";
+import { threadCanChangeProject } from "@patchy-desktop/client-runtime/state/peerLinks";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ThreadWorkspaceDestination } from "@patchy-desktop/contracts/rpc";
+import * as Atom from "effect/reactivity/Atom";
 
 import {
   dispatchCommandPalette,
@@ -83,17 +80,12 @@ export function closeThreadWorkspaceDialog(request: ThreadWorkspaceDialogRequest
   }
 }
 
-export function readCanMoveThreadWorkspace(environmentId: EnvironmentId) {
-  return appAtomRegistry.get(canMoveThreadWorkspaceAtom(environmentId));
-}
-
 /** The limits "Move to project" in the thread menu and a drop on a project folder share. */
 export function canMoveThreadWorkspace(
   thread: Pick<EnvironmentThreadShell, "environmentId" | "lineage" | "handoff">,
 ) {
   return (
-    thread.lineage.relationshipToParent !== "subagent" &&
-    threadCanStartHandoff(thread.handoff) &&
-    readCanMoveThreadWorkspace(thread.environmentId)
+    threadCanChangeProject(thread) &&
+    appAtomRegistry.get(canMoveThreadWorkspaceAtom(thread.environmentId))
   );
 }

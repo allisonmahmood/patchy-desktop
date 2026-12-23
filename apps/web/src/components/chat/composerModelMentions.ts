@@ -1,5 +1,5 @@
 import { rankComposerModelMentions } from "@patchy-desktop/client-runtime/composer-model-mentions";
-import type { ProviderInstanceId } from "@patchy-desktop/contracts";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";

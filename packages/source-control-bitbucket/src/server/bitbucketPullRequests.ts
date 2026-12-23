@@ -2,7 +2,11 @@ import { trimOptionalString } from "@patchy-desktop/source-control-core/server/p
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { GitRefName, PositiveInt, TrimmedNonEmptyString } from "@patchy-desktop/contracts";
+import {
+  GitRefName,
+  PositiveInt,
+  TrimmedNonEmptyString,
+} from "@patchy-desktop/contracts/baseSchemas";
 
 export interface NormalizedBitbucketPullRequestRecord {
   readonly number: number;

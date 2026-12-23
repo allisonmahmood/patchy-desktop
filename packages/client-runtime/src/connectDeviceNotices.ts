@@ -1,4 +1,4 @@
-import type { AuthConnectDevice } from "@patchy-desktop/contracts";
+import type { AuthConnectDevice } from "@patchy-desktop/contracts/auth";
 
 /**
  * Remote access device keys first seen on a host after `seenThrough`, a host-clock watermark each

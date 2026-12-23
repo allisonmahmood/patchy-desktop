@@ -5,9 +5,9 @@ import {
   v2ItemSupportEqual,
   type V2ItemSupport,
 } from "@patchy-desktop/client-runtime/state/item-support";
-import type { EnvironmentId, ThreadId, TurnItemId } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@patchy-desktop/contracts/baseSchemas";
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentThreadDetails } from "./threads";
 

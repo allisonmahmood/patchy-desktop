@@ -1,11 +1,11 @@
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, McpServerName } from "@patchy-desktop/contracts";
+import { McpServerName } from "@patchy-desktop/contracts/agentTools";
+import { DEFAULT_SERVER_SETTINGS } from "@patchy-desktop/contracts/settings";
 
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 
 const settingsWith = (url: string, authorization: string) => ({
   ...DEFAULT_SERVER_SETTINGS,
-  mcpGatewayEnabled: true,
   mcpServers: {
     [McpServerName.make("notes")]: {
       enabled: true,

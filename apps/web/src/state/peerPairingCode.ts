@@ -9,8 +9,8 @@ import {
 import type {
   AuthMcpClientAccess,
   AuthPairingCredentialResult,
-  EnvironmentId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import * as Result from "effect/Result";
 
 import { connectionAtomRuntime } from "../connection/runtime";

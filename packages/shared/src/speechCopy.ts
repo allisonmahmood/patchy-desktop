@@ -1,4 +1,7 @@
-import { CLOUD_SPEECH_PROVIDER_NAMES, type CloudSpeechProvider } from "@patchy-desktop/contracts";
+import {
+  CLOUD_SPEECH_PROVIDER_NAMES,
+  type CloudSpeechProvider,
+} from "@patchy-desktop/contracts/speech";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

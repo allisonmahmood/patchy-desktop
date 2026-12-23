@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts";
+import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts/server";
 import {
   pullRequestRoutingConnectionKey,
   pullRequestRoutingPermissionFor,

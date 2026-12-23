@@ -1,11 +1,6 @@
 /// <reference lib="dom" />
-import {
-  CommandId,
-  type ProjectId,
-  ThreadId,
-  type PullRequestActivity,
-  type PullRequestDetail,
-} from "@patchy-desktop/contracts";
+import { CommandId, ThreadId, type ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PullRequestActivity, PullRequestDetail } from "@patchy-desktop/contracts/pullRequest";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 

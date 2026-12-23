@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   PullRequestDetailView,
   PullRequestRef,
   PullRequestConversationThread,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/pullRequest";
 import { canResolvePullRequestThread } from "@patchy-desktop/client-runtime/pull-request-editing";
 import { useMessages, msg, useGT } from "gt-react";
 import { useState } from "react";

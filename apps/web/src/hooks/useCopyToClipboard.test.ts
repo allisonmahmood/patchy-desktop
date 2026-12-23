@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { EnvironmentId, ThreadId, type ThreadPullRequestLink } from "@patchy-desktop/contracts";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ThreadPullRequestLink } from "@patchy-desktop/contracts/threadPullRequest";
 import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@patchy-desktop/shared/composerContextClipboard";
 
 import { toastManager } from "../components/ui/toast";

@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadHandoffProjectChoice,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ThreadHandoffProjectChoice } from "@patchy-desktop/contracts/rpc";
 import { useGT } from "gt-react";
 import { useState } from "react";
 

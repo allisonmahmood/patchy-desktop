@@ -1,11 +1,8 @@
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ProjectId,
-  ScopedProjectRef,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@patchy-desktop/contracts/environment";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import type { ComposerThreadDraftState, DraftThreadEnvMode } from "../composerDraftStore";
 
 type ComposerModelSelectionState = Pick<

@@ -1,4 +1,4 @@
-import type { IssueState, IssueTrackerKind } from "@patchy-desktop/contracts";
+import type { IssueState, IssueTrackerKind } from "@patchy-desktop/contracts/issue";
 import { sourceControlClients } from "@patchy-desktop/client-runtime/source-control-clients";
 import { CircleCheckIcon, CircleDotIcon, CircleSlashIcon, TicketIcon } from "lucide-react";
 

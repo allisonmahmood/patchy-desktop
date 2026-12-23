@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 
 import type { RemoteOpenMode } from "../../remoteOpen";
 

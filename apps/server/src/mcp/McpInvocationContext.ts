@@ -1,16 +1,20 @@
+import type { AuthMcpClientAccess } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  OrchestrationV2LinkedSender,
+  OrchestrationV2ThreadReference,
+} from "@patchy-desktop/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@patchy-desktop/contracts/orchestratorMcp";
 import {
-  type AgentFeedbackMode,
-  type AuthMcpClientAccess,
-  type EnvironmentId,
   McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
-  type ProviderInstanceId,
-  type ProviderInteractionMode,
-  type OrchestrationV2LinkedSender,
-  type RuntimeMode,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/previewAutomation";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type {
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@patchy-desktop/contracts/providerPolicy";
+import type { AgentFeedbackMode } from "@patchy-desktop/contracts/settings";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -185,6 +189,12 @@ export interface McpInvocationScope {
   /** Set from `patchy-desktop-tool-exposure` when an ACP client defers optional Patchy Desktop MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
+
+/** The thread whose agent is calling: one here, or a linked environment's calling through its link. */
+export const callerThread = (
+  scope: Pick<McpInvocationScope, "thread" | "client">,
+): OrchestrationV2ThreadReference | undefined =>
+  scope.thread === undefined ? scope.client?.senderThread : { threadId: scope.thread.threadId };
 
 /**
  * Patchy renders `patchy-desktop-thread://` links as thread chips. Other MCP clients cannot open them, so

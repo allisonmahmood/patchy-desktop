@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@patchy-desktop/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@patchy-desktop/contracts/ipc";
 
 const FALLBACK_TRIAGE_COMMAND = "npx patchy-desktop triage";
 const DOWNLOAD_URL = "https://hosted.invalid/download";
@@ -29,7 +29,8 @@ export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
     const state = await bridge?.cliCommand.getState();
     // Windows reports onPath from its PATH entry alone; only an existing launcher proves it runs.
     if (state?.launcherPath) {
-      return state.onPath
+      // In WSL-only mode onPath describes the distro, not the host shell this command is pasted into.
+      return state.onPath && state.wslDistro === undefined
         ? "patchy-desktop triage"
         : `${launcherCommand(state.launcherPath)} triage`;
     }

@@ -1,4 +1,4 @@
-import { TextGenerationError } from "@patchy-desktop/contracts";
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
 import { FxSettings } from "../settings.ts";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import type * as SecureRandom from "effect/crypto/SecureRandom";

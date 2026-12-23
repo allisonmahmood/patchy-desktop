@@ -1,5 +1,5 @@
 import { PROJECT_ICON_COLORS } from "./projectIconColors";
-import type { ProjectIconColor } from "@patchy-desktop/contracts";
+import type { ProjectIconColor } from "@patchy-desktop/contracts/project";
 import { projectMonogram } from "@patchy-desktop/shared/projectMonogram";
 
 export interface ProjectIdentity {

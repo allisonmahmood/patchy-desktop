@@ -3,7 +3,7 @@ import type {
   DesktopBridge,
   DesktopUpdateActionResult,
   DesktopUpdateState,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/ipc";
 import { desktopUpdateChannelOf } from "@patchy-desktop/shared/cliRelease";
 import { mSource, msg } from "gt-react";
 

@@ -1,4 +1,4 @@
-import type { WorktreeLayoutCommandKind } from "@patchy-desktop/contracts";
+import type { WorktreeLayoutCommandKind } from "@patchy-desktop/contracts/workspaceFolders";
 import { msg, T, useMessages, Var } from "gt-react";
 import { useSyncExternalStore } from "react";
 

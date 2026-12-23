@@ -1,4 +1,4 @@
-import type { DesktopPreviewPointerEvent } from "@patchy-desktop/contracts";
+import type { DesktopPreviewPointerEvent } from "@patchy-desktop/contracts/ipc";
 import { MousePointer2 } from "lucide-react";
 import { useEffect, useState } from "react";
 

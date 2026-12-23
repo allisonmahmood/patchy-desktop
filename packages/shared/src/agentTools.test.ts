@@ -1,12 +1,11 @@
+import type { McpServerConfig } from "@patchy-desktop/contracts/agentTools";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "@patchy-desktop/contracts/auth";
+import { ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
-  ProjectId,
   requiredScopesForServerSettingsPatch,
   ServerSettings,
-  type McpServerConfig,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyThreadToolOverrides } from "./agentTools.ts";

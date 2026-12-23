@@ -1,5 +1,12 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@patchy-desktop/contracts";
+import {
+  AuthSettingsWriteScope,
+  EnvironmentAuthorizationError,
+} from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ResolvedKeybindingsConfig } from "@patchy-desktop/contracts/keybindings";
+import type { ProjectScript } from "@patchy-desktop/contracts/project";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import { readEnvironmentScope } from "../../state/session";
 import {
   isAtomCommandInterrupted,
@@ -7,17 +14,10 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectScript,
-  type ResolvedKeybindingsConfig,
-  type ServerSettings,
-} from "@patchy-desktop/contracts";
 import { resolveProjectScripts } from "@patchy-desktop/shared/projectScripts";
 import { clearProjectSettingsOverrides } from "@patchy-desktop/shared/projectSettings";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type M, useMessages, msg } from "gt-react";
 import { useRef, useState } from "react";
 
@@ -179,9 +179,7 @@ export function useProjectScriptSettings(
               (other) =>
                 other.environmentId === environmentId &&
                 other.id !== project?.id &&
-                (project ? resolveProjectScripts(settings, other) : other.scripts).some(
-                  (script) => script.id === id,
-                ),
+                resolveProjectScripts(settings, other).some((script) => script.id === id),
             ));
         const bindingResult = next
           ? await upsertKeybinding({

@@ -1,9 +1,9 @@
 import type { SdkCredentialStore, SdkLoginOptions, SdkLoginResult } from "@cursor/sdk";
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import {
   ProviderSetupError,
   type ProviderAuthState,
-  type ProviderInstanceId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerSetup";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";

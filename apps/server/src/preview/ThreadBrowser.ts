@@ -1,9 +1,9 @@
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PreviewError } from "@patchy-desktop/contracts/preview";
 import {
   type BrowserLinkTarget,
   DEFAULT_BROWSER_LINK_TARGET,
-  type PreviewError,
-  type ThreadId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import {
   CLIENT_SETTINGS_FILE_NAME,
   decodeClientSettingsJson,

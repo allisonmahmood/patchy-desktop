@@ -1,11 +1,10 @@
-import {
-  type ProviderAuthState,
-  ProviderDriverKind,
-  type ProviderInstallState,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings,
-} from "@patchy-desktop/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type {
+  ProviderAuthState,
+  ProviderInstallState,
+} from "@patchy-desktop/contracts/providerSetup";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

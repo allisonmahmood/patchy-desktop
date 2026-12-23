@@ -1,4 +1,4 @@
-import type { ThreadId } from "@patchy-desktop/contracts";
+import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { msg } from "gt-react";
 import {
   formatComposerContextReference,

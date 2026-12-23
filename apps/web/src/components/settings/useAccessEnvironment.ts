@@ -1,7 +1,7 @@
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import { resolveAccessEnvironmentId } from "@patchy-desktop/client-runtime/environment-access";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { resolveAccessEnvironmentId } from "./ConnectionsSettings.logic";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 
 /**

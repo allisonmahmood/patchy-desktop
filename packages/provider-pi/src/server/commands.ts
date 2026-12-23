@@ -1,7 +1,7 @@
-import {
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
-} from "@patchy-desktop/contracts";
+import type {
+  ServerProviderSkill,
+  ServerProviderSlashCommand,
+} from "@patchy-desktop/contracts/server";
 import * as Predicate from "effect/Predicate";
 
 // Pi RPC get_commands omits TUI builtins. Advertise /compact so Patchy can map it to RPC compact.

@@ -1,4 +1,4 @@
-import type { ProviderReplayTranscript } from "@patchy-desktop/contracts";
+import type { ProviderReplayTranscript } from "@patchy-desktop/contracts/orchestrationV2";
 
 import type { OrchestratorV2ScenarioResult } from "../../OrchestratorScenario.ts";
 import { assertPiSettledTokenUsage } from "../simple/pi_output.ts";

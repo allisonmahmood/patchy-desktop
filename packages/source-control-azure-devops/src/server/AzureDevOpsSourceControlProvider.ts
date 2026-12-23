@@ -1,7 +1,10 @@
-import { SourceControlProviderKind } from "@patchy-desktop/contracts";
+import {
+  SourceControlProviderKind,
+  SourceControlProviderError,
+  type ChangeRequest,
+} from "@patchy-desktop/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { SourceControlProviderError, type ChangeRequest } from "@patchy-desktop/contracts";
 
 import * as AzureDevOpsChangeRequestTemplate from "./azureDevOpsChangeRequestTemplate.ts";
 import * as SourceControlHost from "@patchy-desktop/source-control-core/server/SourceControlHost";

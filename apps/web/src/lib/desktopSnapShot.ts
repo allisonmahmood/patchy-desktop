@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@patchy-desktop/contracts";
+import type { DesktopBridge } from "@patchy-desktop/contracts/ipc";
 
 const SNAP_SHOT_FOCUS_EVENT = "patchy-desktop:focus-composer";
 

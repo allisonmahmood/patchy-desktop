@@ -1,4 +1,4 @@
-import type { SourceControlProviderKind } from "@patchy-desktop/contracts";
+import type { SourceControlProviderKind } from "@patchy-desktop/contracts/sourceControl";
 import type {
   SourceControlDriver,
   SourceControlDriverInstance,

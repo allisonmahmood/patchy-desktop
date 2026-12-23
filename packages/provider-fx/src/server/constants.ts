@@ -1,9 +1,7 @@
-import {
-  ProviderDriverKind,
-  type OrchestrationV2ProviderCapabilities,
-  type ProviderOptionDescriptor,
-  type RuntimeMode,
-} from "@patchy-desktop/contracts";
+import type { ProviderOptionDescriptor } from "@patchy-desktop/contracts/model";
+import type { OrchestrationV2ProviderCapabilities } from "@patchy-desktop/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { AcpProviderCapabilities } from "@patchy-desktop/provider-acp/server/capabilities";
 
 export const FX_DRIVER_KIND = ProviderDriverKind.make("fx");

@@ -1,10 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import {
-  type EnvironmentId,
-  type PreviewEvent,
-  type PreviewSessionSnapshot,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { type EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PreviewEvent, PreviewSessionSnapshot } from "@patchy-desktop/contracts/preview";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {

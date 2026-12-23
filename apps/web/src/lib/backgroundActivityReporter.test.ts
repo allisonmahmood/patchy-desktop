@@ -3,11 +3,9 @@ import {
   EnvironmentRegistry,
   type SupervisorConnectionState,
 } from "@patchy-desktop/client-runtime/connection";
-import {
-  type ClientActivityReportInput,
-  EnvironmentId,
-  WS_METHODS,
-} from "@patchy-desktop/contracts";
+import type { ClientActivityReportInput } from "@patchy-desktop/contracts/background";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import { WS_METHODS } from "@patchy-desktop/contracts/rpc";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

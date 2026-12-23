@@ -1,10 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import {
-  ClaudeSettings,
-  DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
-  ProviderInstanceId,
-} from "@patchy-desktop/contracts";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { ClaudeSettings } from "@patchy-desktop/contracts/settings";
+import { DEFAULT_SPEECH_POST_PROCESSING_PROMPT } from "@patchy-desktop/contracts/speech";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import { createModelSelection } from "@patchy-desktop/shared/model";
 import * as Effect from "effect/Effect";

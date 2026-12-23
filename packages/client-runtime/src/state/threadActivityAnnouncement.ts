@@ -1,8 +1,8 @@
+import type { RunId } from "@patchy-desktop/contracts/baseSchemas";
 import type {
   OrchestrationV2Run,
   OrchestrationV2RunStatus,
-  RunId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 import { latestExecutedRun } from "@patchy-desktop/shared/orchestrationV2ThreadError";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -199,10 +199,8 @@ export function offeredPromptSuggestion<Suggestion extends { readonly runId: Run
     const run = latestExecutedRun(runs.filter((candidate) => candidate.status !== "rolled_back"));
     return run === null ? null : { runId: run.id, status: run.status };
   };
-  const run =
-    latestRun?.status === "rolled_back"
-      ? latestExecutedKeptRun()
-      : announcedRun(latestRun ?? null, runs);
+  const announced = announcedRun(latestRun ?? null, runs);
+  const run = announced?.status === "rolled_back" ? latestExecutedKeptRun() : announced;
   const skippedUnseenRun =
     latestRun != null &&
     run?.runId !== latestRun.runId &&

@@ -1,4 +1,4 @@
-import type { DesktopPreviewRecordingInput } from "@patchy-desktop/contracts";
+import type { DesktopPreviewRecordingInput } from "@patchy-desktop/contracts/ipc";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 

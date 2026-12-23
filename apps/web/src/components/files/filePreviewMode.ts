@@ -1,8 +1,6 @@
-import type {
-  AssetResource,
-  ProjectReadFileError,
-  ScopedThreadRef,
-} from "@patchy-desktop/contracts";
+import type { AssetResource } from "@patchy-desktop/contracts/assets";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ProjectReadFileError } from "@patchy-desktop/contracts/project";
 import { mediaFileReference } from "@patchy-desktop/client-runtime/media-reference";
 import { isHostPath, workspaceRelativeFilePath } from "@patchy-desktop/shared/path";
 import { mSource, msg } from "gt-react";
@@ -13,6 +11,9 @@ export function resolveFilePreviewPath(path: string | null, cwd: string): string
   if (path === null) return null;
   return path === "." || workspaceRelativeFilePath(path, cwd) === "." ? null : path;
 }
+
+export const RENDER_MARKDOWN_STORAGE_KEY = "patchy-desktop.renderMarkdown";
+export const RENDER_MARKDOWN_IN_DIALOG_STORAGE_KEY = "patchy-desktop.renderMarkdownInDialog";
 
 export const isMarkdownPreviewFile = (path: string): boolean =>
   /\.(?:md|mdx|markdown|mdown|mkd)$/i.test(path);

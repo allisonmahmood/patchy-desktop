@@ -1,4 +1,4 @@
-import { isLocalEditorFileUrl } from "@patchy-desktop/contracts";
+import { isLocalEditorFileUrl } from "@patchy-desktop/contracts/editor";
 import {
   fileBasename,
   isAbsolutePath,
@@ -14,7 +14,7 @@ import {
 import { parseFileUrlHref, splitFilePathPosition } from "@patchy-desktop/shared/fileLinks";
 
 import { formatWorkspaceRelativePath } from "./filePathDisplay";
-import { isTerminalLinkActivation } from "./terminal-links";
+import { isTerminalLinkActivation } from "@patchy-desktop/terminal-ghostty/links";
 
 export interface MarkdownFileLinkMeta {
   filePath: string;

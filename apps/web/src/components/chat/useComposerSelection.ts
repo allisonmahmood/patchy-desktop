@@ -1,19 +1,16 @@
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/shell";
-import type { UnifiedSettings } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
+import type { ServerProvider } from "@patchy-desktop/contracts/server";
+import type { UnifiedSettings } from "@patchy-desktop/contracts/settings";
 import { createModelSelection, normalizeSelectionOptions } from "@patchy-desktop/shared/model";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ThreadId,
-  RuntimeMode,
-} from "@patchy-desktop/contracts";
 import type { deriveThreadStructureRuntime } from "@patchy-desktop/client-runtime/state/thread-execution";
 import { type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";

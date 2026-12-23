@@ -1,6 +1,6 @@
 import { bootstrapRemoteBearerSession } from "@patchy-desktop/client-runtime/authorization";
 import type { RemoteEnvironmentRequestError } from "@patchy-desktop/client-runtime/rpc";
-import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@patchy-desktop/contracts";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@patchy-desktop/contracts/ipc";
 import { currentDesktopBootstrapToken } from "@patchy-desktop/shared/desktopBootstrapToken";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

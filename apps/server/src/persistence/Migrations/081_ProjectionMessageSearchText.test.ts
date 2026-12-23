@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, MessageId, ThreadId } from "@patchy-desktop/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@patchy-desktop/shared/assistantCitations";
 import * as NodeSqliteClient from "@patchy-desktop/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";

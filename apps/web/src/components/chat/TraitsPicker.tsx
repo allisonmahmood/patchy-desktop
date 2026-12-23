@@ -6,15 +6,17 @@ import {
   selectableProviderOptionChoices,
   isReasoningSelect,
 } from "@patchy-desktop/client-runtime/model-traits";
-import {
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
-  type ScopedThreadRef,
-  type ServerProviderModel,
-} from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type {
+  ProviderOptionDescriptor,
+  ProviderOptionSelection,
+} from "@patchy-desktop/contracts/model";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type {
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@patchy-desktop/contracts/providerInstance";
+import type { ServerProviderModel } from "@patchy-desktop/contracts/server";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,

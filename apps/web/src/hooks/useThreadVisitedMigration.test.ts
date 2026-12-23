@@ -1,8 +1,10 @@
 import { scopeThreadRef, scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import { runAtomCommand } from "@patchy-desktop/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/shell";
-import { EnvironmentId } from "@patchy-desktop/contracts";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { environmentThreadShells } from "../state/threads";
@@ -65,6 +67,19 @@ describe("startThreadVisitedMigration", () => {
     using _migration = setup([makeThreadFixture({ lastVisitedAt: "2026-10-27T09:59:59.999Z" })]);
 
     expect(runAtomCommand).not.toHaveBeenCalled();
+  });
+
+  it("checks a changed row when its visit becomes unset without changing its id", () => {
+    const thread = makeThreadFixture({ lastVisitedAt: localVisit });
+    const other = { ...thread, environmentId: EnvironmentId.make("remote") };
+    using migration = setup([thread, other]);
+    migration.setThreads([thread, { ...other, lastVisitedAt: null }]);
+    expect(vi.mocked(runAtomCommand).mock.calls.map((call) => call[2])).toEqual([
+      {
+        environmentId: other.environmentId,
+        input: { threadId: other.id, visitedAt: localVisit },
+      },
+    ]);
   });
 
   it("seeds unset visits once per environment and thread", () => {

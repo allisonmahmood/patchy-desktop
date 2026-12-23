@@ -4,17 +4,15 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  type ChatAttachment,
-  type GuestMessageId,
-  type ScopedThreadRef,
-  type ThreadGuestShare,
-} from "@patchy-desktop/contracts";
+import { AuthOrchestrationOperateScope } from "@patchy-desktop/contracts/auth";
+import type { GuestMessageId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ChatAttachment } from "@patchy-desktop/contracts/chatAttachment";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ThreadGuestShare } from "@patchy-desktop/contracts/guestShare";
 import { msg, T, useGT, plural, part } from "gt-react";
 import { CheckIcon, CopyIcon, UserIcon } from "lucide-react";
 import { useState } from "react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
@@ -139,6 +137,7 @@ function GuestShareDialog({
           {state.status === "created" ? (
             <div className="flex items-center gap-2">
               <Input
+                data-broadcast-field
                 readOnly
                 aria-label={gt`Guest link`}
                 value={state.url}

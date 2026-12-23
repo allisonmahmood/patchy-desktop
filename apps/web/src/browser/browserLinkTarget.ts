@@ -1,13 +1,11 @@
-import {
-  AuthPreviewOperateScope,
-  type BrowserLinkTarget,
-  type ScopedThreadRef,
-} from "@patchy-desktop/contracts";
+import { AuthPreviewOperateScope } from "@patchy-desktop/contracts/auth";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { BrowserLinkTarget } from "@patchy-desktop/contracts/settings";
 
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
 import { readEnvironmentScope } from "~/state/session";
 import { isPreviewAvailableFor } from "./previewRuntime";
-import { isWebUrl } from "./webUrl";
+import { isWebUrl } from "@patchy-desktop/shared/url";
 
 export { isWebUrl };
 

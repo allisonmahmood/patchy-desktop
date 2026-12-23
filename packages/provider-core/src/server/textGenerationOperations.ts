@@ -2,11 +2,9 @@ import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import {
-  type ChatAttachment,
-  type ModelSelection,
-  TextGenerationError,
-} from "@patchy-desktop/contracts";
+import type { ChatAttachment } from "@patchy-desktop/contracts/chatAttachment";
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@patchy-desktop/shared/git";
 import { extractJsonObject } from "@patchy-desktop/shared/schemaJson";
 

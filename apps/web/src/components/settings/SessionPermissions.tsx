@@ -1,4 +1,5 @@
-import { type EnvironmentId, sessionGrantsScope } from "@patchy-desktop/contracts";
+import { sessionGrantsScope } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   AUTH_SCOPE_OPTIONS,
   sessionPermissionsUnavailableMessage,

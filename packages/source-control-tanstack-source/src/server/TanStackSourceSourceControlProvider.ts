@@ -1,10 +1,10 @@
+import { requireSettingsSecretLiteral } from "@patchy-desktop/contracts/settingsSecretValue";
 import {
-  requireSettingsSecretLiteral,
   SourceControlProviderError,
   type ChangeRequest,
   type SourceControlProviderAuth,
   type SourceControlProviderDiscoveryItem,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/sourceControl";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import {
   isExecutableOnPath,

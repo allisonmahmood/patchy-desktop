@@ -2,11 +2,8 @@ import {
   findProjectByPath,
   normalizeProjectPathForComparison,
 } from "@patchy-desktop/client-runtime/state/projects";
-import type {
-  AgentSessionProjectCandidate,
-  EnvironmentId,
-  ProjectId,
-} from "@patchy-desktop/contracts";
+import type { AgentSessionProjectCandidate } from "@patchy-desktop/contracts/agentSessions";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 
 const RECENT_PROJECT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_SELECTION_MIN_THREADS = 3;

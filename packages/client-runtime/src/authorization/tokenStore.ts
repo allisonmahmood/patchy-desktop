@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { RelayManagedEndpoint } from "@patchy-desktop/contracts/relay";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";

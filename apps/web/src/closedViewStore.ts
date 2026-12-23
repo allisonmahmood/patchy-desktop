@@ -1,10 +1,8 @@
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
-import {
-  ChatFileAttachment,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-} from "@patchy-desktop/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts/browserProfile";
+import { ChatFileAttachment } from "@patchy-desktop/contracts/chatAttachment";
+import { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import { PreviewSessionSnapshot } from "@patchy-desktop/contracts/preview";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";

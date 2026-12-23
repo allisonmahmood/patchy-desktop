@@ -1,4 +1,4 @@
-import { CommandId } from "@patchy-desktop/contracts";
+import { CommandId } from "@patchy-desktop/contracts/baseSchemas";
 import { randomUuidV4 } from "@patchy-desktop/provider-core/server/randomUuid";
 import * as KeyedLock from "@patchy-desktop/shared/KeyedLock";
 import * as DateTime from "effect/DateTime";

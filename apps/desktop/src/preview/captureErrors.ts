@@ -1,4 +1,4 @@
-import { PreviewCaptureFailure } from "@patchy-desktop/contracts";
+import { PreviewCaptureFailure } from "@patchy-desktop/contracts/previewCapture";
 import * as Cause from "effect/Cause";
 import type { PreviewManagerError } from "./Manager.ts";
 

@@ -1,11 +1,10 @@
 import { pullRequestFilterProjects } from "@patchy-desktop/client-runtime/pull-request-project-filter";
 import type { EnvironmentProject } from "@patchy-desktop/client-runtime/state/models";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
-  type EnvironmentId,
   type IssueListInput,
-  type ProjectId,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/issue";
 import type { IssueListTarget } from "@patchy-desktop/client-runtime/state/issues";
 
 import { boundIssueFilterText } from "./issueListPreferences";
@@ -85,6 +84,7 @@ export function issueListTargets(
   hidden: IssuesSearch["hideProjects"],
   input: IssueListInput,
 ): ReadonlyArray<IssueListTarget> {
+  if (!hidden?.length) return environmentIds.map((environmentId) => ({ environmentId, input }));
   const keys = issueProjectKeys(hidden);
   return environmentIds.flatMap((environmentId) => {
     const own = projects.filter((project) => project.environmentId === environmentId);
@@ -92,7 +92,7 @@ export function issueListTargets(
     const excludeProjectIds = (
       own.length > 0
         ? own.filter((project) => keys.has(projectKey(project))).map((project) => project.id)
-        : (hidden ?? [])
+        : hidden
             .filter(([environment]) => environment === environmentId)
             .map(([, projectId]) => projectId)
     ).slice(0, ISSUE_LIST_MAX_EXCLUDED_PROJECTS);

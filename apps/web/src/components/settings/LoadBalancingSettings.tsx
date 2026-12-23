@@ -1,4 +1,4 @@
-import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts";
+import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts/server";
 import { msg, T, useGT, useMessages } from "gt-react";
 
 import {

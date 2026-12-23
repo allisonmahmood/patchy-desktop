@@ -1,4 +1,5 @@
-import { ProjectId, ThreadId, type DesktopAppActivationRequest } from "@patchy-desktop/contracts";
+import { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DesktopAppActivationRequest } from "@patchy-desktop/contracts/desktopAppActivation";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { DesktopAppActivationBroker } from "./DesktopAppActivationBroker.ts";

@@ -1,4 +1,7 @@
-import { AgentChatFileAttachment, ChatImageAttachment } from "@patchy-desktop/contracts";
+import {
+  AgentChatFileAttachment,
+  ChatImageAttachment,
+} from "@patchy-desktop/contracts/chatAttachment";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 

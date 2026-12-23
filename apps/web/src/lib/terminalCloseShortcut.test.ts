@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ResolvedKeybindingsConfig } from "@patchy-desktop/contracts";
+import type { ResolvedKeybindingsConfig } from "@patchy-desktop/contracts/keybindings";
 
 import {
   preventRepeatedTerminalCloseShortcut,

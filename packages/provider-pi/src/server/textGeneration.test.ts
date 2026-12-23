@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { createModelSelection } from "@patchy-desktop/shared/model";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

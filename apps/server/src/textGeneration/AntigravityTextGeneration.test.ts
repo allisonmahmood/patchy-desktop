@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { ANTIGRAVITY_DEFAULT_MODEL, ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL } from "@patchy-desktop/contracts/model";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

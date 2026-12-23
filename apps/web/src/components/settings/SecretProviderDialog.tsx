@@ -1,8 +1,6 @@
-import type {
-  EnvironmentId,
-  SecretProviderConfig,
-  SecretProviderId,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { SecretProviderId } from "@patchy-desktop/contracts/secretReference";
+import type { SecretProviderConfig } from "@patchy-desktop/contracts/settings";
 import * as Result from "effect/Result";
 import { useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";

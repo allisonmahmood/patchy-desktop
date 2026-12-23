@@ -1,5 +1,8 @@
-import type { ChatGptHandoffInput, ChatGptHandoffState } from "@patchy-desktop/contracts";
-import { ProviderSetupError } from "@patchy-desktop/contracts";
+import {
+  type ChatGptHandoffInput,
+  type ChatGptHandoffState,
+  ProviderSetupError,
+} from "@patchy-desktop/contracts/providerSetup";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

@@ -1,12 +1,14 @@
+import { TrimmedNonEmptyString } from "@patchy-desktop/contracts/baseSchemas";
+import type {
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@patchy-desktop/contracts/providerInstance";
+import { ProviderSetupError } from "@patchy-desktop/contracts/providerSetup";
 import {
-  ProviderSetupError,
-  TrimmedNonEmptyString,
   ServerProviderCompatibilityStatus,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderCompatibilityAdvisory,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/server";
 import { brokenVersionDetail } from "@patchy-desktop/provider-core/server/compatibility";
 import { satisfiesSemverRange } from "@patchy-desktop/shared/semver";
 import * as Schema from "effect/Schema";

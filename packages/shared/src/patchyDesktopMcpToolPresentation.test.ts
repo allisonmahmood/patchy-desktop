@@ -49,6 +49,12 @@ describe("resolvePatchyDesktopMcpSummaryAction", () => {
       "thread-configuration",
     );
     expect(
+      resolvePatchyDesktopMcpSummaryAction("pd_thread_configure", {
+        toolName: "pd_thread_configure",
+        args: { modelSelection: { provider: "codex", model: "gpt-5" } },
+      }),
+    ).toBe("thread-configure");
+    expect(
       resolvePatchyDesktopMcpSummaryAction("schedule_task", { scheduledTaskId: "task-1" }),
     ).toBe("schedule-update");
     expect(resolvePatchyDesktopMcpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");

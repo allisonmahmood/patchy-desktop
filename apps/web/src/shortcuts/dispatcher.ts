@@ -1,4 +1,7 @@
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@patchy-desktop/contracts";
+import type {
+  KeybindingCommand,
+  ResolvedKeybindingsConfig,
+} from "@patchy-desktop/contracts/keybindings";
 
 import { resolveShortcutCommand, type ShortcutMatchContext } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, type ModelCapabilities } from "@patchy-desktop/contracts";
+import type { ModelCapabilities } from "@patchy-desktop/contracts/model";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 
 import {
   applyClaudePromptEffortPrefix,

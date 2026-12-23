@@ -21,7 +21,7 @@ test(
         ),
       );
     await write("app.ts", "export {};\n// Changed\n");
-    await patchyDesktop.open(thread);
+    await patchyDesktop.open(thread, { threadDetailsItems: { gitActions: true } });
 
     const changes = screen.getByRole("button", /^Changes\b/);
     const changesLabel = changes.getByText("Changes", { exact: true });

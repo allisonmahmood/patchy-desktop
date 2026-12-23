@@ -1,4 +1,4 @@
-import type { ProjectIconOverride } from "@patchy-desktop/contracts";
+import type { ProjectIconOverride } from "@patchy-desktop/contracts/project";
 import { T } from "gt-react";
 import { useState } from "react";
 

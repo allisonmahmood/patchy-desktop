@@ -1,11 +1,11 @@
-import type { ServerProviderUpdateRequiredModel } from "@patchy-desktop/contracts";
+import { TrimmedNonEmptyString } from "@patchy-desktop/contracts/baseSchemas";
+import type { ServerProviderUpdateRequiredModel } from "@patchy-desktop/contracts/server";
 import * as ModelCatalog from "@patchy-desktop/provider-core/server/ModelCatalog";
 import type { ServerProviderDraft } from "@patchy-desktop/provider-core/server/snapshotProbe";
 import { codexModelFamily } from "@patchy-desktop/shared/model";
 import { compareSemverVersions, parseSemver } from "@patchy-desktop/shared/semver";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { TrimmedNonEmptyString } from "@patchy-desktop/contracts";
 
 const CODEX_MATCHING: ModelCatalog.CatalogMatching = { family: codexModelFamily };
 

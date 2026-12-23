@@ -1,4 +1,4 @@
-import type { ResolvedKeybindingsConfig } from "@patchy-desktop/contracts";
+import type { ResolvedKeybindingsConfig } from "@patchy-desktop/contracts/keybindings";
 
 import { isTerminalCloseShortcut, type ShortcutEventLike } from "../keybindings";
 

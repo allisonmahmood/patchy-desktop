@@ -1,10 +1,7 @@
 import { scopeThreadRef } from "@patchy-desktop/client-runtime/environment";
-import {
-  type EnvironmentId,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  type PreviewSessionSnapshot,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { type EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@patchy-desktop/contracts/browserProfile";
+import type { PreviewSessionSnapshot } from "@patchy-desktop/contracts/preview";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { type ClosedViewEntry, useClosedViewStore } from "./closedViewStore";

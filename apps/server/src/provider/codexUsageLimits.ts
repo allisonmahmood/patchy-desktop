@@ -3,12 +3,13 @@ import type {
   ServerProviderResetCredits,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerUsageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import type * as CodexErrors from "effect-codex-app-server/errors";
 
 import { clampPercent, makeUsageLimits } from "@patchy-desktop/provider-core/server/usageLimits";
+import { planUsageWindows } from "@patchy-desktop/shared/usageLimits";
 
 interface CodexRateLimitWindow {
   readonly usedPercent: number;
@@ -193,7 +194,7 @@ export function activeCodexUsageLimit(
   if (!snapshot) return undefined;
   const nowMs = now === undefined ? undefined : DateTime.toEpochMillis(now);
   let resetAt: string | undefined;
-  for (const window of codexRateLimitsToWindows(snapshot)) {
+  for (const window of planUsageWindows("codex", codexRateLimitsToWindows(snapshot))) {
     if (window.usedPercent < 100) continue;
     // All exhausted windows must reset before a continuation can run.
     if (!window.resetsAt) return { resetAt: null };

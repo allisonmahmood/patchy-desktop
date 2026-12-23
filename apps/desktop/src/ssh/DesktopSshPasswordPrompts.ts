@@ -1,5 +1,7 @@
-import type { DesktopSshPasswordPromptRequest } from "@patchy-desktop/contracts";
-import { DesktopSshPasswordPromptResolutionInputSchema } from "@patchy-desktop/contracts";
+import {
+  type DesktopSshPasswordPromptRequest,
+  DesktopSshPasswordPromptResolutionInputSchema,
+} from "@patchy-desktop/contracts/ipc";
 import type { SshPasswordRequest } from "@patchy-desktop/ssh/auth";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

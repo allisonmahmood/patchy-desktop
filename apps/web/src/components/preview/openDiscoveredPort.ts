@@ -1,4 +1,5 @@
-import type { DiscoveredLocalServer, ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { DiscoveredLocalServer } from "@patchy-desktop/contracts/preview";
 import {
   mapAtomCommandResult,
   type AtomCommandResult,

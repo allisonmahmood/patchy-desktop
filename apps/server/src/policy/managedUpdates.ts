@@ -2,7 +2,7 @@ import {
   managedNightlyDeniedMessage,
   managedUpdatesMessage,
   type ManagedPolicyDocument,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/managedPolicy";
 import type { CliReleaseChannel } from "@patchy-desktop/shared/cliRelease";
 
 /**

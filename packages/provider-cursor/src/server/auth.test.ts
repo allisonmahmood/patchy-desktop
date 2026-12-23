@@ -3,11 +3,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import {
-  ProviderInstanceId,
   ProviderSetupError,
   type ProviderAuthState,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerSetup";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";

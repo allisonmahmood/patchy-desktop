@@ -2,11 +2,13 @@ import {
   DEFAULT_BROWSER_PROFILE_ID,
   resolveBrowserProfiles,
   type BrowserProfile,
-  type DesktopPreviewTabDefaults,
-  type PreviewAppearancePreference,
-  type PreviewViewportSetting,
-  type PreviewZoomFactor,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/browserProfile";
+import type { DesktopPreviewTabDefaults } from "@patchy-desktop/contracts/ipc";
+import type {
+  PreviewAppearancePreference,
+  PreviewViewportSetting,
+  PreviewZoomFactor,
+} from "@patchy-desktop/contracts/preview";
 
 import {
   ensureClientSettingsHydrated,

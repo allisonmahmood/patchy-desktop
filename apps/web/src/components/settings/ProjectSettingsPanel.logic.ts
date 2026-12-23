@@ -1,5 +1,5 @@
 import { deriveProjectGroupLabel } from "@patchy-desktop/client-runtime/state/project-grouping";
-import type { ProjectIconOverride } from "@patchy-desktop/contracts";
+import type { ProjectIconOverride } from "@patchy-desktop/contracts/project";
 
 import type {
   SidebarProjectGroupMember,

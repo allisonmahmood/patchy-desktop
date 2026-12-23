@@ -2,7 +2,7 @@ import {
   BearerConnectionTarget,
   SshConnectionTarget,
 } from "@patchy-desktop/client-runtime/connection";
-import { EnvironmentId } from "@patchy-desktop/contracts";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { canFallbackLocalFileToPath, folderDropTarget } from "./folderDrop";

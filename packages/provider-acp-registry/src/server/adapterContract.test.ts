@@ -1,4 +1,4 @@
-import { ProviderInstanceId } from "@patchy-desktop/contracts";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { makeAcpContractDriver } from "@patchy-desktop/provider-acp/testing";
 import * as AdapterContract from "@patchy-desktop/provider-testing/adapterContract";
 import { resolveSelfInvocation } from "@patchy-desktop/shared/nodeRuntime";

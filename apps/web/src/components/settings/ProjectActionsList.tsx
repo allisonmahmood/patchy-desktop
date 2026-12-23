@@ -1,4 +1,5 @@
-import type { ProjectScript, ResolvedKeybindingsConfig } from "@patchy-desktop/contracts";
+import type { ResolvedKeybindingsConfig } from "@patchy-desktop/contracts/keybindings";
+import type { ProjectScript } from "@patchy-desktop/contracts/project";
 import { T, useGT } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 import { shortcutLabelForCommand } from "../../keybindings";

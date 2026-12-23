@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, ThreadId } from "@patchy-desktop/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

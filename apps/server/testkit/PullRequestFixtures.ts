@@ -1,12 +1,11 @@
+import type { ProjectId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { OrchestrationV2ThreadShell } from "@patchy-desktop/contracts/orchestrationV2";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import type {
-  ModelSelection,
-  OrchestrationV2ThreadShell,
-  ProjectId,
-  RuntimeMode,
-  ThreadId,
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/threadPullRequest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -91,6 +90,7 @@ export function gitManagerTestLayer(
     updateWorktreeSubmodules: () => Effect.void,
     status: unused("GitManager.status"),
     localStatus: unused("GitManager.localStatus"),
+    readNonDefaultBranch: unused("GitManager.readNonDefaultBranch"),
     remoteStatus: unused("GitManager.remoteStatus"),
     branchPullRequest: () => Effect.succeed(null),
     commitPullRequest: () => Effect.succeed(null),
@@ -136,9 +136,11 @@ export function pullRequestServiceTestLayer(
     detail: unused("PullRequestService.detail"),
     preview: unused("PullRequestService.preview"),
     checks: unused("PullRequestService.checks"),
+    pollsChecks: () => false,
     watchFingerprint: unused("PullRequestService.watchFingerprint"),
     activity: unused("PullRequestService.activity"),
-    changes: () => Stream.empty,
+    artifacts: unused("PullRequestService.artifacts"),
+    changes: () => Effect.succeed(Stream.empty),
     servesProject: () => Effect.succeed(false),
     addressedProject: () => Effect.undefined,
     threadComments: unused("PullRequestService.threadComments"),

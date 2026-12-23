@@ -1,11 +1,12 @@
+import { canWhenClauseMatch } from "@patchy-desktop/client-runtime/keybinding-when";
+import type { KeybindingShortcut, KeybindingWhenNode } from "@patchy-desktop/contracts/keybindings";
 import {
   isModifierPairShortcut,
   snapShotModifierPairLabel,
   snapShotShortcutModifierPair,
-  type KeybindingShortcut,
   type SnapShotModifier,
   type SnapShotShortcut,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/settings";
 import { parseKeybindingShortcut } from "@patchy-desktop/shared/keybindings";
 
 import { formatShortcutKeyLabel, formatShortcutLabel, shortcutConflictKey } from "../keybindings";
@@ -21,6 +22,17 @@ const DESKTOP_KEY_ALIASES: Readonly<Record<string, string>> = {
   down: "arrowdown",
   plus: "+",
   minus: "-",
+  equal: "=",
+  comma: ",",
+  period: ".",
+  slash: "/",
+  semicolon: ";",
+  apostrophe: "'",
+  grave: "`",
+  backslash: "\\",
+  bracketleft: "[",
+  bracketright: "]",
+  print: "printscreen",
 };
 
 export function parseDesktopSnapShotShortcut(label: string): KeybindingShortcut | null {
@@ -109,13 +121,21 @@ export function sameSnapShotShortcut(
 
 export function snapShotKeybindingConflict<Command extends string>(
   shortcut: SnapShotShortcut,
-  keybindings: ReadonlyArray<{ readonly command: Command; readonly shortcut: KeybindingShortcut }>,
+  keybindings: ReadonlyArray<{
+    readonly command: Command;
+    readonly shortcut: KeybindingShortcut;
+    readonly whenAst?: KeybindingWhenNode | undefined;
+  }>,
   platform = navigator.platform,
 ): Command | null {
   if (isModifierPairShortcut(shortcut)) return null;
   const key = shortcutConflictKey(shortcut, platform);
+  const context = { isMac: isMacPlatform(platform), isDesktop: true, isWeb: false };
   return (
-    keybindings.find((binding) => shortcutConflictKey(binding.shortcut, platform) === key)
-      ?.command ?? null
+    keybindings.find(
+      (binding) =>
+        shortcutConflictKey(binding.shortcut, platform) === key &&
+        canWhenClauseMatch(binding.whenAst, context),
+    )?.command ?? null
   );
 }

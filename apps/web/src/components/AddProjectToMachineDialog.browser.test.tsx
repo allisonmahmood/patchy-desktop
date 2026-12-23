@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, type ProjectCloneSnapshot } from "@patchy-desktop/contracts";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ProjectCloneSnapshot } from "@patchy-desktop/contracts/projectClone";
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

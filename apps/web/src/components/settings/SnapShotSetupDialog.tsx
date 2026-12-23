@@ -1,10 +1,10 @@
 import { PermissionChecklist, PermissionContinueButton } from "../permissions/PermissionChecklist";
 import { usePermissionStatus } from "../permissions/usePermissionStatus";
-import {
-  isModifierPairShortcut,
-  type DesktopSnapShotSetupAction,
-  type DesktopSnapShotState,
-} from "@patchy-desktop/contracts";
+import type {
+  DesktopSnapShotSetupAction,
+  DesktopSnapShotState,
+} from "@patchy-desktop/contracts/ipc";
+import { isModifierPairShortcut } from "@patchy-desktop/contracts/settings";
 import { useState, type ReactNode } from "react";
 import { MacAccessibilityIcon, MacScreenRecordingIcon } from "../Icons";
 import { CaptureShortcutConfig } from "./CaptureShortcutConfig";

@@ -2,8 +2,9 @@ import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
 
 import { useScopedSettingsWriteAllowed } from "./useScopedSettings";
 import { scopedSettingsTargetMember } from "./scopedSettings";
-import { AuthSettingsWriteScope } from "@patchy-desktop/contracts";
-import { EnvironmentId, type PatchyDesktopProjectFileScript } from "@patchy-desktop/contracts";
+import { AuthSettingsWriteScope } from "@patchy-desktop/contracts/auth";
+import { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { PatchyDesktopProjectFileScript } from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

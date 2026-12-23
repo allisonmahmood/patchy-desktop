@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   SimlockDeviceHostConfig,
-  type EnvironmentId,
-  type SettingsSecretValue,
   type SimlockDeviceHostConfig as SimlockDeviceHostConfigType,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/device";
+import type { SettingsSecretValue } from "@patchy-desktop/contracts/settingsSecretValue";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mSource, msg, plural, part } from "gt-react";

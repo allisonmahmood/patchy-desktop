@@ -1,8 +1,6 @@
-import type {
-  ComposerContextClipboardFragment,
-  ScopedThreadRef,
-  ThreadPullRequestLink,
-} from "@patchy-desktop/contracts";
+import type { ComposerContextClipboardFragment } from "@patchy-desktop/contracts/composerContextClipboard";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { ThreadPullRequestLink } from "@patchy-desktop/contracts/threadPullRequest";
 import { threadContextRecord } from "@patchy-desktop/shared/composerContextReferences";
 import { hostedThreadLink } from "@patchy-desktop/shared/threadLinks";
 

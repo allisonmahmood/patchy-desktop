@@ -1,4 +1,4 @@
-import { AuthMcpClientAccess } from "@patchy-desktop/contracts";
+import { AuthMcpClientAccess } from "@patchy-desktop/contracts/auth";
 import { T, useMessages } from "gt-react";
 import { useId } from "react";
 

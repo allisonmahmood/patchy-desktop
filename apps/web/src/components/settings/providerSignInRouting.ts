@@ -1,5 +1,5 @@
 import type { PreparedConnection } from "@patchy-desktop/client-runtime/connection";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { isLoopbackHost } from "@patchy-desktop/shared/preview";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";

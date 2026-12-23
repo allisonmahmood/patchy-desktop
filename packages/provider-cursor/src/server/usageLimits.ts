@@ -1,4 +1,4 @@
-import type { ServerProviderUsageWindow } from "@patchy-desktop/contracts";
+import type { ServerProviderUsageWindow } from "@patchy-desktop/contracts/providerUsageLimits";
 import type { CursorSettings } from "../settings.ts";
 import { CURSOR_USAGE_WINDOWS } from "@patchy-desktop/shared/usageLimits";
 import * as DateTime from "effect/DateTime";

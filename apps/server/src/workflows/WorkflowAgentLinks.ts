@@ -1,12 +1,12 @@
 // Agent steps in a linked environment: the same three operations, as that environment's Patchy tools.
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendResult,
   OrchestratorMcpThreadWaitResult,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestratorMcp";
 import {
   fileBasename,
   isWindowsDrivePath,

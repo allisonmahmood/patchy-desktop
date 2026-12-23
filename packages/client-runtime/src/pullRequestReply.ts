@@ -1,4 +1,4 @@
-import type { PullRequestState } from "@patchy-desktop/contracts";
+import type { PullRequestState } from "@patchy-desktop/contracts/pullRequest";
 
 interface ObservedPullRequest {
   readonly state: PullRequestState;

@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
-import type { ScopedThreadRef } from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
 import * as Equal from "effect/Equal";
 import { useEffect, useRef } from "react";
 import { create } from "zustand";

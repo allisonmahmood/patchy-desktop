@@ -1,11 +1,11 @@
+import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import type {
-  ProviderInstanceId,
-  ServerSettings,
   UsageProviderKind,
   UsageReadError,
   UsageSource,
   UsageTokenTotals,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/usage";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 

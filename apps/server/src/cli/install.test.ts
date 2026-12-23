@@ -210,6 +210,56 @@ it.layer(NodeServices.layer)("patchy-desktop install", (it) => {
         );
         yield* windows(installCli());
         assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
+        // A junction to binDir on PATH is still this install; another patchy-desktop still shadows it.
+        const binJunction = path.join(root, "bin-junction");
+        yield* fs.symlink(path.join(root, "bin"), binJunction);
+        const otherWinBin = path.join(root, "other-win-bin");
+        yield* fs.makeDirectory(otherWinBin);
+        yield* fs.writeFileString(path.join(otherWinBin, "patchy-desktop.exe"), "");
+        const windowsOnPath = (PATH: string) =>
+          provide(installCli().pipe(Effect.provideService(HostProcess.Platform, "win32")), {
+            PATH,
+          });
+        const viaJunction = yield* windowsOnPath(`${binJunction};${otherWinBin}`);
+        assert.isTrue(viaJunction.onPath);
+        assert.isUndefined(viaJunction.shadowedBy);
+        const viaJunctionCased = yield* provide(
+          installCli().pipe(
+            Effect.provideService(HostProcess.Platform, "win32"),
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              realPath: (target) =>
+                target === path.join(binJunction, "patchy-desktop.cmd")
+                  ? fs.realPath(target).pipe(Effect.map((real) => real.toUpperCase()))
+                  : fs.realPath(target),
+            }),
+          ),
+          { PATH: `${binJunction};${otherWinBin}` },
+        );
+        assert.isTrue(viaJunctionCased.onPath);
+        assert.isUndefined(viaJunctionCased.shadowedBy);
+        const shadowedWin = yield* windowsOnPath(`${otherWinBin};${binJunction}`);
+        assert.isFalse(shadowedWin.onPath);
+        assert.equal(shadowedWin.shadowedBy, path.join(otherWinBin, "patchy-desktop.exe"));
+        // A higher-precedence patchy-desktop.exe in binDir (direct or junctioned) still shadows patchy-desktop.cmd.
+        const directBinDir = path.join(root, "bin");
+        const sameDirExe = path.join(directBinDir, "patchy-desktop.exe");
+        yield* fs.writeFileString(sameDirExe, "");
+        for (const candidateDir of [binJunction, directBinDir]) {
+          const shadowedSameDir = yield* windowsOnPath(`${candidateDir};${otherWinBin}`);
+          assert.isFalse(shadowedSameDir.onPath);
+          assert.equal(shadowedSameDir.shadowedBy, path.join(candidateDir, "patchy-desktop.exe"));
+          const cmdFirst = yield* provide(
+            installCli().pipe(Effect.provideService(HostProcess.Platform, "win32")),
+            { PATH: `${candidateDir};${otherWinBin}`, PATHEXT: ".CMD;.EXE" },
+          );
+          assert.isTrue(cmdFirst.onPath);
+          assert.isUndefined(cmdFirst.shadowedBy);
+        }
+        yield* fs.remove(sameDirExe);
+        const directNoExe = yield* windowsOnPath(`${directBinDir};${otherWinBin}`);
+        assert.isTrue(directNoExe.onPath);
+        assert.isUndefined(directNoExe.shadowedBy);
         const unrunnable = yield* windows(
           installCli().pipe(
             Effect.provideService(
@@ -219,6 +269,96 @@ it.layer(NodeServices.layer)("patchy-desktop install", (it) => {
           ),
         ).pipe(Effect.flip);
         assert.include(unrunnable.message, "has % or non-ASCII characters");
+      }),
+  );
+
+  it.effect(
+    "recognizes pruned and desktop launchers through a symlinked home, not traversals",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, runtimeDir, executable, link, provide } = yield* setup;
+        const alias = path.join(root, "alias");
+        const binDir = path.dirname(link);
+        const pruned = path.join(alias, "runtime/versions/0.0.1/patchy-desktop");
+        const desktop = path.join(alias, "bin/patchy-desktop");
+        const outside = path.join(root, "outside");
+        yield* fs.symlink(path.join(root, ".patchy-desktop"), alias);
+        yield* fs.makeDirectory(binDir, { recursive: true });
+        yield* fs.makeDirectory(path.join(outside, "d0/d1/d2"), { recursive: true });
+        yield* fs.makeDirectory(path.join(outside, "bin"));
+        yield* fs.writeFileString(path.join(outside, "patchy-desktop"), "", { mode: 0o755 });
+        yield* fs.writeFileString(path.join(outside, "bin/patchy-desktop"), "", { mode: 0o755 });
+        yield* fs.symlink(path.join(outside, "d0/d1/d2"), path.join(runtimeDir, "versions/evil"));
+        yield* fs.makeDirectory(path.join(runtimeDir, "versions/0.0.1\\tools"));
+        yield* fs.writeFileString(
+          path.join(runtimeDir, "versions/0.0.1\\tools/patchy-desktop"),
+          "",
+          {
+            mode: 0o755,
+          },
+        );
+
+        const replaced = <E>(write: Effect.Effect<void, E>) =>
+          Effect.gen(function* () {
+            yield* fs.remove(link, { force: true });
+            yield* write;
+            yield* provide(installCli());
+            assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
+          });
+        yield* replaced(fs.writeFileString(link, posixLauncherScript(pruned)));
+        yield* replaced(fs.symlink(path.relative(binDir, pruned), link));
+        yield* replaced(fs.symlink(desktop, link));
+        // install.sh writes `/cwd/./home/...` for a relative PATCHY_DESKTOP_HOME.
+        yield* replaced(
+          fs.writeFileString(
+            link,
+            posixLauncherScript(
+              `${root}/./.patchy-desktop/runtime/versions/${VERSION}/patchy-desktop`,
+            ),
+          ),
+        );
+        yield* replaced(
+          fs.writeFileString(
+            link,
+            posixLauncherScript(
+              `${root}/bin/../.patchy-desktop/runtime/versions/${VERSION}/patchy-desktop`,
+            ),
+          ),
+        );
+        yield* replaced(fs.symlink(`../alias/runtime/./versions/${VERSION}/patchy-desktop`, link));
+
+        const rejected = [
+          // `..` after a symlinked directory leaves it in the kernel's walk, not the lexical one.
+          `${alias}/runtime/versions/evil/../0.0.1/patchy-desktop`,
+          `${alias}/runtime/versions/evil/../${VERSION}/patchy-desktop`,
+          `${alias}/runtime/versions/evil/../../../bin/patchy-desktop`,
+          `${alias}/runtime/versions/missing/../0.0.1/patchy-desktop`,
+          // On POSIX this is one literal filename in binDir, not a path up to the runtime.
+          "..\\.patchy-desktop\\runtime\\versions\\0.0.1\\patchy-desktop",
+          "../alias/runtime/versions/0.0.1\\patchy-desktop",
+          // A backslash inside the version directory, followed by a real separator.
+          "../alias/runtime/versions/0.0.1\\tools/patchy-desktop",
+          path.join(outside, "patchy-desktop"),
+        ];
+        for (const bad of rejected) {
+          yield* fs.remove(link, { force: true });
+          yield* fs.symlink(bad, link);
+          const error = yield* provide(installCli()).pipe(Effect.flip);
+          assert.include(error.message, "Another patchy-desktop is already at", bad);
+        }
+
+        // A desktop launcher that is itself a link to a foreign binary is not ours.
+        yield* fs.makeDirectory(path.join(root, ".patchy-desktop/bin"));
+        yield* fs.symlink(
+          path.join(outside, "patchy-desktop"),
+          path.join(root, ".patchy-desktop/bin/patchy-desktop"),
+        );
+        yield* fs.remove(link);
+        yield* fs.symlink(desktop, link);
+        const hijacked = yield* provide(installCli()).pipe(Effect.flip);
+        assert.include(hijacked.message, "Another patchy-desktop is already at");
       }),
   );
 

@@ -1,9 +1,6 @@
-import {
-  ModelSelection,
-  OrchestrationV2ThreadProjection,
-  ProviderSessionId,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { ProviderSessionId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import { OrchestrationV2ThreadProjection } from "@patchy-desktop/contracts/orchestrationV2";
 import { modelSelectionsEqual } from "@patchy-desktop/shared/model";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

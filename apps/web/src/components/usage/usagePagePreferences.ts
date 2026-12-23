@@ -1,4 +1,4 @@
-import { UsageProviderKind } from "@patchy-desktop/contracts";
+import { UsageProviderKind } from "@patchy-desktop/contracts/usage";
 import * as Schema from "effect/Schema";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../../hooks/useLocalStorage";

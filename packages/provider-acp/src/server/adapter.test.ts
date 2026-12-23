@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  EnvironmentId,
-  McpServerName,
-  ProviderInstanceId,
-  ThreadId,
-} from "@patchy-desktop/contracts";
+import { McpServerName } from "@patchy-desktop/contracts/agentTools";
+import { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 
 import { acpMcpContext, acpUnnamedTextEndsInsideCode } from "./adapter.ts";
 

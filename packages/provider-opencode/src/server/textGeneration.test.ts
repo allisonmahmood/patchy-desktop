@@ -1,8 +1,6 @@
-import {
-  ProviderInstanceId,
-  settingsSecretLiteral,
-  TextGenerationError,
-} from "@patchy-desktop/contracts";
+import { TextGenerationError } from "@patchy-desktop/contracts/git";
+import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { settingsSecretLiteral } from "@patchy-desktop/contracts/settingsSecretValue";
 import { OpenCodeSettings } from "../settings.ts";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2";
 import * as NodeServices from "@effect/platform-node/NodeServices";

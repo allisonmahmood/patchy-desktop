@@ -1,4 +1,4 @@
-import type { DiscoveredLocalServer } from "@patchy-desktop/contracts";
+import type { DiscoveredLocalServer } from "@patchy-desktop/contracts/preview";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mergeServers } from "./useDiscoveredLocalServers";

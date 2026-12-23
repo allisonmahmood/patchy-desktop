@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts";
+import { resolveEnvironmentMachineKind } from "@patchy-desktop/contracts/server";
 import { fileDisplayName, foldSearchText } from "@patchy-desktop/shared/path";
 import { CheckIcon, ChevronDownIcon, FolderIcon, LayersIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
@@ -202,7 +202,9 @@ function ScopeOptionLabel({
         }
         description={
           option.secondary ? (
-            <span className="truncate text-xs text-muted-foreground">{option.secondary}</span>
+            <span dir="ltr" className="truncate text-xs text-muted-foreground">
+              {option.secondary}
+            </span>
           ) : null
         }
       />

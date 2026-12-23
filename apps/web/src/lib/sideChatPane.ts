@@ -3,11 +3,9 @@ import {
   resolveSideThreadOpenTarget,
   type SideThreadOpenIntent,
 } from "@patchy-desktop/client-runtime/side-thread";
-import type {
-  OrchestrationV2ThreadShell,
-  ScopedThreadRef,
-  SideThreadOpenTarget,
-} from "@patchy-desktop/contracts";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { OrchestrationV2ThreadShell } from "@patchy-desktop/contracts/orchestrationV2";
+import type { SideThreadOpenTarget } from "@patchy-desktop/contracts/settings";
 
 import type { ToolCallDiffTarget } from "../diffPanelStore";
 import type { LinkedThreadTarget } from "@patchy-desktop/client-runtime/linked-thread";

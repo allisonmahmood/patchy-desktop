@@ -1,4 +1,4 @@
-import type { ModelSelection } from "@patchy-desktop/contracts";
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,

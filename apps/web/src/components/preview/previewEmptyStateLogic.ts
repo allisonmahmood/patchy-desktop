@@ -1,4 +1,4 @@
-import type { ProjectScript } from "@patchy-desktop/contracts";
+import type { ProjectScript } from "@patchy-desktop/contracts/project";
 
 export function getConfiguredPreviewUrls(
   scripts: ReadonlyArray<ProjectScript> | undefined,

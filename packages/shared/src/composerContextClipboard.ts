@@ -1,7 +1,7 @@
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   ComposerContextClipboardFragment,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/composerContextClipboard";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

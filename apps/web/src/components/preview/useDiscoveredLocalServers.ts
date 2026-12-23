@@ -1,7 +1,7 @@
-import type { DiscoveredLocalServer } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { DiscoveredLocalServer } from "@patchy-desktop/contracts/preview";
 import { isLoopbackHost } from "@patchy-desktop/shared/preview";
 
-import type { EnvironmentId } from "@patchy-desktop/contracts";
 import { resolveDiscoveredServerUrl } from "~/browser/browserTargetResolver";
 import { useDiscoveredPortsState } from "~/portDiscoveryState";
 

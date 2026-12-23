@@ -1,4 +1,7 @@
-import type { SnapShotAccessibilityNode, SnapShotSource } from "@patchy-desktop/contracts";
+import type {
+  SnapShotAccessibilityNode,
+  SnapShotSource,
+} from "@patchy-desktop/contracts/chatAttachment";
 
 export function resizeSnapShotSource(
   source: SnapShotSource,

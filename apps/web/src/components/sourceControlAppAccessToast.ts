@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { appSignInTargetForRemote } from "@patchy-desktop/client-runtime/source-control-clients";
 import { runAtomCommand } from "@patchy-desktop/client-runtime/state/runtime";
 import { getMessages, msg } from "gt-react";

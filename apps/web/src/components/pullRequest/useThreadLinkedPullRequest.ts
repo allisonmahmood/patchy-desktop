@@ -1,11 +1,8 @@
 import { thrownErrorMessage } from "@patchy-desktop/client-runtime/errors";
-import {
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedThreadRef,
-  type ThreadLinkedPullRequest,
-  type VcsStatusResult,
-} from "@patchy-desktop/contracts";
+import type { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@patchy-desktop/contracts/environment";
+import type { VcsStatusResult } from "@patchy-desktop/contracts/git";
+import type { ThreadLinkedPullRequest } from "@patchy-desktop/contracts/threadPullRequest";
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import {
   isAtomCommandInterrupted,

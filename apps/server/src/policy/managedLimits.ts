@@ -4,11 +4,11 @@
  *
  * @module managedLimits
  */
+import type { ServerAuthPolicy } from "@patchy-desktop/contracts/auth";
 import type {
   ManagedPolicyClient,
   ManagedPolicyDocument,
-  ServerAuthPolicy,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/managedPolicy";
 import {
   disableTailscaleServe,
   disableTailscaleServeTcp,

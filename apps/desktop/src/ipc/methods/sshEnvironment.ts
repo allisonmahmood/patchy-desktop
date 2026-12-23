@@ -5,8 +5,16 @@ import {
   type RemoteEnvironmentAuthError,
 } from "@patchy-desktop/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@patchy-desktop/client-runtime/environment";
+import { AuthAccessTokenResult, AuthSessionState } from "@patchy-desktop/contracts/auth";
+import { ExecutionEnvironmentDescriptor } from "@patchy-desktop/contracts/environment";
+import { EnvironmentScopeRequiredError } from "@patchy-desktop/contracts/environmentConnectHttp";
 import {
   EnvironmentAuthInvalidError,
+  EnvironmentInternalError,
+  EnvironmentOperationForbiddenError,
+  EnvironmentRequestInvalidError,
+} from "@patchy-desktop/contracts/environmentHttp";
+import {
   DesktopDiscoveredSshHostSchema,
   DesktopSshBearerBootstrapInputSchema,
   DesktopSshBearerRequestInputSchema,
@@ -16,14 +24,7 @@ import {
   DesktopSshHttpBaseUrlInputSchema,
   DesktopSshPasswordPromptCancelledType,
   DesktopSshPasswordPromptResolutionInputSchema,
-  ExecutionEnvironmentDescriptor,
-  EnvironmentInternalError,
-  EnvironmentOperationForbiddenError,
-  EnvironmentRequestInvalidError,
-  EnvironmentScopeRequiredError,
-  AuthAccessTokenResult,
-  AuthSessionState,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/ipc";
 import { SshHttpBridgeError } from "@patchy-desktop/ssh/errors";
 import { resolveLoopbackSshHttpBaseUrl } from "@patchy-desktop/ssh/tunnel";
 import * as Effect from "effect/Effect";

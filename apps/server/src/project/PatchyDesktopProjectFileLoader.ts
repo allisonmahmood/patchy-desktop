@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import {
   PATCHY_DESKTOP_PROJECT_FILE_NAME,
   type PatchyDesktopProjectFile,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/patchyDesktopProjectFile";
 import { PatchyDesktopProjectFileFromJson } from "@patchy-desktop/shared/patchyDesktopProjectFile";
 
 const decodePatchyDesktopProjectFileJson = Schema.decodeEffect(PatchyDesktopProjectFileFromJson);

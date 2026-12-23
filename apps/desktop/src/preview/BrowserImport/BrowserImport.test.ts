@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   BrowserImportSource,
   DesktopPreviewImportCookiesInputSchema,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/browserImport";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import type { Session } from "electron";
 import * as Effect from "effect/Effect";

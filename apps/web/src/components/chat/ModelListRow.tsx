@@ -1,4 +1,7 @@
-import { type ProviderDriverKind, type ProviderInstanceId } from "@patchy-desktop/contracts";
+import type {
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@patchy-desktop/contracts/providerInstance";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";

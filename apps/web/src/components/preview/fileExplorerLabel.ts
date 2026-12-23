@@ -1,7 +1,5 @@
-import type {
-  ExecutionEnvironmentPlatformOs,
-  FileManagerRevealKind,
-} from "@patchy-desktop/contracts";
+import type { FileManagerRevealKind } from "@patchy-desktop/contracts/editor";
+import type { ExecutionEnvironmentPlatformOs } from "@patchy-desktop/contracts/environment";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "~/i18n/messages";

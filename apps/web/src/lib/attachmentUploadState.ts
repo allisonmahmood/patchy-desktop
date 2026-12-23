@@ -1,5 +1,5 @@
 import { wholeUploadPercent } from "@patchy-desktop/client-runtime/upload-progress";
-import type { EnvironmentId } from "@patchy-desktop/contracts";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { mSource, msg, type Msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";

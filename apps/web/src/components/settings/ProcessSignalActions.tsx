@@ -1,4 +1,4 @@
-import type { ServerProcessSignal } from "@patchy-desktop/contracts";
+import type { ServerProcessSignal } from "@patchy-desktop/contracts/server";
 import { T, useGT, Var } from "gt-react";
 
 import { InlineButton } from "../ui/button";

@@ -3,7 +3,7 @@ import {
   createPreviewStreamClient,
   type PreviewStreamClient,
 } from "@patchy-desktop/client-runtime/preview/server-browser-stream";
-import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts";
+import type { EnvironmentId, ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { scopedThreadKey } from "@patchy-desktop/client-runtime/environment";
 import { previewPdfAssetUrl } from "@patchy-desktop/shared/preview";
 import { useSyncExternalStore } from "react";

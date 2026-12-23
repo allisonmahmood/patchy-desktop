@@ -1,4 +1,5 @@
-import type { OrchestrationV2ProviderCapabilities, RuntimeMode } from "@patchy-desktop/contracts";
+import type { OrchestrationV2ProviderCapabilities } from "@patchy-desktop/contracts/orchestrationV2";
+import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import { AcpProviderCapabilities } from "@patchy-desktop/provider-acp/server/capabilities";
 
 /**

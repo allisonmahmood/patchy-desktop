@@ -3,7 +3,7 @@ import { assert, it } from "@effect/vitest";
 import type {
   OrchestrationV2DomainEvent,
   ProviderReplayTranscript,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

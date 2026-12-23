@@ -1,20 +1,23 @@
+import { EasDeviceHostConfig, SimlockDeviceHostConfig } from "@patchy-desktop/contracts/device";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "@patchy-desktop/contracts/providerInstance";
 import {
   AntigravitySettings,
   ClaudeSettings,
   CloudSpeechCredentials,
   CodexSettings,
-  EasDeviceHostConfig,
-  type ProviderInstanceConfig,
-  type ProviderInstanceId,
-  type ServerSettings,
-  type SettingsSecretValue,
-  SimlockDeviceHostConfig,
   TextGeneratorConfig,
   UsageLimitSourceConfig,
-  type UsageLimitSourceId,
-  isSecretReference,
   secretSettingsFields,
-} from "@patchy-desktop/contracts";
+  type ServerSettings,
+} from "@patchy-desktop/contracts/settings";
+import {
+  type SettingsSecretValue,
+  isSecretReference,
+} from "@patchy-desktop/contracts/settingsSecretValue";
+import type { UsageLimitSourceId } from "@patchy-desktop/contracts/usageLimitSourceId";
 import * as Predicate from "effect/Predicate";
 import { acpRegistryClient } from "@patchy-desktop/provider-acp-registry/client";
 import { cursorClient } from "@patchy-desktop/provider-cursor/client";

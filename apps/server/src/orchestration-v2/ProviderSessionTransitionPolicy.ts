@@ -1,9 +1,9 @@
+import type { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import type {
-  ModelSelection,
-  ProviderDriverKind,
   ProviderInteractionMode,
   RuntimeMode,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/providerPolicy";
 import { modelSelectionsEqual } from "@patchy-desktop/shared/model";
 
 import type { ProviderContinuationIdentity } from "@patchy-desktop/provider-core/server/driver";

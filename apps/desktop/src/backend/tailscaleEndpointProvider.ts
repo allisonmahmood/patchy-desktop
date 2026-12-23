@@ -1,9 +1,9 @@
 import { createAdvertisedEndpoint } from "@patchy-desktop/shared/advertisedEndpoint";
-import {
-  ExecutionEnvironmentDescriptor,
-  type AdvertisedEndpoint,
-  type AdvertisedEndpointProvider,
-} from "@patchy-desktop/contracts";
+import { ExecutionEnvironmentDescriptor } from "@patchy-desktop/contracts/environment";
+import type {
+  AdvertisedEndpoint,
+  AdvertisedEndpointProvider,
+} from "@patchy-desktop/contracts/remoteAccess";
 import {
   buildTailscaleHttpsBaseUrl,
   isTailscaleIpv4Address,

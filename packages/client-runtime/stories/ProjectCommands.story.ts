@@ -1,4 +1,5 @@
-import { AuthFilesystemWriteScope, EnvironmentId, ProjectId } from "@patchy-desktop/contracts";
+import { AuthFilesystemWriteScope } from "@patchy-desktop/contracts/auth";
+import { EnvironmentId, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
 import { describe, it } from "@effect/vitest";
 
 import type { EnvironmentProject } from "../src/state/models.ts";

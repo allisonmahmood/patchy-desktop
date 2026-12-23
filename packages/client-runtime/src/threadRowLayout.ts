@@ -9,7 +9,7 @@ import {
   type SidebarRowLine,
   type StoredSidebarRowLayout,
 } from "@patchy-desktop/shared/sidebarRowLayout";
-import type { ServerSettings } from "@patchy-desktop/contracts";
+import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 import { msg } from "gt-i18n";
 
 export type {

@@ -6,7 +6,7 @@ import {
   AUDIO_CPP_VERSION,
   audioCppRuntime,
 } from "@patchy-desktop/audio-cpp";
-import { WORD_TIMING_MODEL_ID } from "@patchy-desktop/contracts";
+import { WORD_TIMING_MODEL_ID } from "@patchy-desktop/contracts/readAloud";
 import * as HostProcess from "@patchy-desktop/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

@@ -17,7 +17,7 @@ import {
   type IssueInvolvement,
   type IssueLinkedPullRequest,
   type IssueViewerPermissions,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/issue";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

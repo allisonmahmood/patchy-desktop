@@ -1,9 +1,9 @@
+import type { ChatAttachment } from "@patchy-desktop/contracts/chatAttachment";
 import {
-  type ChatAttachment,
   isCompactionCommandMessage,
   type OrchestrationV2Actor,
   type OrchestrationV2CreationSource,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/orchestrationV2";
 import { assistantCitationsToPlainText } from "@patchy-desktop/shared/assistantCitations";
 import { isAttachmentOnlyBootstrapPrompt } from "@patchy-desktop/shared/composerContextReferences";
 import { voiceMessageDuration } from "@patchy-desktop/shared/speech";

@@ -1,4 +1,6 @@
-import type { ProviderDriverKind, ProviderOptionDescriptor } from "@patchy-desktop/contracts";
+import { serviceTierSpeed } from "@patchy-desktop/client-runtime/model-traits";
+import type { ProviderOptionDescriptor } from "@patchy-desktop/contracts/model";
+import type { ProviderDriverKind } from "@patchy-desktop/contracts/providerInstance";
 import { getProviderOptionCurrentValue } from "@patchy-desktop/shared/model";
 import { mSource, msg, T } from "gt-react";
 import { ZapIcon } from "lucide-react";
@@ -24,23 +26,12 @@ export function getTraitsSpeedDisplay(
     return null;
   }
   const currentValue = getProviderOptionCurrentValue(descriptor);
-  const fastTier = descriptor.options.find(({ label }) => label === "Fast");
-  const ultrafastTier = descriptor.options.find(({ label }) => label === "Ultrafast");
-  if (
-    ((fastTier || ultrafastTier) && currentValue === "default") ||
-    (fastTier && currentValue === fastTier.id) ||
-    (ultrafastTier && currentValue === ultrafastTier.id)
-  ) {
+  const choice = descriptor.options.find(({ id }) => id === currentValue);
+  const speed = serviceTierSpeed(choice);
+  if (speed || (currentValue === "default" && descriptor.options.some(serviceTierSpeed))) {
     return {
-      label:
-        descriptor.options.find(({ id }) => id === currentValue)?.label ??
-        resolve(msg({ context: "model speed" })`Normal`),
-      speedIcon:
-        ultrafastTier && currentValue === ultrafastTier.id
-          ? "ultrafast"
-          : fastTier && currentValue === fastTier.id
-            ? "fast"
-            : null,
+      label: choice?.label ?? resolve(msg({ context: "model speed" })`Normal`),
+      speedIcon: speed,
     };
   }
   return null;

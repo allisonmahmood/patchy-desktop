@@ -1,14 +1,13 @@
+import type { ApplicationProjectEvent } from "@patchy-desktop/contracts/applicationEvent";
+import { IsoDateTime, ProjectId } from "@patchy-desktop/contracts/baseSchemas";
+import { ThreadEnvMode } from "@patchy-desktop/contracts/environment";
+import { ModelSelection } from "@patchy-desktop/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@patchy-desktop/contracts/orchestrationProject";
 import {
-  type ApplicationProjectEvent,
-  IsoDateTime,
-  ModelSelection,
-  type OrchestrationProjectShell,
   StoredProjectIcon,
-  ProjectId,
   ProjectScript,
   ProjectTrackedFolders,
-  ThreadEnvMode,
-} from "@patchy-desktop/contracts";
+} from "@patchy-desktop/contracts/project";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@patchy-desktop/shared/nodeSqliteClient";
 import {

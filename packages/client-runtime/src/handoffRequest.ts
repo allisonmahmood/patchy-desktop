@@ -1,10 +1,8 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type {
-  AuthMcpClientAccess,
-  EnvironmentId,
-  OrchestrationV2TurnItem,
-} from "@patchy-desktop/contracts";
+import type { AuthMcpClientAccess } from "@patchy-desktop/contracts/auth";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@patchy-desktop/contracts/orchestrationV2";
 
 import type { LinkableMachine } from "./linkRequest.ts";
 
