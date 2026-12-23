@@ -1600,15 +1600,17 @@ a run it moves.
   reach. The record isn't mirrored onto run threads' overrides: each run starts a fresh session,
   which resolves it.
 - **A run starts no broader than its conversation.** Desktop applies both providers' supported
-  modes when creating and syncing the run thread because delegated work inherits its stored mode.
-  At turn start, `runThreadRuntimeMode` checks the current settings again against that stored mode.
+  modes and folder restrictions when creating and syncing the run thread. This includes Claude
+  settings that disable Auto or Full access. Unreadable Claude settings rule out Full access.
+  At turn start, `runThreadRuntimeMode` checks the current settings again against the stored mode
+  because Desktop tools and delegated work use that mode directly.
   On the same provider, Full access allows any supported choice. Auto and Auto-accept edits can
   grant different actions, so a mismatch between them results in Supervised. Across providers,
   only a Full access chat outside Plan allows a job above Supervised. The job can follow Full
-  access or use its own lower setting, such as Auto. An unknown or stale provider, unsupported
-  mode or unreadable conversation gives the run Supervised access.
-  An archived or unreadable assistant's run is refused before the agent gets the prompt. The
-  assistant's card explains why and offers Run again.
+  access or use its own lower setting, such as Auto. Unknown providers and unsupported modes
+  give the run Supervised access. If the stored thread still has broader permissions, chat has
+  entered Plan, the provider has changed or the assistant is unavailable, the job is refused
+  before the agent gets the prompt. The assistant's card explains why and offers Run again.
 - **Only schedules start turns there.** Outside Developer mode the sidebar and the command palette
   leave run threads out (`apps/web/src/patchy/patchyRunThreads.ts`, from `patchy.listRunThreads`,
   asked again whenever a thread is added); a card opens one. A message a person sends to a run thread
@@ -2288,6 +2290,9 @@ Today and the assistant screens
 - `apps/web/src/components/chat/ChatHeader.tsx` an assistant's conversation gets its own header
 - `apps/web/src/components/onboarding/WelcomePage.tsx` on the primary computer, once its agent is
   ready, first open is `PatchyFirstOpen`
+- `apps/server/src/provider/Drivers/ClaudeDriver.ts` reports when Claude settings prevent Full
+  access as well as Auto, using the same settings lookup as the adapter. The picker explains
+  the Full access restriction in `packages/client-runtime/src/contractLabels.ts`.
 - `apps/server/src/orchestration-v2/RuntimePolicy.ts` a run thread's mode goes through
   `runThreadRuntimeMode`, never broader than its conversation, and an archived assistant's run is
   refused there
@@ -2728,8 +2733,8 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   which only a run that exists reaches.
 - Ordinary chat threads on an agent without Auto can store Auto while running Supervised. Work
   they delegate inherits the stored mode. Schedule threads apply the provider's limit during sync.
-  A change after dispatch can still leave a busy thread's stored mode out of date until it finishes.
-- Moving a conversation to Plan just as one of its runs starts can leave that one run outside Plan.
+  Changing permissions or entering Plan after the turn's policy has been resolved doesn't change
+  an active run. The thread catches up once the run finishes.
 - A deletion made in another window can leave a profile open there showing that assistant's draft
   until it is closed or refreshed.
 - A delete asks whether anything of the assistant still works, then acts: work delegated in the

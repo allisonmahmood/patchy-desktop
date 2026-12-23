@@ -28,7 +28,9 @@ export function BackgroundPermissions(props: {
   const messages = useMessages();
   const effective = (choice: RuntimeMode | null) => {
     const mode = assistantBackgroundMode({ ...props, choice });
-    return props.options.some((option) => option.mode === mode) ? mode : "approval-required";
+    return props.options.some((option) => option.mode === mode && !option.disabledReason)
+      ? mode
+      : "approval-required";
   };
   const mode = effective(props.choice);
   const current = runtimeModeConfig[mode];

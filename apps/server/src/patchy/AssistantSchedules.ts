@@ -401,6 +401,8 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const ids = yield* IdAllocator.IdAllocatorV2;
 
+  const root = path.join(config.baseDir, ASSISTANTS_DIR);
+
   // Delegated work inherits the stored thread mode. Apply provider limits when writing it
   // as well as when a queued turn starts, when either provider or the chat may have changed.
   const backgroundMode = Effect.fn("AssistantSchedules.backgroundMode")(function* (
@@ -413,17 +415,26 @@ const make = Effect.gen(function* () {
     const chat = known.find((agent) => agent.instanceId === conversation.modelSelection.instanceId);
     const job = known.find((agent) => agent.instanceId === jobId);
     if (!chat || !job) return "approval-required" as const;
+    const scanCwd = path.join(root, assistant.id);
+    const chatLimits = yield* providers.runtimeModeLimits({ instanceId: chat.instanceId, scanCwd });
+    const chatMode = providerRuntimeMode(conversation.runtimeMode, chat.supportedRuntimeModes);
     const mode = assistantBackgroundMode({
-      chat: providerRuntimeMode(conversation.runtimeMode, chat.supportedRuntimeModes),
+      chat: chatLimits.some((limit) => limit.mode === chatMode) ? "approval-required" : chatMode,
       choice: assistant.background_runtime_mode,
       differentProvider: chat.instanceId !== job.instanceId,
       plan: conversation.interactionMode === "plan" || thread?.interactionMode === "plan",
       ...(thread && { stored: thread.runtimeMode }),
     });
-    return providerRuntimeMode(mode, job.supportedRuntimeModes);
+    if (mode === "approval-required") return mode;
+    const jobLimits =
+      chat === job
+        ? chatLimits
+        : yield* providers.runtimeModeLimits({ instanceId: job.instanceId, scanCwd });
+    return jobLimits.some((limit) => limit.mode === mode)
+      ? ("approval-required" as const)
+      : providerRuntimeMode(mode, job.supportedRuntimeModes);
   });
 
-  const root = path.join(config.baseDir, ASSISTANTS_DIR);
   const dbFailed = failed("Patchy's assistants database could not be read or written");
   // The base refuses a once time that has passed, and the like, in words meant for people; a
   // refusal with a cause underneath is a failure to read or write.
@@ -2673,18 +2684,23 @@ const make = Effect.gen(function* () {
           return yield* refuse("This check no longer has access to its source.");
         }
       }
-      refusedStarts.delete(input.thread.id);
-      if (conversation === null) return "approval-required" as const;
+      // Desktop tools and delegates read the stored thread directly. Narrowing only the
+      // adapter would still leave those callers with the old permissions.
       const jobId = input.modelSelection.instanceId;
-      if (backgroundModel(assistant, conversation).instanceId !== jobId)
-        return "approval-required" as const;
-      return yield* backgroundMode(assistant, conversation, jobId, input.thread);
-    }).pipe(
-      Effect.catchIf(
-        (error) => error._tag !== "RuntimePolicyResolveError",
-        () => Effect.succeed<RuntimeMode>("approval-required"),
-      ),
-    ),
+      if (
+        !conversation ||
+        backgroundModel(assistant, conversation).instanceId !== jobId ||
+        (conversation.interactionMode === "plan" && input.thread.interactionMode !== "plan") ||
+        (yield* backgroundMode(assistant, conversation, jobId, input.thread)) !==
+          input.thread.runtimeMode
+      ) {
+        return yield* refuse(
+          "The background model or permissions changed before this job started. Run it again.",
+        );
+      }
+      refusedStarts.delete(input.thread.id);
+      return input.thread.runtimeMode;
+    }),
   );
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {

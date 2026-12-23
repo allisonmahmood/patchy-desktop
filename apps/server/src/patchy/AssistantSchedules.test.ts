@@ -24,6 +24,7 @@ import {
   ProviderInstanceId,
   type ProviderInteractionMode,
   type ProviderRequestKind,
+  type ProviderRuntimeModeLimit,
   RpcScopeAuthorization,
   type RuntimeMode,
   ScheduledTaskId,
@@ -77,6 +78,8 @@ import { proposeSchedules } from "./AssistantMaker.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
 import * as PatchyApps from "./PatchyApps.ts";
 import { setPatchyConnection } from "./PatchyConnection.ts";
+import { assertFullAccess, loadCaller } from "../mcp/threadAccess.ts";
+import { claudeModeLimits } from "./ClaudeModeLimits.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -238,6 +241,7 @@ const makeWorld = Effect.gen(function* () {
     readonly instanceId: ProviderInstanceId;
     readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   }> = [];
+  const limits = new Map<string, ReadonlyArray<ProviderRuntimeModeLimit>>();
   // While held, run events wait here until `releaseRunEvents`, as a slow follower would see them.
   const heldRunEvents: { held: boolean; events: Array<OrchestrationV2DomainEvent> } = {
     held: false,
@@ -621,6 +625,8 @@ const makeWorld = Effect.gen(function* () {
         }),
         Layer.succeed(ProviderRegistry.ProviderRegistry, {
           getProviders: Effect.succeed(providers),
+          runtimeModeLimits: ({ instanceId, scanCwd }: { instanceId: string; scanCwd: string }) =>
+            Effect.succeed(limits.get(instanceId + scanCwd) ?? []),
         } as unknown as ProviderRegistry.ProviderRegistry["Service"]),
         McpGateway.layer.pipe(
           Layer.provideMerge(McpClientOAuth.layer),
@@ -729,6 +735,8 @@ const makeWorld = Effect.gen(function* () {
     request,
     refuse,
     providers,
+    limits,
+    threadManagement,
     delegates,
     launchGate,
     archive,
@@ -2847,7 +2855,7 @@ describe("a run's permissions", () => {
       return { scout, schedule, runThread: schedule.runThreadId! };
     });
 
-  it.effect("start no broader than its conversation, before its run thread catches up", () =>
+  it.effect("refuse a stale broader thread before the agent can use Desktop tools", () =>
     withServer((services, world) =>
       Effect.gen(function* () {
         const { scout, runThread } = yield* scheduled(services);
@@ -2857,7 +2865,7 @@ describe("a run's permissions", () => {
         world.providers.push({ instanceId: agent });
         // The conversation narrows; no event tells the run thread, as in the gap before its sync.
         conversation.runtimeMode = "approval-required";
-        assert.equal(yield* starting(runThread, "full-access", agent), "approval-required");
+        yield* Effect.flip(starting(runThread, "full-access", agent));
         // A run thread already narrower than its conversation keeps its own mode.
         conversation.runtimeMode = "full-access";
         assert.equal(yield* starting(runThread, "auto", agent), "auto");
@@ -2868,7 +2876,7 @@ describe("a run's permissions", () => {
           instanceId: agent,
           supportedRuntimeModes: ["approval-required", "full-access"],
         };
-        assert.equal(yield* starting(runThread, "auto", agent), "approval-required");
+        yield* Effect.flip(starting(runThread, "auto", agent));
         // Any other thread keeps its own mode.
         assert.equal(yield* starting(scout.threadId!, "full-access", agent), "full-access");
       }),
@@ -2894,30 +2902,64 @@ describe("a run's permissions", () => {
         // A queued job may still carry older settings when the next turn starts.
         const start = () => starting(runThread, "full-access", codex);
         assert.equal(yield* starting(runThread, "approval-required", codex), "approval-required");
-        assert.equal(yield* starting(runThread, "full-access", codex, "plan"), "approval-required");
+        yield* Effect.flip(starting(runThread, "full-access", codex, "plan"));
         chat.interactionMode = "plan";
-        assert.equal(yield* start(), "approval-required");
+        yield* Effect.flip(start());
         chat.interactionMode = "default";
         chat.runtimeMode = "auto";
-        assert.equal(yield* starting(runThread, "auto", codex), "approval-required");
+        yield* Effect.flip(starting(runThread, "auto", codex));
         chat.runtimeMode = "approval-required";
-        assert.equal(yield* start(), "approval-required");
+        yield* Effect.flip(start());
         chat.runtimeMode = "full-access";
         world.providers.shift();
-        assert.equal(yield* start(), "approval-required");
+        yield* Effect.flip(start());
         world.providers.unshift({
           instanceId: codex,
           supportedRuntimeModes: ["approval-required"],
         });
-        assert.equal(yield* start(), "approval-required");
+        yield* Effect.flip(start());
         world.providers[0] = { instanceId: codex };
         world.providers[1] = { instanceId: claude, supportedRuntimeModes: ["approval-required"] };
-        assert.equal(yield* start(), "approval-required");
+        yield* Effect.flip(start());
         world.providers.pop();
-        assert.equal(yield* start(), "approval-required");
+        yield* Effect.flip(start());
         world.providers.push({ instanceId: claude });
         yield* services.assistants.update({ id: scout.id, backgroundModelSelection: null });
-        assert.equal(yield* start(), "approval-required");
+        yield* Effect.flip(start());
+      }),
+    ),
+  );
+
+  it.effect("checks Claude folder restrictions on both sides before granting job access", () =>
+    withServer((services, world) =>
+      Effect.gen(function* () {
+        world.settings.current = { ...world.settings.current, defaultRuntimeMode: "full-access" };
+        const { scout, schedule, runThread } = yield* scheduled(services);
+        yield* switchChatToClaude(world, scout.threadId!);
+        const job = world.threads.get(runThread)!;
+        const key = "claudeAgent" + scout.folder;
+        world.limits.set(key, claudeModeLimits({ bypassDisabled: true, autoDisabled: true }));
+        yield* Effect.flip(starting(runThread, "full-access", "codex"));
+        yield* services.schedules.runNow(schedule.id);
+        const sent = yield* world.nextSend;
+        assert.equal(sent.mode, "approval-required");
+        assert.equal(job.runtimeMode, "approval-required");
+        yield* world.moveRun(sent.runId, "completed");
+        yield* waitFor(
+          runsOf(services, schedule.id),
+          (runs) => runs[0]?.status === "unreported",
+          "the job to finish",
+        );
+        world.limits.set(key, claudeModeLimits());
+        yield* Effect.flip(starting(runThread, "full-access", "codex"));
+        world.limits.set(key, claudeModeLimits({ bypassDisabled: false, autoDisabled: true }));
+        yield* services.assistants.update({
+          id: scout.id,
+          backgroundModelSelection: null,
+          backgroundRuntimeMode: "auto",
+        });
+        assert.equal(job.modelSelection.instanceId, "claudeAgent");
+        assert.equal(job.runtimeMode, "approval-required");
       }),
     ),
   );
@@ -2951,17 +2993,25 @@ describe("a run's permissions", () => {
 
           // Test the final policy independently of sync, including a busy thread still on Full.
           const start = () => starting(runThread, "full-access", job.modelSelection.instanceId);
-          assert.equal(yield* start(), "auto");
+          yield* Effect.flip(start());
+          const caller = yield* loadCaller().pipe(
+            asCaller(runThread),
+            Effect.provideService(ThreadManagement.ThreadManagementService, world.threadManagement),
+          );
+          assert.equal(
+            (yield* Effect.flip(assertFullAccess(caller, "Requires Full access"))).code,
+            "capability_denied",
+          );
           chat.runtimeMode = "auto";
-          assert.equal(yield* start(), "approval-required");
+          yield* Effect.flip(start());
           chat.runtimeMode = "approval-required";
-          assert.equal(yield* start(), "approval-required");
+          yield* Effect.flip(start());
           chat.runtimeMode = "full-access";
           world.providers[0] = {
             instanceId: job.modelSelection.instanceId,
             supportedRuntimeModes: ["approval-required", "full-access"],
           };
-          assert.equal(yield* start(), "approval-required");
+          yield* Effect.flip(start());
           world.providers[0] = { instanceId: job.modelSelection.instanceId };
           yield* world.moveRun(sent.runId, "completed");
           yield* waitFor(
@@ -2999,16 +3049,10 @@ describe("a run's permissions", () => {
             backgroundRuntimeMode: "auto-accept-edits",
           });
           assert.equal(job.runtimeMode, "approval-required");
-          assert.equal(
-            yield* starting(runThread, "auto-accept-edits", instanceId),
-            "approval-required",
-          );
+          yield* Effect.flip(starting(runThread, "auto-accept-edits", instanceId));
           yield* services.assistants.update({ id: scout.id, backgroundRuntimeMode: "auto" });
           assert.equal(job.runtimeMode, "auto");
-          assert.equal(
-            yield* starting(runThread, "auto-accept-edits", instanceId),
-            "approval-required",
-          );
+          yield* Effect.flip(starting(runThread, "auto-accept-edits", instanceId));
 
           chat.runtimeMode = "full-access";
           const pi = ProviderInstanceId.make("pi");
@@ -3040,11 +3084,11 @@ describe("a run's permissions", () => {
         );
         // The conversation moved to another agent and the run thread hasn't followed: both say Auto,
         // and both agents list Auto, but it means something else on each.
-        assert.equal(yield* starting(runThread, "auto", other), "approval-required");
+        yield* Effect.flip(starting(runThread, "auto", other));
         assert.equal(yield* starting(runThread, "auto", agent), "auto");
         // An agent the base doesn't know yet.
         world.providers.length = 0;
-        assert.equal(yield* starting(runThread, "auto", agent), "approval-required");
+        yield* Effect.flip(starting(runThread, "auto", agent));
       }),
     ),
   );

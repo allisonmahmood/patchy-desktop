@@ -9,7 +9,7 @@ import { render } from "../../test/render";
 import { resolveRuntimeModeOptions } from "~/components/chat/runtimeModeConfig";
 import { BackgroundPermissions } from "./BackgroundPermissions";
 
-function Picker({ chat }: { chat: RuntimeMode }) {
+function Picker({ chat, restricted }: { chat: RuntimeMode; restricted?: boolean }) {
   const [choice, setChoice] = useState<RuntimeMode | null>(null);
   return (
     <BackgroundPermissions
@@ -17,7 +17,12 @@ function Picker({ chat }: { chat: RuntimeMode }) {
       chat={chat}
       differentProvider
       plan={false}
-      options={resolveRuntimeModeOptions(["approval-required", "auto", "full-access"], undefined)}
+      options={resolveRuntimeModeOptions(
+        ["approval-required", "auto", "full-access"],
+        undefined,
+        undefined,
+        restricted ? [{ mode: "auto", reason: "project-settings" }] : [],
+      )}
       disabled={false}
       onChange={setChoice}
     />
@@ -32,6 +37,12 @@ it("lets jobs use Auto, reflects a narrower chat, and can follow chat again", as
   await button("Follow chat").click();
   await choice("Auto").click();
   await expect.element(button("Auto")).toBeVisible();
+  await screen.rerender(<Picker chat="full-access" restricted />);
+  await button("Supervised").click();
+  await expect
+    .element(choice("Auto This project's Claude settings turn auto mode off."))
+    .toHaveAttribute("aria-disabled", "true");
+  await button("Supervised").click();
   await screen.rerender(<Picker chat="approval-required" />);
   await button("Supervised").click();
   await expect

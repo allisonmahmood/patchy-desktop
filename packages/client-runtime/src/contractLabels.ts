@@ -134,7 +134,7 @@ export function providerRuntimeModeLimitMessage(
 ): string | undefined {
   const limit = limits?.find((candidate) => candidate.mode === mode);
   if (limit === undefined) return undefined;
-  // Only Claude's auto mode reports limits today.
+  if (mode === "full-access") return resolve(msg("Claude can't use Full access in this folder."));
   switch (limit.reason) {
     case "managed-settings":
       return resolve(msg("Your organization's Claude settings turn auto mode off."));

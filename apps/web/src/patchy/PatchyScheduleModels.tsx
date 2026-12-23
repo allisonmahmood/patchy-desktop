@@ -168,6 +168,9 @@ export function ScheduleModels(props: {
     shell?.runtimeMode ?? "approval-required",
     chatProvider?.supportedRuntimeModes,
   );
+  const chatLimits = useProviderRuntimeModeLimits(
+    runtimeModeLimitsTarget(environmentId, chatProvider?.instanceId, assistant.folder),
+  );
   const { modes } = resolveCompatibleRuntimeMode(chat.mode, jobProvider?.supportedRuntimeModes);
   const options = resolveRuntimeModeOptions(
     modes,
@@ -264,7 +267,11 @@ export function ScheduleModels(props: {
             shell ? (
               <BackgroundPermissions
                 choice={assistant.backgroundRuntimeMode}
-                chat={chat.mode}
+                chat={
+                  chatLimits.some((limit) => limit.mode === chat.mode)
+                    ? "approval-required"
+                    : chat.mode
+                }
                 differentProvider={shell.modelSelection.instanceId !== background?.instanceId}
                 plan={shell.interactionMode === "plan"}
                 options={options}
