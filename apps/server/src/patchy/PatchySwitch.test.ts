@@ -140,7 +140,7 @@ describe("on, off, on", () => {
           hasPatchyDesktopMcp: true,
           patchy: Patchy.mode(mcpSession.tools?.servers),
         });
-        const runtime = turn.additionalContext?.["patchy_desktop_runtime"]?.value ?? "";
+        const runtime = turn.additionalContext?.["patchy_instructions_01"]?.value ?? "";
         expect(runtime.includes("the `patchy` MCP server acts as Jordan Lee")).toBe(on);
       }
     }),

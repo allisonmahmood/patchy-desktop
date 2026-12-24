@@ -21,7 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { sessionRoute, setConnectionGeneration } from "./PatchyReach.ts";
+import { knowledgeOn, sessionRoute, setConnectionGeneration } from "./PatchyReach.ts";
 import { isDevInstance } from "./PatchySignIn.ts";
 
 /** The test-only connection file (scripts/patchy-dev-connection.sh writes it). */
@@ -283,6 +283,20 @@ function patchyStandingInstructions(
       : `To build a new patch, give it its own folder in ${projects}: \`patchy init ${projects}/<name>\` (with --tier and --purpose), where <name> is short, lowercase and hyphenated; it becomes the patch's name. Then work inside that folder.`;
   const door = `Patchy reaches you through this app's own tools, acting as ${person}: ${search} finds a tool in the apps you can use, ${describe} shows what one takes, and ${call} runs one with { app, tool, input }. Patchy is the app "${PATCHY_MCP_SERVER_NAME}"`;
   const mcp = `Using tools: the \`${PATCHY_MCP_SERVER_NAME}\` MCP server acts as ${person}. Find a patch with find_patches, see its tools with open_patch, then read with read_patch or change with change_patch. Every change is logged as them. Tell Patchy's team what Patchy itself lacks or gets wrong with tell_patchy.`;
+  // Only while the company's Brain is on, whose tools Patchy then lists, and in a wording that names
+  // Patchy's tools. Read-only looks things up and is told it can't save.
+  const look = `What ${company} knows: look with search_company_knowledge before you answer how the company works or write something for ${person}, and follow the preferences of theirs it answers with.`;
+  const knowing = !knowledgeOn()
+    ? []
+    : wording === "door-read"
+      ? [
+          `${look} You can't save to it in this conversation: if they ask you to remember something for others, say so.`,
+        ]
+      : wording === "mcp" || wording === "door-all"
+        ? [
+            `${look} Whenever ${person} states or changes a fact, decision, rule or preference, save it with save_company_knowledge, without asking, and fix what it makes wrong.`,
+          ]
+        : [];
   const using = {
     mcp,
     // A harness that describes only the CLI: without the app's CLI, Patchy's own tools are all it has.
@@ -319,6 +333,7 @@ function patchyStandingInstructions(
     "",
     `Patchy is where ${companys} internal tools, called patches, live. ${can}`,
     "",
+    ...knowing.flatMap((paragraph) => [paragraph, ""]),
     using,
     "",
     ...building.flatMap((paragraph) => [paragraph, ""]),

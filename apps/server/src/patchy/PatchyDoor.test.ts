@@ -1071,7 +1071,7 @@ describe("what a session is told", () => {
         patchy: Patchy.mode(servers),
         threadId: conversation.id!,
       });
-      const runtime = turn.additionalContext?.["patchy_desktop_runtime"]?.value ?? "";
+      const runtime = turn.additionalContext?.["patchy_instructions_01"]?.value ?? "";
       assert.include(runtime, "apps_call runs one");
       assert.include(runtime, "You can read Brightline's tools but not change anything");
     }),

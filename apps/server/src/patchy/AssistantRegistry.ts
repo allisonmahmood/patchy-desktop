@@ -46,6 +46,8 @@ export interface RegisteredAssistant {
   readonly connections: Readonly<Record<string, AssistantReachLevel>>;
   /** Its rendered standing context, refreshed before each of its runs; "" until first read. */
   readonly context: string;
+  /** The same for a session that saves to the company's knowledge (`setSavesKnowledge`). */
+  readonly savingContext?: string | undefined;
 }
 
 let byThread = new Map<string, RegisteredAssistant>();
@@ -154,6 +156,7 @@ export function clearAssistants(): void {
   restrictions.clear();
   byThread = new Map();
   byId = new Map();
+  savers.clear();
 }
 
 /** Forgets the run threads, for a service that stops (and tests). */
@@ -226,6 +229,16 @@ export function assistantForTools(
   );
 }
 
+// Threads whose sessions save to the company's knowledge. By thread, not assistant: a run can be on
+// another agent than its conversation, one that reaches less of Patchy or more.
+const savers = new Set<string>();
+
+/** Whether a thread's next instructions say to save to the company's knowledge. */
+export function setSavesKnowledge(threadId: string, saves: boolean): void {
+  if (saves) savers.add(threadId);
+  else savers.delete(threadId);
+}
+
 /**
  * The standing context for a session of this thread: the assistant's, and on a run thread what the
  * run is for and how it ends; "" for any other thread.
@@ -233,10 +246,13 @@ export function assistantForTools(
 export function contextForThread(threadId: string | null | undefined): string {
   const assistant = assistantForThread(threadId);
   if (assistant === undefined) return "";
+  const { savingContext } = assistant;
+  const context =
+    savingContext !== undefined && savers.has(threadId ?? "") ? savingContext : assistant.context;
   const run = runThreadFor(threadId);
-  if (run) return `${assistant.context}\n\n${run.instructions}`;
-  if (!assistant.context) return "";
-  return `${assistant.context}\n\nFor your own work later, even recurring checks, use propose_schedule in this conversation. Use make_assistant only when the person asks for a separate assistant. Give a time and instruction, adding a JavaScript check only when needed. Use inspect_schedules for progress and reports, stop_schedule to stop one job, or replace its plan through propose_schedule. Never install a timer yourself.`;
+  if (run) return `${context}\n\n${run.instructions}`;
+  if (!context) return "";
+  return `${context}\n\nFor your own work later, even recurring checks, use propose_schedule in this conversation. Use make_assistant only when the person asks for a separate assistant. Give a time and instruction, adding a JavaScript check only when needed. Use inspect_schedules for progress and reports, stop_schedule to stop one job, or replace its plan through propose_schedule. Never install a timer yourself.`;
 }
 
 /**

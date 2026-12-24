@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 // (`wording`), and an assistant's identity and memory. The server registers its session
 // (setPatchySession) and the assistants' context (setAssistantSource); unregistered, each is a no-op.
 import type { ResolvedMcpServer } from "@patchy-desktop/contracts/agentTools";
-import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
+import { PATCHY_KNOWLEDGE_TOOLS, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
 
 import type { McpProviderSessionConfig, McpProviderSessionTools } from "./mcpSession.ts";
 
@@ -136,24 +136,31 @@ export function mode(
 /**
  * A session's standing instructions from Patchy: the assistant whose conversation the session's
  * thread is, whether or not Patchy is connected or on, then Patchy's own (empty while not connected
- * or off). Codex caps each context entry at 4,000 bytes, so it carries the assistant in entries of
- * its own (assistantContextEntries) and its runtime entry leaves it out.
+ * or off). Codex cuts the middle out of a context entry over 4,000 bytes, so it carries both in
+ * entries of their own (codexContextEntries) and its runtime entry leaves them out.
  */
-export function instructions(runtime: {
+export function instructions(runtime: PatchyRuntime): string {
+  if (runtime.harness === "Codex") return "";
+  return [assistantInstructions(runtime.threadId), ownInstructions(runtime)]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+interface PatchyRuntime {
   readonly harness?: string | undefined;
   readonly threadId?: string | undefined;
   readonly runtimePolicy?: { readonly cwd: string | null } | undefined;
   readonly cwd?: string | null | undefined;
   readonly patchy?: PatchyInstructionsMode | undefined;
-}): string {
+}
+
+/** Patchy's own part of a session's standing instructions; "" while not connected or off. */
+function ownInstructions(runtime: PatchyRuntime): string {
   const cwd = runtime.runtimePolicy?.cwd ?? runtime.cwd ?? null;
   const chosen = wording(runtime.patchy ?? "cli", runtime.threadId);
-  const own =
-    registered === undefined || chosen === undefined
-      ? ""
-      : registered.instructions(cwd, chosen.wording, !chosen.shellFollows).trim();
-  const assistant = runtime.harness === "Codex" ? "" : assistantInstructions(runtime.threadId);
-  return [assistant, own].filter((part) => part !== "").join("\n\n");
+  return registered === undefined || chosen === undefined
+    ? ""
+    : registered.instructions(cwd, chosen.wording, !chosen.shellFollows).trim();
 }
 
 /**
@@ -204,16 +211,28 @@ const CODEX_ENTRY_MAX_BYTES = 3_600;
 export const ASSISTANT_CONTEXT_MAX_BYTES = 64 * 1024;
 const encoder = new TextEncoder();
 
+type CodexEntries = Record<string, { readonly kind: "application"; readonly value: string }>;
+
 /**
- * Codex's additional context entries for an assistant's conversation: numbered entries under
- * Codex's per-entry cap, split between lines; only a single line longer than an entry is split,
- * between characters. Undefined for any other thread.
+ * Codex's additional context entries for a session's standing instructions: its assistant's, and
+ * Patchy's own when the session has the app's tools (`own`). Undefined when there are none.
  */
-export function assistantContextEntries(
-  threadId: string | null | undefined,
-): Record<string, { readonly kind: "application"; readonly value: string }> | undefined {
-  const text = assistantInstructions(threadId);
-  if (text === "") return undefined;
+export function codexContextEntries(
+  runtime: PatchyRuntime,
+  own: boolean,
+): CodexEntries | undefined {
+  const entries = {
+    ...codexEntries("patchy_assistant", assistantInstructions(runtime.threadId)),
+    ...codexEntries("patchy_instructions", own ? ownInstructions(runtime) : ""),
+  };
+  return Object.keys(entries).length === 0 ? undefined : entries;
+}
+
+/**
+ * A text as numbered entries under Codex's per-entry cap, split between lines; only a single line
+ * longer than an entry is split, between characters.
+ */
+function codexEntries(name: string, text: string): CodexEntries {
   const chunks: Array<string> = [];
   let current = "";
   let total = 0;
@@ -233,7 +252,7 @@ export function assistantContextEntries(
   if (current !== "") chunks.push(current);
   return Object.fromEntries(
     chunks.map((value, index) => [
-      `patchy_assistant_${String(index + 1).padStart(2, "0")}`,
+      `${name}_${String(index + 1).padStart(2, "0")}`,
       { kind: "application" as const, value },
     ]),
   );
@@ -350,6 +369,22 @@ export function disabledAgentServers(tools: McpProviderSessionTools): ReadonlyAr
   const disabled = tools.disabledAgentMcpServers ?? [];
   if (on(tools.servers) || disabled.includes(PATCHY_MCP_SERVER_NAME)) return disabled;
   return [...disabled, PATCHY_MCP_SERVER_NAME];
+}
+
+/**
+ * Codex's approvals for our own server: the company's knowledge is looked up and kept without its
+ * automatic review, as on Claude, which pre-approves every Patchy tool. The review reads a tool's
+ * own instructions as untrusted and refused some saves the person had just asked for.
+ */
+export function codexApprovals(server: ResolvedMcpServer): {
+  readonly tools?: Readonly<Record<string, { readonly approval_mode: "approve" }>>;
+} {
+  if (server.name !== PATCHY_MCP_SERVER_NAME) return {};
+  return {
+    tools: Object.fromEntries(
+      PATCHY_KNOWLEDGE_TOOLS.map((name) => [name, { approval_mode: "approve" }]),
+    ),
+  };
 }
 
 /**

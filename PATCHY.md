@@ -255,6 +255,19 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   pre-approves its tools (`mcp__patchy__*`). An ACP agent without
   HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), which opens the local
   endpoint with the session's credential in its environment, not its arguments;
+- while the company's Brain is on, Patchy lists two more tools, `search_company_knowledge` and
+  `save_company_knowledge`. The apps door's tool list, the one it judges calls by, says whether it is
+  (`noteListedTools` in `PatchyReach.ts`, bound to its sign-in); until the first one it counts as off. An open app asks when it comes to the front and after a turn, at most every five minutes, and
+  the server asks by itself at start and about as often, for a host with no window, so it can follow the switch a few minutes late. Four things follow it, none of them where it is off:
+  the standing instructions say to look there first and to save what the person states, without
+  asking (read-only only looks); an assistant that may change things keeps only its own working notes
+  in `MEMORY.md`, so a fact or a preference has one home, which its other assistants and colleagues
+  share (an open Claude conversation, which keeps the instructions it started with, is told of the new
+  rule once, as it is of a changed file); a conversation set up before the app heard it go on or off is
+  detached before its next message, like one from an earlier sign-in (`PatchyFollow.ts`); and Codex runs those two tools without its
+  automatic review (`codexApprovals` in provider-core), as Claude's `mcp__patchy__*` and
+  Antigravity's list already do for every Patchy tool. The review reads a tool's own instructions as
+  untrusted and refused about 1 save in 15 that the person had just asked for;
 - the resolver decides, once per session, whether its agent may receive Patchy at all:
   - an agent server the person runs themselves (an OpenCode instance with a `serverUrl`, either
     generation) must not: it would be sent our server entry and its bearer, and it doesn't get the
@@ -2152,12 +2165,13 @@ Connection (stage 2)
   opt-in in the account configuration.
 - `apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts` records each app-server's environment;
   the CLI's variables as per-thread shell settings over it; the person's own `patchy` off in the
-  per-thread config while ours isn't on; the instructions' switch, with the working folder, on a
-  local beside the base's runtime info; re-exports `codexThreadRuntimeParams` for the switch's test
+  per-thread config while ours isn't on; the approvals for our own server (`codexApprovals`);
+  Patchy's instructions and the assistant's in context entries of their own (`codexContextEntries`),
+  because Codex cuts the middle out of one over 4,000 bytes; re-exports `codexThreadRuntimeParams` for the switch's test
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` and `CodexAdapter.test.ts`
   expect that denial and that disabled entry in sessions that have no `patchy` of ours
 - `AntigravityAdapter.ts` lists both built-in servers eagerly when the thread has Patchy.
-  `AntigravityAcpSupport.ts` applies the base app's approval policy to the five Patchy calls
+  `AntigravityAcpSupport.ts` applies the base app's approval policy to Patchy's own calls
   only on an active turn with its own native connection. Other servers keep their normal prompts.
 - Both adapters skip next-prompt suggestions on scheduled run threads. A person replies in the
   assistant's conversation, where the normal preference still applies.
@@ -2306,9 +2320,8 @@ Assistants (stage 1A)
   without)
 - `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the thread id
 - the thread id passed to the instructions: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts`
-  (and to its query options), `CodexAdapter.ts` (the assistant block as context entries of its
-  own, and since the apps door the thread in its runtime entry, so its Patchy wording follows the
-  thread's route), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
+  (and to its query options), `CodexAdapter.ts` (the assistant block and Patchy's instructions as
+  context entries of their own, which follow the thread's route), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
   `packages/provider-opencode/src/server/v2/adapter.ts`, `packages/provider-cursor/src/server/adapter.ts`,
   `packages/provider-muse/src/server/adapter.ts`
 - `apps/server/src/ws.ts` `tools.list` passes the thread, for its agent and an assistant's record

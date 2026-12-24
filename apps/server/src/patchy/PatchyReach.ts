@@ -3,7 +3,11 @@
 // server only at `all` on an agent that takes one; otherwise the apps door. Anything stale, missing
 // or failed resolves to less reach.
 import type { ThreadToolOverrides } from "@patchy-desktop/contracts/agentTools";
-import { type AssistantReachLevel, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
+import {
+  type AssistantReachLevel,
+  PATCHY_KNOWLEDGE_TOOLS,
+  PATCHY_MCP_SERVER_NAME,
+} from "@patchy-desktop/contracts/patchy";
 import type { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import type { ServerSettings } from "@patchy-desktop/contracts/settings";
 
@@ -119,6 +123,8 @@ interface ResolvedThread {
   readonly generation: number;
   /** Whether that setup gave it Patchy (natively or through the door), so its credential is stamped. */
   readonly patchyAccess: boolean;
+  /** Whether the company's Brain was on then, so its tools and its instructions named it. */
+  readonly knowledge: boolean;
 }
 
 let connectionGeneration = 0;
@@ -128,6 +134,29 @@ export function setConnectionGeneration(generation: number): void {
   connectionGeneration = generation;
 }
 
+// What Patchy's tool list last said, and under which sign-in: another company's says nothing here.
+let listed: { readonly generation: number; readonly knowledge: boolean } | undefined;
+
+/**
+ * Records, from the apps door's list as sign-in `generation`, whether the company's Brain is on. The
+ * door judges calls by that same list, so nobody is told to use a tool it would refuse. A late list
+ * of an earlier sign-in says nothing new.
+ */
+export function noteListedTools(tools: ReadonlyArray<JudgedTool>, generation: number): void {
+  if (listed !== undefined && generation < listed.generation) return;
+  listed = {
+    generation,
+    knowledge: PATCHY_KNOWLEDGE_TOOLS.every((name) => tools.some((tool) => tool.name === name)),
+  };
+}
+
+/**
+ * Whether the company's agents keep what it knows in Patchy: off until this sign-in's first tool
+ * list, such as just after the app starts.
+ */
+export const knowledgeOn = (): boolean =>
+  listed?.generation === connectionGeneration && listed.knowledge;
+
 /** Whether a route reaches Patchy at all. */
 export const reachesPatchy = (route: PatchyRoute): boolean =>
   route === "native" || route === "door-all" || route === "door-read";
@@ -135,14 +164,15 @@ export const reachesPatchy = (route: PatchyRoute): boolean =>
 /**
  * Whether a thread's session must be detached before its next turn to follow the connection: it
  * was set up under an earlier one, and it had Patchy then or would have it now (`gainsAccess`). A
- * thread that had none and gains none is left alone: a sign-in change is nothing to it.
+ * thread that had none and gains none is left alone: a sign-in change is nothing to it. One that
+ * has Patchy also follows the company's Brain going on or off, which an open session never hears.
  */
 export function followNeeded(threadId: string, gainsAccess: boolean): boolean {
   const known = resolved.get(threadId);
   return (
     known !== undefined &&
-    known.generation !== connectionGeneration &&
-    (known.patchyAccess || gainsAccess)
+    ((known.generation !== connectionGeneration && (known.patchyAccess || gainsAccess)) ||
+      (known.patchyAccess && known.knowledge !== knowledgeOn()))
   );
 }
 
@@ -212,6 +242,7 @@ export function decideRoute(
       sessionAll,
       generation: connectionGeneration,
       patchyAccess: reachesPatchy(route),
+      knowledge: knowledgeOn(),
     });
   }
   return route;
@@ -284,9 +315,10 @@ export function assistantOfThread(threadId: string): string | undefined {
   return resolved.get(threadId)?.assistantId;
 }
 
-/** Forgets every resolution, for tests. */
+/** Forgets every resolution and the last tool list, for tests. */
 export function clearResolvedThreads(): void {
   resolved.clear();
+  listed = undefined;
 }
 
 /** A connection's tool as the door judges it: a tool that doesn't say it only reads is a change. */

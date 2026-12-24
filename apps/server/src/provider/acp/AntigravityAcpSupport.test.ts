@@ -196,6 +196,7 @@ describe("Antigravity Auto", () => {
       for (const call of [
         request("Run mcp_patchy_find_patches"),
         request("MCP Tool read_patch", { ServerName: "patchy", ToolName: "read_patch" }),
+        request("Run mcp_patchy_save_company_knowledge"),
       ]) {
         expect(antigravityPermissionDisposition(policy, call, true)).toBe("allow");
         expect(antigravityPermissionDisposition(policy, call, false)).toBe("ask");

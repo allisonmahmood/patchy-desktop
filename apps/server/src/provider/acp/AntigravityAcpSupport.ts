@@ -3,6 +3,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@patchy-desktop/contracts/chatAttachment";
 import { ANTIGRAVITY_DEFAULT_MODEL } from "@patchy-desktop/contracts/model";
+import { PATCHY_TOOLS } from "@patchy-desktop/contracts/patchy";
 import type { ProviderSendTurnInput } from "@patchy-desktop/contracts/provider";
 import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import type { AntigravityAuthMethod } from "@patchy-desktop/contracts/settings";
@@ -262,13 +263,7 @@ const isAntigravityPatchyDesktopMcpTool = (
 
 // Patchy: agy flattens the server and tool into one title. Only the exact built-in calls
 // qualify, and only on a turn whose native server was issued by this app.
-const patchyTools = new Set([
-  "find_patches",
-  "open_patch",
-  "read_patch",
-  "change_patch",
-  "tell_patchy",
-]);
+const patchyTools = new Set<string>(PATCHY_TOOLS);
 
 function isAntigravityPatchyDesktopMcpRequest(
   hasPatchy: boolean,
