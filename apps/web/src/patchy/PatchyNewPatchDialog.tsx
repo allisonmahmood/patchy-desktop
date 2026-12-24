@@ -7,6 +7,11 @@ import { PatchyRemoteAccount } from "./PatchyRemoteAccount";
 import { T, useGT } from "gt-react";
 import { scopeProjectRef } from "@patchy-desktop/client-runtime/environment";
 import {
+  type NewPatchCheck,
+  newPatchView,
+  patchNameIsUsable,
+} from "@patchy-desktop/client-runtime/patchy/newPatch";
+import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
@@ -31,13 +36,7 @@ import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { recheckBuilding, setUpBuilding } from "./patchySignIn";
-import {
-  actionLabel,
-  buildingLine,
-  type NewPatchCheck,
-  newPatchView,
-  type PatchyAction,
-} from "./patchySignIn.logic";
+import { actionLabel, buildingLine, type PatchyAction } from "./patchySignIn.logic";
 import { readPatchyStatus, usePatchyStatus, useWorkComputer } from "./patchyState";
 
 const useNewPatchRequest = create<{ readonly open: boolean }>(() => ({ open: false }));
@@ -47,9 +46,6 @@ export function requestNewPatch() {
 }
 
 const close = () => useNewPatchRequest.setState({ open: false });
-
-/** Patch names need three letters or digits; init falls back to "my-patch" otherwise. */
-const nameIsUsable = (name: string) => name.replace(/[^a-z0-9]/gi, "").length >= 3;
 
 export function PatchyNewPatchDialogHost() {
   const open = useNewPatchRequest((state) => state.open);
@@ -163,7 +159,7 @@ function NewPatchForm({ environmentId }: { readonly environmentId: EnvironmentId
   const { handleNewThread } = useHandleNewThread();
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
-  const canCreate = nameIsUsable(name) && !creating;
+  const canCreate = patchNameIsUsable(name) && !creating;
 
   const create = async () => {
     if (!canCreate) return;

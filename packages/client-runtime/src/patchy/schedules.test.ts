@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-date -- a wall clock's days and times, read with Intl.
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -6,7 +7,7 @@ import {
   newScheduleDraft,
   savedDraft,
   type ScheduleDraft,
-} from "./patchySchedules.logic.ts";
+} from "./schedules.ts";
 
 const LONDON = "Europe/London";
 const draft = (fields: Partial<ScheduleDraft>): ScheduleDraft => ({

@@ -1,6 +1,6 @@
 // Patchy prototype: the profile's "When it runs": schedules with a switch (pause, resume) and Edit,
 // Add a schedule, a line with Run now for missed occurrences, and the last ten runs. The form
-// (`patchySchedules.logic.ts`): a time on chosen days or once, running a skill or an instruction.
+// (`client-runtime/patchy/schedules`): a time on chosen days or once, running a skill or an instruction.
 import { mSource as m, T, msg, useGT } from "gt-react";
 import { squashAtomCommandFailure } from "@patchy-desktop/client-runtime/state/runtime";
 import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
@@ -52,7 +52,7 @@ import {
   savedDraft,
   type ScheduleDraft,
   scheduleTitle,
-} from "./patchySchedules.logic";
+} from "@patchy-desktop/client-runtime/patchy/schedules";
 import { missedLine } from "@patchy-desktop/client-runtime/patchy/today";
 
 const RUNS_SHOWN = 10;

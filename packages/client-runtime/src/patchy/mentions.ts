@@ -107,11 +107,11 @@ export function matchPatchyMentions(input: {
   const best = <T extends { readonly rank: number }>(list: ReadonlyArray<T>, max: number) =>
     list
       .map((entry, order) => ({ ...entry, order }))
-      .toSorted((a, b) => a.rank - b.rank || a.order - b.order)
+      .sort((a, b) => a.rank - b.rank || a.order - b.order)
       .slice(0, max);
   return [...best(assistants, MAX_ASSISTANTS), ...best(patches, MAX_PATCHES)]
     .map((entry, order) => ({ ...entry, order }))
-    .toSorted((a, b) => a.rank - b.rank || a.order - b.order)
+    .sort((a, b) => a.rank - b.rank || a.order - b.order)
     .map((entry) => entry.mention);
 }
 
@@ -138,40 +138,42 @@ export function mentionReference(mention: PatchyMention): {
 const patchMentionText = (title: string, name: string) =>
   `The person means their company's tool "${title}", which Patchy calls ${name}. Use it by that name with your Patchy tools.`;
 
+/** The record a mention's chip carries, rebuilt from the chip alone; null for any other chip. */
+export function mentionRecord(reference: {
+  readonly kind: string;
+  readonly contextId: ComposerContextId;
+  readonly label: string;
+}): ComposerContextRecord | null {
+  const { kind, contextId, label } = reference;
+  const prefix = `${kind}_`;
+  if (!contextId.startsWith(prefix)) return null;
+  const producerId = contextId.slice(prefix.length);
+  const record = { version: 1, kind, contextId, label } as const;
+  switch (kind) {
+    case PATCHY_ASSISTANT_MENTION_KIND:
+      return { ...record, payload: { assistantId: producerId } };
+    case PATCHY_PATCH_MENTION_KIND:
+      return { ...record, payload: patchMentionText(label, producerId) };
+    default:
+      return null;
+  }
+}
+
 /**
  * The records the mentions in `text` carry when it is sent, one per chip, except any whose record
- * the message already has. Each is rebuilt from its chip alone, so a draft that outlived a reload
- * still sends whole.
+ * the message already has. Each is rebuilt from its chip, so a draft that outlived a reload still
+ * sends whole.
  */
 export function mentionRecords(
   text: string,
   existing: ReadonlyArray<{ readonly contextId: string }>,
 ): ReadonlyArray<ComposerContextRecord> {
   const have = new Set(existing.map((record) => record.contextId));
-  const records: Array<ComposerContextRecord> = [];
-  for (const reference of collectComposerContextReferences(text)) {
-    if (have.has(reference.contextId)) continue;
-    const prefix = `${reference.kind}_`;
-    if (!reference.contextId.startsWith(prefix)) continue;
-    const producerId = reference.contextId.slice(prefix.length);
-    if (reference.kind === PATCHY_ASSISTANT_MENTION_KIND) {
-      records.push({
-        version: 1,
-        kind: reference.kind,
-        contextId: reference.contextId,
-        label: reference.label,
-        payload: { assistantId: producerId },
-      });
-    } else if (reference.kind === PATCHY_PATCH_MENTION_KIND) {
-      records.push({
-        version: 1,
-        kind: reference.kind,
-        contextId: reference.contextId,
-        label: reference.label,
-        payload: patchMentionText(reference.label, producerId),
-      });
-    } else continue;
+  return collectComposerContextReferences(text).flatMap((reference) => {
+    if (have.has(reference.contextId)) return [];
+    const record = mentionRecord(reference);
+    if (record === null) return [];
     have.add(reference.contextId);
-  }
-  return records;
+    return [record];
+  });
 }

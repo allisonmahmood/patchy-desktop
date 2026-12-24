@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { matchPatchyMentions, mentionRecords, mentionReference } from "./patchyMentions.logic.ts";
+import { matchPatchyMentions, mentionRecords, mentionReference } from "./mentions.ts";
 import { formatComposerContextReference } from "@patchy-desktop/shared/composerContextReferences";
 
 const WREN = "00000000-0000-4000-8000-000000000001";

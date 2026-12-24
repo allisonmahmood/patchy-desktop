@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-date -- a wall clock's days and times, read with Intl.
 // Patchy prototype: the profile's schedule form as plain functions: a draft from a schedule (or a new
 // one), and the `when` a draft saves as. Times are the computer's own wall clock, in the zone the
 // server reads them in (`AssistantScheduleList.timeZone`, the same computer): a repeating schedule
@@ -86,7 +87,7 @@ export function localInstant(date: string, time: string, timeZone: string): Date
       const back = wallClock(candidate, timeZone);
       return back.date === date && back.time === time;
     })
-    .toSorted((a, b) => a.getTime() - b.getTime());
+    .sort((a, b) => a.getTime() - b.getTime());
   return shown[0] ?? null;
 }
 
@@ -154,7 +155,7 @@ export function draftOf(
     return {
       ...what,
       repeat: "days",
-      days: [...new Set(days)].toSorted(),
+      days: [...new Set(days)].sort(),
       time,
       date: onceDate(now, time, timeZone),
     };
@@ -219,7 +220,7 @@ export function savedDraft(draft: ScheduleDraft, now: Date, timeZone: string): D
   }
   if (!TIME.test(draft.time)) return { ok: false, problem: "Pick a time." };
   if (draft.repeat === "days") {
-    const days = [...new Set(draft.days)].filter((day) => day >= 0 && day <= 6).toSorted();
+    const days = [...new Set(draft.days)].filter((day) => day >= 0 && day <= 6).sort();
     if (days.length === 0) return { ok: false, problem: "Pick at least one day." };
     return {
       ok: true,

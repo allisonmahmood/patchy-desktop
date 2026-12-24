@@ -3,7 +3,7 @@
 // (Patchy's callback and refusals) and the window's own sign-in. While a sign-in waits on the
 // person, Patchy's own page says what it needs, in the view or in their own browser.
 import { mSource as m, msg } from "gt-react";
-import type { PatchyBuilding, PatchyStatus } from "@patchy-desktop/contracts/patchy";
+import type { PatchyStatus } from "@patchy-desktop/contracts/patchy";
 
 /** The one thing a line offers. */
 export type PatchyAction =
@@ -400,27 +400,6 @@ export function buildingLine(status: PatchyStatus): PatchyLine | null {
         ok: false,
       };
   }
-}
-
-/** Patchy's answer to New patch's check (null when the check itself failed), and the pushed state then. */
-export interface NewPatchCheck {
-  readonly building: PatchyBuilding | null;
-  readonly beside: PatchyBuilding["state"] | undefined;
-}
-
-/**
- * What New patch shows: `checking` until Patchy answers, the form only once building is ready, and
- * building's own line otherwise (`failed` when the check couldn't be made). A pushed state that
- * differs from the one beside the answer is newer, and replaces it.
- */
-export function newPatchView(
-  check: NewPatchCheck | undefined,
-  pushed: PatchyBuilding | null,
-): "checking" | "failed" | "form" | PatchyBuilding {
-  if (check === undefined) return "checking";
-  const building = pushed !== null && pushed.state !== check.beside ? pushed : check.building;
-  if (building === null) return "failed";
-  return building.state === "ready" ? "form" : building;
 }
 
 /** The label of an action's button. */
