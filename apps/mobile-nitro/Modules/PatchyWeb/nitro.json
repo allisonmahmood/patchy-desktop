@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "patchyweb"],
+  "apple": {
+    "moduleName": "PatchyWeb"
+  },
+  "android": {
+    "namespace": ["app", "patchyweb"],
+    "cxxLibName": "PatchyWeb"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

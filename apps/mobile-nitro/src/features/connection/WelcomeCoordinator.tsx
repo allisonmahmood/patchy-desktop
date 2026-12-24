@@ -15,6 +15,8 @@ import { activeNavigationRouteAtom } from "../../navigation/rootNavigation.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environmentCatalog.ts";
+import { isDeveloperMode } from "../../patchy/developerMode.ts";
+import { PatchyConnect } from "../../patchy/PatchyConnect.tsx";
 import { AddEnvironmentScreen } from "../settings/AddEnvironmentScreen.tsx";
 import { accountSheetOpenAtom, openAccount } from "../settings/RemoteAccessProfilePage.tsx";
 import { WelcomeScreen } from "./WelcomeScreen.tsx";
@@ -58,7 +60,12 @@ export function WelcomeCoordinator() {
     <PresentedGroup presentation="fullScreenModal" detents={[]} onDismiss={() => setVisible(false)}>
       <NavigationContainer>
         <Stack.Navigator initialRouteName="Welcome">
-          <Stack.Screen name="Welcome" component={Welcome} options={{ headerShown: false }} />
+          {/* Patchy: one way in, by the computer's own QR code or link. */}
+          <Stack.Screen
+            name="Welcome"
+            component={isDeveloperMode() ? Welcome : PatchyConnect}
+            options={{ headerShown: false }}
+          />
           <Stack.Screen
             name="AddEnvironment"
             component={AddEnvironmentScreen}

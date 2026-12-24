@@ -71,6 +71,7 @@ import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useAssetImageLoader } from "../../ui/assetImages.ts";
 import { imageLoaderFor, svgImageLoaderFor } from "../../ui/RemoteImage.tsx";
+import { openPatchyPageFromChat } from "../../patchy/conversation.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { shareFile, shareUrl, showAlert } from "../../ui/uikit.ts";
 import { openLocalPreview } from "../browser/openLocalPreview.ts";
@@ -406,6 +407,8 @@ function openMessageLink(
   openInspectorPreview: ((target: ThreadInspectorPreviewTarget) => void) | null,
   reply: MessageReply | undefined,
 ) {
+  // Patchy: a tool opens beside the conversation, not in the browser.
+  if (openPatchyPageFromChat(href, navigation as never, openInspectorPreview !== null)) return;
   const target = messageLinkTarget(
     href,
     readEnvironmentPreviewTunnelOff(threadRef.environmentId),

@@ -14,6 +14,7 @@ import { useSyncExternalStore } from "react";
 import { Platform } from "nitro-ui-core";
 import { Appearance } from "nitro-ui-renderer";
 
+import { patchyPaper } from "../patchy/paper.ts";
 import { preferencesAtom } from "../state/preferences.ts";
 import type { ThemeId } from "../state/preferences.logic.ts";
 import {
@@ -173,12 +174,13 @@ function buildTheme(themeId: ThemeId, appearance: MobileThemeAppearance) {
         )
       : baseVariables;
   // Material You keeps its palette's own selection roles, as it does in apps/mobile.
-  const v =
+  const built =
     Platform.OS !== "android"
       ? withVisibleSelection(applyIosThemeVariables(resolved, themeId, appearance))
       : themeId === "material-you"
         ? resolved
         : withVisibleSelection(applyAndroidThemeVariables(resolved, themeId, appearance));
+  const v = patchyPaper(themeId, appearance, built);
   // Clerk's profile pages keep its build-time palette (the default theme) under any app theme.
   const clerk = getMobileThemeVariables(DEFAULT_MOBILE_THEME_ID, appearance);
   return {

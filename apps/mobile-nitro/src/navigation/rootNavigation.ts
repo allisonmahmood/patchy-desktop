@@ -30,6 +30,8 @@ import { environmentCatalog, environmentPresentations } from "../state/environme
 import { beginNewChat } from "../state/newChat.ts";
 import { appAtomRegistry } from "../state/registry.ts";
 import { environmentProjects, environmentThreadShells } from "../state/threads.ts";
+import { openPatchyLink } from "../patchy/links.ts";
+import { openPatchyDraft } from "../patchy/newChat.ts";
 import { setComposeTabHidden } from "../ui/uikit.ts";
 import { type AppLink, parseAppLink } from "./appLinks.ts";
 import { notificationLinkFromBody } from "./notificationLinks.ts";
@@ -234,7 +236,16 @@ export function toggleActiveInspector(): boolean {
 }
 
 /** Navigates to NewChat using the already-prepared `newChatDraftAtom`. */
-export function openNewChatWithDraft(): void {
+export function openNewChatWithDraft(opened?: () => void): void {
+  const show = () => {
+    showNewChat();
+    opened?.();
+  };
+  // Patchy: outside Developer mode the draft is pinned to its own chat first.
+  if (!openPatchyDraft(show)) show();
+}
+
+function showNewChat(): void {
   if (container === null || !container.isReady()) return;
   const targetTab: keyof TabRoutes = hasTab("Chats") ? "Chats" : "SettingsTab";
   showDetailInTab(targetTab, { name: "NewChat" }, [], (route) => route.name === "NewChat");
@@ -404,6 +415,8 @@ export function openAppLink(link: AppLink): void {
     queued = link;
     return;
   }
+  // Patchy: outside Developer mode, settings and pairing links open its own sheets.
+  if (openPatchyLink(link)) return;
   switch (link.kind) {
     case "chats":
       container.navigate("Tabs", { screen: hasTab("Chats") ? "Chats" : "SettingsTab" });
@@ -448,10 +461,9 @@ export function openAppLink(link: AppLink): void {
       if (link.promptSearch) {
         takeNewTaskPromptLink(link.promptSearch);
       }
-      openNewChatWithDraft();
-      if (link.promptSearch) {
-        resolvePendingNewTaskPromptLink(promptLinkNav);
-      }
+      openNewChatWithDraft(() => {
+        if (link.promptSearch) resolvePendingNewTaskPromptLink(promptLinkNav);
+      });
       return;
     case "thread":
     case "thread-review":

@@ -120,6 +120,14 @@ import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { appearanceTypographyAtom } from "../../ui/fonts.ts";
+import {
+  PatchyConversationCards,
+  usePatchyBesideChat,
+  PatchyEmptyConversation,
+  PatchyRunBar,
+  usePatchyThread,
+} from "../../patchy/conversation.tsx";
+import { isDeveloperMode } from "../../patchy/developerMode.ts";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
@@ -1202,6 +1210,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           headerActions.length + 1 + Number(terminalMenuItems.length > 0),
         )
       : { title, subtitle };
+  // Patchy: a tool beside the chat takes the third column; the header is plain outside Developer mode.
+  const patchyBeside = usePatchyBesideChat();
+  const patchyThread = usePatchyThread(threadRef, title);
 
   const sideChatsShown = accessory === "side-chats" ? sideChats : pendingSideChats;
   const openThreadReview = useCallback(
@@ -1228,7 +1239,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       controls: runControls,
       userInput: approval === null ? userInput : null,
       approvals: composerApprovals,
-      promptSuggestion: approval === null && userInput === null ? promptSuggestion : null,
+      // Patchy: offered as a button (below) outside Developer mode, for a device with no space bar.
+      promptSuggestion:
+        isDeveloperMode() && approval === null && userInput === null ? promptSuggestion : null,
       onStop: stableStop,
       onResume: stableResume,
     }),
@@ -1256,6 +1269,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             environmentId={environmentId}
           />
         ) : null}
+        <PatchyConversationCards threadRef={threadRef} suggestion={promptSuggestion} />
         <ChildThreadApprovals threadRef={threadRef} />
         {guestShare !== null ? (
           <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
@@ -1309,6 +1323,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       sideChatsShown,
       threadRef,
       toggleAgentsInspector,
+      promptSuggestion,
     ],
   );
 
@@ -1316,7 +1331,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     <ThreadInspectorPreviewContext.Provider
       value={canUseInspectorColumn ? openInspectorPreview : null}
     >
-      {shouldMountInspector ? <SplitInspector config={inspectorConfig} /> : null}
+      {shouldMountInspector || patchyBeside ? (
+        <SplitInspector config={patchyBeside ?? inspectorConfig} />
+      ) : null}
       {/* Native keyboard avoidance: the composer (last child) rides the keyboard, the list gains inset. */}
       <KeyboardInset anchorsToEnd layout={{ flex: 1 }} style={{ background: theme.screen }}>
         <NavigationBar
@@ -1379,6 +1396,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   },
                 },
               })}
+          {...patchyThread.bar}
         />
         <ThreadTimelinePane
           threadRef={threadRef}
@@ -1461,6 +1479,15 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           >
             <ThreadHandoffCard thread={shell} />
           </View>
+        ) : patchyThread.isRun ? (
+          // Patchy: a schedule's run takes no messages, but still asks and still shows its cards.
+          <PatchyRunBar
+            {...{ threadRef, canOperate, bottomInset }}
+            sides={contentSides}
+            run={composerRun}
+          >
+            {composerAccessory}
+          </PatchyRunBar>
         ) : (
           <Composer
             threadRef={threadRef}
@@ -1468,6 +1495,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             workspaceMissing={missingWorkspace !== null}
             run={composerRun}
             accessory={composerAccessory}
+            {...patchyThread.composer}
           />
         )}
       </KeyboardInset>
@@ -2057,9 +2085,12 @@ const ThreadTimelinePane = memo(function ThreadTimelinePane(props: ThreadTimelin
   return (
     <TimelineContext.Provider value={actions}>
       {timeline}
-      {showEmptyPlaceholder ? (
+      {/* Patchy: whose conversation it is, in place of advice about repositories. */}
+      {!showEmptyPlaceholder ? null : isDeveloperMode() ? (
         <EmptyThreadPlaceholder left={contentSidesLeft} right={contentSidesRight} />
-      ) : null}
+      ) : (
+        <PatchyEmptyConversation threadRef={threadRef} />
+      )}
     </TimelineContext.Provider>
   );
 });

@@ -589,6 +589,9 @@ importers:
       app-patchydesktopvoice:
         specifier: workspace:*
         version: link:Modules/PatchyDesktopVoice
+      app-patchyweb:
+        specifier: workspace:*
+        version: link:Modules/PatchyWeb
       diff:
         specifier: 8.0.3
         version: 8.0.3
@@ -698,6 +701,15 @@ importers:
       nitro-core:
         specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
         version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+
+  apps/mobile-nitro/Modules/PatchyWeb:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-renderer:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
 
   apps/server:
     dependencies:

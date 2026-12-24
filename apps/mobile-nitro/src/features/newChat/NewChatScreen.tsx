@@ -52,6 +52,8 @@ import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
+import { isDeveloperMode } from "../../patchy/developerMode.ts";
+import { isPinningDraft, patchyNewChatBar } from "../../patchy/newChat.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../home/ThreadListRow.tsx";
@@ -321,7 +323,8 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     attachments: ReadonlyArray<DraftAttachment>,
     mentions: OrchestrationMessageContext | undefined,
   ) => {
-    if (submitting) return m(msg("Starting the thread…"));
+    // Patchy: nor before the chat has its own place to run.
+    if (submitting || isPinningDraft(draft.threadId)) return m(msg("Starting the thread…"));
     if (cloning) return m(msg("Wait for the project clone to finish."));
     const ready = environmentId !== null && readEnvironmentReady(environmentId);
     if (ready && branchesResult._tag === "Initial" && project !== null && !isScratchDraft)
@@ -496,11 +499,13 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       )}
     </View>
   );
+  // Patchy: outside Developer mode a chat has no project to pick.
+  const shownControls = isDeveloperMode() ? contextControls : null;
   const accessory =
     project === null ? null : (
       // The composer stacks this 6pt above the bar; apps/mobile leaves 4.
       <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
-        {editing ? contextControls : null}
+        {editing ? shownControls : null}
         {isScratchDraft ? null : workspaceControls}
       </View>
     );
@@ -524,6 +529,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         androidMenuButtons
         // Android lists Open files first; so does the menu the Duo's rail folds both into.
         menusFirst={Platform.OS === "ios" && !posture.startsWith("duo")}
+        {...patchyNewChatBar(m)}
       />
       <View
         layout={{
@@ -589,7 +595,9 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
               </View>
             </View>
           )
-        ) : editing ? null : isScratchDraft ? (
+        ) : editing ? null : isScratchDraft && !isDeveloperMode() ? (
+          <Text {...headingText}>{m(msg("What should we work on?"))}</Text>
+        ) : isScratchDraft ? (
           <View layout={{ alignItems: "center", gap: 8 }}>
             <Text {...headingText}>{m(msg("What should we work on?"))}</Text>
             <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

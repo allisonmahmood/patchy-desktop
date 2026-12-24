@@ -10,6 +10,7 @@ import { environmentSession } from "../../state/server.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
+import { isPatchyTab } from "../../patchy/conversation.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { PreviewStream } from "./PreviewStream.tsx";
 import { useAppForeground, useIsFocused } from "../../lib/screenState.ts";
@@ -53,7 +54,8 @@ export function ThreadBrowserFloat(props: {
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const tab = tabs.find((entry) => entry.tabId === tabId) ?? null;
-  if (!tab || !focused) return null;
+  // Patchy: a tool the agent opened is offered above the composer instead.
+  if (!tab || !focused || isPatchyTab(tab)) return null;
   return (
     <FloatingBrowserPlayer
       environmentId={props.environmentId}

@@ -1,3 +1,4 @@
+import { patchySettings } from "../../patchy/settings.ts";
 import { useAtomValue } from "@effect/atom-react";
 import { languageSearchTerms } from "@patchy-desktop/client-runtime/locales";
 import { msg, type Msg } from "gt-i18n";
@@ -625,15 +626,20 @@ export function SettingsScreen() {
   const { noServerTargets, hasAgentFeedback } = environmentMenu;
   const allSections = useMemo(
     () =>
-      settingsSections({
-        overflowTabs,
-        environmentCount,
-        accountLabel,
-        accountLoaded,
-        noServerTargets,
-        hasAgentFeedback,
+      // Patchy: developer settings show in Developer mode only.
+      patchySettings(
+        settingsSections({
+          overflowTabs,
+          environmentCount,
+          accountLabel,
+          accountLoaded,
+          noServerTargets,
+          hasAgentFeedback,
+          m,
+        }),
         m,
-      }),
+        (row) => row,
+      ),
     [
       overflowTabs,
       environmentCount,
