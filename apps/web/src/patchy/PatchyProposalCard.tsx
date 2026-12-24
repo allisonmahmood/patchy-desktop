@@ -17,11 +17,11 @@ import { serverEnvironment } from "~/state/server";
 import { useEnvironmentQueryData } from "~/state/query";
 import { usePatchyClock, useAssistants, assistantSchedulesQuery } from "./patchyAssistants";
 import { ScheduleCheck } from "./PatchyScheduleCheck";
-import { scheduleWhen } from "./patchyProfile.logic";
+import { scheduleWhen } from "@patchy-desktop/client-runtime/patchy/profile";
 import { answerAssistantProposal, answerConnectionAccess } from "./patchyProposals";
-import { proposalOutcome } from "./patchyProposals.logic";
+import { proposalOutcome } from "@patchy-desktop/client-runtime/patchy/proposals";
 import { AssistantMark } from "./PatchyMark";
-import { type Clock, timeOfDay } from "./patchyToday.logic";
+import { type Clock, timeOfDay } from "@patchy-desktop/client-runtime/patchy/today";
 
 /** A proposal's card. `onOpen` adds Open, for Today: the conversation it was proposed in. */
 export function ProposalCard(props: {

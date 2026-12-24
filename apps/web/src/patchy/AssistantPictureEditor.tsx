@@ -20,7 +20,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { updateAssistant, useAssistantPicture, useAssistants } from "./patchyAssistants";
 import { AssistantSticker } from "./PatchyMark";
-import { pendingPicture, type PicturePreview } from "./patchyProfile.logic";
+import { pendingPicture, type PicturePreview } from "@patchy-desktop/client-runtime/patchy/profile";
 
 const PNG_PREFIX = "data:image/png;base64,";
 const hasPicture = Schema.is(AssistantPictureKey);

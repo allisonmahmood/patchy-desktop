@@ -1,10 +1,11 @@
+// oxlint-disable effecttsgo/global-date -- words times in the person's own locale and clock.
 import { RunId } from "@patchy-desktop/contracts/baseSchemas";
 import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts/patchy";
 import {
   derivePendingThreadRequests,
   type ThreadPendingUserInput,
   type ThreadUserInputQuestion,
-} from "@patchy-desktop/client-runtime/state/thread-requests";
+} from "../state/threadRequests.ts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -24,7 +25,7 @@ import {
   resumesText,
   shownDescription,
   startOfDay,
-} from "./patchyToday.logic.ts";
+} from "./today.ts";
 
 const run = (
   id: string,

@@ -1,14 +1,15 @@
+// oxlint-disable effecttsgo/global-date -- words times in the person's own locale and clock.
 // Patchy prototype: what Today shows, as plain functions over the server's records, so the rules
 // read in one place: what waits on the person, what This morning folds, how missed runs read, and
 // when the day turns.
-import { mSource as m, msg } from "gt-react";
-import type { EnvironmentThreadShell } from "@patchy-desktop/client-runtime/state/models";
+import { mSource as m, msg } from "gt-i18n";
+import type { EnvironmentThreadShell } from "../state/models.ts";
 import type {
   PendingThreadRequests,
   ThreadPendingApproval,
   ThreadPendingUserInput,
   ThreadUserInputQuestion,
-} from "@patchy-desktop/client-runtime/state/thread-requests";
+} from "../state/threadRequests.ts";
 import type { AssistantRun, AssistantSchedule } from "@patchy-desktop/contracts/patchy";
 
 /**
@@ -132,7 +133,7 @@ export function failedSchedules<S extends AssistantSchedule>(
         ? [{ ...schedule, lastRun: last }]
         : [];
     })
-    .toSorted((a, b) => byFinishedDesc(a.lastRun, b.lastRun));
+    .sort((a, b) => byFinishedDesc(a.lastRun, b.lastRun));
 }
 
 /**
@@ -146,7 +147,7 @@ export function morningRuns<R extends AssistantRun>(
 ): { readonly reports: ReadonlyArray<R>; readonly quiet: ReadonlyArray<R> } {
   const ended = runs
     .filter((run) => run.finishedAt !== null && Date.parse(run.finishedAt) >= since.getTime())
-    .toSorted(byFinishedDesc);
+    .sort(byFinishedDesc);
   return {
     reports: ended.filter((run) => run.status === "attention" || run.status === "unreported"),
     quiet: ended.filter((run) => run.status === "quiet"),

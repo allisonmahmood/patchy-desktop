@@ -1,13 +1,14 @@
+// oxlint-disable effecttsgo/global-date -- words times in the person's own locale and clock.
 // Patchy prototype: how an assistant's profile words its schedules and runs, and how a line the
 // person adds lands in its MEMORY.md, as plain functions.
-import { mSource as m, msg } from "gt-react";
+import { mSource as m, msg } from "gt-i18n";
 import {
   type AssistantRun,
   type AssistantScheduleWhen,
   isInstant,
 } from "@patchy-desktop/contracts/patchy";
 
-import { type Clock, missedText, resumesText, timeOfDay } from "./patchyToday.logic";
+import { type Clock, missedText, resumesText, timeOfDay } from "./today.ts";
 
 export interface PicturePreview {
   readonly src: string | null;
@@ -55,7 +56,7 @@ export function scheduleWhen(when: AssistantScheduleWhen, clock: Clock = {}): st
     return m(msg`Once, ${{ day }} at ${{ time: timeOfDay(when.runAt, clock) }}`);
   }
   const time = clockTime(when.timeOfDay, clock);
-  const days = [...new Set(when.weekdays ?? [])].toSorted();
+  const days = [...new Set(when.weekdays ?? [])].sort();
   if (days.length === 0 || days.length === 7) return m(msg`Every day at ${{ time }}`);
   if (days.join() === "1,2,3,4,5") return m(msg`Weekdays at ${{ time }}`);
   if (days.join() === "0,6") return m(msg`Weekends at ${{ time }}`);

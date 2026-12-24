@@ -9,7 +9,7 @@ import {
   pendingPicture,
   scheduleWhen,
   withRemembered,
-} from "./patchyProfile.logic.ts";
+} from "./profile.ts";
 
 it("keeps a local picture through a slow refresh and yields to another computer's edit", () => {
   const change = { src: "thumbnail", saved: "new" };

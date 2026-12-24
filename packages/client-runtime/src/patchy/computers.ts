@@ -1,20 +1,32 @@
 // The catalog already owns connection, resume and removal. Subscribe once per readable host and
 // keep the host on every row, even when two machines have copies of the same workspace.
+// The web client and the iPad app each call this once with their own connection atoms.
 import {
   AuthOrchestrationReadScope,
   type AuthSessionState,
   sessionGrantsScope,
 } from "@patchy-desktop/contracts/auth";
 import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
-import { sessionDeniesScope } from "@patchy-desktop/client-runtime/state/session";
+import { sessionDeniesScope } from "../state/session.ts";
 import * as Option from "effect/Option";
 import * as Equal from "effect/Equal";
 import * as Atom from "effect/reactivity/Atom";
-import type * as AsyncResult from "effect/reactivity/AsyncResult";
-
-import { environmentQueryDataAtom } from "~/state/query";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 export type Hosted<T> = T & { readonly environmentId: EnvironmentId };
+
+const queryData = new WeakMap<object, Atom.Atom<unknown>>();
+
+/** A query's data compared by value, so a refetch that brings the same rows back changes nothing. */
+function queryDataAtom<A, E>(query: Atom.Atom<AsyncResult.AsyncResult<A, E>>): Atom.Atom<A | null> {
+  const known = queryData.get(query) as Atom.Atom<A | null> | undefined;
+  if (known !== undefined) return known;
+  const atom = Atom.map(query, (result): A | null =>
+    AsyncResult.getOrElse(result, () => null),
+  ).pipe(Atom.withEquality<A | null>(Equal.equals));
+  queryData.set(query, atom);
+  return atom;
+}
 
 export function createComputerLists(
   catalog: {
@@ -60,7 +72,7 @@ export function createComputerLists(
         // On cold start an offline query can load the same host's saved index. Once connected,
         // wait for its read grant before making a request.
         if (readable || !get(catalog.connectedEnvironmentIdsAtom).includes(environmentId)) {
-          const data = get(environmentQueryDataAtom(query(environmentId)));
+          const data = get(queryDataAtom(query(environmentId)));
           if (data !== null) return rows(data).map((row) => ({ ...row, environmentId }));
         }
         if (!options?.keepOffline) return [];

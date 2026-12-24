@@ -1,8 +1,8 @@
 import { environmentSummaries } from "~/state/presentation";
 import { environmentSession } from "~/state/session";
 
-import { createComputerLists } from "./patchyComputers.logic";
-export type { Hosted } from "./patchyComputers.logic";
+import { createComputerLists } from "@patchy-desktop/client-runtime/patchy/computers";
+export type { Hosted } from "@patchy-desktop/client-runtime/patchy/computers";
 
 export const { readableComputers, computerRows } = createComputerLists(
   environmentSummaries,

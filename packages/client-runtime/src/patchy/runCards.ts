@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/global-date -- words times in the person's own locale and clock.
 // Patchy prototype: what scheduled runs put in their assistant's conversation. A run worth the
 // person's time (a report, a failure, a timeout, no report) is a card, one waiting on them a card
 // they answer; anything else is only logged. Each sits before the first message sent after it. The
@@ -27,7 +28,7 @@ export function runItems(
     ...activeRuns
       .filter((run) => run.status === "waiting" && !carded.has(run.id))
       .map((run) => ({ kind: "waiting" as const, at: run.waitingSince ?? run.startedAt, run })),
-  ].toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
 /** A run item's key: the same run keeps it from waiting to its card. */

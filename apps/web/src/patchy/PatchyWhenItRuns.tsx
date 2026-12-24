@@ -45,7 +45,7 @@ import {
 } from "./patchyAssistants";
 import { ScheduleCheck } from "./PatchyScheduleCheck";
 import { CancelRunButton } from "./PatchyToday";
-import { runResult, scheduleWhen } from "./patchyProfile.logic";
+import { runResult, scheduleWhen } from "@patchy-desktop/client-runtime/patchy/profile";
 import {
   draftOf,
   newScheduleDraft,
@@ -53,7 +53,7 @@ import {
   type ScheduleDraft,
   scheduleTitle,
 } from "./patchySchedules.logic";
-import { missedLine } from "./patchyToday.logic";
+import { missedLine } from "@patchy-desktop/client-runtime/patchy/today";
 
 const RUNS_SHOWN = 10;
 const ROW =

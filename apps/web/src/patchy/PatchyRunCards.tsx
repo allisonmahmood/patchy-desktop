@@ -50,7 +50,7 @@ import {
   type RunItem,
   runItemId,
   runItems,
-} from "./patchyRunCards.logic";
+} from "@patchy-desktop/client-runtime/patchy/runCards";
 import { useDeveloperMode } from "./patchyState";
 import { Card, CardHead, RunWaitControls, WaitingCard } from "./PatchyToday";
 import { type FreshStartItem, withFreshStarts } from "./patchyUpkeep.logic";

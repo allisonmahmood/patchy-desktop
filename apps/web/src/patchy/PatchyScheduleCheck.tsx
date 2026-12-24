@@ -6,7 +6,7 @@ import type {
 import { getModelSelectionStringOptionValue } from "@patchy-desktop/shared/model";
 import * as Equal from "effect/Equal";
 import { T, useGT } from "gt-react";
-import { type Clock, timeOfDay } from "./patchyToday.logic";
+import { type Clock, timeOfDay } from "@patchy-desktop/client-runtime/patchy/today";
 
 function checkedAt(iso: string, clock: Clock) {
   const day = new Date(iso).toLocaleDateString(clock.locale, {

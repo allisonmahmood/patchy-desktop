@@ -19,7 +19,7 @@ import {
   firstAnswerable,
   mayWait,
   keepWaiting,
-} from "./patchyToday.logic";
+} from "@patchy-desktop/client-runtime/patchy/today";
 
 export interface WaitingThread {
   readonly shell: EnvironmentThreadShell;
