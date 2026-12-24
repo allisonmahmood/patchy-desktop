@@ -128,17 +128,32 @@ interface ResolvedThread {
 }
 
 let connectionGeneration = 0;
+let startedAt: number | undefined;
 
 /** The connection's generation now; moves on every sign-in, sign-out and ending. */
 export function setConnectionGeneration(generation: number): void {
+  startedAt ??= generation;
   connectionGeneration = generation;
 }
+
+/**
+ * Whether the app is still on the sign-in it started with, the one its conversations were last told
+ * of. After another, what they were told may be of another company.
+ */
+export const sameSinceStart = (): boolean => connectionGeneration === startedAt;
 
 // What Patchy's tool list last said, and under which sign-in: another company's says nothing here.
 let listed: { readonly generation: number; readonly knowledge: boolean } | undefined;
 
-/** Records, from a tool list fetched as `generation`, whether the company's Brain is on. */
-export function noteListedTools(tools: ReadonlyArray<JudgedTool>, generation: number): void {
+/**
+ * Records, from a tool list fetched as `generation`, whether the company's Brain is on. A late list
+ * of an earlier sign-in never replaces a later one's.
+ */
+export function noteListedTools(
+  tools: ReadonlyArray<Pick<JudgedTool, "name">>,
+  generation: number,
+): void {
+  if (listed !== undefined && generation < listed.generation) return;
   listed = {
     generation,
     knowledge: PATCHY_KNOWLEDGE_TOOLS.every((name) => tools.some((tool) => tool.name === name)),
@@ -312,10 +327,11 @@ export function assistantOfThread(threadId: string): string | undefined {
   return resolved.get(threadId)?.assistantId;
 }
 
-/** Forgets every resolution and the last tool list, for tests. */
+/** Forgets every resolution and the last tool list, as a restart does, for tests. */
 export function clearResolvedThreads(): void {
   resolved.clear();
   listed = undefined;
+  startedAt = connectionGeneration;
 }
 
 /** A connection's tool as the door judges it: a tool that doesn't say it only reads is a change. */

@@ -672,11 +672,22 @@ describe("what a session is told", () => {
         assert.include(signedOut, own);
         assert.notInclude(yield* told(), shared);
         world.runIs("run-out", "completed");
-        setPatchyConnection(testConnection, 2);
+        // Told of one company's knowledge and then signed in to another, whose list hasn't come yet.
+        clearResolvedThreads();
         noteListedTools(
           PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
           2,
         );
+        setPatchyConnection(testConnection, 2);
+        yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-again");
+        world.runIs("run-again", "completed");
+        setPatchyConnection(testConnection, 4);
+        assert.include(yield* told(), own);
+        noteListedTools(
+          PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
+          4,
+        );
+        assert.include(yield* told(), shared);
         yield* assistants.setReach({ id, connections: { patchy: "read" } });
         assert.include(yield* told(), own);
       }),

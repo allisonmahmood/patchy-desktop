@@ -21,7 +21,7 @@ import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { forwardThrough } from "./PatchyAccount.ts";
 import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
 import { type ForwardDeps, MAX_BODY_BYTES, REFUSALS, routeFor } from "./PatchyForward.ts";
-import { clearResolvedThreads, setConnectionGeneration } from "./PatchyReach.ts";
+import { clearResolvedThreads, knowledge, setConnectionGeneration } from "./PatchyReach.ts";
 
 afterEach(() => {
   clearResolvedThreads();
@@ -304,6 +304,27 @@ describe("the local patchy endpoint", () => {
         expect(sentWith).toEqual(["Bearer access-priya"]);
       }),
   );
+
+  it("hears from a session's own listing whether the company's Brain is on", async () => {
+    setConnectionGeneration(1);
+    for (const names of [
+      ["search_company_knowledge", "save_company_knowledge"],
+      ["find_patches"],
+    ]) {
+      const tools = names.map((name) => ({ name }));
+      const { handler, dispose } = mount(
+        deps({ forward: answering({ jsonrpc: "2.0", id: 1, result: { tools } }) }),
+      );
+      try {
+        await handler(
+          call({}, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })),
+        );
+      } finally {
+        await dispose();
+      }
+      expect(knowledge()).toBe(names.length === 2);
+    }
+  });
 
   it("says a lost change's result is unknown, a keyed change_patch safe to retry, a read to try again", async () => {
     const lost = deps({ forward: () => Effect.succeed({ kind: "lost" }) });

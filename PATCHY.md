@@ -256,14 +256,16 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), which opens the local
   endpoint with the session's credential in its environment, not its arguments;
 - while the company's Brain is on, Patchy lists two more tools, `search_company_knowledge` and
-  `save_company_knowledge`. Every tool list the app fetches says whether it is (`noteListedTools` in
-  `PatchyReach.ts`, bound to its sign-in), and four things follow it, none of them where it is off:
+  `save_company_knowledge`. Every tool list the app fetches or passes on to a session says whether
+  it is (`noteListedTools` in `PatchyReach.ts`, bound to its sign-in). An open app asks when it comes
+  to the front and after a turn, at most every five minutes, so a conversation can miss the switch
+  for one message. Four things follow it, none of them where it is off:
   the standing instructions say to look there first and to save what the person states, without
   asking (read-only only looks); an assistant that may change things keeps only its own working notes
   in `MEMORY.md`, so a fact or a preference has one home, which its other assistants and colleagues
   share (an open Claude conversation, which keeps the instructions it started with, is told of the new
-  rule once, as it is of a changed file); a conversation set up before it went on or off is detached before its next message, like
-  one from an earlier sign-in (`PatchyFollow.ts`); and Codex runs those two tools without its
+  rule once, as it is of a changed file); a conversation set up before the app heard it go on or off is
+  detached before its next message, like one from an earlier sign-in (`PatchyFollow.ts`); and Codex runs those two tools without its
   automatic review (`codexApprovals` in provider-core), as Claude's `mcp__patchy__*` and
   Antigravity's list already do for every Patchy tool. The review reads a tool's own instructions as
   untrusted and refused about 1 save in 15 that the person had just asked for;

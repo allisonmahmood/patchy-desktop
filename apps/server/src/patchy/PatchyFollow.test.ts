@@ -132,6 +132,11 @@ describe("a conversation follows the Patchy connection", () => {
       resolveAgentTools(DEFAULT_SERVER_SETTINGS, chat, testConnection);
       list(1, ...on);
       assert.strictEqual(yield* quiet.follow(), "current");
+      list(2, ...on);
+      assert.strictEqual(yield* quiet.follow(), "detached");
+      resolveAgentTools(DEFAULT_SERVER_SETTINGS, chat, testConnection);
+      list(1);
+      assert.strictEqual(yield* quiet.follow(), "current");
       // Nor is it anything to a conversation with Patchy off.
       resolveAgentTools(DEFAULT_SERVER_SETTINGS, offChat, testConnection);
       list(2, ...on);
