@@ -67,7 +67,7 @@ import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { testConnection } from "./Patchy.testkit.ts";
 import { patchyDispatch } from "./PatchyRpc.ts";
 import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
-import { patchySession } from "./PatchyConnection.ts";
+import { patchySession, setPatchyConnection } from "./PatchyConnection.ts";
 import {
   clearResolvedThreads,
   noteListedTools,
@@ -252,6 +252,11 @@ const makeWorld = Effect.gen(function* () {
     },
     getMessagesById: (_threadId: ThreadId, ids: ReadonlyArray<string>) =>
       Effect.succeed(new Map(ids.filter((id) => known.has(id)).map((id) => [id, { id }] as const))),
+    getThread: (threadId: ThreadId) =>
+      Effect.sync(() => {
+        const thread = threads.get(threadId)!;
+        return { ...thread, modelSelection: { instanceId: thread.providerInstanceId } };
+      }),
     getThreadRecords: (threadId: ThreadId, _fields: unknown, filter?: { runIds?: string[] }) =>
       Effect.succeed({
         contextTransfers: transfers.get(threadId) ?? [],
@@ -637,6 +642,7 @@ describe("what a session is told", () => {
         });
         const own = "When you learn something worth keeping";
         const shared = "save them with save_company_knowledge";
+        setPatchyConnection(testConnection, 0);
         yield* assistants.setReach({ id, connections: { patchy: "all" } });
         assert.include(yield* told(), own);
         noteListedTools(
@@ -659,10 +665,28 @@ describe("what a session is told", () => {
         clearResolvedThreads();
         assert.include(yield* told(), shared);
         assert.notInclude(yield* prompt(threadId!, "hello"), moved);
+        // Signed out there is nowhere to save, so facts go to its own file again, and it is told so.
+        setPatchyConnection(undefined, 1);
+        const signedOut = yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-out");
+        assert.include(signedOut, moved);
+        assert.include(signedOut, own);
+        assert.notInclude(yield* told(), shared);
+        world.runIs("run-out", "completed");
+        setPatchyConnection(testConnection, 2);
+        noteListedTools(
+          PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
+          2,
+        );
         yield* assistants.setReach({ id, connections: { patchy: "read" } });
         assert.include(yield* told(), own);
-        clearResolvedThreads();
       }),
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          clearResolvedThreads();
+          setPatchyConnection(undefined, 0);
+        }),
+      ),
     ),
   );
 });

@@ -460,17 +460,29 @@ export const make = Effect.gen(function* () {
   });
 
   /**
-   * Whether an assistant can save to the company's knowledge, so facts go there and not its file.
-   * Until Patchy has said whether there is any, as its conversation was last told.
+   * Whether an assistant can save to the company's knowledge, so facts go there and not its file:
+   * signed in, on an agent that gets Patchy, with everything allowed. Until Patchy has said whether
+   * there is any, as its conversation was last told. Its own file, whenever that can't be read.
    */
-  const savesKnowledge = (row: AssistantRow) =>
-    row.thread_id !== null &&
-    reachLevel({ id: row.thread_id }) === "all" &&
-    (knowledge() ?? toldOfKnowledge(row.announced_memory));
+  const savesKnowledge = Effect.fn("Assistants.savesKnowledge")(
+    function* (row: AssistantRow) {
+      if (row.thread_id === null || !(knowledge() ?? toldOfKnowledge(row.announced_memory)))
+        return false;
+      const thread = yield* projections.getThread(ThreadId.make(row.thread_id));
+      const route = routeNow(yield* settingsService.getSettings, {
+        ...thread,
+        providerInstanceId: thread.modelSelection.instanceId,
+      });
+      return route === "native" || route === "door-all";
+    },
+    Effect.orElseSucceed(() => false),
+  );
 
   /** Reads an assistant's files, bounded, and publishes its context. Never fails. */
   const refreshContext = (row: AssistantRow) =>
-    withFiles(readAssistantContext(root, row, savesKnowledge(row))).pipe(
+    Effect.flatMap(savesKnowledge(row), (saves) =>
+      withFiles(readAssistantContext(root, row, saves)),
+    ).pipe(
       Effect.tap((read) => Effect.sync(() => contexts.set(row.id, read))),
       Effect.tap(() => publish),
       Effect.asSome,
@@ -1903,7 +1915,7 @@ export const make = Effect.gen(function* () {
         told !== undefined &&
         !prompt.fresh &&
         memoryPurposeMoved(told.memory, read.value.keys.memory)
-          ? { savesKnowledge: savesKnowledge(row) }
+          ? { savesKnowledge: toldOfKnowledge(read.value.keys.memory) }
           : undefined;
       if (
         Option.isSome(read) &&

@@ -2164,12 +2164,13 @@ Connection (stage 2)
   opt-in in the account configuration.
 - `apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts` records each app-server's environment;
   the CLI's variables as per-thread shell settings over it; the person's own `patchy` off in the
-  per-thread config while ours isn't on; the instructions' switch, with the working folder, on a
+  per-thread config while ours isn't on; the approvals for our own server (`codexApprovals`); the
+  instructions' switch, with the working folder, on a
   local beside the base's runtime info; re-exports `codexThreadRuntimeParams` for the switch's test
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` and `CodexAdapter.test.ts`
   expect that denial and that disabled entry in sessions that have no `patchy` of ours
 - `AntigravityAdapter.ts` lists both built-in servers eagerly when the thread has Patchy.
-  `AntigravityAcpSupport.ts` applies the base app's approval policy to the five Patchy calls
+  `AntigravityAcpSupport.ts` applies the base app's approval policy to Patchy's own calls
   only on an active turn with its own native connection. Other servers keep their normal prompts.
 - Both adapters skip next-prompt suggestions on scheduled run threads. A person replies in the
   assistant's conversation, where the normal preference still applies.
