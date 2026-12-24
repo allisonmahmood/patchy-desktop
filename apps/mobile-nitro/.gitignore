@@ -11,3 +11,8 @@ android/**/.cxx/
 src/features/browser/previewStream.generated.ts
 src/features/devices/deviceStream.generated.ts
 android/app/google-services.json
+
+# Patchy: made from the base project by scripts/patchy-ipad.ts
+ios/Patchy.xcodeproj/
+ios/*.xcodeproj/project.xcworkspace/
+ios/Patchy/Info.plist
