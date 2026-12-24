@@ -5,7 +5,6 @@
 import * as McpProviderSessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
 import { LOCAL_PATCHY_PATH } from "@patchy-desktop/provider-core/server/patchy";
 import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -18,7 +17,6 @@ import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as PatchyAccount from "./PatchyAccount.ts";
 import { unknownResult } from "./PatchyApps.ts";
 import { DoorRoutes } from "./PatchyAppsTools.ts";
-import { noteListedTools } from "./PatchyReach.ts";
 
 /** Patchy's own cap on a request body is 1 MiB plus 64 KiB; nothing larger is read. */
 export const MAX_BODY_BYTES = 1_114_112;
@@ -51,8 +49,7 @@ export const REFUSALS = {
 /** Whether each of Patchy's tools says it only reads, from the listings this endpoint passed on. */
 const readOnlyTools = new Map<string, boolean>();
 
-/** Keeps what a listing passed on says: which tools only read, and whether the Brain is on. */
-const rememberListing = (text: string, generation: number | undefined, at: number) => {
+const rememberListing = (text: string) => {
   try {
     const tools = (
       JSON.parse(text) as {
@@ -61,14 +58,11 @@ const rememberListing = (text: string, generation: number | undefined, at: numbe
         };
       }
     ).result?.tools;
-    if (tools === undefined) return;
-    const names: Array<{ readonly name: string }> = [];
-    for (const { name, annotations } of tools) {
-      if (typeof name !== "string") continue;
-      readOnlyTools.set(name, annotations?.readOnlyHint === true);
-      names.push({ name });
+    for (const tool of tools ?? []) {
+      if (typeof tool.name === "string") {
+        readOnlyTools.set(tool.name, tool.annotations?.readOnlyHint === true);
+      }
     }
-    if (generation !== undefined) noteListedTools(names, { generation, at });
   } catch {
     // Not a JSON listing (an event stream, say): what is known stays as it was.
   }
@@ -235,8 +229,7 @@ const handle = Effect.fn("PatchyForward.handle")(function* (deps: ForwardDeps) {
   if (answer.status >= 500 && message.method === "tools/call") {
     return refusalResponse(message, lostText(message));
   }
-  if (message.method === "tools/list" && answer.status === 200)
-    rememberListing(answer.text, generation, yield* Clock.currentTimeMillis);
+  if (message.method === "tools/list" && answer.status === 200) rememberListing(answer.text);
   if (message.method === "tools/call" && answer.status === 200 && generation !== undefined) {
     yield* deps.account.noteToolResult(resultOf(answer.text), generation);
   }

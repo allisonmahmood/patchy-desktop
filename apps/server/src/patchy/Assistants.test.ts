@@ -17,7 +17,7 @@ import {
   PATCHY_KNOWLEDGE_TOOLS,
   type PatchyAssistantError,
 } from "@patchy-desktop/contracts/patchy";
-import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
@@ -648,7 +648,7 @@ describe("what a session is told", () => {
         assert.include(yield* told(), own);
         noteListedTools(
           PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
-          { generation: 0, at: 0 },
+          0,
         );
         const saving = yield* told();
         assert.include(saving, shared);
@@ -672,7 +672,7 @@ describe("what a session is told", () => {
         // Signed in to another company, whose list hasn't come yet: the last one's says nothing.
         noteListedTools(
           PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
-          { generation: 2, at: 0 },
+          2,
         );
         setPatchyConnection(testConnection, 2);
         yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-again");
@@ -681,7 +681,7 @@ describe("what a session is told", () => {
         assert.include(yield* told(), own);
         noteListedTools(
           PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
-          { generation: 4, at: 0 },
+          4,
         );
         assert.include(yield* told(), shared);
         yield* assistants.setReach({ id, connections: { patchy: "read" } });
@@ -690,6 +690,66 @@ describe("what a session is told", () => {
     ).pipe(
       Effect.ensuring(
         Effect.sync(() => {
+          clearResolvedThreads();
+          setPatchyConnection(undefined, 0);
+        }),
+      ),
+    ),
+  );
+});
+
+describe("a scheduled run on another agent than its conversation", () => {
+  it.effect("is told to save only where it can, and leaves the conversation's rule alone", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        clearResolvedThreads();
+        setPatchyConnection(testConnection, 0);
+        noteListedTools(
+          PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
+          0,
+        );
+        const { id, threadId } = yield* assistants.create({ name: "Wren" });
+        yield* assistants.setReach({ id, connections: { patchy: "all" } });
+        // An agent server the person runs themselves gets no Patchy at all.
+        const own = ProviderInstanceId.make("opencode");
+        world.settingsRef.current = {
+          ...world.settingsRef.current,
+          providerInstances: {
+            [own]: {
+              driver: ProviderDriverKind.make("opencode"),
+              config: { serverUrl: "http://127.0.0.1:4096" },
+            },
+          },
+        };
+        const claude = ProviderInstanceId.make("claudeAgent");
+        const chat = world.threads.get(threadId!)!;
+        const agents = (chatOn: ProviderInstanceId, runOn: ProviderInstanceId) => {
+          world.threads.set(threadId!, { ...chat, providerInstanceId: chatOn });
+          const run = { ...chat, id: ThreadId.make("run-thread"), providerInstanceId: runOn };
+          world.threads.set(run.id, run);
+        };
+        setRunThreads(Number.MAX_SAFE_INTEGER, [
+          { threadId: "run-thread", assistantId: id, scheduleId: "s", instructions: "" },
+        ]);
+        const saves = Effect.fn("saves")(function* (thread: string) {
+          yield* prompt(thread, "hello");
+          return ["run-thread", threadId!].map((each) =>
+            Patchy.assistantInstructions(each).includes("save them with save_company_knowledge"),
+          );
+        });
+        agents(own, claude);
+        yield* saves(threadId!);
+        assert.deepEqual(yield* saves("run-thread"), [true, false]);
+        assert.deepEqual(yield* saves(threadId!), [true, false]);
+        agents(claude, own);
+        yield* saves(threadId!);
+        assert.deepEqual(yield* saves("run-thread"), [false, true]);
+        assert.deepEqual(yield* saves(threadId!), [false, true]);
+      }),
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          clearRunThreads();
           clearResolvedThreads();
           setPatchyConnection(undefined, 0);
         }),

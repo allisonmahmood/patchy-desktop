@@ -86,7 +86,7 @@ import {
   memoryFileMoved,
   memoryPurposeMoved,
   readAssistantContext,
-  toldOfKnowledge,
+  toldKeys,
   readAssistantSkills,
   renderTurnHeader,
   SKILL_FILE,
@@ -118,6 +118,7 @@ import {
   setIntakeHook,
   setMentionHook,
   setPromptHook,
+  setSavesKnowledge,
 } from "./AssistantRegistry.ts";
 import { hasWorkingDelegates, STILL_WORKING } from "./AssistantRunRules.ts";
 import * as ConnectionGrants from "./ConnectionGrants.ts";
@@ -452,6 +453,7 @@ export const make = Effect.gen(function* () {
                   .map(({ kind, name, enabled }) => ({ kind, name, enabled: enabled === 1 })),
                 connections: levels(reach.filter((entry) => entry.assistant_id === row.id)),
                 context: contexts.get(row.id)?.text ?? "",
+                savingContext: contexts.get(row.id)?.savingText,
               },
             ],
       ),
@@ -459,28 +461,30 @@ export const make = Effect.gen(function* () {
   });
 
   /**
-   * Whether an assistant can save to the company's knowledge, so facts go there and not its file:
-   * signed in, on an agent that gets Patchy, with everything allowed. Its own file, whenever that
-   * can't be read.
+   * Whether an assistant can save to the company's knowledge on this thread, its conversation or a
+   * run's, so facts go there and not its file: signed in, on an agent that gets Patchy, with
+   * everything allowed. Its own file, whenever that can't be read. The thread's instructions follow.
    */
   const savesKnowledge = Effect.fn("Assistants.savesKnowledge")(
-    function* (row: AssistantRow) {
-      if (row.thread_id === null || !knowledgeOn()) return false;
-      const thread = yield* projections.getThread(ThreadId.make(row.thread_id));
+    function* (threadId: string) {
+      if (!knowledgeOn()) return false;
+      const thread = yield* projections.getThread(ThreadId.make(threadId));
       const route = routeNow(yield* settingsService.getSettings, {
         ...thread,
         providerInstanceId: thread.modelSelection.instanceId,
       });
       return route === "native" || route === "door-all";
     },
-    Effect.orElseSucceed(() => false),
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.orElseSucceed(() => false),
+        Effect.tap((saves) => Effect.sync(() => setSavesKnowledge(threadId, saves))),
+      ),
   );
 
   /** Reads an assistant's files, bounded, and publishes its context. Never fails. */
   const refreshContext = (row: AssistantRow) =>
-    Effect.flatMap(savesKnowledge(row), (saves) =>
-      withFiles(readAssistantContext(root, row, saves)),
-    ).pipe(
+    withFiles(readAssistantContext(root, row)).pipe(
       Effect.tap((read) => Effect.sync(() => contexts.set(row.id, read))),
       Effect.tap(() => publish),
       Effect.asSome,
@@ -1038,7 +1042,10 @@ export const make = Effect.gen(function* () {
     if (made.existing) return toAssistant(made.row);
     // Its conversation starts out told about the files as they are now.
     const read = yield* refreshContext(made.row);
-    if (Option.isSome(read)) yield* markAnnounced(made.row.id, read.value.keys);
+    if (Option.isSome(read)) {
+      const saves = made.row.thread_id !== null && (yield* savesKnowledge(made.row.thread_id));
+      yield* markAnnounced(made.row.id, toldKeys(read.value.keys, saves));
+    }
     return toAssistant(made.row);
   });
 
@@ -1880,7 +1887,8 @@ export const make = Effect.gen(function* () {
       const registered = assistantForThread(prompt.threadId);
       const row = registered === undefined ? undefined : yield* findRow(registered.id);
       if (row === undefined) return prompt.text;
-      const read = yield* refreshContext(row);
+      const saves = yield* savesKnowledge(prompt.threadId);
+      const read = Option.map(yield* refreshContext(row), ({ keys }) => toldKeys(keys, saves));
       const conversation = runThreadFor(prompt.threadId) === undefined;
       // A claimed fresh start says why in the header; the claim settles once the run reaches the agent.
       const [claim] =
@@ -1899,7 +1907,7 @@ export const make = Effect.gen(function* () {
       const told = pinned ? yield* settleAnnouncements(row) : undefined;
       const changed = Option.match(read, {
         onNone: () => [],
-        onSome: ({ keys }) =>
+        onSome: (keys) =>
           told === undefined || prompt.fresh
             ? []
             : [
@@ -1912,15 +1920,15 @@ export const make = Effect.gen(function* () {
         Option.isSome(read) &&
         told !== undefined &&
         !prompt.fresh &&
-        memoryPurposeMoved(told.memory, read.value.keys.memory)
-          ? { savesKnowledge: toldOfKnowledge(read.value.keys.memory) }
+        memoryPurposeMoved(told.memory, read.value.memory)
+          ? { savesKnowledge: saves }
           : undefined;
       if (
         Option.isSome(read) &&
         pinned &&
         (changed.length > 0 || memoryFor !== undefined || prompt.fresh)
       ) {
-        pendingAnnouncements.set(prompt.runId, { assistantId: row.id, keys: read.value.keys });
+        pendingAnnouncements.set(prompt.runId, { assistantId: row.id, keys: read.value });
       }
       const trigger = triggerOf(prompt.message);
       const header = renderTurnHeader({

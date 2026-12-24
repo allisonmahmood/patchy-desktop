@@ -150,11 +150,17 @@ const memoryPurpose = (savesKnowledge: boolean) =>
 
 /** Marks a memory key as told with the company's knowledge as the home for facts. */
 const COMPANY_KEY = "+company";
-/** Whether a memory key was told with the company's knowledge as the home for facts. */
-export const toldOfKnowledge = (key: string) => key.endsWith(COMPANY_KEY);
+/** A read's keys as a session that does or doesn't save to the company's knowledge is told them. */
+export const toldKeys = (
+  { identity, memory }: AssistantContextRead["keys"],
+  savesKnowledge: boolean,
+): AssistantContextRead["keys"] => ({
+  identity,
+  memory: savesKnowledge ? `${memory}${COMPANY_KEY}` : memory,
+});
 /** Whether what MEMORY.md is for differs between two of its keys, whatever the file says. */
 export const memoryPurposeMoved = (told: string, now: string) =>
-  toldOfKnowledge(told) !== toldOfKnowledge(now);
+  told.endsWith(COMPANY_KEY) !== now.endsWith(COMPANY_KEY);
 /** Whether the file itself differs between two of its keys. */
 export const memoryFileMoved = (told: string, now: string) =>
   told.replace(COMPANY_KEY, "") !== now.replace(COMPANY_KEY, "");
@@ -370,6 +376,8 @@ export const readAssistantSkills = Effect.fn("AssistantContext.readAssistantSkil
 
 export interface AssistantContextRead {
   readonly text: string;
+  /** The same for a session that saves to the company's knowledge. */
+  readonly savingText: string;
   /** One key per file, changing whenever the file does. */
   readonly keys: { readonly identity: string; readonly memory: string };
 }
@@ -378,7 +386,6 @@ export interface AssistantContextRead {
 export const readAssistantContext = Effect.fn("AssistantContext.readAssistantContext")(function* (
   root: string,
   assistant: { readonly id: string; readonly name: string },
-  savesKnowledge: boolean,
 ) {
   const path = yield* Path.Path;
   const folder = yield* assistantFolder(root, assistant.id);
@@ -410,20 +417,18 @@ export const readAssistantContext = Effect.fn("AssistantContext.readAssistantCon
     ),
   );
   const { skills, more } = yield* readAssistantSkills(folder);
+  const files = {
+    name: assistant.name,
+    folder: path.join(root, assistant.id),
+    identity: identity.shown,
+    memory: memory.shown,
+    skills,
+    moreSkills: more,
+  };
   return {
-    text: renderAssistantInstructions({
-      name: assistant.name,
-      folder: path.join(root, assistant.id),
-      identity: identity.shown,
-      memory: memory.shown,
-      skills,
-      moreSkills: more,
-      savesKnowledge,
-    }),
-    keys: {
-      identity: identity.key,
-      memory: savesKnowledge ? `${memory.key}${COMPANY_KEY}` : memory.key,
-    },
+    text: renderAssistantInstructions({ ...files, savesKnowledge: false }),
+    savingText: renderAssistantInstructions({ ...files, savesKnowledge: true }),
+    keys: { identity: identity.key, memory: memory.key },
   } satisfies AssistantContextRead;
 });
 

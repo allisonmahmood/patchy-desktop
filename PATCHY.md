@@ -256,9 +256,8 @@ connection: the sign-in (Signing in to Patchy, below), or the test file. When co
   HTTP MCP reaches it through the app's own stdio bridge (`acp-mcp-bridge`), which opens the local
   endpoint with the session's credential in its environment, not its arguments;
 - while the company's Brain is on, Patchy lists two more tools, `search_company_knowledge` and
-  `save_company_knowledge`. Every tool list the app fetches or passes on to a session says whether
-  it is (`noteListedTools` in `PatchyReach.ts`, bound to its sign-in); until the first one it counts as
-  off. An open app asks when it comes to the front and after a turn, at most every five minutes, so
+  `save_company_knowledge`. The apps door's tool list, the one it judges calls by, says whether it is
+  (`noteListedTools` in `PatchyReach.ts`, bound to its sign-in); until the first one it counts as off. An open app asks when it comes to the front and after a turn, at most every five minutes, so
   it can follow the switch a few minutes late. Four things follow it, none of them where it is off:
   the standing instructions say to look there first and to save what the person states, without
   asking (read-only only looks); an assistant that may change things keeps only its own working notes

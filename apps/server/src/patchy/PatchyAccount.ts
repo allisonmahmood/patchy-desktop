@@ -553,9 +553,7 @@ export const makePatchyDoor = Effect.fn("PatchyAccount.makePatchyDoor")(function
     app: PatchyApps.PATCHY_APP,
     tools: (maxAgeMs, generation) =>
       Effect.flatMap(at(generation), (app) => app.tools(maxAgeMs, generation)).pipe(
-        Effect.tap((listing) =>
-          Effect.sync(() => noteListedTools(listing.tools, { generation, at: listing.fetchedAt })),
-        ),
+        Effect.tap((listing) => Effect.sync(() => noteListedTools(listing.tools, generation))),
       ),
     call: (tool, args, generation) =>
       Effect.flatMap(at(generation), (app) => app.call(tool, args, generation)),

@@ -134,31 +134,18 @@ export function setConnectionGeneration(generation: number): void {
   connectionGeneration = generation;
 }
 
-/** When a tool list was fetched, and under which sign-in. */
-interface Fetched {
-  readonly generation: number;
-  readonly at: number;
-}
-
-// What Patchy's tool list last said: another sign-in's says nothing about this one's company.
-let listed: (Fetched & { readonly knowledge: boolean }) | undefined;
+// What Patchy's tool list last said, and under which sign-in: another company's says nothing here.
+let listed: { readonly generation: number; readonly knowledge: boolean } | undefined;
 
 /**
- * Records, from one of Patchy's tool lists, whether the company's Brain is on. One fetched before
- * what is known, such as a cached one or a late answer for an earlier sign-in, says nothing new.
+ * Records, from the apps door's list as sign-in `generation`, whether the company's Brain is on. The
+ * door judges calls by that same list, so nobody is told to use a tool it would refuse. A late list
+ * of an earlier sign-in says nothing new.
  */
-export function noteListedTools(
-  tools: ReadonlyArray<Pick<JudgedTool, "name">>,
-  { generation, at }: Fetched,
-): void {
-  if (
-    listed !== undefined &&
-    (generation < listed.generation || (generation === listed.generation && at < listed.at))
-  )
-    return;
+export function noteListedTools(tools: ReadonlyArray<JudgedTool>, generation: number): void {
+  if (listed !== undefined && generation < listed.generation) return;
   listed = {
     generation,
-    at,
     knowledge: PATCHY_KNOWLEDGE_TOOLS.every((name) => tools.some((tool) => tool.name === name)),
   };
 }
