@@ -949,6 +949,52 @@ the standalone Mac installer.
   sets the variable for what it starts from `process.execPath`, or a small native shim), `node.cmd`
   and `pnpm.cmd` fallbacks (none yet), and `@pnpm/exe.win32-x64`.
 
+## On an iPad or iPhone
+
+The app in `apps/mobile-nitro` is the base's native one with Patchy's screens over it. It runs no
+agents. It pairs with Patchy on a computer and shows that computer's assistants, chats and tools, so
+both devices need to be on the same Tailscale network and Patchy needs to be open on the computer.
+
+### Install it
+
+This needs a Mac with Apple silicon, Xcode 27 with an Apple ID signed in (Settings › Apple Accounts),
+Bun, and this repo with `pnpm install --frozen-lockfile` run. A free Apple ID is enough.
+
+1. Plug the device into the Mac with a cable. Unlock it and tap Trust.
+2. On the Mac's own unlocked screen, open Terminal in this repo and run `pnpm patchy:ipad`. macOS keeps
+   the Apple account locked over SSH and from agents. The first build takes about ten minutes.
+3. If it asks for Developer Mode, turn that on where it says and run it again.
+4. The first time, allow the app on the device in Settings › General › VPN & Device Management.
+5. Install Tailscale on the device and sign in to the same network.
+6. On the computer, open Settings › Sharing & access, choose Create link, and scan its code in the app.
+7. Open a tool once and sign in to Patchy with an email code. Tools share that one sign-in.
+
+With a free Apple ID the app stops opening after 7 days. Run the command again and it opens with
+everything it had. A paid team lasts a year. The script gives a free team's build an id of its own
+(`com.patchyhq.mobile.<team>`), since Apple never lets a free team's id move to a paid one.
+
+`pnpm patchy:ipad --simulator` puts the same release build on the open simulator. For development, run
+`pnpm run ios` in `apps/mobile-nitro`, which builds the base's own project and reloads changes.
+The script makes `ios/Patchy.xcodeproj` from that project each time and never edits it. Its test fails
+when a base sync moves something the script changes.
+
+### What it shows
+
+- Beside a detail column: a sidebar with Today, the assistants, the tools and recent chats. On a phone or
+  a narrow window the same list is Today itself.
+- A conversation is the base's thread view with an assistant's name on it, its proposals above the
+  composer, and the tool its agent opened one tap away. A tool opens beside the conversation where there
+  is room, in place of it where there isn't.
+- A tool is a page on Cloud in the app's own web view (`Modules/PatchyWeb`), with its own sign-in. The
+  page stays on Patchy's host and the `accounts.` and `clerk.` hosts beside it, through every redirect.
+  Another site opens in the browser, and only from something the person taps.
+- An approval for a schedule or a connection shows everything it grants, as the desktop's does.
+- Settings › Developer mode shows the base's own tabs, projects and source control.
+
+Not there yet: signing in to Patchy with Google (Google refuses app web views), notifications (they need
+a paid Apple team), `@` mentions, New patch, adding or editing a schedule, a run's card inside its
+assistant's conversation, and naming a first assistant.
+
 ## Today and the assistant screens
 
 Outside developer mode only; developer mode keeps every base screen as it is, except that a
@@ -2030,6 +2076,8 @@ guard counts) and list it under "Base files edited".
 ## Base files edited (the hooks)
 
 Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
+`apps/mobile-nitro/src/patchy/`, `apps/mobile-nitro/Modules/PatchyWeb/`, `apps/mobile-nitro/ios/Patchy/`,
+`packages/client-runtime/src/patchy/`,
 `packages/contracts/src/patchy*.ts`, `packages/provider-core/src/server/patchy.ts`,
 `apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
 marked `Patchy` in a comment where they are not a plain rename.
@@ -2464,6 +2512,24 @@ Connected computers (including adjacent tests)
   `components/onboarding/WelcomePage.tsx`, settings' `AddEnvironmentDialog` and `ToolsSettingsPanel`,
   `sidebar/{SidebarThreadHeader,SidebarThreadRow}`, `chat/{ChatHeader,DraftHeroHeadline,useComposerMenuItems}`
   and `preview/PreviewView` keep new work, existing conversations and account actions on their chosen hosts.
+
+Mobile app (`apps/mobile-nitro/src/`, beside the app's own code in its `patchy/` folder)
+
+- `App.tsx` mounts Patchy's shell in place of the tabs (`withPatchyShell`), a new navigation tree per
+  mode (`useShellKey`), and Patchy's sheets.
+- `navigation/rootNavigation.ts` hands settings and pairing links to `patchy/links.ts`, and pins a new
+  chat's draft to its own scratch project before it opens (`openPatchyDraft`).
+- `features/connection/WelcomeCoordinator.tsx` shows `PatchyConnect` as the first screen.
+- `features/thread/ThreadScreen.tsx` takes the header, composer placeholder, empty state, third column,
+  cards and a run's bar from `patchy/conversation.tsx`. `MessageMarkdown.tsx` opens a link to Patchy
+  beside the chat, and `browser/ThreadBrowserFloat.tsx` leaves an agent's Patchy tab to that card.
+- `features/newChat/NewChatScreen.tsx` has no project picker outside Developer mode.
+- `features/settings/SettingsScreen.tsx` filters its rows through `patchy/settings.ts`.
+- `ui/theme.ts` applies Patchy's paper palette to the default light theme (`patchyPaper`).
+- `apps/mobile-nitro/package.json` lists the `app-patchyweb` module, `.gitignore` the Xcode project
+  `scripts/patchy-ipad.ts` makes, and `packages/client-runtime/package.json` exports
+  `client-runtime/patchy/*`, the rules for Today, profiles and proposals the web client shares.
+  The hook budget moves from 234 files (+2,993 / -884) to 246 (+3,108 / -908).
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
