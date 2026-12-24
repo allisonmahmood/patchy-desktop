@@ -589,9 +589,9 @@ importers:
       app-patchydesktopvoice:
         specifier: workspace:*
         version: link:Modules/PatchyDesktopVoice
-      app-patchyweb:
+      app-patchyviews:
         specifier: workspace:*
-        version: link:Modules/PatchyWeb
+        version: link:Modules/PatchyViews
       diff:
         specifier: 8.0.3
         version: 8.0.3
@@ -702,7 +702,7 @@ importers:
         specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
         version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
 
-  apps/mobile-nitro/Modules/PatchyWeb:
+  apps/mobile-nitro/Modules/PatchyViews:
     dependencies:
       nitro-core:
         specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8

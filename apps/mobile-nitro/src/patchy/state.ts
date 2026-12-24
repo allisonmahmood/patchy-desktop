@@ -35,6 +35,7 @@ import * as Option from "effect/Option";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { onAppStateChange } from "../platform/deviceSignals.ts";
 import { environmentCatalog } from "../state/environments.ts";
+import { appAtomRegistry } from "../state/registry.ts";
 import { environmentSession } from "../state/server.ts";
 import { connectedEnvironmentIdsAtom } from "../state/threadList.ts";
 import { environmentThreadDetails, environmentThreadShells } from "../state/threads.ts";
@@ -107,7 +108,14 @@ const patchesQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, 
   tag: WS_METHODS.patchyListPatches,
   staleTimeMs: 10_000,
   refreshTrigger: ({ environmentId }) =>
-    Atom.make((get) => `${get(statusAtom(environmentId))?.generation ?? -1}:${get(returnsAtom)}`),
+    // A thread that stops working may have published a patch.
+    Atom.make((get) =>
+      [
+        get(statusAtom(environmentId))?.generation ?? -1,
+        get(returnsAtom),
+        get(threadActivityAtom(environmentId)),
+      ].join(":"),
+    ),
 });
 
 interface PatchyHost {
@@ -135,6 +143,13 @@ export const patchyHostAtom = Atom.make((get): PatchyHost | null => {
   return null;
 });
 
+/** Whether a computer can build patches now, and where they live on it. */
+export const buildingAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => get(statusAtom(environmentId))?.building ?? null),
+);
+export const patchProjectsFolder = (environmentId: EnvironmentId) =>
+  appAtomRegistry.get(statusAtom(environmentId))?.projectsFolder ?? null;
+
 /** What the Tools section says when it has no tools to list. */
 export const toolsStateAtom = Atom.make((get): "ready" | "signedOut" | "ended" | "unknown" => {
   if (get(patchyHostAtom) !== null) return "ready";
@@ -159,6 +174,9 @@ export const patchesAtom = Atom.make((get): ReadonlyArray<PatchyPatch> => {
 /** Patches with tools for agents, which the sidebar and Today list; the rest are pages. */
 export const toolPatchesAtom = Atom.map(patchesAtom, (patches) =>
   patches.filter((patch) => patch.tier >= 2),
+);
+export const pagePatchesAtom = Atom.map(patchesAtom, (patches) =>
+  patches.filter((patch) => patch.tier < 2),
 );
 
 /** The patch an address belongs to: the longest patch address it starts with. */
@@ -296,6 +314,17 @@ const runThreadsAtom = computerRows(
   { keepOffline: true },
 );
 
+export const assistantSkillsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "nitro:patchy:assistant-skills",
+  tag: WS_METHODS.listAssistantSkills,
+  staleTimeMs: 5_000,
+});
+
+export const recheckBuilding = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "nitro:patchy:recheck-building",
+  tag: WS_METHODS.patchyRecheckBuilding,
+});
+
 export const answerAssistantProposal = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "nitro:patchy:answer-assistant-proposal",
   tag: WS_METHODS.answerAssistantProposal,
@@ -307,6 +336,18 @@ export const answerConnectionAccess = createEnvironmentRpcCommand(connectionAtom
 export const runScheduleNow = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "nitro:patchy:run-schedule-now",
   tag: WS_METHODS.runAssistantScheduleNow,
+});
+export const createSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "nitro:patchy:create-schedule",
+  tag: WS_METHODS.createAssistantSchedule,
+});
+export const updateSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "nitro:patchy:update-schedule",
+  tag: WS_METHODS.updateAssistantSchedule,
+});
+export const deleteSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "nitro:patchy:delete-schedule",
+  tag: WS_METHODS.deleteAssistantSchedule,
 });
 export const pauseSchedule = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "nitro:patchy:pause-schedule",
@@ -392,12 +433,18 @@ export const conversationAssistantAtom = Atom.family((key: string) =>
 
 const RECENT_LIMIT = 30;
 
-/** Independent chats, newest first: no assistant's conversation and no schedule's run. */
+/** Threads that aren't chats of their own: an assistant's conversation, or a schedule's run. */
+export const assistantThreadsAtom = Atom.make(
+  (get): ReadonlySet<string> =>
+    new Set([
+      ...get(assistantsAtom).map((entry) => `${entry.environmentId}:${entry.threadId}`),
+      ...get(runThreadsAtom).map((entry) => `${entry.environmentId}:${entry.threadId}`),
+    ]),
+);
+
+/** Independent chats, newest first. */
 export const recentThreadsAtom = Atom.make((get) => {
-  const hidden = new Set([
-    ...get(assistantsAtom).map((entry) => `${entry.environmentId}:${entry.threadId}`),
-    ...get(runThreadsAtom).map((entry) => `${entry.environmentId}:${entry.threadId}`),
-  ]);
+  const hidden = get(assistantThreadsAtom);
   return get(environmentThreadShells.quietThreadShellsAtom)
     .filter(
       (shell) => shell.archivedAt === null && !hidden.has(`${shell.environmentId}:${shell.id}`),

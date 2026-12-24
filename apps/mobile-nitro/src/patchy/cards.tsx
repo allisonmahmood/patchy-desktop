@@ -678,7 +678,7 @@ function dayAndTime(iso: string, clock: Clock): string {
  * All a check may do once it is allowed: when it wakes the assistant, what it reads and as whom,
  * where its evidence goes, and its code. Allow grants every line of it.
  */
-function CheckGrant(props: { readonly check: ApprovedAssistantCheck }) {
+export function CheckGrant(props: { readonly check: ApprovedAssistantCheck }) {
   const m = useMessages();
   const theme = useTheme();
   const [codeShown, setCodeShown] = useState(false);

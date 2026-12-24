@@ -21,11 +21,17 @@ import { ScrollPage } from "../ui/ScrollPage.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { setAlertButtonTitles } from "../ui/uikit.ts";
 import { useDeveloperMode } from "./developerMode.ts";
-import { besideChatAtom, type PatchyStackRoutes, settingsOpenAtom } from "./navigation.ts";
+import {
+  besideChatAtom,
+  newPatchOpenAtom,
+  type PatchyStackRoutes,
+  settingsOpenAtom,
+} from "./navigation.ts";
 import { connectOpenAtom } from "./pairingLink.ts";
 import { PatchyAssistantScreen } from "./PatchyAssistant.tsx";
 import { PatchyConnect } from "./PatchyConnect.tsx";
 import { PatchyHome } from "./PatchyHome.tsx";
+import { PatchyNewPatch } from "./PatchyNewPatch.tsx";
 import { PatchyPageScreen } from "./PatchyPage.tsx";
 import { TodayContent } from "./PatchyToday.tsx";
 
@@ -121,13 +127,15 @@ function TodayDetail() {
 }
 
 const closeSettings = () => appAtomRegistry.set(settingsOpenAtom, false);
+const closeNewPatch = () => appAtomRegistry.set(newPatchOpenAtom, false);
 const closeConnect = () => appAtomRegistry.set(connectOpenAtom, false);
 
-/** Settings (the base's own pages) and connecting another computer, over everything. */
+/** Settings (the base's own pages), New patch and connecting another computer, over everything. */
 export function PatchySheets() {
   const open = useAtomValue(settingsOpenAtom);
   const developerMode = useDeveloperMode();
   const connecting = useAtomValue(connectOpenAtom);
+  const namingPatch = useAtomValue(newPatchOpenAtom);
   if (developerMode) return null;
   return (
     <>
@@ -136,6 +144,11 @@ export function PatchySheets() {
           <NavigationContainer>
             <SettingsTab />
           </NavigationContainer>
+        </PresentedGroup>
+      ) : null}
+      {namingPatch ? (
+        <PresentedGroup presentation="formSheet" detents={[1]} onDismiss={closeNewPatch}>
+          <PatchyNewPatch />
         </PresentedGroup>
       ) : null}
       {connecting ? (

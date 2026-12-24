@@ -8,7 +8,6 @@ import {
   fileEditor,
   type FileEditorEvent,
   runResult,
-  scheduleWhen,
   withRemembered,
 } from "@patchy-desktop/client-runtime/patchy/profile";
 import {
@@ -21,7 +20,6 @@ import type {
   Assistant,
   AssistantFileName,
   AssistantReachLevel,
-  AssistantSchedule,
 } from "@patchy-desktop/contracts/patchy";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -38,10 +36,11 @@ import { ScrollPage } from "../ui/ScrollPage.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { dismissKeyboard } from "../ui/uikit.ts";
-import { scheduleTitle, ScheduleZone } from "./cards.tsx";
+import { scheduleTitle } from "./cards.tsx";
 import { AssistantMark } from "./marks.tsx";
 import { type PatchyRoutes, usePatchyNavigation } from "./navigation.ts";
 import { BodyText, Pill, PillRow, reportFailure, SectionTitle } from "./parts.tsx";
+import { PatchySchedules } from "./PatchySchedules.tsx";
 import {
   assistantFileQuery,
   assistantReachQuery,
@@ -49,14 +48,7 @@ import {
   assistantsAtom,
   CLOCK,
   type Hosted,
-  pauseSchedule,
-  resumeSchedule,
-  runScheduleNow,
-  schedulesAtom,
-  schedulesQuery,
   setAssistantReach,
-  useReadable,
-  useScheduleClock,
   writeAssistantFile,
 } from "./state.ts";
 
@@ -116,7 +108,7 @@ export function PatchyAssistantScreen() {
           <Reach assistant={assistant} />
         </Section>
         <Section key="runs" title={m(msg("When it runs"))}>
-          <Schedules assistant={assistant} />
+          <PatchySchedules assistant={assistant} />
         </Section>
         <RecentRuns key="recent" assistant={assistant} />
       </ScrollPage>
@@ -415,83 +407,6 @@ function Reach(props: { readonly assistant: Hosted<Assistant> }) {
         <BodyText muted small>
           {m(msg`${{ name }} can still change company data using commands on your computer.`)}
         </BodyText>
-      ) : null}
-    </View>
-  );
-}
-
-function Schedules(props: { readonly assistant: Hosted<Assistant> }) {
-  const m = useMessages();
-  const { environmentId, id } = props.assistant;
-  const schedules = useAtomValue(schedulesAtom).filter(
-    (schedule) => schedule.environmentId === environmentId && schedule.assistantId === id,
-  );
-  const readable = useReadable(environmentId);
-  if (schedules.length === 0) {
-    if (!readable) return <BodyText muted>{m(msg("Your computer is offline."))}</BodyText>;
-    return <BodyText muted>{m(msg("No schedule. It works when you ask."))}</BodyText>;
-  }
-  return (
-    <View layout={{ gap: 20 }}>
-      {schedules.map((schedule) => (
-        <Schedule key={schedule.id} schedule={schedule} />
-      ))}
-      <ScheduleZone environmentId={environmentId} />
-    </View>
-  );
-}
-
-function Schedule(props: { readonly schedule: Hosted<AssistantSchedule> }) {
-  const m = useMessages();
-  const { schedule } = props;
-  const { environmentId, id } = schedule;
-  const canOperate = useCanOperate(environmentId);
-  const clock = useScheduleClock(environmentId);
-  const [busy, setBusy] = useState(false);
-  const run = async (
-    command: typeof pauseSchedule | typeof resumeSchedule | typeof runScheduleNow,
-    failed: string,
-  ) => {
-    setBusy(true);
-    const result = await runAtomCommand(appAtomRegistry, command, { environmentId, input: { id } });
-    appAtomRegistry.refresh(schedulesQuery({ environmentId, input: {} }));
-    setBusy(false);
-    if (result._tag === "Failure") reportFailure(failed, squashAtomCommandFailure(result));
-  };
-  const paused = schedule.state === "paused";
-  const done = schedule.state === "done";
-  return (
-    <View layout={{ gap: 4 }}>
-      <BodyText bold>{scheduleTitle(schedule.title)}</BodyText>
-      <BodyText muted>
-        {done
-          ? m(msg({ context: "a schedule that has finished" })`Done`)
-          : paused
-            ? `${m(msg({ context: "a schedule" })`Paused`)} · ${scheduleWhen(schedule.when, clock)}`
-            : scheduleWhen(schedule.when, clock)}
-      </BodyText>
-      {canOperate && !done ? (
-        <PillRow>
-          <Pill
-            label={m(msg("Run now"))}
-            disabled={busy || (paused && schedule.check !== undefined)}
-            onPress={() => void run(runScheduleNow, m(msg("Couldn’t run it now.")))}
-          />
-          <Pill
-            label={
-              paused
-                ? m(msg({ context: "verb, turns a schedule back on" })`Turn on`)
-                : m(msg({ context: "verb, pauses a schedule" })`Pause`)
-            }
-            tone="quiet"
-            disabled={busy}
-            onPress={() =>
-              void (paused
-                ? run(resumeSchedule, m(msg("Couldn’t turn it back on.")))
-                : run(pauseSchedule, m(msg("Couldn’t pause it."))))
-            }
-          />
-        </PillRow>
       ) : null}
     </View>
   );

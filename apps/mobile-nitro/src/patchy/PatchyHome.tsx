@@ -2,8 +2,9 @@
 // tools and recent chats. With one column (a phone, a narrow window) it is Today itself, with the
 // assistants on top and recent chats at the end.
 import { useAtomValue } from "@effect/atom-react";
+import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
 import { msg } from "gt-i18n";
-import { type ReactNode, useContext } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { StackActions } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -17,12 +18,19 @@ import { Pressable } from "../ui/Pressable.tsx";
 import { ScrollPage } from "../ui/ScrollPage.tsx";
 import { useTheme } from "../ui/theme.ts";
 import { AssistantMark, Count, PatchMark } from "./marks.tsx";
-import { besideChatAtom, openSettings, setBesideChat, usePatchyNavigation } from "./navigation.ts";
+import {
+  besideChatAtom,
+  openNewPatch,
+  openSettings,
+  setBesideChat,
+  usePatchyNavigation,
+} from "./navigation.ts";
 import { BodyText, SectionTitle } from "./parts.tsx";
 import {
   assistantKey,
   liveAssistantsAtom,
   needsYouCountAtom,
+  pagePatchesAtom,
   patchyHostAtom,
   readableComputers,
   recentThreadsAtom,
@@ -90,6 +98,23 @@ function Sidebar() {
   const inConversation = detail?.name === "Thread";
   // A narrow iPad has no room beside the conversation, so there a tool takes its place.
   const hasColumn = useContext(InspectorColumnSupportedContext);
+  const patchRow = (patch: PatchyPatch) => (
+    <SidebarRow
+      key={patch.id}
+      icon={<PatchMark patch={patch} size={32} />}
+      title={patch.title}
+      selected={
+        (detail?.name === "PatchyPage" && detail.params.url === patch.address) ||
+        (inConversation && hasColumn && beside?.url === patch.address)
+      }
+      // Beside the conversation the person is in, so a question and its evidence stay together.
+      onPress={() => {
+        if (!inConversation || !hasColumn) openPage(patch.address, patch.title);
+        else if (beside?.url === patch.address) setBesideChat(null);
+        else setBesideChat({ url: patch.address, title: patch.title });
+      }}
+    />
+  );
   return (
     <ScrollPage
       gap={4}
@@ -133,26 +158,38 @@ function Sidebar() {
       {toolsState === "unknown" ? null : (
         <SidebarLabel>{m(msg({ context: "company tools, a list heading" })`Tools`)}</SidebarLabel>
       )}
-      {tools.map((patch) => (
-        <SidebarRow
-          key={patch.id}
-          icon={<PatchMark patch={patch} size={32} />}
-          title={patch.title}
-          selected={
-            (detail?.name === "PatchyPage" && detail.params.url === patch.address) ||
-            (inConversation && hasColumn && beside?.url === patch.address)
-          }
-          // Beside the conversation the person is in, so a question and its evidence stay together.
-          onPress={() => {
-            if (!inConversation || !hasColumn) openPage(patch.address, patch.title);
-            else if (beside?.url === patch.address) setBesideChat(null);
-            else setBesideChat({ url: patch.address, title: patch.title });
-          }}
-        />
-      ))}
+      {tools.map(patchRow)}
+      <Pages row={patchRow} />
       <AllPatches />
       <RecentChats />
     </ScrollPage>
+  );
+}
+
+/** Patches with nothing for agents: folded under the tools, or listed at once when there are none. */
+function Pages(props: { readonly row: (patch: PatchyPatch) => ReactNode }) {
+  const m = useMessages();
+  const theme = useTheme();
+  const pages = useAtomValue(pagePatchesAtom);
+  const hasTools = useAtomValue(toolPatchesAtom).length > 0;
+  const [open, setOpen] = useState(false);
+  if (pages.length === 0) return null;
+  if (!hasTools) return pages.map(props.row);
+  return (
+    <>
+      <SidebarRow
+        icon={
+          <Icon
+            name={open ? "chevron.down" : "chevron.right"}
+            size={15}
+            color={theme.drawerForegroundMuted}
+          />
+        }
+        title={m(msg({ context: "company pages, a list heading" })`Pages`)}
+        onPress={() => setOpen((shown) => !shown)}
+      />
+      {open ? pages.map(props.row) : null}
+    </>
   );
 }
 
@@ -170,11 +207,18 @@ function AllPatches() {
   if (host?.homeUrl == null) return null;
   const { homeUrl } = host;
   return (
-    <SidebarRow
-      icon={<Icon name="square.grid.2x2" size={20} color={theme.drawerForegroundMuted} />}
-      title={m(msg("All patches"))}
-      onPress={() => openPage(homeUrl, m(msg("All patches")))}
-    />
+    <>
+      <SidebarRow
+        icon={<Icon name="square.grid.2x2" size={20} color={theme.drawerForegroundMuted} />}
+        title={m(msg("All patches"))}
+        onPress={() => openPage(homeUrl, m(msg("All patches")))}
+      />
+      <SidebarRow
+        icon={<Icon name="plus" size={20} color={theme.drawerForegroundMuted} />}
+        title={m(msg("New patch"))}
+        onPress={openNewPatch}
+      />
+    </>
   );
 }
 

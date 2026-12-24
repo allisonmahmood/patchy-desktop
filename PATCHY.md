@@ -985,15 +985,21 @@ when a base sync moves something the script changes.
 - A conversation is the base's thread view with an assistant's name on it, its proposals above the
   composer, and the tool its agent opened one tap away. A tool opens beside the conversation where there
   is room, in place of it where there isn't.
-- A tool is a page on Cloud in the app's own web view (`Modules/PatchyWeb`), with its own sign-in. The
+- A tool is a page on Cloud in the app's own web view (`PatchyPage` in `Modules/PatchyViews`), with its own sign-in. The
   page stays on Patchy's host and the `accounts.` and `clerk.` hosts beside it, through every redirect.
   Another site opens in the browser, and only from something the person taps.
 - An approval for a schedule or a connection shows everything it grants, as the desktop's does.
+- `@` in the composer lists assistants and patches first, as the desktop's does (`patchy/mentions.tsx`). A
+  pick puts its record in the draft, where the base keeps those of its own mentions.
+- New patch, under Tools, names a patch and opens a conversation in its project on the computer. It asks
+  first whether that computer can build. Setting that up is done there.
+- A profile adds, edits and deletes schedules (`patchy/PatchySchedules.tsx`). Days and times are wall-clock
+  values of the computer's zone, so the native fields (`PatchyDateField`) read them in none.
 - Settings › Developer mode shows the base's own tabs, projects and source control.
 
 Not there yet: signing in to Patchy with Google (Google refuses app web views), notifications (they need
-a paid Apple team), `@` mentions, New patch, adding or editing a schedule, a run's card inside its
-assistant's conversation, and naming a first assistant.
+a paid Apple team), and a run's card inside its assistant's conversation. The first assistant is named on
+the computer.
 
 ## Today and the assistant screens
 
@@ -1118,7 +1124,7 @@ connection access card (Connections, below) comes up in any conversation.
   created: you replied instead", "Not created: <why>"; "Scheduled", "Not scheduled", "Not scheduled:
   <why>". A waiting card has the mock's shadow.
   A connection access card can come up in any conversation (Connections, below).
-- **`@` in the composer** (`PatchyMentions.tsx`, `patchyMentions.logic.ts`, outside developer mode)
+- **`@` in the composer** (`PatchyMentions.tsx`, `client-runtime/patchy/mentions.ts`, outside developer mode)
   lists the person's assistants (not archived, never the one whose conversation this is) and their
   company's patches (by title or the name Patchy gives them) first, best match first, before the
   base's own items, which leave out assistants' conversations and run threads. A pick puts a chip in
@@ -1168,7 +1174,7 @@ connection access card (Connections, below) comes up in any conversation.
   When it runs (`PatchyWhenItRuns.tsx`): its schedules, each with its `problem` line when it has
   one, a switch that pauses and resumes it (Done instead for a once schedule whose time has passed),
   and Edit; Add a schedule; one line per schedule with missed occurrences, with Run now; and its last
-  ten runs (missed records aren't runs). The form (`patchySchedules.logic.ts`, with tests): what it
+  ten runs (missed records aren't runs). The form (`client-runtime/patchy/schedules.ts`, with tests): what it
   does, one of its skills or an instruction the person writes, and when, a time on chosen days or
   once on a day. Times are the computer's own clock, read in the zone the server reports (the same
   computer): a repeating schedule keeps its time of day through clock changes; a once schedule is the
@@ -2076,7 +2082,7 @@ guard counts) and list it under "Base files edited".
 ## Base files edited (the hooks)
 
 Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
-`apps/mobile-nitro/src/patchy/`, `apps/mobile-nitro/Modules/PatchyWeb/`, `apps/mobile-nitro/ios/Patchy/`,
+`apps/mobile-nitro/src/patchy/`, `apps/mobile-nitro/Modules/PatchyViews/`, `apps/mobile-nitro/ios/Patchy/`,
 `packages/client-runtime/src/patchy/`,
 `packages/contracts/src/patchy*.ts`, `packages/provider-core/src/server/patchy.ts`,
 `apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
@@ -2523,13 +2529,16 @@ Mobile app (`apps/mobile-nitro/src/`, beside the app's own code in its `patchy/`
 - `features/thread/ThreadScreen.tsx` takes the header, composer placeholder, empty state, third column,
   cards and a run's bar from `patchy/conversation.tsx`. `MessageMarkdown.tsx` opens a link to Patchy
   beside the chat, and `browser/ThreadBrowserFloat.tsx` leaves an agent's Patchy tab to that card.
-- `features/newChat/NewChatScreen.tsx` has no project picker outside Developer mode.
+- `features/thread/ComposerCommandMenu.tsx` leads `@` with `usePatchyMentions`, and `composerChips.ts` draws
+  their chips (`patchyMentionLook`).
+- `features/newChat/NewChatScreen.tsx` has no project picker outside Developer mode, and asks what a new
+  patch should do.
 - `features/settings/SettingsScreen.tsx` filters its rows through `patchy/settings.ts`.
 - `ui/theme.ts` applies Patchy's paper palette to the default light theme (`patchyPaper`).
-- `apps/mobile-nitro/package.json` lists the `app-patchyweb` module, `.gitignore` the Xcode project
+- `apps/mobile-nitro/package.json` lists the `app-patchyviews` module, `.gitignore` the Xcode project
   `scripts/patchy-ipad.ts` makes, and `packages/client-runtime/package.json` exports
-  `client-runtime/patchy/*`, the rules for Today, profiles and proposals the web client shares.
-  The hook budget moves from 234 files (+2,993 / -884) to 246 (+3,108 / -908).
+  `client-runtime/patchy/*`, the rules for Today, profiles, proposals, mentions, schedules and New patch the web client shares.
+  The hook budget moves from 234 files (+2,993 / -884) to 248 (+3,130 / -911).
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 

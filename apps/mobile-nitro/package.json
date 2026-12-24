@@ -33,7 +33,7 @@
     "app-patchydesktopterminal": "workspace:*",
     "app-patchydesktopuikit": "workspace:*",
     "app-patchydesktopvoice": "workspace:*",
-    "app-patchyweb": "workspace:*",
+    "app-patchyviews": "workspace:*",
     "diff": "8.0.3",
     "effect": "catalog:",
     "gt-i18n": "12.0.0",

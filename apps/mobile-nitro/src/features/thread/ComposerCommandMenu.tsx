@@ -84,6 +84,11 @@ import { pullRequestStatus, toneColor } from "../pull-requests/pullRequestPresen
 import { MACHINE_SYMBOLS } from "../settings/EnvironmentRows.tsx";
 import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
+import {
+  PatchyMentionMark,
+  type PatchyMentionItem,
+  usePatchyMentions,
+} from "../../patchy/mentions.tsx";
 import { randomUUID } from "../../platform/native.ts";
 import { draftImportsPending, readDraftAttachments } from "../../state/composerAttachments.ts";
 import {
@@ -117,6 +122,7 @@ const PULL_REQUEST_SEARCH_DEBOUNCE_MS = 180;
 const MAX_LIST_HEIGHT = 180;
 
 type CommandItem =
+  | PatchyMentionItem
   | {
       readonly id: string;
       readonly type: "model-picker";
@@ -479,6 +485,7 @@ function replacementFor(item: CommandItem): string {
   switch (item.type) {
     case "command":
       return item.command === "side" || item.command === "btw" ? `/${item.command} ` : "";
+    case "patchy-mention":
     case "thread":
     case "environment":
     case "pull-request":
@@ -642,6 +649,7 @@ const SKILL_SOURCE_SYMBOL: Record<ProviderSkillSourceKind, string> = {
 
 function ItemIcon(props: { readonly item: CommandItem; readonly theme: Theme }) {
   const { item, theme } = props;
+  if (item.type === "patchy-mention") return <PatchyMentionMark item={item} />;
   if (item.type === "model") {
     return (
       <ProviderIcon driver={item.option.driver} iconUrl={item.option.providerIconUrl} size={16} />
@@ -831,6 +839,13 @@ function MenuPopover(props: {
       link.label,
     ]),
   );
+  // Patchy: assistants and patches lead what `@` finds.
+  const patchy = usePatchyMentions({
+    threadRef: props.threadRef,
+    query: trigger.kind === "path" ? trigger.query : null,
+    threads: shells,
+    projects,
+  });
   const items: CommandItem[] =
     trigger.kind === "slash-command"
       ? slashItems({
@@ -866,9 +881,10 @@ function MenuPopover(props: {
               }${entry.title}`,
             }))
           : [
+              ...patchy.items,
               ...matchComposerThreadItems(
                 {
-                  shells,
+                  shells: patchy.threads,
                   environmentId,
                   linkedEnvironments,
                   excludeThreadId: props.hasThread ? props.threadRef.threadId : null,
@@ -889,7 +905,7 @@ function MenuPopover(props: {
               ),
               ...modelItems(props.options, props.providers, trigger.query),
               ...matchComposerProjectItems({
-                projects,
+                projects: patchy.projects,
                 environmentId,
                 query: trigger.query,
               }).map((item): CommandItem => ({ ...item, kind: "directory" })),
@@ -928,6 +944,9 @@ function MenuPopover(props: {
   };
   const select = (item: CommandItem) => {
     switch (item.type) {
+      case "patchy-mention":
+        attach(item.record);
+        return;
       case "thread": {
         const shell = shells.find(
           (candidate) =>

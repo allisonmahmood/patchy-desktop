@@ -30,6 +30,7 @@ import { msg } from "gt-i18n";
 
 import { currentFormattingLocale, m as mNow, type MessageResolver } from "../../i18n/messages.ts";
 
+import { patchyMentionLook } from "../../patchy/mentionLook.ts";
 import type { ComposerChip } from "../../ui/ComposerEditor.tsx";
 import { chipIcons, fileIconAssets } from "../../ui/icons/chipIcons.ts";
 import type { Theme } from "../../ui/theme.ts";
@@ -246,7 +247,7 @@ export function composerChips(input: ComposerChipInputs): {
               })`${{ label: reference.label }} · unavailable`,
             )
           : reference.label,
-        presentation(reference.kind, known),
+        patchyMentionLook(reference.kind) ?? presentation(reference.kind, known), // Patchy
         sizeDetail(known, resolve, locale),
         known !== undefined && "path" in known && typeof known.path === "string"
           ? known.path

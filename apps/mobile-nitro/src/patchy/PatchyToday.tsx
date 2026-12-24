@@ -30,13 +30,14 @@ import {
   WaitingCard,
 } from "./cards.tsx";
 import { AssistantMark, PatchMark } from "./marks.tsx";
-import { usePatchyNavigation } from "./navigation.ts";
+import { openNewPatch, usePatchyNavigation } from "./navigation.ts";
 import { BodyText, Card, SectionTitle } from "./parts.tsx";
 import {
   assistantKey,
   CLOCK,
   failedSchedulesAtom,
   liveAssistantsAtom,
+  patchyHostAtom,
   readableComputers,
   runsSinceAtom,
   schedulesAtom,
@@ -312,33 +313,76 @@ function QuietRun(props: { readonly run: Hosted<AssistantRun> }) {
 
 function ToolGrid() {
   const m = useMessages();
-  const theme = useTheme();
   const tools = useAtomValue(toolPatchesAtom);
+  const host = useAtomValue(patchyHostAtom);
   const { openPage } = usePatchyNavigation();
-  if (tools.length === 0) return null;
+  if (host === null) return null;
+  const { homeUrl } = host;
   return (
     <View layout={{ gap: 14 }}>
       <SectionTitle>{m(msg({ context: "company tools, a list heading" })`Tools`)}</SectionTitle>
       <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 18 }}>
         {tools.map((patch) => (
-          <Pressable
+          <ToolTile
             key={patch.id}
+            title={patch.title}
+            mark={<PatchMark patch={patch} size={60} />}
             onPress={() => openPage(patch.address, patch.title)}
-            layout={{ width: 84, alignItems: "center", gap: 8 }}
-          >
-            <PatchMark patch={patch} size={60} />
-            <Text
-              fontSize={14}
-              fontWeight="medium"
-              color={theme.foreground}
-              textAlign="center"
-              numberOfLines={2}
-            >
-              {patch.title}
-            </Text>
-          </Pressable>
+          />
         ))}
+        {homeUrl === null ? null : (
+          <ToolTile
+            title={m(msg("All patches"))}
+            mark={<TileSymbol name="square.grid.2x2" />}
+            onPress={() => openPage(homeUrl, m(msg("All patches")))}
+          />
+        )}
+        <ToolTile
+          title={m(msg("New patch"))}
+          mark={<TileSymbol name="plus" />}
+          onPress={openNewPatch}
+        />
       </View>
     </View>
+  );
+}
+
+function TileSymbol(props: { readonly name: string }) {
+  const theme = useTheme();
+  return (
+    <View
+      layout={{
+        width: 60,
+        height: 60,
+        alignItems: "center",
+        justifyContent: "center",
+        borderWidth: 1,
+      }}
+      style={{ background: theme.card, cornerRadius: 14, borderColor: theme.border }}
+    >
+      <Icon name={props.name} size={24} color={theme.iconMuted} />
+    </View>
+  );
+}
+
+function ToolTile(props: {
+  readonly title: string;
+  readonly mark: ReactNode;
+  readonly onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable onPress={props.onPress} layout={{ width: 84, alignItems: "center", gap: 8 }}>
+      {props.mark}
+      <Text
+        fontSize={14}
+        fontWeight="medium"
+        color={theme.foreground}
+        textAlign="center"
+        numberOfLines={2}
+      >
+        {props.title}
+      </Text>
+    </Pressable>
   );
 }

@@ -5,7 +5,7 @@ import {
   PatchyPage as NativePatchyPage,
   type PatchyPageError,
   type PatchyPageNavigation,
-} from "app-patchyweb";
+} from "app-patchyviews";
 import { msg } from "gt-i18n";
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";

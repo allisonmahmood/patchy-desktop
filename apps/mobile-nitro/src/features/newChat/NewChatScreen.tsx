@@ -53,7 +53,7 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
 import { isDeveloperMode } from "../../patchy/developerMode.ts";
-import { isPinningDraft, patchyNewChatBar } from "../../patchy/newChat.ts";
+import { isPinningDraft, patchyDraftQuestion, patchyNewChatBar } from "../../patchy/newChat.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../home/ThreadListRow.tsx";
@@ -499,13 +499,12 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       )}
     </View>
   );
-  // Patchy: outside Developer mode a chat has no project to pick.
-  const shownControls = isDeveloperMode() ? contextControls : null;
+  // Patchy: outside Developer mode a chat has no project, checkout or branch to pick.
   const accessory =
-    project === null ? null : (
+    project === null || !isDeveloperMode() ? null : (
       // The composer stacks this 6pt above the bar; apps/mobile leaves 4.
       <View layout={{ paddingLeft: 7, paddingRight: 7, marginBottom: -2 }}>
-        {editing ? shownControls : null}
+        {editing ? contextControls : null}
         {isScratchDraft ? null : workspaceControls}
       </View>
     );
@@ -529,7 +528,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         androidMenuButtons
         // Android lists Open files first; so does the menu the Duo's rail folds both into.
         menusFirst={Platform.OS === "ios" && !posture.startsWith("duo")}
-        {...patchyNewChatBar(m)}
+        {...patchyNewChatBar(m, project)}
       />
       <View
         layout={{
@@ -595,8 +594,8 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
               </View>
             </View>
           )
-        ) : editing ? null : isScratchDraft && !isDeveloperMode() ? (
-          <Text {...headingText}>{m(msg("What should we work on?"))}</Text>
+        ) : editing ? null : !isDeveloperMode() ? (
+          <Text {...headingText}>{patchyDraftQuestion(m, project)}</Text>
         ) : isScratchDraft ? (
           <View layout={{ alignItems: "center", gap: 8 }}>
             <Text {...headingText}>{m(msg("What should we work on?"))}</Text>

@@ -70,4 +70,9 @@ export const settingsOpenAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("nitro:patchy:settings-open"),
 );
+export const newPatchOpenAtom = Atom.make(false).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("nitro:patchy:new-patch-open"),
+);
+export const openNewPatch = () => appAtomRegistry.set(newPatchOpenAtom, true);
 export const openSettings = () => appAtomRegistry.set(settingsOpenAtom, true);
