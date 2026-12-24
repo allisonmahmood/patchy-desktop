@@ -23,6 +23,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
@@ -773,6 +774,15 @@ const make = Effect.gen(function* () {
     });
 
   const { listPatches } = makeCatalogue({ credentials, app, noteToolResult });
+
+  // Patchy's tool list also says whether the company's Brain is on. An open window keeps asking for
+  // it; a computer running without one, such as a host with its scheduled runs, asks here. Looked
+  // at every minute, and fetched only once the last list, whoever asked for it, is too old.
+  if (app !== undefined) {
+    yield* Effect.flatMap(credentials.held, ({ generation }) =>
+      app.tools(PatchyApps.LISTING_MAX_AGE_MS, generation),
+    ).pipe(Effect.ignore, Effect.repeat(Schedule.spaced("1 minute")), Effect.forkIn(layerScope));
+  }
 
   const cancelSignIn = (attempt: number) => touched(attempts.cancelIf(attempt));
 
