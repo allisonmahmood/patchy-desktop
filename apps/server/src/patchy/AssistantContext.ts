@@ -117,6 +117,8 @@ export interface AssistantFiles {
   readonly skills: ReadonlyArray<AssistantSkillSummary>;
   /** More skills than were listed. */
   readonly moreSkills: boolean;
+  /** What it learns goes to the company's knowledge in Patchy, which it may save to. */
+  readonly savesKnowledge: boolean;
 }
 
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
@@ -135,6 +137,28 @@ const block = (tag: string, file: string, shown: FileShown, note: (bytes: number
         ...(shown.cut ? [note(shown.bytes)] : []),
       ];
 
+/**
+ * What MEMORY.md is for. Where the assistant can save to the company's knowledge, that is the one
+ * home for facts and preferences: one kept in both places goes stale in one of them.
+ */
+const memoryPurpose = (savesKnowledge: boolean) =>
+  `${
+    savesKnowledge
+      ? "your own working notes, such as what you are in the middle of and what a scheduled run needs next time. Facts, decisions, rules and preferences don't go here: save them with save_company_knowledge, private ones as personal, so the person's other assistants and the colleagues who need them have them too."
+      : `what you remember. When you learn something worth keeping (a fact about the person or their work, a preference, a decision), edit ${MEMORY_FILE} yourself right away.`
+  } Keep it short and current: rewrite or remove what is no longer true, and keep it under ${kb(MEMORY_CAP_BYTES)}, which is all you are shown of it.`;
+
+/** Marks a memory key as told with the company's knowledge as the home for facts. */
+const COMPANY_KEY = "+company";
+/** Whether a memory key was told with the company's knowledge as the home for facts. */
+export const toldOfKnowledge = (key: string) => key.endsWith(COMPANY_KEY);
+/** Whether what MEMORY.md is for differs between two of its keys, whatever the file says. */
+export const memoryPurposeMoved = (told: string, now: string) =>
+  toldOfKnowledge(told) !== toldOfKnowledge(now);
+/** Whether the file itself differs between two of its keys. */
+export const memoryFileMoved = (told: string, now: string) =>
+  told.replace(COMPANY_KEY, "") !== now.replace(COMPANY_KEY, "");
+
 /** The standing context for an assistant's conversation. */
 export function renderAssistantInstructions(files: AssistantFiles): string {
   return [
@@ -142,7 +166,7 @@ export function renderAssistantInstructions(files: AssistantFiles): string {
     `You are ${neutralised(files.name)}, the person's assistant. This conversation is yours: they come back to it over days, and it continues. Other instructions you have may give you another name; here your name is ${neutralised(files.name)}.`,
     `Your own folder is ${files.folder}. These files in it are yours to read and edit:`,
     `- ${IDENTITY_FILE}: who you are and how you work. Follow it.`,
-    `- ${MEMORY_FILE}: what you remember. When you learn something worth keeping (a fact about the person or their work, a preference, a decision), edit ${MEMORY_FILE} yourself right away. Keep it short and current: rewrite or remove what is no longer true, and keep it under ${kb(MEMORY_CAP_BYTES)}, which is all you are shown of it.`,
+    `- ${MEMORY_FILE}: ${memoryPurpose(files.savesKnowledge)}`,
     `- ${SKILLS_DIR}/<name>/${SKILL_FILE}: how you do a particular job. Read it before you do that job.`,
     "",
     ...block(
@@ -354,6 +378,7 @@ export interface AssistantContextRead {
 export const readAssistantContext = Effect.fn("AssistantContext.readAssistantContext")(function* (
   root: string,
   assistant: { readonly id: string; readonly name: string },
+  savesKnowledge: boolean,
 ) {
   const path = yield* Path.Path;
   const folder = yield* assistantFolder(root, assistant.id);
@@ -393,8 +418,12 @@ export const readAssistantContext = Effect.fn("AssistantContext.readAssistantCon
       memory: memory.shown,
       skills,
       moreSkills: more,
+      savesKnowledge,
     }),
-    keys: { identity: identity.key, memory: memory.key },
+    keys: {
+      identity: identity.key,
+      memory: savesKnowledge ? `${memory.key}${COMPANY_KEY}` : memory.key,
+    },
   } satisfies AssistantContextRead;
 });
 
@@ -443,6 +472,13 @@ export function renderTurnHeader(input: {
   readonly changed?: ReadonlyArray<{ readonly file: string; readonly path: string }>;
   /** The turn starts a fresh session: idle since `idleSince` (ISO), or as the person asked. */
   readonly fresh?: { readonly reason: "idle" | "asked"; readonly idleSince: string | null };
+  /** It can look up the company's knowledge in Patchy, where facts and preferences are kept. */
+  readonly looksUpKnowledge?: boolean;
+  /**
+   * What MEMORY.md is for changed since the instructions it started with, because the company's
+   * knowledge became its home for facts, or stopped being so.
+   */
+  readonly memoryFor?: { readonly savesKnowledge: boolean };
 }): string {
   const now = `${localMoment(input.now, input.timeZone)} (${input.timeZone})`;
   const name =
@@ -467,7 +503,12 @@ export function renderTurnHeader(input: {
     ...(why === undefined
       ? []
       : [
-          `[A fresh session: ${why}, so its earlier messages aren't with you. For what came before, rely on ${MEMORY_FILE}, not on recall.]`,
+          `[A fresh session: ${why}, so its earlier messages aren't with you. For what came before, rely on ${MEMORY_FILE}${input.looksUpKnowledge === true ? " and search_company_knowledge" : ""}, not on recall.]`,
+        ]),
+    ...(input.memoryFor === undefined
+      ? []
+      : [
+          `[What ${MEMORY_FILE} is for changed since your instructions were written, and this applies from now on. It is ${memoryPurpose(input.memoryFor.savesKnowledge)}]`,
         ]),
     ...(input.changed ?? []).map(
       ({ file, path }) =>

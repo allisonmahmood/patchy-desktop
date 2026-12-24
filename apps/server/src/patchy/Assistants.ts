@@ -83,7 +83,10 @@ import {
   IDENTITY_FILE,
   localTimeZone,
   MEMORY_FILE,
+  memoryFileMoved,
+  memoryPurposeMoved,
   readAssistantContext,
+  toldOfKnowledge,
   readAssistantSkills,
   renderTurnHeader,
   SKILL_FILE,
@@ -125,9 +128,12 @@ import { listAgentTools, routeNow, serversNow } from "./PatchyAgentTools.ts";
 import {
   assistantOfThread,
   familyOf,
+  knowledge,
+  knowledgeOn,
   markDetached,
   reachesPatchy,
   reachLevel,
+  routeForThread,
   sessionNeedsDetach,
   setOutOfStepHook,
   shellFollowsReach,
@@ -453,9 +459,18 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * Whether an assistant can save to the company's knowledge, so facts go there and not its file.
+   * Until Patchy has said whether there is any, as its conversation was last told.
+   */
+  const savesKnowledge = (row: AssistantRow) =>
+    row.thread_id !== null &&
+    reachLevel({ id: row.thread_id }) === "all" &&
+    (knowledge() ?? toldOfKnowledge(row.announced_memory));
+
   /** Reads an assistant's files, bounded, and publishes its context. Never fails. */
   const refreshContext = (row: AssistantRow) =>
-    withFiles(readAssistantContext(root, row)).pipe(
+    withFiles(readAssistantContext(root, row, savesKnowledge(row))).pipe(
       Effect.tap((read) => Effect.sync(() => contexts.set(row.id, read))),
       Effect.tap(() => publish),
       Effect.asSome,
@@ -1879,10 +1894,22 @@ export const make = Effect.gen(function* () {
             ? []
             : [
                 ...(keys.identity === told.identity ? [] : [IDENTITY_FILE]),
-                ...(keys.memory === told.memory ? [] : [MEMORY_FILE]),
+                ...(memoryFileMoved(told.memory, keys.memory) ? [MEMORY_FILE] : []),
               ],
       });
-      if (Option.isSome(read) && pinned && (changed.length > 0 || prompt.fresh)) {
+      // The rule for its memory is in those instructions too, so a change of it is told the same way.
+      const memoryFor =
+        Option.isSome(read) &&
+        told !== undefined &&
+        !prompt.fresh &&
+        memoryPurposeMoved(told.memory, read.value.keys.memory)
+          ? { savesKnowledge: savesKnowledge(row) }
+          : undefined;
+      if (
+        Option.isSome(read) &&
+        pinned &&
+        (changed.length > 0 || memoryFor !== undefined || prompt.fresh)
+      ) {
         pendingAnnouncements.set(prompt.runId, { assistantId: row.id, keys: read.value.keys });
       }
       const trigger = triggerOf(prompt.message);
@@ -1895,6 +1922,8 @@ export const make = Effect.gen(function* () {
             : trigger,
         changed: changed.map((file) => ({ file, path: path.join(folderOf(row.id), file) })),
         ...(fresh === undefined ? {} : { fresh }),
+        ...(memoryFor === undefined ? {} : { memoryFor }),
+        looksUpKnowledge: knowledgeOn() && reachesPatchy(routeForThread(prompt.threadId)),
       });
       return `${header}\n\n${prompt.text}`;
     },

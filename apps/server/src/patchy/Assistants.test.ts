@@ -13,7 +13,10 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
 } from "@patchy-desktop/contracts/orchestrationV2";
-import type { PatchyAssistantError } from "@patchy-desktop/contracts/patchy";
+import {
+  PATCHY_KNOWLEDGE_TOOLS,
+  type PatchyAssistantError,
+} from "@patchy-desktop/contracts/patchy";
 import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
@@ -65,7 +68,12 @@ import { testConnection } from "./Patchy.testkit.ts";
 import { patchyDispatch } from "./PatchyRpc.ts";
 import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
 import { patchySession } from "./PatchyConnection.ts";
-import { reachLevel, setOutOfStepHook } from "./PatchyReach.ts";
+import {
+  clearResolvedThreads,
+  noteListedTools,
+  reachLevel,
+  setOutOfStepHook,
+} from "./PatchyReach.ts";
 
 interface FakeThread {
   readonly id: ThreadId;
@@ -614,9 +622,49 @@ describe("what a session is told", () => {
         description: emoji.repeat(200),
       })),
       moreSkills: true,
+      savesKnowledge: true,
     });
     assert.isAtMost(new TextEncoder().encode(text).length, Patchy.ASSISTANT_CONTEXT_MAX_BYTES);
   });
+
+  it.effect("keeps facts out of its own memory only where it can save them for the company", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const { id, threadId } = yield* assistants.create({ name: "Wren" });
+        const told = Effect.fn("told")(function* () {
+          const header = yield* prompt(threadId!, "hello");
+          return `${header}\n${Patchy.assistantInstructions(threadId)}`;
+        });
+        const own = "When you learn something worth keeping";
+        const shared = "save them with save_company_knowledge";
+        yield* assistants.setReach({ id, connections: { patchy: "all" } });
+        assert.include(yield* told(), own);
+        noteListedTools(
+          PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
+          0,
+        );
+        const saving = yield* told();
+        assert.include(saving, shared);
+        assert.notInclude(saving, own);
+        // An open conversation on an agent that keeps the instructions it started with is told once.
+        const moved = `What MEMORY.md is for changed since your instructions were written`;
+        const first = yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-moved");
+        assert.include(first, moved);
+        assert.include(first, shared);
+        assert.notInclude(first, "read it again");
+        world.runIs("run-moved", "completed");
+        assert.notInclude(yield* prompt(threadId!, "hello"), moved);
+        assert.notInclude(yield* prompt(threadId!, "hello", "codex"), moved);
+        // Just after a restart nothing has said whether the company has any: it stays as it was told.
+        clearResolvedThreads();
+        assert.include(yield* told(), shared);
+        assert.notInclude(yield* prompt(threadId!, "hello"), moved);
+        yield* assistants.setReach({ id, connections: { patchy: "read" } });
+        assert.include(yield* told(), own);
+        clearResolvedThreads();
+      }),
+    ),
+  );
 });
 
 describe("a turn's header", () => {

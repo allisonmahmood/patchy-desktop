@@ -1,5 +1,5 @@
 // Patchy prototype: a conversation whose session was set up under an earlier connection, with Patchy
-// then or now, is detached before its next message in one guarded step (the base's detach for a
+// then or now, or before the company's Brain went on or off, is detached before its next message in one guarded step (the base's detach for a
 // tools change, switches unchanged), so its next turn is set up as the connection now; until then
 // its credential's old stamp is refused. Hook: patchyDispatch, through Assistants.
 import * as Effect from "effect/Effect";

@@ -58,6 +58,7 @@ import {
   withoutRedirects,
 } from "./PatchyCredentials.ts";
 import { readablePatchName } from "./PatchyProjects.ts";
+import { noteListedTools } from "./PatchyReach.ts";
 import {
   ANSWER_WAIT_MS,
   authorizeUrl,
@@ -551,7 +552,9 @@ export const makePatchyDoor = Effect.fn("PatchyAccount.makePatchyDoor")(function
   return {
     app: PatchyApps.PATCHY_APP,
     tools: (maxAgeMs, generation) =>
-      Effect.flatMap(at(generation), (app) => app.tools(maxAgeMs, generation)),
+      Effect.flatMap(at(generation), (app) => app.tools(maxAgeMs, generation)).pipe(
+        Effect.tap((listing) => Effect.sync(() => noteListedTools(listing.tools, generation))),
+      ),
     call: (tool, args, generation) =>
       Effect.flatMap(at(generation), (app) => app.call(tool, args, generation)),
   } satisfies PatchyApps.AppConnection;

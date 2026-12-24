@@ -2084,6 +2084,7 @@ function codexUserMcpServers(
         : {
             url: server.transport.url,
             http_headers: mcpServerVariableRecord(server.transport.headers),
+            ...Patchy.codexApprovals(server),
             ...(server.transport.oauth === undefined
               ? {}
               : {

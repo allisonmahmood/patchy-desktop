@@ -22,6 +22,25 @@ export * from "./patchySchedules.ts";
 export const PATCHY_MCP_SERVER_NAME = "patchy";
 
 /**
+ * Patchy MCP's two tools for what a company knows, listed only while the company's Brain is on: one
+ * looks things up, the other keeps them right, without asking the person.
+ */
+export const PATCHY_KNOWLEDGE_TOOLS = [
+  "search_company_knowledge",
+  "save_company_knowledge",
+] as const;
+
+/** Every tool Patchy MCP itself has. */
+export const PATCHY_TOOLS = [
+  "find_patches",
+  "open_patch",
+  "read_patch",
+  "change_patch",
+  "tell_patchy",
+  ...PATCHY_KNOWLEDGE_TOOLS,
+] as const;
+
+/**
  * The apps door's tools on the app's own MCP server: find a tool in the apps a conversation may use,
  * read what one takes, call one. Patchy is the first app behind it; outside apps join later.
  */

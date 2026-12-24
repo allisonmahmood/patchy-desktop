@@ -1,11 +1,17 @@
+import { PATCHY_KNOWLEDGE_TOOLS } from "@patchy-desktop/contracts/patchy";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
 import { buildRuntimeInstructions } from "@patchy-desktop/provider-core/server/runtimeInstructions";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { signedInConnection, testConnection } from "./Patchy.testkit.ts";
 import { parsePatchyConnection, patchySession } from "./PatchyConnection.ts";
+import { clearResolvedThreads, noteListedTools, setConnectionGeneration } from "./PatchyReach.ts";
 
-afterEach(() => Patchy.setPatchySession(undefined));
+afterEach(() => {
+  Patchy.setPatchySession(undefined);
+  clearResolvedThreads();
+  setConnectionGeneration(0);
+});
 
 const file = (token: string, url = "http://brightline.localhost:4100/mcp") =>
   JSON.stringify({ ...testConnection, mcp: { url, token } });
@@ -51,6 +57,39 @@ describe("the standing instructions", () => {
       expect(text).not.toContain("MCP server");
       expect(text).not.toContain("find_patches");
     }
+  });
+
+  it("tell a session to use the company's knowledge only while Patchy lists it, as far as it may", () => {
+    const { instructions } = patchySession(testConnection)!;
+    const say = (wording: Patchy.PatchyWording) => instructions(null, wording, false);
+    setConnectionGeneration(4);
+    expect(say("mcp")).not.toContain("company_knowledge");
+    noteListedTools(
+      [...PATCHY_KNOWLEDGE_TOOLS].map((name) => ({ name })),
+      4,
+    );
+    for (const wording of ["mcp", "door-all"] as const) {
+      expect(say(wording)).toContain("look with search_company_knowledge before you answer");
+      expect(say(wording)).toContain("save it with save_company_knowledge, without asking");
+    }
+    expect(say("door-read")).toContain("look with search_company_knowledge before you answer");
+    expect(say("door-read")).not.toContain("save_company_knowledge");
+    for (const wording of ["cli", "off"] as const)
+      expect(say(wording)).not.toContain("company_knowledge");
+  });
+});
+
+describe("Codex's own approvals", () => {
+  it("let through only looking up and keeping the company's knowledge, on Patchy's server alone", () => {
+    const server = (name: string) =>
+      ({ name, transport: { type: "http", url: "http://127.0.0.1/mcp", headers: [] } }) as const;
+    expect(Patchy.codexApprovals(server("patchy"))).toEqual({
+      tools: {
+        search_company_knowledge: { approval_mode: "approve" },
+        save_company_knowledge: { approval_mode: "approve" },
+      },
+    });
+    expect(Patchy.codexApprovals(server("linear"))).toEqual({});
   });
 });
 

@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 // (`wording`), and an assistant's identity and memory. The server registers its session
 // (setPatchySession) and the assistants' context (setAssistantSource); unregistered, each is a no-op.
 import type { ResolvedMcpServer } from "@patchy-desktop/contracts/agentTools";
-import { PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
+import { PATCHY_KNOWLEDGE_TOOLS, PATCHY_MCP_SERVER_NAME } from "@patchy-desktop/contracts/patchy";
 
 import type { McpProviderSessionConfig, McpProviderSessionTools } from "./mcpSession.ts";
 
@@ -350,6 +350,22 @@ export function disabledAgentServers(tools: McpProviderSessionTools): ReadonlyAr
   const disabled = tools.disabledAgentMcpServers ?? [];
   if (on(tools.servers) || disabled.includes(PATCHY_MCP_SERVER_NAME)) return disabled;
   return [...disabled, PATCHY_MCP_SERVER_NAME];
+}
+
+/**
+ * Codex's approvals for our own server: the company's knowledge is looked up and kept without its
+ * automatic review, as on Claude, which pre-approves every Patchy tool. The review reads a tool's
+ * own instructions as untrusted and refused some saves the person had just asked for.
+ */
+export function codexApprovals(server: ResolvedMcpServer): {
+  readonly tools?: Readonly<Record<string, { readonly approval_mode: "approve" }>>;
+} {
+  if (server.name !== PATCHY_MCP_SERVER_NAME) return {};
+  return {
+    tools: Object.fromEntries(
+      PATCHY_KNOWLEDGE_TOOLS.map((name) => [name, { approval_mode: "approve" }]),
+    ),
+  };
 }
 
 /**

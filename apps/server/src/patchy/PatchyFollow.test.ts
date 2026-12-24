@@ -9,6 +9,7 @@ import { followConnection } from "./PatchyFollow.ts";
 import {
   clearResolvedThreads,
   credentialStamp,
+  noteListedTools,
   reachesPatchy,
   setConnectionGeneration,
 } from "./PatchyReach.ts";
@@ -101,6 +102,40 @@ describe("a conversation follows the Patchy connection", () => {
       const quiet = follower(offChat, { connected: true });
       assert.strictEqual(yield* quiet.follow(), "current");
       assert.deepStrictEqual(quiet.detaches, []);
+    }),
+  );
+
+  it.effect("one that has Patchy follows the company's Brain on and off, once each", () =>
+    Effect.gen(function* () {
+      const five = ["find_patches", "open_patch", "read_patch", "change_patch", "tell_patchy"];
+      const list = (generation: number, ...more: Array<string>) =>
+        noteListedTools(
+          [...five, ...more].map((name) => ({ name })),
+          generation,
+        );
+      const on = ["search_company_knowledge", "save_company_knowledge"];
+      setConnectionGeneration(1);
+      list(1);
+      resolveAgentTools(DEFAULT_SERVER_SETTINGS, chat, testConnection);
+      const quiet = follower(chat, { connected: true });
+      assert.strictEqual(yield* quiet.follow(), "current");
+      for (const tools of [on, []]) {
+        list(1, ...tools);
+        assert.strictEqual(yield* quiet.follow(), "detached");
+        resolveAgentTools(DEFAULT_SERVER_SETTINGS, chat, testConnection);
+        // The same answer again, as the app asks every few minutes, moves nothing.
+        list(1, ...tools);
+        assert.strictEqual(yield* quiet.follow(), "current");
+      }
+      // A late answer for an earlier sign-in says nothing about this one's company.
+      setConnectionGeneration(2);
+      resolveAgentTools(DEFAULT_SERVER_SETTINGS, chat, testConnection);
+      list(1, ...on);
+      assert.strictEqual(yield* quiet.follow(), "current");
+      // Nor is it anything to a conversation with Patchy off.
+      resolveAgentTools(DEFAULT_SERVER_SETTINGS, offChat, testConnection);
+      list(2, ...on);
+      assert.strictEqual(yield* follower(offChat, { connected: true }).follow(), "current");
     }),
   );
 
