@@ -114,6 +114,10 @@
       // reports an entire component module when nothing imports it.
       "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
     },
+    "apps/mobile-nitro": {
+      // Nitro UI loads the bundler plugin by its path in app.json.
+      "ignore": ["bundler/stripImportMetaEnv.ts"],
+    },
     "packages/shared": {
       "includeEntryExports": true,
       // The HTML render generator bundles these entries by path.

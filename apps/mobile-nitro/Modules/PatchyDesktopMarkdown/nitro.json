@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "patchydesktopmarkdown"],
+  "apple": {
+    "moduleName": "PatchyDesktopMarkdown"
+  },
+  "android": {
+    "namespace": ["app", "patchydesktopmarkdown"],
+    "cxxLibName": "PatchyDesktopMarkdown"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/vendor"]
+}
