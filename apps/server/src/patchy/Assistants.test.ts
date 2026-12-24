@@ -575,7 +575,9 @@ describe("what a session is told", () => {
         assert.notInclude(told(threadId), "Consolidate it now");
 
         // Codex carries it in entries under its cap, whole lines first, and not in its runtime entry.
-        const entries = Object.values(Patchy.assistantContextEntries(threadId) ?? {});
+        const entries = Object.values(
+          Patchy.codexContextEntries({ threadId: threadId! }, true) ?? {},
+        );
         assert.isAbove(entries.length, 1);
         for (const entry of entries) {
           assert.isAtMost(new TextEncoder().encode(entry.value).length, 3600);

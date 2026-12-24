@@ -2165,9 +2165,9 @@ Connection (stage 2)
   opt-in in the account configuration.
 - `apps/server/src/orchestration-v2/Adapters/CodexAdapter.ts` records each app-server's environment;
   the CLI's variables as per-thread shell settings over it; the person's own `patchy` off in the
-  per-thread config while ours isn't on; the approvals for our own server (`codexApprovals`); the
-  instructions' switch, with the working folder, on a
-  local beside the base's runtime info; re-exports `codexThreadRuntimeParams` for the switch's test
+  per-thread config while ours isn't on; the approvals for our own server (`codexApprovals`);
+  Patchy's instructions and the assistant's in context entries of their own (`codexContextEntries`),
+  because Codex cuts the middle out of one over 4,000 bytes; re-exports `codexThreadRuntimeParams` for the switch's test
 - `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` and `CodexAdapter.test.ts`
   expect that denial and that disabled entry in sessions that have no `patchy` of ours
 - `AntigravityAdapter.ts` lists both built-in servers eagerly when the thread has Patchy.
@@ -2320,9 +2320,8 @@ Assistants (stage 1A)
   without)
 - `packages/provider-core/src/server/runtimeInstructions.ts` instructions take the thread id
 - the thread id passed to the instructions: `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts`
-  (and to its query options), `CodexAdapter.ts` (the assistant block as context entries of its
-  own, and since the apps door the thread in its runtime entry, so its Patchy wording follows the
-  thread's route), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
+  (and to its query options), `CodexAdapter.ts` (the assistant block and Patchy's instructions as
+  context entries of their own, which follow the thread's route), `packages/provider-acp/src/server/adapter.ts`, `packages/provider-opencode/src/server/adapter.ts`,
   `packages/provider-opencode/src/server/v2/adapter.ts`, `packages/provider-cursor/src/server/adapter.ts`,
   `packages/provider-muse/src/server/adapter.ts`
 - `apps/server/src/ws.ts` `tools.list` passes the thread, for its agent and an assistant's record

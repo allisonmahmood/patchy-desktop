@@ -79,6 +79,32 @@ describe("the standing instructions", () => {
   });
 });
 
+describe("Codex's context entries", () => {
+  it("carry Patchy's instructions whole, however long, each under Codex's cap", () => {
+    const connection = {
+      ...testConnection,
+      person: { ...testConnection.person, company: "B".repeat(300) },
+      cli: { ...testConnection.cli!, skill: `/${"s".repeat(200)}/SKILL.md` },
+    };
+    Patchy.setPatchySession(patchySession(connection));
+    noteListedTools(
+      [...PATCHY_KNOWLEDGE_TOOLS].map((name) => ({ name })),
+      0,
+    );
+    const runtime = { patchy: "mcp" } as const;
+    const values = Object.values(Patchy.codexContextEntries(runtime, true)!).map(
+      ({ value }) => value,
+    );
+    expect(values.length).toBeGreaterThan(1);
+    for (const value of values)
+      expect(new TextEncoder().encode(value).length).toBeLessThanOrEqual(3_600);
+    expect(values.join("\n")).toBe(Patchy.instructions({ harness: "Test", ...runtime }));
+    // Its runtime entry has none of it, nor does a session without the app's tools.
+    expect(Patchy.instructions({ harness: "Codex", ...runtime })).toBe("");
+    expect(Patchy.codexContextEntries(runtime, false)).toBeUndefined();
+  });
+});
+
 describe("Codex's own approvals", () => {
   it("let through only looking up and keeping the company's knowledge, on Patchy's server alone", () => {
     const server = (name: string) =>

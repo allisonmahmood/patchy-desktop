@@ -1042,13 +1042,10 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
         { kind: "untrusted" as const, value: entry.text },
       ]),
     );
-    // Patchy: the folder, the switch and the thread ride along to the runtime instructions.
-    const patchy = { cwd: input.runtimePolicy.cwd, patchy: input.patchy, threadId: input.threadId };
     const patchyDesktopContext =
       input.hasPatchyDesktopMcp === true
         ? buildCodexAdditionalContext(
             {
-              ...patchy,
               model: input.modelSelection.model,
               reasoningEffort: effort ?? undefined,
               agentFeedback: input.agentFeedback ?? "off",
@@ -1072,14 +1069,18 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
               value: workspaceInstructions,
             },
           };
-    const assistantContext = Patchy.assistantContextEntries(input.threadId); // Patchy
+    // Patchy: its instructions and the assistant's, in entries of their own.
+    const patchyContext = Patchy.codexContextEntries(
+      { cwd: input.runtimePolicy.cwd, patchy: input.patchy, threadId: input.threadId },
+      input.hasPatchyDesktopMcp === true,
+    );
     const additionalContext =
       patchyDesktopContext === undefined &&
       workspaceContext === undefined &&
-      assistantContext === undefined &&
+      patchyContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...patchyDesktopContext, ...workspaceContext, ...assistantContext, ...appContext };
+        : { ...patchyDesktopContext, ...workspaceContext, ...patchyContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
