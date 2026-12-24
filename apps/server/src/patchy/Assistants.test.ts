@@ -641,13 +641,14 @@ describe("what a session is told", () => {
           return `${header}\n${Patchy.assistantInstructions(threadId)}`;
         });
         const own = "When you learn something worth keeping";
+        clearResolvedThreads();
         const shared = "save them with save_company_knowledge";
         setPatchyConnection(testConnection, 0);
         yield* assistants.setReach({ id, connections: { patchy: "all" } });
         assert.include(yield* told(), own);
         noteListedTools(
           PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
-          0,
+          { generation: 0, at: 0 },
         );
         const saving = yield* told();
         assert.include(saving, shared);
@@ -661,10 +662,6 @@ describe("what a session is told", () => {
         world.runIs("run-moved", "completed");
         assert.notInclude(yield* prompt(threadId!, "hello"), moved);
         assert.notInclude(yield* prompt(threadId!, "hello", "codex"), moved);
-        // Just after a restart nothing has said whether the company has any: it stays as it was told.
-        clearResolvedThreads();
-        assert.include(yield* told(), shared);
-        assert.notInclude(yield* prompt(threadId!, "hello"), moved);
         // Signed out there is nowhere to save, so facts go to its own file again, and it is told so.
         setPatchyConnection(undefined, 1);
         const signedOut = yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-out");
@@ -672,11 +669,10 @@ describe("what a session is told", () => {
         assert.include(signedOut, own);
         assert.notInclude(yield* told(), shared);
         world.runIs("run-out", "completed");
-        // Told of one company's knowledge and then signed in to another, whose list hasn't come yet.
-        clearResolvedThreads();
+        // Signed in to another company, whose list hasn't come yet: the last one's says nothing.
         noteListedTools(
           PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
-          2,
+          { generation: 2, at: 0 },
         );
         setPatchyConnection(testConnection, 2);
         yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-again");
@@ -685,7 +681,7 @@ describe("what a session is told", () => {
         assert.include(yield* told(), own);
         noteListedTools(
           PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
-          4,
+          { generation: 4, at: 0 },
         );
         assert.include(yield* told(), shared);
         yield* assistants.setReach({ id, connections: { patchy: "read" } });

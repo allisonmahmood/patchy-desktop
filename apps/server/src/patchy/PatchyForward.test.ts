@@ -21,7 +21,7 @@ import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { forwardThrough } from "./PatchyAccount.ts";
 import { makeCredentials, type StoredPair } from "./PatchyCredentials.ts";
 import { type ForwardDeps, MAX_BODY_BYTES, REFUSALS, routeFor } from "./PatchyForward.ts";
-import { clearResolvedThreads, knowledge, setConnectionGeneration } from "./PatchyReach.ts";
+import { clearResolvedThreads, knowledgeOn, setConnectionGeneration } from "./PatchyReach.ts";
 
 afterEach(() => {
   clearResolvedThreads();
@@ -322,7 +322,7 @@ describe("the local patchy endpoint", () => {
       } finally {
         await dispose();
       }
-      expect(knowledge()).toBe(names.length === 2);
+      expect(knowledgeOn()).toBe(names.length === 2);
     }
   });
 

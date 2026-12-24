@@ -128,13 +128,11 @@ import { listAgentTools, routeNow, serversNow } from "./PatchyAgentTools.ts";
 import {
   assistantOfThread,
   familyOf,
-  knowledge,
   knowledgeOn,
   markDetached,
   reachesPatchy,
   reachLevel,
   routeForThread,
-  sameSinceStart,
   sessionNeedsDetach,
   setOutOfStepHook,
   shellFollowsReach,
@@ -462,14 +460,12 @@ export const make = Effect.gen(function* () {
 
   /**
    * Whether an assistant can save to the company's knowledge, so facts go there and not its file:
-   * signed in, on an agent that gets Patchy, with everything allowed. Just after a restart, until
-   * Patchy has said whether there is any, as its conversation was last told. Its own file, whenever
-   * that can't be read.
+   * signed in, on an agent that gets Patchy, with everything allowed. Its own file, whenever that
+   * can't be read.
    */
   const savesKnowledge = Effect.fn("Assistants.savesKnowledge")(
     function* (row: AssistantRow) {
-      const kept = knowledge() ?? (sameSinceStart() && toldOfKnowledge(row.announced_memory));
-      if (row.thread_id === null || !kept) return false;
+      if (row.thread_id === null || !knowledgeOn()) return false;
       const thread = yield* projections.getThread(ThreadId.make(row.thread_id));
       const route = routeNow(yield* settingsService.getSettings, {
         ...thread,

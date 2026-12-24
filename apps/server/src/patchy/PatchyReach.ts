@@ -128,46 +128,47 @@ interface ResolvedThread {
 }
 
 let connectionGeneration = 0;
-let startedAt: number | undefined;
 
 /** The connection's generation now; moves on every sign-in, sign-out and ending. */
 export function setConnectionGeneration(generation: number): void {
-  startedAt ??= generation;
   connectionGeneration = generation;
 }
 
-/**
- * Whether the app is still on the sign-in it started with, the one its conversations were last told
- * of. After another, what they were told may be of another company.
- */
-export const sameSinceStart = (): boolean => connectionGeneration === startedAt;
+/** When a tool list was fetched, and under which sign-in. */
+interface Fetched {
+  readonly generation: number;
+  readonly at: number;
+}
 
-// What Patchy's tool list last said, and under which sign-in: another company's says nothing here.
-let listed: { readonly generation: number; readonly knowledge: boolean } | undefined;
+// What Patchy's tool list last said: another sign-in's says nothing about this one's company.
+let listed: (Fetched & { readonly knowledge: boolean }) | undefined;
 
 /**
- * Records, from a tool list fetched as `generation`, whether the company's Brain is on. A late list
- * of an earlier sign-in never replaces a later one's.
+ * Records, from one of Patchy's tool lists, whether the company's Brain is on. One fetched before
+ * what is known, such as a cached one or a late answer for an earlier sign-in, says nothing new.
  */
 export function noteListedTools(
   tools: ReadonlyArray<Pick<JudgedTool, "name">>,
-  generation: number,
+  { generation, at }: Fetched,
 ): void {
-  if (listed !== undefined && generation < listed.generation) return;
+  if (
+    listed !== undefined &&
+    (generation < listed.generation || (generation === listed.generation && at < listed.at))
+  )
+    return;
   listed = {
     generation,
+    at,
     knowledge: PATCHY_KNOWLEDGE_TOOLS.every((name) => tools.some((tool) => tool.name === name)),
   };
 }
 
 /**
- * Whether the company's agents keep what it knows in Patchy; undefined until this sign-in's first
- * tool list, such as just after the app starts.
+ * Whether the company's agents keep what it knows in Patchy: off until this sign-in's first tool
+ * list, such as just after the app starts.
  */
-export const knowledge = (): boolean | undefined =>
-  listed?.generation === connectionGeneration ? listed.knowledge : undefined;
-/** The same, off until it is heard to be on. */
-export const knowledgeOn = (): boolean => knowledge() === true;
+export const knowledgeOn = (): boolean =>
+  listed?.generation === connectionGeneration && listed.knowledge;
 
 /** Whether a route reaches Patchy at all. */
 export const reachesPatchy = (route: PatchyRoute): boolean =>
@@ -327,11 +328,10 @@ export function assistantOfThread(threadId: string): string | undefined {
   return resolved.get(threadId)?.assistantId;
 }
 
-/** Forgets every resolution and the last tool list, as a restart does, for tests. */
+/** Forgets every resolution and the last tool list, for tests. */
 export function clearResolvedThreads(): void {
   resolved.clear();
   listed = undefined;
-  startedAt = connectionGeneration;
 }
 
 /** A connection's tool as the door judges it: a tool that doesn't say it only reads is a change. */

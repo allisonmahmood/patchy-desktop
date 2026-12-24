@@ -111,7 +111,7 @@ describe("a conversation follows the Patchy connection", () => {
       const list = (generation: number, ...more: Array<string>) =>
         noteListedTools(
           [...five, ...more].map((name) => ({ name })),
-          generation,
+          { generation, at: 0 },
         );
       const on = ["search_company_knowledge", "save_company_knowledge"];
       setConnectionGeneration(1);
@@ -136,6 +136,9 @@ describe("a conversation follows the Patchy connection", () => {
       assert.strictEqual(yield* quiet.follow(), "detached");
       resolveAgentTools(DEFAULT_SERVER_SETTINGS, chat, testConnection);
       list(1);
+      assert.strictEqual(yield* quiet.follow(), "current");
+      // Nor does a cached list from before the last one.
+      noteListedTools([], { generation: 2, at: -1 });
       assert.strictEqual(yield* quiet.follow(), "current");
       // Nor is it anything to a conversation with Patchy off.
       resolveAgentTools(DEFAULT_SERVER_SETTINGS, offChat, testConnection);

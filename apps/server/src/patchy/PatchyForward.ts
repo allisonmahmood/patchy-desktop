@@ -5,6 +5,7 @@
 import * as McpProviderSessions from "@patchy-desktop/provider-core/server/McpProviderSessions";
 import { LOCAL_PATCHY_PATH } from "@patchy-desktop/provider-core/server/patchy";
 import type { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -51,7 +52,7 @@ export const REFUSALS = {
 const readOnlyTools = new Map<string, boolean>();
 
 /** Keeps what a listing passed on says: which tools only read, and whether the Brain is on. */
-const rememberListing = (text: string, generation: number | undefined) => {
+const rememberListing = (text: string, generation: number | undefined, at: number) => {
   try {
     const tools = (
       JSON.parse(text) as {
@@ -67,7 +68,7 @@ const rememberListing = (text: string, generation: number | undefined) => {
       readOnlyTools.set(name, annotations?.readOnlyHint === true);
       names.push({ name });
     }
-    if (generation !== undefined) noteListedTools(names, generation);
+    if (generation !== undefined) noteListedTools(names, { generation, at });
   } catch {
     // Not a JSON listing (an event stream, say): what is known stays as it was.
   }
@@ -235,7 +236,7 @@ const handle = Effect.fn("PatchyForward.handle")(function* (deps: ForwardDeps) {
     return refusalResponse(message, lostText(message));
   }
   if (message.method === "tools/list" && answer.status === 200)
-    rememberListing(answer.text, generation);
+    rememberListing(answer.text, generation, yield* Clock.currentTimeMillis);
   if (message.method === "tools/call" && answer.status === 200 && generation !== undefined) {
     yield* deps.account.noteToolResult(resultOf(answer.text), generation);
   }

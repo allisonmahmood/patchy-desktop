@@ -66,7 +66,7 @@ describe("the standing instructions", () => {
     expect(say("mcp")).not.toContain("company_knowledge");
     noteListedTools(
       [...PATCHY_KNOWLEDGE_TOOLS].map((name) => ({ name })),
-      4,
+      { generation: 4, at: 0 },
     );
     for (const wording of ["mcp", "door-all"] as const) {
       expect(say(wording)).toContain("look with search_company_knowledge before you answer");
