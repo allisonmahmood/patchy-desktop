@@ -189,12 +189,27 @@ catalogs:
     '@effect/openapi-generator':
       specifier: 4.2.0
       version: 4.2.0
+    '@formatjs/intl-displaynames':
+      specifier: 6.8.13
+      version: 6.8.13
+    '@formatjs/intl-getcanonicallocales':
+      specifier: 2.5.6
+      version: 2.5.6
+    '@formatjs/intl-locale':
+      specifier: 4.2.13
+      version: 4.2.13
+    '@formatjs/intl-pluralrules':
+      specifier: 5.4.6
+      version: 5.4.6
     '@noble/curves':
       specifier: 1.9.1
       version: 1.9.1
     '@noble/hashes':
       specifier: 1.8.0
       version: 1.8.0
+    '@pierre/icons':
+      specifier: 2.0.0-beta.6
+      version: 2.0.0-beta.6
     '@types/culori':
       specifier: ^4.0.1
       version: 4.0.1
@@ -396,6 +411,12 @@ patchedDependencies:
   micromark-extension-gfm-table@2.1.1: 9ad23a530e45d9f83cba1da8654fe16d5af8b59d5c73d5c7a7c91fd25b9be1d8
   micromark-extension-llm-math@3.1.0: 3652a497931824c56cb3f80628e9ffccc1781ff89ca9e07c08d3395a776e7ff2
   micromark@4.0.2: cb79edde7eca83bbcaaafb6ceb7b044b81b987314cde4910823b15257ecada67
+  nitro-ui-bundler@0.6.1: a551ae293bb32cf2aef5361ecdf9dad3bc8bfe325b29265652c47e6e06c7d22d
+  nitro-ui-cli@0.6.1: 09b0db0e69af859c6ad78f54552a1ecc40fa8926872911db771d02298eba1fcc
+  nitro-ui-dev@0.6.1: 3181fd30580eb6d844ddde83bbbea197c33dd4dcbfe9d8b369403834dc1860de
+  nitro-ui-navigation@0.6.1: 972dccbc102f5c72bf92ac41c33bbb7b98993568169e87084794d49f48b23250
+  nitro-ui-renderer@0.6.1: d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188
+  nitro-ui-runtime@0.6.1: 8f0ab04c397f5a8b094bef519276c1231e21aacb16057b3cde9d571aa1a34718
   node-pty@1.2.0-beta.15: baeeeb71bb6889010408bed607ca71f8699497fc26ca4cc7e0eefd006a806eff
 
 importers:
@@ -514,6 +535,169 @@ importers:
       vite-plus:
         specifier: 1.9.0
         version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
+
+  apps/mobile-nitro:
+    dependencies:
+      '@effect/atom-react':
+        specifier: 4.2.0
+        version: 4.2.0(effect@4.2.0(patch_hash=d4ec8893d28ee89bb884a206b9585a610945b518118e7d2bf764007994cbf0ea))(react@19.3.0)(scheduler@0.28.0)
+      '@formatjs/intl-displaynames':
+        specifier: 'catalog:'
+        version: 6.8.13
+      '@formatjs/intl-getcanonicallocales':
+        specifier: 'catalog:'
+        version: 2.5.6
+      '@formatjs/intl-locale':
+        specifier: 'catalog:'
+        version: 4.2.13
+      '@formatjs/intl-pluralrules':
+        specifier: 'catalog:'
+        version: 5.4.6
+      '@patchy-desktop/client-runtime':
+        specifier: workspace:*
+        version: link:../../packages/client-runtime
+      '@patchy-desktop/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@patchy-desktop/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@pierre/diffs':
+        specifier: 1.7.0-beta.4
+        version: 1.7.0-beta.4(patch_hash=dce6312bb5f59c8fab7ab754b65e206873158a9ff7c61066e853d0654c3ee080)(@shikijs/themes@4.6.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      app-patchydesktopclerk:
+        specifier: workspace:*
+        version: link:Modules/PatchyDesktopClerk
+      app-patchydesktophighlights:
+        specifier: workspace:*
+        version: link:Modules/PatchyDesktopHighlights
+      app-patchydesktopmarkdown:
+        specifier: workspace:*
+        version: link:Modules/PatchyDesktopMarkdown
+      app-patchydesktopplatform:
+        specifier: workspace:*
+        version: link:Modules/PatchyDesktopPlatform
+      app-patchydesktopreviewdiff:
+        specifier: workspace:*
+        version: link:Modules/PatchyDesktopReviewDiff
+      app-patchydesktopterminal:
+        specifier: workspace:*
+        version: link:Modules/PatchyDesktopTerminal
+      app-patchydesktopuikit:
+        specifier: workspace:*
+        version: link:Modules/PatchyDesktopUIKit
+      app-patchydesktopvoice:
+        specifier: workspace:*
+        version: link:Modules/PatchyDesktopVoice
+      diff:
+        specifier: 8.0.3
+        version: 8.0.3
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0(patch_hash=d4ec8893d28ee89bb884a206b9585a610945b518118e7d2bf764007994cbf0ea)
+      gt-i18n:
+        specifier: 12.0.0
+        version: 12.0.0(typescript@6.0.3)
+      nitro-networking:
+        specifier: 0.6.1
+        version: 0.6.1
+      nitro-ui-cli:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=09b0db0e69af859c6ad78f54552a1ecc40fa8926872911db771d02298eba1fcc)(@oxc-project/types@0.161.0)(@types/react@19.3.0)(oxc-parser@0.161.0)
+      nitro-ui-core:
+        specifier: 0.6.1
+        version: 0.6.1
+      nitro-ui-glass:
+        specifier: 0.6.1
+        version: 0.6.1(@types/react@19.3.0)
+      nitro-ui-navigation:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=972dccbc102f5c72bf92ac41c33bbb7b98993568169e87084794d49f48b23250)(@types/react@19.3.0)
+      nitro-ui-renderer:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+      nitro-ui-runtime:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=8f0ab04c397f5a8b094bef519276c1231e21aacb16057b3cde9d571aa1a34718)
+      react:
+        specifier: 'catalog:'
+        version: 19.3.0
+    devDependencies:
+      '@effect/vitest':
+        specifier: 4.2.0
+        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.0(patch_hash=d4ec8893d28ee89bb884a206b9585a610945b518118e7d2bf764007994cbf0ea))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
+      '@pierre/icons':
+        specifier: 'catalog:'
+        version: 2.0.0-beta.6(react@19.3.0)
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.3.0
+      vite-plus:
+        specifier: 1.9.0
+        version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
+
+  apps/mobile-nitro/Modules/PatchyDesktopClerk:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-renderer:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+
+  apps/mobile-nitro/Modules/PatchyDesktopHighlights:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+
+  apps/mobile-nitro/Modules/PatchyDesktopMarkdown:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-renderer:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+
+  apps/mobile-nitro/Modules/PatchyDesktopPlatform:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+
+  apps/mobile-nitro/Modules/PatchyDesktopReviewDiff:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-renderer:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+
+  apps/mobile-nitro/Modules/PatchyDesktopTerminal:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-renderer:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+
+  apps/mobile-nitro/Modules/PatchyDesktopUIKit:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-renderer:
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+
+  apps/mobile-nitro/Modules/PatchyDesktopVoice:
+    dependencies:
+      nitro-core:
+        specifier: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+        version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
 
   apps/server:
     dependencies:
@@ -3253,6 +3437,31 @@ packages:
   '@fontsource-variable/inter@5.3.0':
     resolution: {integrity: sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==}
 
+  '@formatjs/ecma402-abstract@2.3.6':
+    resolution: {integrity: sha512-HJnTFeRM2kVFVr5gr5kH1XP6K0JcJtE7Lzvtr3FS/so5f1kpsqqqxy5JF+FRaO6H2qmcMfAUIox7AJteieRtVw==}
+
+  '@formatjs/fast-memoize@2.2.7':
+    resolution: {integrity: sha512-Yabmi9nSvyOMrlSeGGWDiH7rf3a7sIwplbvo/dlz9WCIjzIQAfy1RMf4S0X3yG724n5Ghu2GmEl5NJIV6O9sZQ==}
+
+  '@formatjs/intl-displaynames@6.8.13':
+    resolution: {integrity: sha512-VbY7BdYJX5eURVKLk2grndUQtnbCLNbcJId/Sb/PsX7fWXiqWvg7qt/mecVHRzqoSEoGCQToKDxzpJj8RC0s3g==}
+
+  '@formatjs/intl-enumerator@1.8.12':
+    resolution: {integrity: sha512-rT2hnyQ0q6RDG1jISMH+MP6wlHQLUC81C0BeYEzabJb48S4tU2HGCPUxsOqMa3vDAUmpnz9Kw5vYTD5hTkOVgg==}
+    deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+
+  '@formatjs/intl-getcanonicallocales@2.5.6':
+    resolution: {integrity: sha512-CnBbc4St61RL06gDXlCZG08Gt41uiySgsdZNBExh8/c0FBONJCrAlQ9FsyalUdq9ze0nCeknJtMmO8JnB9xHgQ==}
+
+  '@formatjs/intl-locale@4.2.13':
+    resolution: {integrity: sha512-Qcs0mP9JhEPCinPfpZ5JKzOa+VYDg94TQSFZozYuqG8R+hEGUTKyoyMqB5xi5QZT/hlB0CSgeNc/0fWMGtTFXA==}
+
+  '@formatjs/intl-localematcher@0.6.2':
+    resolution: {integrity: sha512-XOMO2Hupl0wdd172Y06h6kLpBz6Dv+J4okPLl4LPtzbr8f66WbIoy4ev98EBuZ6ZK4h5ydTN6XneT4QVpD7cdA==}
+
+  '@formatjs/intl-pluralrules@5.4.6':
+    resolution: {integrity: sha512-2HlOq+c7KsSps829SJ3B5987coX5mzKx9NbPcNwQ07eq8FBHgB3HfMoxt5HvLsdk4oQwCjAEnocbtd+wVwZ2Kg==}
+
   '@generaltranslation/api@12.0.0':
     resolution: {integrity: sha512-eVzApw3dZxCErBjck84l+t6UqYbub8GeRDpOhO380TbFllISiVIllC/fcvMRq1wr1y+zdFzBYzEhanBJAwD5FQ==}
 
@@ -4214,6 +4423,9 @@ packages:
   '@oxc-project/types@0.159.0':
     resolution: {integrity: sha512-QWjWhxheluOJ82kDHNyps00UvRpQCtI34B5A/SzpgQycUD/79FuvT4I0aQIfE/bdPwKmX4QPftnywFBH6FxJhQ==}
 
+  '@oxc-project/types@0.160.0':
+    resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
+
   '@oxc-project/types@0.161.0':
     resolution: {integrity: sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==}
 
@@ -4840,6 +5052,11 @@ packages:
   '@pierre/highlights@0.5.1':
     resolution: {integrity: sha512-c2WF6sgwgKdxXU6FpWDLWUYHRca/cJy+3QJkWAqYqEAFxqlPf8eSH0ehHcFFjKBmT+9KBl9H7q6z7HMRU7+m6g==}
 
+  '@pierre/icons@2.0.0-beta.6':
+    resolution: {integrity: sha512-6QidDiqfqGh1p/L2z4e9V6KKuKOYEMYPxZZKLpZ80w0xyEjZDzLw+VoVbUW+X3FTmiC5E9f9H4Fpl4T5P8JYxw==}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+
   '@pierre/patches@0.0.1':
     resolution: {integrity: sha512-NycJQVQNuqmBdr7u1LsUcmkiIz1fRm9xhWZyRbm21oJYd0MVVCa45t9Lsuj5IKrTMBonxOuh4LMv+R3BpL4bmQ==}
 
@@ -4927,6 +5144,14 @@ packages:
     resolution: {integrity: sha512-gMDYY2rw6OWajCcDlXSIgs2LC432YJXSb3Lm5yM187uhRgBYddoEVULi36h+IolX3r7jSb3ew7vn9FfI8NSo0A==}
     hasBin: true
 
+  '@react-navigation/core@7.24.0':
+    resolution: {integrity: sha512-PPMHGSgLB65eqWOBHeD/nGyzGJV3rcZ5sZbsCXlaC37HnLmwTEjB4CaOQn8CBVVv/Sc0Kl/W5dpPLls9Stk2WA==}
+    peerDependencies:
+      react: '>= 18.2.0'
+
+  '@react-navigation/routers@7.6.5':
+    resolution: {integrity: sha512-hpvpVFt6wu3U014F/0Qy45VZCErlUvIV8kN1L6HovN5P9OpbXAzFTaRQmG7VW6czg2tSkUL5S3dZA0HIu5QirQ==}
+
   '@redis/bloom@6.2.1':
     resolution: {integrity: sha512-huQgNLaCIZfQ9SeLn4q9124uOUd8HbZDYHwwUzNcRgHqCHiHKl2dDxMqJCeWh8cMqZAoWuHR8XnWbDMIf+o7ag==}
     engines: {node: '>= 20.0.0'}
@@ -4962,6 +5187,107 @@ packages:
     engines: {node: '>= 20.0.0'}
     peerDependencies:
       '@redis/client': ^6.2.1
+
+  '@rolldown/binding-android-arm-eabi@1.3.4':
+    resolution: {integrity: sha512-xCW8CkL/ualx/SbYqeG9iK87lJCZGDQ0soE+kaORJ0Bd+pHALyE4qK7BStmEAyYWLEzZ3/biSIpA6/7GDFvzIg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm]
+    os: [android]
+
+  '@rolldown/binding-android-arm64@1.3.4':
+    resolution: {integrity: sha512-5lifIO+b/prcM9sx/bkPN4w6UEToEfQ3gjhx0+0neuL+dkYskI792CfAq03T51jc8JFcaYXs2hi3l8RjiH/VWQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [android]
+
+  '@rolldown/binding-darwin-arm64@1.3.4':
+    resolution: {integrity: sha512-RCgxTI4AJQxhVF//BI3ImQOsXTHrF4Eg+f99jBy8WoETA2kSEGFxpnrVmW0leQq/2aBR4R5AC6csmy3rc66e3Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@rolldown/binding-darwin-x64@1.3.4':
+    resolution: {integrity: sha512-zNPJVVPUaDEj+L0lImoK3rFv2b+Z5gNijI6DWu/fcD3/1TfmRXKb9ZyxbSN+2AhlctqjbNzUvCsMa+EBhnEM4Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [darwin]
+
+  '@rolldown/binding-freebsd-x64@1.3.4':
+    resolution: {integrity: sha512-upP6g7ZIRy5by1RDQ/EphHIdJ5xK0eUD7sUgfZFWJ49s4XdbYsIvIlAPtrFpayR70Hhf9J22lb4Pm8/9FhrZmg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@rolldown/binding-linux-arm-gnueabihf@1.3.4':
+    resolution: {integrity: sha512-SAX5C5+poMLCxu8dkPF6h5yst40rkzs+9Y3cbPn2OFSydmHjAEprrGi64zGgnYyPIVZfdGUFqJ2fJbfbnHI+mA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm]
+    os: [linux]
+
+  '@rolldown/binding-linux-arm64-gnu@1.3.4':
+    resolution: {integrity: sha512-nwHqdlRZS6GWBef3dG5/pMY6RNTBBUjj7s0Da+m6xsFpe7jx6IC46SLZcCu8f46JOfCovZmwnrz51EzGE+7Fyw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-arm64-musl@1.3.4':
+    resolution: {integrity: sha512-Gr78X2ur/AgLCkmZgHffk/FerIX8S5zb/eII4bCcvJo0ANzeXhTShahdNbpnY6bpiszIAgIfiuKS9ziziWsamw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@rolldown/binding-linux-ppc64-gnu@1.3.4':
+    resolution: {integrity: sha512-o9Wcn8nWrsQasaBRYM4d//FwhlBsTJYWkPVlhlt6FwzpwEoovY4IopRZjk5Fq3+ntRuSDORJjF/nA8sFeF2q6w==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-s390x-gnu@1.3.4':
+    resolution: {integrity: sha512-UDWu4jkVcx2kiBKm3Ec//4lVCbeTWj8gmJ9SyLWCdLWtTlyq7fQVeVV/14nXvRtSLErvJ2+yA/Ux5taS31Y17Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-x64-gnu@1.3.4':
+    resolution: {integrity: sha512-W9mGtTa0w4fWh8RLMNPyaEhhcuqUfO07Q4I1bBc4PDMNg7gQSw0yPQNQ3D0qwbkXwxbyL4YrIzc8n6k1vuFExQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-x64-musl@1.3.4':
+    resolution: {integrity: sha512-8B+ofyQZ7/aCmkqnyMonPr5zKLqMVNczhRGFNtdIuItiwNn8iQWJawMq2E58r7bxD1XEbtRRsULY/eCWwZQ01Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@rolldown/binding-openharmony-arm64@1.3.4':
+    resolution: {integrity: sha512-TlD0FSZaC7o2B4NCe9V5N11ugTnhzTM9ksj4sgRLvrKosDzjEkvlsTX3ehkw4ZlPv8AADimZZTvJGEa16pfXug==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [openharmony]
+
+  '@rolldown/binding-wasm32-wasi@1.3.4':
+    resolution: {integrity: sha512-jwO8P3o53ygo7b5061B7BeaJ1BGv3BKZ6jroFdw/01qWry7Z+qNBlDvulzbTle5s/A0Fc1FRgsTxrke9DvsSbA==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    cpu: [wasm32]
+
+  '@rolldown/binding-win32-arm64-msvc@1.3.4':
+    resolution: {integrity: sha512-8adGMrNtrdzi2WD1ozhYapER59gD8Q/DV6SCKJlyG2HqULPdeQUBvMa33lTsiEYwIqTZUaIU2MmvPp5f1wbtXA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [win32]
+
+  '@rolldown/binding-win32-x64-msvc@1.3.4':
+    resolution: {integrity: sha512-rIMjtESdXJCIoOiUTroQ1Y1rjVDZkuUVRUxs3APX2vNv175D7TDWvzdELiIhzGq9cUNUFat+co+PTmPHPqSREg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [win32]
 
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
@@ -5443,6 +5769,9 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@ts-morph/common@0.29.0':
+    resolution: {integrity: sha512-35oUmphHbJvQ/+UTwFNme/t2p3FoKiGJ5auTjjpNTop2dyREspirjMy82PLSC1pnDJ8ah1GU98hwpVt64YXQsg==}
+
   '@tsrs/darwin-arm64@7.1.0-beta.tsrs7':
     resolution: {integrity: sha512-ReFWTefHpdpfeTr788cd8eQNZiwOingJhhFWRzdy2564NUz100F0hGUUFrJZr0dpGJ6ASML+YbGE6pU0KxyDrw==}
     engines: {node: '>=16.20.0'}
@@ -5589,6 +5918,11 @@ packages:
     resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
     peerDependencies:
       '@types/react': ^19.3.0
+
+  '@types/react-reconciler@0.34.1':
+    resolution: {integrity: sha512-XAzeH3rARrfApMETpkcFmfJQRS3rPpXsSR/XA8H3sV8WgA0bp6UE7sLNM92l1ZbCclUKmrH28Ik2fSejh9UxRg==}
+    peerDependencies:
+      '@types/react': '*'
 
   '@types/react@19.3.0':
     resolution: {integrity: sha512-N0rFCuH9YoxG9/m61l9MfpJKfmLOVU0em7ipIz6TRgSSkvReLB9vL85GB+yr8Bs5leqpvg96JSwF4ZS1s4viQg==}
@@ -6050,6 +6384,10 @@ packages:
     resolution: {integrity: sha512-Cxwpt2SfTzTtXcfOlzGEee8O+c+MmUgGrNiBcXnuWxuFJHe6a5Hz7qwhwe5OgaSYI0IJvkLqWX1ASG+cJOkEiA==}
     engines: {node: '>=10'}
 
+  ansi-styles@6.2.3:
+    resolution: {integrity: sha512-4Dj6M28JB+oAH8kFkTLUo+a2jwOFkuqb3yucU0CANcRRUbxS0cP0nZYCGjcc3BNXwRIsUVmDGgzawme7zvJHvg==}
+    engines: {node: '>=12'}
+
   ansis@4.3.1:
     resolution: {integrity: sha512-BJ8/l4R5LRE7hW9WdSuGYrLSHi2ynxeFpDFbH0K/CgNeY/tyhk+vO6TYxXC5r5CpUhNVX310xzPsN/H9lCdfOA==}
     engines: {node: '>=14'}
@@ -6287,6 +6625,10 @@ packages:
     resolution: {integrity: sha512-BSeNnyus75C4//NQ9gQt1/csTXyo/8Sb+afLAkzAptFuMsod9HFokGNudZpi/oQV73hnVK+sR+5PVRMd+Dr7YQ==}
     engines: {node: '>=12'}
 
+  cliui@9.0.1:
+    resolution: {integrity: sha512-k7ndgKhwoQveBL+/1tqGJYNz097I7WOvwbmmU2AR5+magtbjPWQTS1C5vzGkBC8Ym8UWRzfKUzUUqFLypY4Q+w==}
+    engines: {node: '>=20'}
+
   clone-response@1.0.3:
     resolution: {integrity: sha512-ROoL94jJH2dUVML2Y/5PEDNaSHgeOdSDicUyS7izcF63G6sTc/FTjLub4b8Il9S8S0beOfYt0TaA5qvFK+w0wA==}
 
@@ -6302,6 +6644,9 @@ packages:
     resolution: {integrity: sha512-RKzY5Edavc8B2Ka6tjJecKFC4nm0p7lADY72xzICmiJSf4TkaxWXt0fHsib2P2G4FkFyXfSDi9oDtIBuCZvY2g==}
     engines: {node: '>=20'}
     hasBin: true
+
+  code-block-writer@13.0.3:
+    resolution: {integrity: sha512-Oofo0pq3IKnsFtuHqSF7TqBfr71aeyZDVJ0HpmqB7FBM2qEigL0iPONSCZSO9pE9dZTAxANe5XHG9Uy0YMv8cg==}
 
   color-convert@2.0.1:
     resolution: {integrity: sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ==}
@@ -6776,6 +7121,10 @@ packages:
 
   event-stream@3.3.4:
     resolution: {integrity: sha512-QHpkERcGsR0T7Qm3HNJSyXKEEj8AHNxkY3PK8TS2KJvQ7NiSHe3DDpwVKKtoYprL/AreyzFBeIkBIWChAqn60g==}
+
+  event-target-shim@5.0.1:
+    resolution: {integrity: sha512-i/2XbnSz/uxRCU6+NdVJgKWDTM427+MqYbkQzD321DuCQJUqOuJKIA0IM2+W2xtYHdKOmZ4dR6fExsd4SXL+WQ==}
+    engines: {node: '>=6'}
 
   eventsource-parser@3.1.1:
     resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
@@ -7456,6 +7805,9 @@ packages:
   koffi@3.3.6:
     resolution: {integrity: sha512-pPqCZg8o4laLvzxySGEju/T1Fd+eCJTVnJmcH6h1u98HFRoBQ9EokNuBSj3NxIQdzkEPRxPnHKjhBVkLeB+X0g==}
 
+  launch-editor@2.14.2:
+    resolution: {integrity: sha512-NHJEb30MGBCkmZXLZwz25t37QR4aY03ZzPYUJXOJaOa92uWwExI9SBQUuIznBYc1xkD7cJNGX7oc3Nl3sq2kQQ==}
+
   lazy-val@1.0.5:
     resolution: {integrity: sha512-0/BnGCCfyUMkBpeDgWihanIAF9JmZhHBgUhEqzvf+adhNGLoP6TaiI5oF8oyb3I45P+PcnrqihSf01M0l0G5+Q==}
 
@@ -7991,6 +8343,75 @@ packages:
     resolution: {integrity: sha512-8Ofs/AUQh8MaEcrlq5xOX0CQ9ypTF5dl78mjlMNfOK08fzpgTHQRQPBxcPlEtIw0yRpws+Zo/3r+5WRby7u3Gg==}
     engines: {node: '>= 0.6'}
 
+  nitro-core@1.0.0-alpha.nightly.137.gd4793c40b8b8:
+    resolution: {integrity: sha512-9qahcBuzPx+yhhtL4whV798AQ3XtaI5aFUPGE59dNHIT6UDHxGb2jq1BhVNPIGP8wFKd724nIL8KW5fAmWb/jA==}
+
+  nitro-hermes-darwin-arm64@0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82:
+    resolution: {integrity: sha512-WCnFFyafRFNrZIBbtflKf0GyxVvmvZK5mAju3JC7NdWys0Ncy/0yuPHdo6Rj7zJulKD7XnzjfmOX0LrbBInrtw==}
+    cpu: [arm64]
+    os: [darwin]
+
+  nitro-hermes-darwin-x64@0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82:
+    resolution: {integrity: sha512-AJ4khhmC+6J0ZM54ZZIqnAj5koGEnf/fUJvRATe6BNYGPUFsByCOqSC+hj40zc63JoSnlAGpkn4JRVonEA0vtQ==}
+    cpu: [x64]
+    os: [darwin]
+
+  nitro-hermes-linux-x64@0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82:
+    resolution: {integrity: sha512-9Bm20wH++UBmLyfw+KfcZ7D/91dc2WB7m8d33m3njo9VV+7rkBihR3q2baZqOT6LcyYrj1+DFRz3MHoIvs58AA==}
+    cpu: [x64]
+    os: [linux]
+
+  nitro-hermes-windows64@0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82:
+    resolution: {integrity: sha512-1xSK00svkf73g9PaBay+kTJ7GJv5ai04yZSYfawnTV/H6sy1lyyHH5UmQrrntzeIDiQi4qynFHmIo3WP7oeL7Q==}
+    cpu: [x64]
+    os: [win32]
+
+  nitro-hermes@0.6.1:
+    resolution: {integrity: sha512-N+F12LyoWkDe2F3bD6jHNoN1jEEp+YS8R4Gcix5p+su2OrFIzrKlSnMFnF7QbS7PZVxET36/yc1VrRAW4RzN8A==}
+    cpu: [arm64, x64]
+    os: [darwin, linux, win32]
+
+  nitro-networking@0.6.1:
+    resolution: {integrity: sha512-dKLbFgsE8gcjRfUBe56OtB1mgkpS9yYYTpNgJZ+AhZystWXrZR1tteXq1uRsO1tBlwYVzXh5vt5cI/KGtS9Mig==}
+
+  nitro-ui-bundler@0.6.1:
+    resolution: {integrity: sha512-1smjC6xykl30m18nYyJBn0qCUjomf2aYxkiocHvC+0/VfGTCvsjD+jpZlLmqzzmcuziStfMkZSD21kIowThdrQ==}
+
+  nitro-ui-cli@0.6.1:
+    resolution: {integrity: sha512-ZMq1wweIs/tkzr6DJtJWqUz5Ufap0uv/giAVZ1QuXeAIRHTza+X+EGzBvyOhf1wFrkmGWa8iJFQPaAvqAcw46g==}
+    hasBin: true
+
+  nitro-ui-core@0.6.1:
+    resolution: {integrity: sha512-HXGvw6Or6r49YpyDOv7uyKMo03yvzOnwYQgDk/4iDxAo6jj1cyjMYT0uRxqDGMnPLa9b/UGYWGv9CgEHTvRL9A==}
+
+  nitro-ui-dev@0.6.1:
+    resolution: {integrity: sha512-zO1BpdO2Ypz6jIHeIxKX6ZQu99ucbEjvxmyaLE/5Llcxd2rIDpLldQaEiziQd0zLVHrMwwGEYSY6v6VghjCjyg==}
+
+  nitro-ui-glass@0.6.1:
+    resolution: {integrity: sha512-jq2Yb9yNQj/vklCKl5e/n/5A7l8EYTv1uSa1yVnJ6Pg7Hx6zP8KdaobU5aicP7XIQV1/WxlZ2SLj4VjEa0kT5Q==}
+
+  nitro-ui-harness@0.6.1:
+    resolution: {integrity: sha512-GonbSvF8X3dSuJQp6+GmMHp07CveGOuRC8/QV7Gm+34qLzi0O5wejSY1qDJr3RYIapdwJ5LXRmXXkOOqcRvvsQ==}
+
+  nitro-ui-layout-starlight@0.6.1:
+    resolution: {integrity: sha512-NU6X0pK4EVjqwr3yVEEQciC8dFcIlZt4GD5Yv7oBOSkxzuDv1HJ8p/eQK/8oa5zpPFajDdSqsRixbGsy8+zwQQ==}
+
+  nitro-ui-layout@0.6.1:
+    resolution: {integrity: sha512-ZuVb+3DVM31lovR8Cr2Yd3vrsL7X0zba8hMUh1ZybLZ1p6Ml/984qhL3jLbR9RR6Ey7TbmNxJTNOBmf2YxtWYw==}
+
+  nitro-ui-navigation@0.6.1:
+    resolution: {integrity: sha512-NuNjPHZn4H5X3pb96dRbbqCKb4jGLI0UqiCL9a2mCXjLIumetBv4faEr5rsHdK/MRWu2Oa+70dvJISb8dIW/JA==}
+
+  nitro-ui-renderer@0.6.1:
+    resolution: {integrity: sha512-ues6RPe7cGpzV914Rn90s089WmI2gF4zdle1beruZHhfIGOpUQFGPApkDRFMSpR9sBsnZ2Z3p6ZH2RIRQNalUg==}
+
+  nitro-ui-runtime@0.6.1:
+    resolution: {integrity: sha512-hM+RYhwbZXyuGpeG6anRzpthFWKUx6wdSGY0+B+Kxz2p0ZLg4hayYyxYRq5YdnFedeqZFC0FwuRrh6E6C2GC4w==}
+
+  nitrogen@1.0.0-alpha.nightly.137.gd4793c40b8b8:
+    resolution: {integrity: sha512-U+/MugSAIfM55gzXCFyND9vb2c4FCOWROr/TlYEHE3Bt+55lXmxEFsmK/ohdGL3n7jiDrrWcR2gf7uf55C9eHw==}
+    hasBin: true
+
   node-abi@4.33.0:
     resolution: {integrity: sha512-vLBWCKb+7LWsX+TbfzWOkw0W81m377tyx3hOweBTjO43CXZnRGS1/JPWs20fr0PgZyDXk6ROYrylsEycK8raDA==}
     engines: {node: '>=22.12.0'}
@@ -8197,6 +8618,20 @@ packages:
     resolution: {integrity: sha512-qPiVoQihRQHYyL0apN5lztYnXYdaIeziYhiz9joNpUF+VQPVTOBGnT7K66CBYq3mQ7+yzcVt+HS9KlQADmvCcw==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
+  oxc-walker@1.1.1:
+    resolution: {integrity: sha512-Hwd7dq28zu/Er99+bpWp16CGwFrhyalJh0W3JOB7XpPvgWo3MqMi2ksWGKuzzA9zt50mJ2pIUwR5lpAdZ9ACNQ==}
+    peerDependencies:
+      '@oxc-project/types': '>=0.98.0'
+      oxc-parser: '>=0.98.0'
+      rolldown: '>=1.0.0'
+    peerDependenciesMeta:
+      '@oxc-project/types':
+        optional: true
+      oxc-parser:
+        optional: true
+      rolldown:
+        optional: true
+
   oxfmt@0.81.0:
     resolution: {integrity: sha512-EIuSGUDB9hoHgppuQzTKI3DI1UJzPFTUrf3GGPqSef1tbdY1UNHsy240cOsPDxHFdvW6PJLr3WHS2RG1qvnd8Q==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -8283,6 +8718,9 @@ packages:
 
   partial-json@0.1.7:
     resolution: {integrity: sha512-Njv/59hHaokb/hRUjce3Hdv12wd60MtM9Z5Olmn+nehe0QDAsRtRbJPvJ0Z91TusF0SuZRIvnM+S4l6EIP8leA==}
+
+  path-browserify@1.0.1:
+    resolution: {integrity: sha512-b7uo2UCUOYZcnF/3ID0lulOJi/bafxa1xPe7ZPsammBSpjSWQkjNxlt635YGS2MiR9GjvuXCtz2emr3jbsz98g==}
 
   path-exists@3.0.0:
     resolution: {integrity: sha512-bpC7GYwiDYQ4wYLe+FA8lhRjhQCMcQGuSgGGqDkg/QerRWw9CmGRT0iSOVRSZJ29NMLZgIzqaljJ63oaL4NIJQ==}
@@ -8570,6 +9008,19 @@ packages:
   react-is@17.0.2:
     resolution: {integrity: sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w==}
 
+  react-is@19.2.7:
+    resolution: {integrity: sha512-kZFnouyVv7eP/Phmrlo9FK+zcAdriZJvzxXHF1Sl1P377WSGe2G/JxVolhTrB/jeV47lKImhNUsijjHAAbcl/A==}
+
+  react-reconciler@0.34.0:
+    resolution: {integrity: sha512-eVibvB1fc9j5Qf1KRkiM3GzRPBdjg2P6G6QV2f3P6Eb3OGMxRBhdg2rrUwjbV5JrQaJj8nOa8uajmmJA5tJWjQ==}
+    engines: {node: '>=0.10.0'}
+    peerDependencies:
+      react: ^19.3.0
+
+  react-refresh@0.19.0:
+    resolution: {integrity: sha512-5HdstYgoJBbBofjapO5qCPcovECJCBfvjLb+iTcsmqDFVMRdqy0qs7iiInBJTUXmIFc2bjoc5b2HVLp2zRtYhQ==}
+    engines: {node: '>=0.10.0'}
+
   react@19.3.0:
     resolution: {integrity: sha512-E8LUcbtBWt20bbl2YoHfx4ZDBdxVTfOKtCZn9cDSJ4l6/nuoApcpIBcj47t2wZoVX8g2ZHuMHbiShgCR1T5Sog==}
     engines: {node: '>=0.10.0'}
@@ -8708,6 +9159,11 @@ packages:
     resolution: {integrity: sha512-CHhPh+UNHD2GTXNYhPWLnU8ONHdI+5DI+4EYIAOaiD63rHeYlZvyh8P+in5999TTSFgUYuKUAjzRI4mdh/p+2A==}
     engines: {node: '>=8.0'}
 
+  rolldown@1.3.4:
+    resolution: {integrity: sha512-p2rq4bfBmF0M6yaR8+A89fbkBQynZI2fxUW4G07eq9kpctAkpo7q5BZ4X4Mo4XZ7HHROu33cX9PeopUFN6u+2Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    hasBin: true
+
   rope-sequence@1.3.4:
     resolution: {integrity: sha512-UT5EDe2cu2E/6O4igUr5PSFs23nvvukicWHx6GnOPlHAiiYbzNuCRQCuiUdHJQcqKalLKlrYJnjY0ySGsXNQXQ==}
 
@@ -8810,6 +9266,10 @@ packages:
   setprototypeof@1.2.0:
     resolution: {integrity: sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==}
 
+  sf-symbols-typescript@2.2.0:
+    resolution: {integrity: sha512-TPbeg0b7ylrswdGCji8FRGFAKuqbpQlLbL8SOle3j1iHSs5Ob5mhvMAxWN2UItOjgALAB5Zp3fmMfj8mbWvXKw==}
+    engines: {node: '>=10'}
+
   shebang-command@2.0.0:
     resolution: {integrity: sha512-kHxr2zZpYtdmrN1qDjrrX/Z1rR1kG8Dx+gkpK1G4eXmvXswmcE1hTWBWYUzlraYw1/yZp6YuDY77YtvbN0dmDA==}
     engines: {node: '>=8'}
@@ -8817,6 +9277,10 @@ packages:
   shebang-regex@3.0.0:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
+
+  shell-quote@1.12.0:
+    resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
+    engines: {node: '>= 0.4'}
 
   shiki@4.6.0:
     resolution: {integrity: sha512-imjLsVHgPuWhvpU3P+zOekvMYqnel7QmKsFC4Sn0fCuAvaaalBsxwKEsrU8Ko5BdFnZA6Go/8a0RzahS634UgA==}
@@ -8892,6 +9356,10 @@ packages:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
 
+  source-map-js@1.3.0:
+    resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
+    engines: {node: '>=6.0.0'}
+
   source-map-support@0.5.21:
     resolution: {integrity: sha512-uBHU3L3czsIyYXKX88fdrGovxdSCoTGDRZ6SYXtSRxLZUzHg5P/66Ht6uoUlHu9EZod+inXhKo3qQgwXUT/y1w==}
 
@@ -8950,6 +9418,10 @@ packages:
   string-width@4.2.3:
     resolution: {integrity: sha512-wKyQRQpjJ0sIp62ErSZdGsjMJWsap5oRNihHhu6G7JVO/9jIB6UyevL+tXuOqrng8j/cxKTWyWUwvSTriiZz/g==}
     engines: {node: '>=8'}
+
+  string-width@7.2.0:
+    resolution: {integrity: sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ==}
+    engines: {node: '>=18'}
 
   string-width@8.3.0:
     resolution: {integrity: sha512-ZbmZM0JCihQN91dWnxoipT2KOEyHqEyfRXUyjuRhW8b/xnqPDoq4gWEVApTVa9db2wN8mmoikgFBbjh71+cGeQ==}
@@ -9122,6 +9594,9 @@ packages:
   ts-algebra@2.0.0:
     resolution: {integrity: sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw==}
 
+  ts-morph@28.0.0:
+    resolution: {integrity: sha512-Wp3tnZ2bzwxyTZMtgWVzXDfm7lB1Drz+y9DmmYH/L702PQhPyVrp3pkou3yIz4qjS14GY9kcpmLiOOMvl8oG1g==}
+
   tsconfig-paths@4.2.0:
     resolution: {integrity: sha512-NoZ4roiN7LnbKn9QqE1amc9DJfzvZXxF4xDavcOWt1BPkdx+m+0gJuPM+S0vCe7zTJMYUP0R8pO2XMr+Y8oLIg==}
     engines: {node: '>=6'}
@@ -9243,6 +9718,11 @@ packages:
     peerDependencies:
       browserslist: '>= 4.21.0'
 
+  use-latest-callback@0.2.6:
+    resolution: {integrity: sha512-FvRG9i1HSo0wagmX63Vrm8SnlUU3LMM3WyZkQ76RnslpBrX694AdG4A0zQBx2B3ZifFA0yv/BaEHGBnEax5rZg==}
+    peerDependencies:
+      react: '>=16.8'
+
   use-sync-external-store@1.7.0:
     resolution: {integrity: sha512-6L+EeigHMQhdaIPNIFUKwfWJSwWFQ8gJbJ2DLOs5sDIegTwR9fRxvnM3uciHKjIZhFz+KAv2emhWMRvDmMcY8A==}
     peerDependencies:
@@ -9350,6 +9830,10 @@ packages:
     resolution: {integrity: sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw==}
     engines: {node: '>= 8'}
 
+  web-streams-polyfill@4.2.0:
+    resolution: {integrity: sha512-0rYDzGOh9EZpig92umN5g5D/9A1Kff7k0/mzPSSCY8jEQeYkgRMoY7LhbXtUCWzLCMX0TUE9aoHkjFNB7D9pfA==}
+    engines: {node: '>= 8'}
+
   web-tree-sitter@0.27.2:
     resolution: {integrity: sha512-ZRo86GKI4aOSBAqOrPmCtriExI3xIzu1sNw/V6v3b4QGxrEmO19FGwbMNdyhw3MJLAZIw0xAV0oSpqX361eAyQ==}
 
@@ -9407,6 +9891,10 @@ packages:
   wrap-ansi@7.0.0:
     resolution: {integrity: sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q==}
     engines: {node: '>=10'}
+
+  wrap-ansi@9.0.2:
+    resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
+    engines: {node: '>=18'}
 
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
@@ -9473,9 +9961,17 @@ packages:
     resolution: {integrity: sha512-tVpsJW7DdjecAiFpbIB1e3qxIQsE6NoPc5/eTdrbbIC4h0LVsWhnoa3g+m2HclBIujHzsxZ4VJVA+GUuc2/LBw==}
     engines: {node: '>=12'}
 
+  yargs-parser@22.0.0:
+    resolution: {integrity: sha512-rwu/ClNdSMpkSrUb+d6BRsSkLUq1fmfsY6TOpYzTwvwkg1/NRG85KBy3kq++A8LKQwX6lsu+aWad+2khvuXrqw==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=23}
+
   yargs@17.7.2:
     resolution: {integrity: sha512-7dSzzRQ++CKnNI/krKnYRV7JKKPUXMEh61soaHKg9mrWEhzFWhFnxPxGl+69cD1Ou63C13NUPCnmIcrvqCuM6w==}
     engines: {node: '>=12'}
+
+  yargs@18.1.0:
+    resolution: {integrity: sha512-2rAgRKu54VsHkqI0/tYkmluGXHD4KW7yZoycuqDQ15QOTnc2VVfy0nN/1eMhnQLO00A+dwtK20xuCnc1YGeUyg==}
+    engines: {node: ^20.19.0 || ^22.12.0 || >=23}
 
   yauzl@3.4.0:
     resolution: {integrity: sha512-jIH9yLR9wqr0wOS0TpBvo/g/2UgZH5qePVbjgRliiF0BYvOZyaBknKsF+x9Iht0O6sqgnB93rCICdOZFecJuDw==}
@@ -10679,6 +11175,50 @@ snapshots:
 
   '@fontsource-variable/inter@5.3.0': {}
 
+  '@formatjs/ecma402-abstract@2.3.6':
+    dependencies:
+      '@formatjs/fast-memoize': 2.2.7
+      '@formatjs/intl-localematcher': 0.6.2
+      decimal.js: 10.6.0
+      tslib: 2.8.1
+
+  '@formatjs/fast-memoize@2.2.7':
+    dependencies:
+      tslib: 2.8.1
+
+  '@formatjs/intl-displaynames@6.8.13':
+    dependencies:
+      '@formatjs/ecma402-abstract': 2.3.6
+      '@formatjs/intl-localematcher': 0.6.2
+      tslib: 2.8.1
+
+  '@formatjs/intl-enumerator@1.8.12':
+    dependencies:
+      '@formatjs/ecma402-abstract': 2.3.6
+      tslib: 2.8.1
+
+  '@formatjs/intl-getcanonicallocales@2.5.6':
+    dependencies:
+      tslib: 2.8.1
+
+  '@formatjs/intl-locale@4.2.13':
+    dependencies:
+      '@formatjs/ecma402-abstract': 2.3.6
+      '@formatjs/intl-enumerator': 1.8.12
+      '@formatjs/intl-getcanonicallocales': 2.5.6
+      tslib: 2.8.1
+
+  '@formatjs/intl-localematcher@0.6.2':
+    dependencies:
+      tslib: 2.8.1
+
+  '@formatjs/intl-pluralrules@5.4.6':
+    dependencies:
+      '@formatjs/ecma402-abstract': 2.3.6
+      '@formatjs/intl-localematcher': 0.6.2
+      decimal.js: 10.6.0
+      tslib: 2.8.1
+
   '@generaltranslation/api@12.0.0': {}
 
   '@generaltranslation/auth@12.0.0(typescript@6.0.3)':
@@ -11368,6 +11908,8 @@ snapshots:
 
   '@oxc-project/types@0.159.0': {}
 
+  '@oxc-project/types@0.160.0': {}
+
   '@oxc-project/types@0.161.0': {}
 
   '@oxc-resolver/binding-android-arm-eabi@11.25.0':
@@ -11701,6 +12243,10 @@ snapshots:
 
   '@pierre/highlights@0.5.1': {}
 
+  '@pierre/icons@2.0.0-beta.6(react@19.3.0)':
+    dependencies:
+      react: 19.3.0
+
   '@pierre/patches@0.0.1': {}
 
   '@pierre/theme@2.0.0': {}
@@ -11766,6 +12312,20 @@ snapshots:
       prompts: 2.4.2
       tinyexec: 1.3.1
 
+  '@react-navigation/core@7.24.0(react@19.3.0)':
+    dependencies:
+      '@react-navigation/routers': 7.6.5
+      escape-string-regexp: 4.0.0
+      fast-deep-equal: 3.1.3
+      react: 19.3.0
+      react-is: 19.2.7
+      use-latest-callback: 0.2.6(react@19.3.0)
+      use-sync-external-store: 1.7.0(react@19.3.0)
+
+  '@react-navigation/routers@7.6.5':
+    dependencies:
+      nanoid: 3.3.20
+
   '@redis/bloom@6.2.1(@redis/client@6.2.1)':
     dependencies:
       '@redis/client': 6.2.1
@@ -11785,6 +12345,56 @@ snapshots:
   '@redis/time-series@6.2.1(@redis/client@6.2.1)':
     dependencies:
       '@redis/client': 6.2.1
+
+  '@rolldown/binding-android-arm-eabi@1.3.4':
+    optional: true
+
+  '@rolldown/binding-android-arm64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-darwin-arm64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-darwin-x64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-freebsd-x64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-arm-gnueabihf@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-arm64-gnu@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-arm64-musl@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-ppc64-gnu@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-s390x-gnu@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-x64-gnu@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-x64-musl@1.3.4':
+    optional: true
+
+  '@rolldown/binding-openharmony-arm64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-wasm32-wasi@1.3.4':
+    dependencies:
+      '@oxc-project/types': 0.160.0
+    optional: true
+
+  '@rolldown/binding-win32-arm64-msvc@1.3.4':
+    optional: true
+
+  '@rolldown/binding-win32-x64-msvc@1.3.4':
+    optional: true
 
   '@rolldown/pluginutils@1.0.1': {}
 
@@ -12279,6 +12889,12 @@ snapshots:
   '@transcribe-cpp/win32-x64-cpu-vulkan@0.6.0':
     optional: true
 
+  '@ts-morph/common@0.29.0':
+    dependencies:
+      minimatch: 10.2.6
+      path-browserify: 1.0.1
+      tinyglobby: 0.2.17
+
   '@tsrs/darwin-arm64@7.1.0-beta.tsrs7':
     optional: true
 
@@ -12408,6 +13024,10 @@ snapshots:
   '@types/range-parser@1.2.7': {}
 
   '@types/react-dom@19.3.0(@types/react@19.3.0)':
+    dependencies:
+      '@types/react': 19.3.0
+
+  '@types/react-reconciler@0.34.1(@types/react@19.3.0)':
     dependencies:
       '@types/react': 19.3.0
 
@@ -12756,6 +13376,8 @@ snapshots:
 
   ansi-styles@5.2.0: {}
 
+  ansi-styles@6.2.3: {}
+
   ansis@4.3.1: {}
 
   anynum@1.0.1: {}
@@ -13030,6 +13652,12 @@ snapshots:
       strip-ansi: 6.0.1
       wrap-ansi: 7.0.0
 
+  cliui@9.0.1:
+    dependencies:
+      string-width: 7.2.0
+      strip-ansi: 7.2.0
+      wrap-ansi: 9.0.2
+
   clone-response@1.0.3:
     dependencies:
       mimic-response: 1.0.1
@@ -13039,6 +13667,8 @@ snapshots:
   cluster-key-slot@1.1.2: {}
 
   cn@0.3.2: {}
+
+  code-block-writer@13.0.3: {}
 
   color-convert@2.0.1:
     dependencies:
@@ -13537,6 +14167,8 @@ snapshots:
       split: 0.3.3
       stream-combiner: 0.0.4
       through: 2.3.8
+
+  event-target-shim@5.0.1: {}
 
   eventsource-parser@3.1.1: {}
 
@@ -14455,6 +15087,11 @@ snapshots:
       '@koromix/koffi-win32-ia32': 3.3.6
       '@koromix/koffi-win32-x64': 3.3.6
 
+  launch-editor@2.14.2:
+    dependencies:
+      picocolors: 1.1.1
+      shell-quote: 1.12.0
+
   lazy-val@1.0.5: {}
 
   lie@3.3.0:
@@ -15255,6 +15892,149 @@ snapshots:
 
   negotiator@1.0.0: {}
 
+  nitro-core@1.0.0-alpha.nightly.137.gd4793c40b8b8: {}
+
+  nitro-hermes-darwin-arm64@0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82:
+    optional: true
+
+  nitro-hermes-darwin-x64@0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82:
+    optional: true
+
+  nitro-hermes-linux-x64@0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82:
+    optional: true
+
+  nitro-hermes-windows64@0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82:
+    optional: true
+
+  nitro-hermes@0.6.1:
+    optionalDependencies:
+      nitro-hermes-darwin-arm64: 0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82
+      nitro-hermes-darwin-x64: 0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82
+      nitro-hermes-linux-x64: 0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82
+      nitro-hermes-windows64: 0.0.0-g563b73fc868409b3b59ca77278b9fad963e507aa.bd8fa4c217e528a82
+
+  nitro-networking@0.6.1:
+    dependencies:
+      event-target-shim: 5.0.1
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      web-streams-polyfill: 4.2.0
+
+  nitro-ui-bundler@0.6.1(patch_hash=a551ae293bb32cf2aef5361ecdf9dad3bc8bfe325b29265652c47e6e06c7d22d)(@oxc-project/types@0.161.0)(@types/react@19.3.0)(oxc-parser@0.161.0):
+    dependencies:
+      launch-editor: 2.14.2
+      nitro-hermes: 0.6.1
+      nitro-networking: 0.6.1
+      nitro-ui-core: 0.6.1
+      nitro-ui-dev: 0.6.1(patch_hash=3181fd30580eb6d844ddde83bbbea197c33dd4dcbfe9d8b369403834dc1860de)
+      nitro-ui-renderer: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+      nitro-ui-runtime: 0.6.1(patch_hash=8f0ab04c397f5a8b094bef519276c1231e21aacb16057b3cde9d571aa1a34718)
+      oxc-transform-react: 0.156.0
+      oxc-walker: 1.1.1(@oxc-project/types@0.161.0)(oxc-parser@0.161.0)(rolldown@1.3.4)
+      react-refresh: 0.19.0
+      rolldown: 1.3.4
+      shiki: 4.6.0
+      source-map-js: 1.3.0
+    transitivePeerDependencies:
+      - '@oxc-project/types'
+      - '@types/react'
+      - oxc-parser
+
+  nitro-ui-cli@0.6.1(patch_hash=09b0db0e69af859c6ad78f54552a1ecc40fa8926872911db771d02298eba1fcc)(@oxc-project/types@0.161.0)(@types/react@19.3.0)(oxc-parser@0.161.0):
+    dependencies:
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-hermes: 0.6.1
+      nitro-networking: 0.6.1
+      nitro-ui-bundler: 0.6.1(patch_hash=a551ae293bb32cf2aef5361ecdf9dad3bc8bfe325b29265652c47e6e06c7d22d)(@oxc-project/types@0.161.0)(@types/react@19.3.0)(oxc-parser@0.161.0)
+      nitro-ui-core: 0.6.1
+      nitro-ui-dev: 0.6.1(patch_hash=3181fd30580eb6d844ddde83bbbea197c33dd4dcbfe9d8b369403834dc1860de)
+      nitro-ui-harness: 0.6.1(@oxc-project/types@0.161.0)(@types/react@19.3.0)(oxc-parser@0.161.0)
+      nitro-ui-layout: 0.6.1
+      nitro-ui-layout-starlight: 0.6.1
+      nitro-ui-navigation: 0.6.1(patch_hash=972dccbc102f5c72bf92ac41c33bbb7b98993568169e87084794d49f48b23250)(@types/react@19.3.0)
+      nitro-ui-renderer: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+      nitro-ui-runtime: 0.6.1(patch_hash=8f0ab04c397f5a8b094bef519276c1231e21aacb16057b3cde9d571aa1a34718)
+      nitrogen: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@oxc-project/types'
+      - '@types/react'
+      - oxc-parser
+
+  nitro-ui-core@0.6.1:
+    dependencies:
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+
+  nitro-ui-dev@0.6.1(patch_hash=3181fd30580eb6d844ddde83bbbea197c33dd4dcbfe9d8b369403834dc1860de):
+    dependencies:
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+
+  nitro-ui-glass@0.6.1(@types/react@19.3.0):
+    dependencies:
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-renderer: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+      react: 19.3.0
+    transitivePeerDependencies:
+      - '@types/react'
+
+  nitro-ui-harness@0.6.1(@oxc-project/types@0.161.0)(@types/react@19.3.0)(oxc-parser@0.161.0):
+    dependencies:
+      nitro-networking: 0.6.1
+      nitro-ui-bundler: 0.6.1(patch_hash=a551ae293bb32cf2aef5361ecdf9dad3bc8bfe325b29265652c47e6e06c7d22d)(@oxc-project/types@0.161.0)(@types/react@19.3.0)(oxc-parser@0.161.0)
+      nitro-ui-core: 0.6.1
+      nitro-ui-dev: 0.6.1(patch_hash=3181fd30580eb6d844ddde83bbbea197c33dd4dcbfe9d8b369403834dc1860de)
+      nitro-ui-renderer: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+      nitro-ui-runtime: 0.6.1(patch_hash=8f0ab04c397f5a8b094bef519276c1231e21aacb16057b3cde9d571aa1a34718)
+      react: 19.3.0
+      rolldown: 1.3.4
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@oxc-project/types'
+      - '@types/react'
+      - oxc-parser
+
+  nitro-ui-layout-starlight@0.6.1:
+    dependencies:
+      nitro-ui-layout: 0.6.1
+
+  nitro-ui-layout@0.6.1: {}
+
+  nitro-ui-navigation@0.6.1(patch_hash=972dccbc102f5c72bf92ac41c33bbb7b98993568169e87084794d49f48b23250)(@types/react@19.3.0):
+    dependencies:
+      '@react-navigation/core': 7.24.0(react@19.3.0)
+      '@react-navigation/routers': 7.6.5
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-renderer: 0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0)
+      react: 19.3.0
+      sf-symbols-typescript: 2.2.0
+    transitivePeerDependencies:
+      - '@types/react'
+
+  nitro-ui-renderer@0.6.1(patch_hash=d6dedd3dddabab875e0990b5da7986347391da8e3aa92ef9c64a2dc07ab82188)(@types/react@19.3.0):
+    dependencies:
+      '@types/react-reconciler': 0.34.1(@types/react@19.3.0)
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-ui-core: 0.6.1
+      nitro-ui-layout: 0.6.1
+      nitro-ui-runtime: 0.6.1(patch_hash=8f0ab04c397f5a8b094bef519276c1231e21aacb16057b3cde9d571aa1a34718)
+      react: 19.3.0
+      react-reconciler: 0.34.0(react@19.3.0)
+    transitivePeerDependencies:
+      - '@types/react'
+
+  nitro-ui-runtime@0.6.1(patch_hash=8f0ab04c397f5a8b094bef519276c1231e21aacb16057b3cde9d571aa1a34718):
+    dependencies:
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      nitro-networking: 0.6.1
+      nitro-ui-core: 0.6.1
+
+  nitrogen@1.0.0-alpha.nightly.137.gd4793c40b8b8:
+    dependencies:
+      chalk: 5.6.2
+      nitro-core: 1.0.0-alpha.nightly.137.gd4793c40b8b8
+      ts-morph: 28.0.0
+      yargs: 18.1.0
+      zod: 4.6.7
+
   node-abi@4.33.0:
     dependencies:
       semver: 7.7.4
@@ -15576,6 +16356,12 @@ snapshots:
       '@oxc-transform/binding-win32-ia32-msvc': 0.159.0
       '@oxc-transform/binding-win32-x64-msvc': 0.159.0
 
+  oxc-walker@1.1.1(@oxc-project/types@0.161.0)(oxc-parser@0.161.0)(rolldown@1.3.4):
+    optionalDependencies:
+      '@oxc-project/types': 0.161.0
+      oxc-parser: 0.161.0
+      rolldown: 1.3.4
+
   oxfmt@0.81.0(vite-plus@1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)):
     dependencies:
       tinypool: 2.2.0
@@ -15678,6 +16464,8 @@ snapshots:
   parseurl@1.3.3: {}
 
   partial-json@0.1.7: {}
+
+  path-browserify@1.0.1: {}
 
   path-exists@3.0.0: {}
 
@@ -15993,6 +16781,15 @@ snapshots:
 
   react-is@17.0.2: {}
 
+  react-is@19.2.7: {}
+
+  react-reconciler@0.34.0(react@19.3.0):
+    dependencies:
+      react: 19.3.0
+      scheduler: 0.28.0
+
+  react-refresh@0.19.0: {}
+
   react@19.3.0: {}
 
   read-binary-file-arch@1.0.6(supports-color@7.2.0):
@@ -16187,6 +16984,28 @@ snapshots:
       sprintf-js: 1.1.3
     optional: true
 
+  rolldown@1.3.4:
+    dependencies:
+      '@oxc-project/types': 0.160.0
+      '@rolldown/pluginutils': 1.0.1
+    optionalDependencies:
+      '@rolldown/binding-android-arm-eabi': 1.3.4
+      '@rolldown/binding-android-arm64': 1.3.4
+      '@rolldown/binding-darwin-arm64': 1.3.4
+      '@rolldown/binding-darwin-x64': 1.3.4
+      '@rolldown/binding-freebsd-x64': 1.3.4
+      '@rolldown/binding-linux-arm-gnueabihf': 1.3.4
+      '@rolldown/binding-linux-arm64-gnu': 1.3.4
+      '@rolldown/binding-linux-arm64-musl': 1.3.4
+      '@rolldown/binding-linux-ppc64-gnu': 1.3.4
+      '@rolldown/binding-linux-s390x-gnu': 1.3.4
+      '@rolldown/binding-linux-x64-gnu': 1.3.4
+      '@rolldown/binding-linux-x64-musl': 1.3.4
+      '@rolldown/binding-openharmony-arm64': 1.3.4
+      '@rolldown/binding-wasm32-wasi': 1.3.4
+      '@rolldown/binding-win32-arm64-msvc': 1.3.4
+      '@rolldown/binding-win32-x64-msvc': 1.3.4
+
   rope-sequence@1.3.4: {}
 
   router@2.2.0(supports-color@7.2.0):
@@ -16284,11 +17103,15 @@ snapshots:
 
   setprototypeof@1.2.0: {}
 
+  sf-symbols-typescript@2.2.0: {}
+
   shebang-command@2.0.0:
     dependencies:
       shebang-regex: 3.0.0
 
   shebang-regex@3.0.0: {}
+
+  shell-quote@1.12.0: {}
 
   shiki@4.6.0:
     dependencies:
@@ -16385,6 +17208,8 @@ snapshots:
 
   source-map-js@1.2.2: {}
 
+  source-map-js@1.3.0: {}
+
   source-map-support@0.5.21:
     dependencies:
       buffer-from: 1.1.2
@@ -16439,6 +17264,12 @@ snapshots:
       emoji-regex: 8.0.0
       is-fullwidth-code-point: 3.0.0
       strip-ansi: 6.0.1
+
+  string-width@7.2.0:
+    dependencies:
+      emoji-regex: 10.6.0
+      get-east-asian-width: 1.6.0
+      strip-ansi: 7.2.0
 
   string-width@8.3.0:
     dependencies:
@@ -16618,6 +17449,11 @@ snapshots:
 
   ts-algebra@2.0.0: {}
 
+  ts-morph@28.0.0:
+    dependencies:
+      '@ts-morph/common': 0.29.0
+      code-block-writer: 13.0.3
+
   tsconfig-paths@4.2.0:
     dependencies:
       json5: 2.2.3
@@ -16755,6 +17591,10 @@ snapshots:
       escalade: 3.2.0
       picocolors: 1.1.1
 
+  use-latest-callback@0.2.6(react@19.3.0):
+    dependencies:
+      react: 19.3.0
+
   use-sync-external-store@1.7.0(react@19.3.0):
     dependencies:
       react: 19.3.0
@@ -16885,6 +17725,8 @@ snapshots:
 
   web-streams-polyfill@3.3.3: {}
 
+  web-streams-polyfill@4.2.0: {}
+
   web-tree-sitter@0.27.2: {}
 
   webcrypto-core@1.9.2:
@@ -16946,6 +17788,12 @@ snapshots:
       string-width: 4.2.3
       strip-ansi: 6.0.1
 
+  wrap-ansi@9.0.2:
+    dependencies:
+      ansi-styles: 6.2.3
+      string-width: 7.2.0
+      strip-ansi: 7.2.0
+
   wrappy@1.0.2: {}
 
   ws@8.22.0: {}
@@ -16982,6 +17830,8 @@ snapshots:
 
   yargs-parser@21.1.1: {}
 
+  yargs-parser@22.0.0: {}
+
   yargs@17.7.2:
     dependencies:
       cliui: 8.0.1
@@ -16991,6 +17841,15 @@ snapshots:
       string-width: 4.2.3
       y18n: 5.0.8
       yargs-parser: 21.1.1
+
+  yargs@18.1.0:
+    dependencies:
+      cliui: 9.0.1
+      escalade: 3.2.0
+      get-caller-file: 2.0.5
+      string-width: 8.3.0
+      y18n: 5.0.8
+      yargs-parser: 22.0.0
 
   yauzl@3.4.0:
     dependencies:

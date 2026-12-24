@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "patchydesktopplatform"],
+  "apple": {
+    "moduleName": "PatchyDesktopPlatform"
+  },
+  "android": {
+    "namespace": ["app", "patchydesktopplatform"],
+    "cxxLibName": "PatchyDesktopPlatform"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

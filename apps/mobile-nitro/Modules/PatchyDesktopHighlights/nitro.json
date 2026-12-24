@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "patchydesktophighlights"],
+  "apple": {
+    "moduleName": "PatchyDesktopHighlights"
+  },
+  "android": {
+    "namespace": ["app", "patchydesktophighlights"],
+    "cxxLibName": "PatchyDesktopHighlights"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/lexer"]
+}
