@@ -60,12 +60,12 @@ export function useToolsEnvironment(environmentId: EnvironmentId | null) {
 /**
  * The environments and projects the Settings filter counts, and their servers as one list.
  * `everywhere` leaves the filter out, for a server just added past it. Patchy: `only` shows one
- * environment whatever the filter, for its own page.
+ * environment whatever the filter, for its own page, unless the server was added past it too.
  */
 export function useTools(everywhere = false, only?: EnvironmentId) {
   const { projectGroups, ...filter } = useSettingsScopeFilter();
   const unfiltered = everywhere || only !== undefined;
-  const selectedIds = only ? new Set([only]) : unfiltered ? null : filter.selectedIds;
+  const selectedIds = everywhere ? null : only ? new Set([only]) : filter.selectedIds;
   const selectedProjectKey = unfiltered ? null : filter.selectedProjectKey;
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const all = useAtomValue(

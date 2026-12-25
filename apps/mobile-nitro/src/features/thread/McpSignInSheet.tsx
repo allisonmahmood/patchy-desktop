@@ -310,7 +310,9 @@ function McpSignIn(props: {
                 "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
               ),
             )
-          : m(msg`Connects ${{ server: target.server }} on ${{ computer: computer ?? "" }}.`)}
+          : computer === undefined
+            ? ""
+            : m(msg`Connects ${{ server: target.server }} on ${{ computer }}.`)}
       </Text>
       <Button
         label={

@@ -66,19 +66,21 @@ export function ComputerGateway({ environmentId }: { readonly environmentId: Env
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const developerMode = useDeveloperMode();
-  const { environments, rows } = useTools(true, environmentId);
+  const { environments, rows } = useTools(false, environmentId);
   const requests = useAtomValue(waitingProposalsAtom).filter(
     (proposal) =>
       proposal.environmentId === environmentId && proposal.card.kind === "connection-access",
   );
-  const open = (serverKey: string) => navigation.push("ToolsServer", { serverKey, environmentId });
+  const open = (serverKey: string, everywhere = false) =>
+    navigation.push("ToolsServer", { serverKey, environmentId, everywhere });
   const onAdded = useAddedServerSignIn(environments, open);
   const [environment] = environments;
   if (environment === undefined || !environment.online) return null;
 
   const added = rows.filter((row) => row.added.has(environmentId));
   const found = rows.filter((row) => !row.added.has(environmentId));
-  const lock = toolAddLock(environment, false);
+  // Until its settings arrive, what this device may do there isn't known.
+  const lock = environment.settings === null ? null : toolAddLock(environment, false);
   const footer = [lock, gatewayOffNote([environment])].flatMap((line) =>
     line === null ? [] : [m(line)],
   );
@@ -114,7 +116,7 @@ export function ComputerGateway({ environmentId }: { readonly environmentId: Env
           key="add"
           icon="plus"
           title={m(msg("Add connection"))}
-          disabled={lock !== null}
+          disabled={lock !== null || environment.settings === null}
           onPress={add}
         />
       </GroupedSection>
@@ -196,6 +198,9 @@ const toolsQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   tag: WS_METHODS.listConnectionTools,
   staleTimeMs: 0,
   idleTtlMs: 0,
+  // Another address or sign-in can offer other tools.
+  refreshTrigger: ({ environmentId }) =>
+    Atom.make((get) => get(serverEnvironment.mcpGatewayServers({ environmentId, input: {} }))),
 });
 const setTool = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "nitro:patchy:set-connection-tool",
@@ -216,11 +221,14 @@ function toolTitle(tool: ConnectionTool): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Whether this device may choose the connection's tools. A command has none to choose. */
-const choosesTools = (row: ToolRow, cell: ToolCell, projectSelected: boolean) =>
+/** Whether the connection has tools and programs this device may see. A command has neither. */
+const usesTools = (row: ToolRow, cell: ToolCell) =>
   cell.config?.transport.type === "http" &&
   cell.environment.canManage &&
-  row.name.toLowerCase() !== PATCHY_MCP_SERVER_NAME &&
+  row.name.toLowerCase() !== PATCHY_MCP_SERVER_NAME;
+
+/** Whether this device may also choose them. Without that, programs can still be let go or renewed. */
+const choosesTools = (row: ToolRow, cell: ToolCell, projectSelected: boolean) =>
   toolCellLock(cell, row.name, projectSelected) === null &&
   !isManagedSettingPath(cell.environment.policy, "mcpToolBlocks");
 
@@ -231,14 +239,20 @@ export function ConnectionDetails(props: {
 }) {
   const { row, projectSelected } = props;
   const [cell] = row.cells;
-  return cell === undefined ||
-    row.cells.length > 1 ||
-    !choosesTools(row, cell, projectSelected) ? null : (
-    <ConnectionTools row={row} cell={cell} />
+  return cell === undefined || row.cells.length > 1 || !usesTools(row, cell) ? null : (
+    <ConnectionTools row={row} cell={cell} canChoose={choosesTools(row, cell, projectSelected)} />
   );
 }
 
-function ConnectionTools({ row, cell }: { readonly row: ToolRow; readonly cell: ToolCell }) {
+function ConnectionTools({
+  row,
+  cell,
+  canChoose,
+}: {
+  readonly row: ToolRow;
+  readonly cell: ToolCell;
+  readonly canChoose: boolean;
+}) {
   const m = useMessages();
   const { environment, project } = cell;
   const { environmentId, settings } = environment;
@@ -276,7 +290,7 @@ function ConnectionTools({ row, cell }: { readonly row: ToolRow; readonly cell: 
   const off = listed.filter((tool) => !isOn(tool.name)).length;
   return (
     <View layout={{ gap: SETTINGS_SECTION_GAP }}>
-      {!listing && listed.length === 0 ? null : (
+      {!canChoose || (!listing && listed.length === 0) ? null : (
         <GroupedSection
           title={m(msg("Tools"))}
           separated
@@ -369,6 +383,7 @@ function GrantRows({
   const shown = grants.filter((grant) => server === undefined || grant.server === server);
   if (shown.length === 0) return null;
   const act = async (grant: ConnectionGrantRow, action: string) => {
+    if (busy) return;
     setBusy(true);
     const result =
       action === "renew" && grant.server !== null && grant.renewal !== null

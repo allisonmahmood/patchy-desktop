@@ -124,7 +124,7 @@ export function useMcpSignInDialog(
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{gt`Sign in to ${{ server: active.server }}`}</DialogTitle>
-          <DialogDescription>
+          <DialogDescription aria-live="polite">
             {pasting ? (
               <T>
                 Approve access in your browser. It then opens a page that may not load: copy that

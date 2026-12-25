@@ -1886,7 +1886,9 @@ connection hub of Patchy's own; a Patchy-level one is later work.
   (`apps/web/src/patchy/signIn.ts`). That computer alone holds the PKCE verifier. Closing the dialog,
   reloading the window or ten minutes ends the listening. An agent signing in to its own server on this
   computer already listens there itself: the app then opens the page and asks that agent every two seconds
-  whether it finished. A plain browser can't listen, so there the person still pastes the address.
+  whether it finished, for ten minutes at most. The server says which sign-ins an agent runs
+  (`agentListens`); any other whose address is taken is left to pasting. A plain browser can't listen, so
+  there the person still pastes the address.
 - **Choosing tools.** In Settings › Connections, open the … menu on a connection signed in through
   Patchy and choose Tools, or choose tools just after signing in. Each change applies immediately
   to every chat, assistant, scheduled run and local program using that connection. New tools start
@@ -2513,7 +2515,8 @@ Connections (stage 2)
 - `apps/server/src/orchestration-v2/ProviderEventIngestor.ts` an agent's sign-in notice for a
   personal `patchy`, or a server the conversation doesn't get, isn't stored (`signInItemShown`)
 - Web `components/chat/McpSignInDialog.tsx` has its answer caught by `patchy/signIn.ts` in the desktop
-  app, and `McpSignInAction.tsx` and `McpSignInCard.tsx` say when an agent may finish by itself. The two
+  app. `packages/contracts/src/provider.ts` and `apps/server/src/mcpApps/McpSignIn.ts` say when the agent
+  runs a sign-in (`agentListens`), which `McpSignInAction.tsx` and `McpSignInCard.tsx` pass on. The two
   calls (`apps/desktop/src/patchy/signInIpc.ts`) are named in `packages/contracts/src/ipc.ts` and
   `apps/desktop/src/{preload,ipc/channels,ipc/DesktopIpcHandlers}.ts`
 - `apps/server/src/mcp/McpSignInNotices.ts` the gateway's own sign-in notice follows the same rule
@@ -2588,8 +2591,8 @@ Mobile app (`apps/mobile-nitro/src/`, beside the app's own code in its `patchy/`
   `scripts/patchy-ipad.ts` makes, and `packages/client-runtime/package.json` exports
   `client-runtime/patchy/*`, the rules for Today, profiles, proposals, mentions, schedules and New patch the web client shares.
   The hook budget moves from 234 files (+2,993 / -884) to 251 (+3,157 / -915).
-  With a computer's gateway on the iPad and sign-in without pasting there and on the desktop, to 262
-  (+3,335 / -965).
+  With a computer's gateway on the iPad and sign-in without pasting there and on the desktop, to 263
+  (+3,357 / -974).
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
@@ -2610,7 +2613,8 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
     that doesn't load back into the dialog. The desktop, iPad and iPhone apps catch the answer
     themselves (Connections, and On an iPad or iPhone).
   - Asking an agent whether it finished its own sign-in hands its `complete` a string that is no address:
-    it says yes once it is signed in, and otherwise refuses it and keeps waiting. Tried with Claude; for
+    it says yes once it is signed in, and otherwise refuses it and keeps waiting. Claude never says that a
+    sign-in was declined, so the dialog waits its ten minutes or until it is closed. Tried with Claude; for
     Codex, read in the code.
   - When a sign-in fails or has expired, the agent words it itself: Claude suggests its own `/mcp`
     command, Codex quotes a transport error. The app's own notice beside it says what to do.
