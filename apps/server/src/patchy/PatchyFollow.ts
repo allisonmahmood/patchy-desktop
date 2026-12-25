@@ -1,7 +1,7 @@
-// Patchy prototype: a conversation whose session was set up under an earlier connection, with Patchy
-// then or now, is detached before its next message in one guarded step (the base's detach for a
-// tools change, switches unchanged), so its next turn is set up as the connection now; until then
-// its credential's old stamp is refused. Hook: patchyDispatch, through Assistants.
+// Patchy prototype: a conversation set up under an earlier connection (with Patchy then or now), or
+// before the app heard the company's Brain go on or off, is detached before its next message in one
+// guarded step (the base's detach for a tools change), so its next turn is set up as things are now.
+// Until then its credential's old stamp is refused. Hook: patchyDispatch, through Assistants.
 import * as Effect from "effect/Effect";
 
 import { runThreadFor } from "./AssistantRegistry.ts";

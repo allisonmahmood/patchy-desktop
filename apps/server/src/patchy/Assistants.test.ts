@@ -13,8 +13,11 @@ import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
 } from "@patchy-desktop/contracts/orchestrationV2";
-import type { PatchyAssistantError } from "@patchy-desktop/contracts/patchy";
-import { ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
+import {
+  PATCHY_KNOWLEDGE_TOOLS,
+  type PatchyAssistantError,
+} from "@patchy-desktop/contracts/patchy";
+import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@patchy-desktop/contracts/settings";
 import * as IdAllocator from "@patchy-desktop/provider-core/server/IdAllocator";
 import * as Patchy from "@patchy-desktop/provider-core/server/patchy";
@@ -64,8 +67,13 @@ import * as AssistantsDatabase from "./AssistantsDatabase.ts";
 import { testConnection } from "./Patchy.testkit.ts";
 import { patchyDispatch } from "./PatchyRpc.ts";
 import { listAgentTools, patchyTerminalLaunch, resolveAgentTools } from "./PatchyAgentTools.ts";
-import { patchySession } from "./PatchyConnection.ts";
-import { reachLevel, setOutOfStepHook } from "./PatchyReach.ts";
+import { patchySession, setPatchyConnection } from "./PatchyConnection.ts";
+import {
+  clearResolvedThreads,
+  noteListedTools,
+  reachLevel,
+  setOutOfStepHook,
+} from "./PatchyReach.ts";
 
 interface FakeThread {
   readonly id: ThreadId;
@@ -244,6 +252,11 @@ const makeWorld = Effect.gen(function* () {
     },
     getMessagesById: (_threadId: ThreadId, ids: ReadonlyArray<string>) =>
       Effect.succeed(new Map(ids.filter((id) => known.has(id)).map((id) => [id, { id }] as const))),
+    getThread: (threadId: ThreadId) =>
+      Effect.sync(() => {
+        const thread = threads.get(threadId)!;
+        return { ...thread, modelSelection: { instanceId: thread.providerInstanceId } };
+      }),
     getThreadRecords: (threadId: ThreadId, _fields: unknown, filter?: { runIds?: string[] }) =>
       Effect.succeed({
         contextTransfers: transfers.get(threadId) ?? [],
@@ -562,7 +575,9 @@ describe("what a session is told", () => {
         assert.notInclude(told(threadId), "Consolidate it now");
 
         // Codex carries it in entries under its cap, whole lines first, and not in its runtime entry.
-        const entries = Object.values(Patchy.assistantContextEntries(threadId) ?? {});
+        const entries = Object.values(
+          Patchy.codexContextEntries({ threadId: threadId! }, true) ?? {},
+        );
         assert.isAbove(entries.length, 1);
         for (const entry of entries) {
           assert.isAtMost(new TextEncoder().encode(entry.value).length, 3600);
@@ -614,9 +629,135 @@ describe("what a session is told", () => {
         description: emoji.repeat(200),
       })),
       moreSkills: true,
+      savesKnowledge: true,
     });
     assert.isAtMost(new TextEncoder().encode(text).length, Patchy.ASSISTANT_CONTEXT_MAX_BYTES);
   });
+
+  it.effect("keeps facts out of its own memory only where it can save them for the company", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        const { id, threadId } = yield* assistants.create({ name: "Wren" });
+        const told = Effect.fn("told")(function* () {
+          const header = yield* prompt(threadId!, "hello");
+          return `${header}\n${Patchy.assistantInstructions(threadId)}`;
+        });
+        const own = "When you learn something worth keeping";
+        clearResolvedThreads();
+        const shared = "save them with save_company_knowledge";
+        setPatchyConnection(testConnection, 0);
+        yield* assistants.setReach({ id, connections: { patchy: "all" } });
+        assert.include(yield* told(), own);
+        noteListedTools(
+          PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
+          0,
+        );
+        const saving = yield* told();
+        assert.include(saving, shared);
+        assert.notInclude(saving, own);
+        // An open conversation on an agent that keeps the instructions it started with is told once.
+        const moved = `What MEMORY.md is for changed since your instructions were written`;
+        const first = yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-moved");
+        assert.include(first, moved);
+        assert.include(first, shared);
+        assert.notInclude(first, "read it again");
+        world.runIs("run-moved", "completed");
+        assert.notInclude(yield* prompt(threadId!, "hello"), moved);
+        assert.notInclude(yield* prompt(threadId!, "hello", "codex"), moved);
+        // Signed out there is nowhere to save, so facts go to its own file again, and it is told so.
+        setPatchyConnection(undefined, 1);
+        const signedOut = yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-out");
+        assert.include(signedOut, moved);
+        assert.include(signedOut, own);
+        assert.notInclude(yield* told(), shared);
+        world.runIs("run-out", "completed");
+        // Signed in to another company, whose list hasn't come yet: the last one's says nothing.
+        noteListedTools(
+          PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
+          2,
+        );
+        setPatchyConnection(testConnection, 2);
+        yield* prompt(threadId!, "hello", "claudeAgent", "user", "run-again");
+        world.runIs("run-again", "completed");
+        setPatchyConnection(testConnection, 4);
+        assert.include(yield* told(), own);
+        noteListedTools(
+          PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
+          4,
+        );
+        assert.include(yield* told(), shared);
+        yield* assistants.setReach({ id, connections: { patchy: "read" } });
+        assert.include(yield* told(), own);
+      }),
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          clearResolvedThreads();
+          setPatchyConnection(undefined, 0);
+        }),
+      ),
+    ),
+  );
+});
+
+describe("a scheduled run on another agent than its conversation", () => {
+  it.effect("is told to save only where it can, and leaves the conversation's rule alone", () =>
+    withAssistants((assistants, world) =>
+      Effect.gen(function* () {
+        clearResolvedThreads();
+        setPatchyConnection(testConnection, 0);
+        noteListedTools(
+          PATCHY_KNOWLEDGE_TOOLS.map((name) => ({ name })),
+          0,
+        );
+        const { id, threadId } = yield* assistants.create({ name: "Wren" });
+        yield* assistants.setReach({ id, connections: { patchy: "all" } });
+        // An agent server the person runs themselves gets no Patchy at all.
+        const own = ProviderInstanceId.make("opencode");
+        world.settingsRef.current = {
+          ...world.settingsRef.current,
+          providerInstances: {
+            [own]: {
+              driver: ProviderDriverKind.make("opencode"),
+              config: { serverUrl: "http://127.0.0.1:4096" },
+            },
+          },
+        };
+        const claude = ProviderInstanceId.make("claudeAgent");
+        const chat = world.threads.get(threadId!)!;
+        const agents = (chatOn: ProviderInstanceId, runOn: ProviderInstanceId) => {
+          world.threads.set(threadId!, { ...chat, providerInstanceId: chatOn });
+          const run = { ...chat, id: ThreadId.make("run-thread"), providerInstanceId: runOn };
+          world.threads.set(run.id, run);
+        };
+        setRunThreads(Number.MAX_SAFE_INTEGER, [
+          { threadId: "run-thread", assistantId: id, scheduleId: "s", instructions: "" },
+        ]);
+        const saves = Effect.fn("saves")(function* (thread: string) {
+          yield* prompt(thread, "hello");
+          return ["run-thread", threadId!].map((each) =>
+            Patchy.assistantInstructions(each).includes("save them with save_company_knowledge"),
+          );
+        });
+        agents(own, claude);
+        yield* saves(threadId!);
+        assert.deepEqual(yield* saves("run-thread"), [true, false]);
+        assert.deepEqual(yield* saves(threadId!), [true, false]);
+        agents(claude, own);
+        yield* saves(threadId!);
+        assert.deepEqual(yield* saves("run-thread"), [false, true]);
+        assert.deepEqual(yield* saves(threadId!), [false, true]);
+      }),
+    ).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          clearRunThreads();
+          clearResolvedThreads();
+          setPatchyConnection(undefined, 0);
+        }),
+      ),
+    ),
+  );
 });
 
 describe("a turn's header", () => {

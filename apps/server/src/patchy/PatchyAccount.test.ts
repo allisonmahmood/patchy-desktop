@@ -14,6 +14,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { PATCHY_KNOWLEDGE_TOOLS } from "@patchy-desktop/contracts/patchy";
 import {
   adminsOf,
   forwardThrough,
@@ -29,6 +30,7 @@ import {
   setPatchyCredentialKey,
   type StoredPair,
 } from "./PatchyCredentials.ts";
+import { clearResolvedThreads, knowledgeOn } from "./PatchyReach.ts";
 
 describe("one sign-in attempt at a time", () => {
   it.effect("a newer start ends the older one, which can then neither commit nor clear it", () =>
@@ -331,6 +333,7 @@ describe("signing in a standalone host from another computer", () => {
     vi.stubEnv("PATCHY_DESKTOP_INSTANCE", instance);
     vi.stubEnv("PATCHY_DESKTOP_CLIENT_ID", client);
     vi.stubEnv("PATCHY_DESKTOP_CONNECTION", "");
+    clearResolvedThreads();
     return () => vi.unstubAllEnvs();
   });
 
@@ -402,6 +405,64 @@ describe("signing in a standalone host from another computer", () => {
       Effect.provide(services),
     ),
   );
+
+  it.effect("a host with no window hears of the company's Brain by itself, and follows it", () => {
+    let brain = false;
+    let listings = 0;
+    const patchy = HttpClient.make((request) =>
+      Effect.sync(() => {
+        const body =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        const message = JSON.parse(body || "{}") as { id?: number; method?: string };
+        if (request.url !== instance + "/mcp" || message.id === undefined)
+          return HttpClientResponse.fromWeb(request, new Response(null, { status: 202 }));
+        if (message.method === "tools/list") listings++;
+        const names = ["find_patches", ...(brain ? PATCHY_KNOWLEDGE_TOOLS : [])];
+        const result =
+          message.method === "initialize"
+            ? {
+                protocolVersion: "2025-11-25",
+                capabilities: { tools: {} },
+                serverInfo: { name: "patchy", version: "0" },
+              }
+            : { tools: names.map((name) => ({ name, inputSchema: { type: "object" } })) };
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({ jsonrpc: "2.0", id: message.id, result }),
+        );
+      }),
+    );
+    const until = (settled: () => boolean) =>
+      Effect.yieldNow.pipe(Effect.repeat({ until: settled, times: 1_000 }));
+    return Effect.gen(function* () {
+      const store = yield* secretPairStore.pipe(Effect.provide(ServerSecretStore.layer));
+      assert.isTrue(
+        yield* store.save({
+          instanceUrl: instance,
+          clientId: client,
+          issuer: instance,
+          tokenEndpoint: instance + "/oauth/token",
+          resource: instance + "/mcp",
+          accessToken: "test-access",
+          refreshToken: "test-refresh",
+          expiresAt: Number.MAX_SAFE_INTEGER,
+          person: "Jordan Lee",
+          company: "Brightline",
+        }),
+      );
+      yield* Effect.gen(function* () {
+        assert.isTrue((yield* (yield* PatchyAccount).status).connected);
+        yield* until(() => listings === 1);
+        assert.strictEqual(listings, 1);
+        assert.isFalse(knowledgeOn());
+        brain = true;
+        for (let minute = 0; minute < 6; minute++) yield* TestClock.adjust("1 minute");
+        yield* until(knowledgeOn);
+        assert.strictEqual(listings, 2);
+        assert.isTrue(knowledgeOn());
+      }).pipe(Effect.provide(accountLayer));
+    }).pipe(Effect.provide(Layer.merge(services, Layer.succeed(HttpClient.HttpClient, patchy))));
+  });
 
   it.live(
     "keeps the window hand-off local and lets a headless host sign in again after logout",
