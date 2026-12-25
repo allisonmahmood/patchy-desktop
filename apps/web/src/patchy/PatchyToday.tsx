@@ -63,7 +63,7 @@ import { AssistantMark, PatchMark } from "./PatchyMark";
 import { type WaitingThread, useFailedSchedules, useWaitingThreads } from "./patchyNeedsYou";
 import { ProposalCard } from "./PatchyProposalCard";
 import { useWaitingProposals } from "./patchyProposals";
-import { givesUpAt } from "./patchyRunCards.logic";
+import { givesUpAt } from "@patchy-desktop/client-runtime/patchy/runCards";
 import { useRunThreadList } from "./patchyRunThreads";
 import { Count } from "./PatchySidebarAssistants";
 import { usePatchyPatches, useToolComputer } from "./patchyState";
@@ -76,7 +76,7 @@ import {
   shownDescription,
   startOfDay,
   timeOfDay,
-} from "./patchyToday.logic";
+} from "@patchy-desktop/client-runtime/patchy/today";
 
 /**
  * The time Today reads its date and This morning's cutoff from: read again at the next local

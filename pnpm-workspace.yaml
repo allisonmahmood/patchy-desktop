@@ -1,5 +1,6 @@
 packages:
   - apps/*
+  - apps/mobile-nitro/Modules/*
   - oxlint-plugin-patchy-desktop
   - packages/*
   - scripts
@@ -301,6 +302,16 @@ patchedDependencies:
   # knip --cache reuses a config file's result while the config is unchanged, even after a file it
   # imports changes, so warm runs report stale setup files. Config files are loaded on every run.
   knip@6.53.0: patches/knip@6.53.0.patch
+  # clerk-ios needs iOS 17, and the generated app package must not declare a lower floor than its modules.
+  nitro-ui-cli@0.6.1: patches/nitro-ui-cli@0.6.1.patch
+  nitro-ui-renderer@0.6.1: patches/nitro-ui-renderer@0.6.1.patch
+  nitro-ui-navigation@0.6.1: patches/nitro-ui-navigation@0.6.1.patch
+  # Dev bundles carried each font as a decimal byte array; the 2.6 MB mono font alone made Hermes run
+  # an Android emulator out of memory compiling it.
+  nitro-ui-bundler@0.6.1: patches/nitro-ui-bundler@0.6.1.patch
+  # Its warning pill's window took the status bar, keeping the iPhone Duo's clock in the rail over sheets.
+  nitro-ui-dev@0.6.1: patches/nitro-ui-dev@0.6.1.patch
+  nitro-ui-runtime@0.6.1: patches/nitro-ui-runtime@0.6.1.patch
 
 # Unmet peers fail resolution, so a pin outside a dependency's peer range is
 # caught when the lockfile changes instead of scrolling past as a warning.

@@ -5,7 +5,7 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it } from "vite-plus/test";
 
-import { createComputerLists } from "./patchyComputers.logic";
+import { createComputerLists } from "@patchy-desktop/client-runtime/patchy/computers";
 
 const air = EnvironmentId.make("air");
 const mini = EnvironmentId.make("mini");

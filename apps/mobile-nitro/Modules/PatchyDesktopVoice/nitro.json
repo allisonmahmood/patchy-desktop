@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "patchydesktopvoice"],
+  "apple": {
+    "moduleName": "PatchyDesktopVoice"
+  },
+  "android": {
+    "namespace": ["app", "patchydesktopvoice"],
+    "cxxLibName": "PatchyDesktopVoice"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

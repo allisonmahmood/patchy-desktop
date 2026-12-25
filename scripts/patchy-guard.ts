@@ -25,7 +25,7 @@ export const DEFAULT_BASE = "origin/desktop-base";
 // edited line is one a base merge can conflict on, and every new file outside our own paths is
 // one more place the layer lives. Prefer moving code into a `patchy/` folder.
 // Includes the Claude folder permission check and its client label listed in PATCHY.md.
-export const HOOK_BUDGET: HookBudget = { files: 234, added: 2993, removed: 884, newFiles: 1 };
+export const HOOK_BUDGET: HookBudget = { files: 251, added: 3157, removed: 915, newFiles: 1 };
 
 export interface HookBudget {
   readonly files: number;
@@ -82,7 +82,8 @@ const skillFiles = new Set([
 const isOurs = (file: string) =>
   isEditorManifest(file) ||
   skillFiles.has(file) ||
-  /(?:^|\/)patchy\//.test(file) ||
+  // The iPad app names a native module and its Xcode folder in capitals, as Apple's tools expect.
+  /(?:^|\/)(?:patchy|Patchy|PatchyViews)\//.test(file) ||
   file === "PATCHY.md" ||
   /^patchy/i.test(NodePath.basename(file));
 

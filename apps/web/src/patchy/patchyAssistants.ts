@@ -33,7 +33,7 @@ import { environmentThreadShells } from "~/state/threads";
 
 import { useDeveloperMode } from "./patchyState";
 import { readIsRunThread, useWithoutRunThreads } from "./patchyRunThreads";
-import { type Clock, mayWait } from "./patchyToday.logic";
+import { type Clock, mayWait } from "@patchy-desktop/client-runtime/patchy/today";
 
 // Streaming ticks and activity on other computers must not invalidate this computer's data.
 const runActivity = Atom.family((environmentId: EnvironmentId) =>

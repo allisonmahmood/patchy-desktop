@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "patchydesktopclerk"],
+  "apple": {
+    "moduleName": "PatchyDesktopClerk"
+  },
+  "android": {
+    "namespace": ["app", "patchydesktopclerk"],
+    "cxxLibName": "PatchyDesktopClerk"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

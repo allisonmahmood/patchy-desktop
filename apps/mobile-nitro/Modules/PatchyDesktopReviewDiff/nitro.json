@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "patchydesktopreviewdiff"],
+  "apple": {
+    "moduleName": "PatchyDesktopReviewDiff"
+  },
+  "android": {
+    "namespace": ["app", "patchydesktopreviewdiff"],
+    "cxxLibName": "PatchyDesktopReviewDiff"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

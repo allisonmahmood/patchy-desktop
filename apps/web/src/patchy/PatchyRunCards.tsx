@@ -39,7 +39,7 @@ import {
   assistantsQuery,
 } from "./patchyAssistants";
 import { FreshStartDivider, useConversationResets, useFreshStartBanner } from "./PatchyFreshStart";
-import { mentionRecords } from "./patchyMentions.logic";
+import { mentionRecords } from "@patchy-desktop/client-runtime/patchy/mentions";
 import { patchyMentionChip } from "./PatchyMentions";
 import { useWaitingThreads } from "./patchyNeedsYou";
 import { ProposalCard } from "./PatchyProposalCard";
@@ -50,7 +50,7 @@ import {
   type RunItem,
   runItemId,
   runItems,
-} from "./patchyRunCards.logic";
+} from "@patchy-desktop/client-runtime/patchy/runCards";
 import { useDeveloperMode } from "./patchyState";
 import { Card, CardHead, RunWaitControls, WaitingCard } from "./PatchyToday";
 import { type FreshStartItem, withFreshStarts } from "./patchyUpkeep.logic";
@@ -145,7 +145,7 @@ export function usePatchyReplyRecord(threadKey: string): ComposerContextRecord |
 
 /**
  * A message's context with the reply's record added, when it carries one, and a record for each `@`
- * mention of an assistant or a patch in its `text` (patchyMentions.logic.ts).
+ * mention of an assistant or a patch in its `text` (client-runtime/patchy/mentions).
  */
 export function withPatchyReply(
   record: ComposerContextRecord | null,

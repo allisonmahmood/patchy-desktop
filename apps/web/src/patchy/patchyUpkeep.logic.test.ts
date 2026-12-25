@@ -1,7 +1,7 @@
 import type { AssistantReset } from "@patchy-desktop/contracts/patchy";
 import { describe, expect, it } from "vite-plus/test";
 
-import { placeRunItems } from "./patchyRunCards.logic.ts";
+import { placeRunItems } from "@patchy-desktop/client-runtime/patchy/runCards";
 import {
   canStartFresh,
   choiceFromKey,

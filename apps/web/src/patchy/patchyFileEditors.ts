@@ -10,7 +10,7 @@ import {
   type FileEditor,
   type FileEditorEvent,
   fileEditor,
-} from "./patchyProfile.logic";
+} from "@patchy-desktop/client-runtime/patchy/profile";
 
 /** One file's editor, and the line typed to add to it. */
 export interface FileEditorEntry {

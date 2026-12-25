@@ -40,7 +40,7 @@ import { restoreTrailingTokenSpace } from "@patchy-desktop/shared/composerInline
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect, type RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
-import { mentionRecords } from "~/patchy/patchyMentions.logic"; // Patchy
+import { mentionRecords } from "@patchy-desktop/client-runtime/patchy/mentions"; // Patchy
 import {
   composerDraftHasUserContent,
   queuedRunEditDraftId,

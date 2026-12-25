@@ -300,12 +300,7 @@ export function usePatchyPage(
   return { title: path === "/" || path === "" ? m(msg("All patches")) : "Patchy" };
 }
 
-/** A patch's project: its folder sits directly in the projects folder. Its name is the patch's. */
-export function isPatchProjectRoot(workspaceRoot: string, projectsFolder: string | null): boolean {
-  if (projectsFolder === null) return false;
-  const parent = workspaceRoot.replace(/[/\\]+$/, "").replace(/[/\\][^/\\]*$/, "");
-  return parent === projectsFolder.replace(/[/\\]+$/, "");
-}
+export { isPatchProjectRoot } from "@patchy-desktop/client-runtime/patchy/newPatch";
 
 const SEEN_KEY = "patchy:seen-patches";
 

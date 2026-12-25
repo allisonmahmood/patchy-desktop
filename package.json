@@ -16,6 +16,7 @@
     "patchy:cdp-shot": "node scripts/patchy-cdp-shot.mjs",
     "patchy:app": "bash scripts/patchy-dev.sh app",
     "patchy:dist": "node scripts/patchy-dist.ts",
+    "patchy:ipad": "node scripts/patchy-ipad.ts",
     "patchy:guard": "node scripts/patchy-guard.ts",
     "patchy:base-tests": "node scripts/patchy-base-tests.ts",
     "dev:fake-github": "node scripts/dev-fake-github.ts",

@@ -1,5 +1,5 @@
 // Patchy prototype: `@` finds assistants and patches first in the composer's list, outside developer
-// mode (patchyMentions.logic.ts). Hooks: useComposerMenuItems.ts (items), ComposerCommandMenu.tsx
+// mode (client-runtime/patchy/mentions). Hooks: useComposerMenuItems.ts (items), ComposerCommandMenu.tsx
 // (item type, mark), ChatComposer.tsx (the pick), composerContextPresentation.tsx and
 // UserMessageContextChips.tsx (chips); the records ride on send (PatchyRunCards.tsx).
 import { useParams } from "@tanstack/react-router";
@@ -16,8 +16,13 @@ import { extendReplacementRangeForTrailingSpace } from "~/composer-logic";
 import { ContextChipShell } from "~/components/contextChipParts";
 import { formatInlineContextReference } from "@patchy-desktop/client-runtime/composer-editor/inline-context-references";
 
+import {
+  matchPatchyMentions,
+  mentionReference,
+  type PatchyMention,
+} from "@patchy-desktop/client-runtime/patchy/mentions";
+
 import { useAssistants } from "./patchyAssistants";
-import { matchPatchyMentions, mentionReference, type PatchyMention } from "./patchyMentions.logic";
 import { AssistantMark, PatchMark } from "./PatchyMark";
 import { useDeveloperMode, usePatchyPatches } from "./patchyState";
 

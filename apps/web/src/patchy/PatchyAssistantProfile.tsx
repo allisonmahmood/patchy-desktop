@@ -57,7 +57,11 @@ import {
 import { PatchyGlyph } from "./PatchyMark";
 import { AssistantPictureEditor } from "./AssistantPictureEditor";
 import { IdleResetChoice } from "./PatchyFreshStart";
-import { conflictReady, type FileEditorEvent, withRemembered } from "./patchyProfile.logic";
+import {
+  conflictReady,
+  type FileEditorEvent,
+  withRemembered,
+} from "@patchy-desktop/client-runtime/patchy/profile";
 import {
   fileEditorKey,
   forgetFileEditors,
