@@ -1,10 +1,12 @@
 // Which of the base's settings show outside Developer mode, and the Developer mode switch itself.
 // Hook: features/settings/SettingsScreen.tsx, over the list it builds.
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import { msg } from "gt-i18n";
 
 import type { MessageResolver } from "../i18n/messages.ts";
 import { setDeveloperMode, isDeveloperMode } from "./developerMode.ts";
 import { settingsOpenAtom } from "./navigation.ts";
+import { environmentPresentations } from "../state/environments.ts";
 import { appAtomRegistry } from "../state/registry.ts";
 
 /** The everyday ones: the computers, how the app looks and sounds, usage and About. */
@@ -17,6 +19,14 @@ const EVERYDAY = new Set([
   "archive",
   "about",
 ]);
+
+/** `base` in Developer mode, Patchy's plainer words outside it, as the desktop's usePatchyWord. */
+export const patchyWord = (base: string, plain: string): string =>
+  isDeveloperMode() ? base : plain;
+
+/** What a computer's own page is titled. */
+export const computerName = (environmentId: EnvironmentId): string | undefined =>
+  appAtomRegistry.get(environmentPresentations.presentationAtom(environmentId))?.entry.target.label;
 
 interface Row {
   readonly id: string;

@@ -88,6 +88,14 @@ export function patchyProject(base: string, bundleId: string): string {
     `PRODUCT_BUNDLE_IDENTIFIER = ${bundleId};`,
     2,
   );
+  // The name in iOS's own sign-in prompt, which Xcode otherwise takes from the base's product name.
+  // The module keeps its name, which the app's scenes are found by.
+  text = replaced(
+    text,
+    /(?<=INFOPLIST_FILE = "Patchy\/Info\.plist";[\s\S]{0,1200}?)PRODUCT_NAME = "\$\(TARGET_NAME\)";/g,
+    "PRODUCT_MODULE_NAME = ReactNitro;\n\t\t\t\tPRODUCT_NAME = Patchy;",
+    2,
+  );
   // Apple's privacy manifest joins the app's resources, next to the base's images.
   const add = (after: string, line: string) => {
     text = replaced(text, after, `${after}\n${line}`, 1);
@@ -299,7 +307,7 @@ function main(): void {
   if (!built) fail(buildErrors());
   const bundle = NodePath.join(
     products,
-    `Build/Products/Release-${simulator ? "iphonesimulator" : "iphoneos"}/ReactNitro.app`,
+    `Build/Products/Release-${simulator ? "iphonesimulator" : "iphoneos"}/Patchy.app`,
   );
 
   if (device === undefined) {

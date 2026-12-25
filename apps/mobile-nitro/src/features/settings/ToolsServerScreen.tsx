@@ -51,6 +51,8 @@ import { useTheme } from "../../ui/theme.ts";
 import { confirmAlert } from "../../ui/uikit.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { openMcpSignInSheet } from "../thread/McpSignInSheet.tsx";
+import { ConnectionDetails } from "../../patchy/PatchyGateway.tsx";
+import { patchyWord } from "../../patchy/settings.ts";
 import { Note, SettingsPage } from "./controls.tsx";
 import { MatrixListRow, type MatrixNote } from "./EnvironmentMatrix.tsx";
 import { MACHINE_SYMBOLS } from "./EnvironmentRows.tsx";
@@ -64,14 +66,15 @@ export function ToolsServerScreen() {
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const { serverKey, ...params } = useRoute().params as SettingsRoutes["ToolsServer"];
   const [everywhere, setEverywhere] = useState(params.everywhere === true);
-  const tools = useTools(everywhere);
+  const tools = useTools(everywhere, params.environmentId);
   const row = tools.rows.find((entry) => entry.key === serverKey);
   // Keeps the title while the page slides away after Remove.
   const [name, setName] = useState(row?.name);
   if (row !== undefined && row.name !== name) setName(row.name);
   const openServer = (key: string, all = everywhere) => {
-    if (key !== serverKey) navigation.push("ToolsServer", { serverKey: key, everywhere: all });
-    else if (all) setEverywhere(true);
+    if (key !== serverKey) {
+      navigation.push("ToolsServer", { ...params, serverKey: key, everywhere: all });
+    } else if (all) setEverywhere(true);
   };
   const onAdded = useAddedServerSignIn(tools.environments, openServer);
   return (
@@ -350,6 +353,7 @@ function ServerPage(props: {
           />
         )}
       </GroupedSection>
+      <ConnectionDetails key="patchy" row={row} projectSelected={projectSelected} />
       {row.overrides.length > 0 ? (
         <GroupedSection key="projects" separated title={m(msg("Projects"))}>
           {row.overrides.map((override) => (
@@ -398,7 +402,7 @@ function ServerPage(props: {
         <GroupedSection key="remove">
           <MatrixListRow
             tone="danger"
-            title={m(msg("Remove server"))}
+            title={patchyWord(m(msg("Remove server")), m(msg("Remove connection")))}
             disabled={removal.cells.some((cell) => busy.has(cell.environment.environmentId))}
             onPress={() => void remove()}
           />

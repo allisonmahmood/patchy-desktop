@@ -21,7 +21,7 @@ import { PatchyDesktopUIKit } from "app-patchydesktopuikit";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-i18n";
 import * as Atom from "effect/reactivity/Atom";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { renderRoot, Text, ViewController } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -34,6 +34,8 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
 import { RequestError, RequestField } from "./RequestCards.tsx";
+import { canCatchSignIn, catchSignIn } from "../../patchy/signIn.ts";
+import { environmentPresentations } from "../../state/environments.ts";
 
 type McpSignInTarget =
   | {
@@ -161,6 +163,14 @@ function McpSignIn(props: {
     settings != null &&
     !isPatchyDesktopMcpServer(settings, props.target.server) &&
     !props.target.server.includes(".");
+  // Patchy: the app catches the page's answer itself, and pasting it is only the way out.
+  const computer = useAtomValue(environmentPresentations.presentationAtom(props.environmentId))
+    ?.entry.target.label;
+  const [pasting, setPasting] = useState(!canCatchSignIn);
+  const [tried, setTried] = useState(false);
+  // An attempt that was closed or refused isn't opened again: the computer drops it in ten minutes.
+  const [spent, setSpent] = useState(false);
+  const cancelCatch = useRef<(() => void) | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const callbackUrl = useRef("");
   const [hasCallback, setHasCallback] = useState(false);
@@ -188,7 +198,7 @@ function McpSignIn(props: {
   const openSignInPage = async () => {
     setBusy(true);
     setError(null);
-    let page = url;
+    let page = spent ? null : url;
     if (page === null) {
       const result = gateway
         ? await runAtomCommand(
@@ -216,6 +226,26 @@ function McpSignIn(props: {
       }
       page = result.value.authorizationUrl;
       setUrl(page);
+      setSpent(false);
+      callbackUrl.current = "";
+      setHasCallback(false);
+    }
+    if (!pasting) {
+      const caught = catchSignIn(page);
+      cancelCatch.current = caught.cancel;
+      const answer = await caught.answer;
+      cancelCatch.current = null;
+      if (closed()) return;
+      setTried(true);
+      setSpent(answer.kind === "closed");
+      if (answer.kind === "answered") {
+        callbackUrl.current = answer.callbackUrl;
+        await finish();
+        return;
+      }
+      setBusy(false);
+      if (answer.kind === "paste") setPasting(true);
+      return;
     }
     setBusy(false);
     if (!(await patchyDesktopPlatform().openURL(page)))
@@ -245,8 +275,24 @@ function McpSignIn(props: {
     if (closed()) return;
     setBusy(false);
     if (result._tag === "Success") signedIn();
-    else failed(result);
+    else {
+      setSpent(true);
+      failed(result);
+    }
   };
+  const starts = gateway || (settings != null && isPatchyDesktopMcpServer(settings, target.server));
+  const start = useEffectEvent(() => {
+    if (!pasting && starts) void openSignInPage();
+  });
+  // Opening the sheet asked for the sign-in. An agent's own server can also be turned off here.
+  useEffect(() => {
+    // Cancellable, so a remount never starts twice: each start replaces the one before it.
+    const timer = setTimeout(() => start(), 0);
+    return () => {
+      clearTimeout(timer);
+      cancelCatch.current?.();
+    };
+  }, []);
 
   return (
     <ScrollPage
@@ -258,22 +304,36 @@ function McpSignIn(props: {
       background={theme.sheet}
     >
       <Text fontSize={14} lineHeight={20} color={theme.muted}>
-        {m(
-          msg(
-            "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
-          ),
-        )}
+        {pasting
+          ? m(
+              msg(
+                "Approve access in your browser. It then opens a page that may not load: copy that page's address and paste it here.",
+              ),
+            )
+          : m(msg`Connects ${{ server: target.server }} on ${{ computer: computer ?? "" }}.`)}
       </Text>
       <Button
-        label={m(msg("Open sign-in page"))}
+        label={
+          pasting ? m(msg("Open sign-in page")) : busy ? m(msg("Signing in…")) : m(msg("Sign in"))
+        }
         icon="globe"
-        tone="secondary"
+        tone={pasting ? "secondary" : "primary"}
         fullWidth
         disabled={busy}
         onPress={() => void openSignInPage()}
       />
-      {url !== null ? (
+      {tried && !pasting ? (
+        <Button
+          label={m(msg("Paste the address instead"))}
+          tone="secondary"
+          fullWidth
+          disabled={busy}
+          onPress={() => setPasting(true)}
+        />
+      ) : null}
+      {pasting && url !== null ? (
         <RequestField
+          key={url}
           placeholder="http://127.0.0.1:…/callback?code=…"
           editable={!busy}
           onChange={(text) => {
@@ -283,7 +343,7 @@ function McpSignIn(props: {
         />
       ) : null}
       <RequestError message={error} />
-      {url !== null ? (
+      {pasting && url !== null ? (
         <Button
           label={m(msg("Finish sign-in"))}
           tone="primary"

@@ -32,6 +32,7 @@ import { EnvironmentScreen } from "./EnvironmentScreen.tsx";
 import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
 import { McpServerScreen, McpServerVariableScreen } from "./McpServerScreen.tsx";
+import { computerName } from "../../patchy/settings.ts";
 import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
 import { NotificationsScreen } from "./NotificationsScreen.tsx";
 import { PairingLinkScreen } from "./PairingLinkScreen.tsx";
@@ -125,7 +126,9 @@ export function SettingsTab() {
       <SettingsStack.Screen
         name="Environment"
         component={StandardEnvironmentScreen}
-        options={{ title: m(msg("Environment")) }}
+        options={({ route }) => ({
+          title: computerName(route.params.environmentId) ?? m(msg("Environment")),
+        })}
       />
       <SettingsStack.Screen
         name="Access"

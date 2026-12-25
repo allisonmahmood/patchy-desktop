@@ -41,6 +41,7 @@ import {
   saveMcpServerEditor,
   updateMcpServerDraft,
 } from "./mcpServerEditor.ts";
+import { patchyWord } from "../../patchy/settings.ts";
 import { useAllToolsEnvironments } from "./tools.ts";
 
 type Editor = NonNullable<ReturnType<typeof useMcpServerEditor>>;
@@ -142,13 +143,14 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
         title={{
           text:
             mode.kind === "add"
-              ? m(msg("Add an MCP server"))
+              ? patchyWord(m(msg("Add an MCP server")), m(msg("Add a connection")))
               : mode.kind === "edit"
                 ? m(msg`Edit ${{ server: mode.name }}`)
                 : m(msg`Add ${{ server: mode.name }} to Patchy`),
         }}
         confirm={{
-          label: mode.kind === "edit" ? m(msg("Save")) : m(msg("Add server")),
+          label:
+            mode.kind === "edit" ? m(msg("Save")) : patchyWord(m(msg("Add server")), m(msg("Add"))),
           disabled: removed || (chosen.length === 0 && waiting.length > 0),
           busyLabel: saving ? m(msg("Saving…")) : undefined,
           onPress: () => void submit(),
@@ -184,7 +186,12 @@ function McpServerForm({ editor }: { readonly editor: Editor }) {
               ? m(msg("Every agent gets it from Patchy. The agent's own config stays as it is."))
               : several
                 ? m(msg("Every agent on the environments you choose gets it."))
-                : m(msg("Every agent in this environment gets it.")),
+                : patchyWord(
+                    m(msg("Every agent in this environment gets it.")),
+                    m(
+                      msg`Every agent on ${{ computer: listed[0]?.environment.label ?? "" }} gets it.`,
+                    ),
+                  ),
             ...(mode.kind === "copy" && transportHasStoredSecrets(mode.transport)
               ? [
                   m(
