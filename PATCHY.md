@@ -998,8 +998,12 @@ or when Cloud keeps something new about the people who use it.
 
 ### What it shows
 
-- Beside a detail column: a sidebar with Today, the assistants, the tools and recent chats. On a phone or
-  a narrow window the same list is Today itself.
+- Beside a detail column: a sidebar with Today, the assistants and recent chats. On a phone or a narrow
+  window the home is Today itself, with the assistants on top and recent chats at the end.
+- Below either, the tools stay in a panel of their own (`patchy/PatchyTools.tsx`), as on the desktop: pinned
+  ones as tiles, the rest in a list that Tools hides and shows. A row's pin button or a long press pins; a
+  long press on a tile moves or unpins it. Pins and the hidden list are kept on the device for each account
+  (`patchy/toolsPanel.ts`). Which patches show where is shared with the desktop (`client-runtime/patchy/patchPanel`).
 - A conversation is the base's thread view with an assistant's name on it, its proposals above the
   composer, and the tool its agent opened one tap away. A tool opens beside the conversation where there
   is room, in place of it where there isn't.
@@ -1009,7 +1013,7 @@ or when Cloud keeps something new about the people who use it.
 - An approval for a schedule or a connection shows everything it grants, as the desktop's does.
 - `@` in the composer lists assistants and patches first, as the desktop's does (`patchy/mentions.tsx`). A
   pick puts its record in the draft, where the base keeps those of its own mentions.
-- New patch, under Tools, names a patch and opens a conversation in its project on the computer. It asks
+- New patch, the + beside Tools, names a patch and opens a conversation in its project on the computer. It asks
   first whether that computer can build. Setting that up is done there.
 - A profile adds, edits and deletes schedules (`patchy/PatchySchedules.tsx`). Days and times are wall-clock
   values of the computer's zone, so the native fields (`PatchyDateField`) read them in none.
