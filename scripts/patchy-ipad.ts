@@ -368,18 +368,24 @@ function pluggedInDevice(
   asked: string | undefined,
 ): { readonly udid: string; readonly name: string } {
   const file = NodePath.join(NodeOS.tmpdir(), `patchy-devices-${process.pid}.json`);
-  const listing = NodeChildProcess.spawnSync(
-    "xcrun",
-    ["devicectl", "list", "devices", "--json-output", file],
-    { env, encoding: "utf8" },
-  );
-  if (listing.status !== 0 || !NodeFS.existsSync(file)) {
+  const devicectl = (args: ReadonlyArray<string>) => {
+    const { status, stderr } = NodeChildProcess.spawnSync(
+      "xcrun",
+      ["devicectl", ...args, "--json-output", file],
+      { env, encoding: "utf8" },
+    );
+    const json =
+      status === 0 && NodeFS.existsSync(file) ? NodeFS.readFileSync(file, "utf8") : undefined;
+    NodeFS.rmSync(file, { force: true });
+    return { json, stderr };
+  };
+  const listing = devicectl(["list", "devices"]);
+  if (listing.json === undefined) {
     fail(`Xcode couldn't list devices. Open Xcode once, then run this again.\n${listing.stderr}`);
   }
-  const { result } = JSON.parse(NodeFS.readFileSync(file, "utf8")) as {
+  const { result } = JSON.parse(listing.json) as {
     readonly result: { readonly devices: ReadonlyArray<ListedDevice> };
   };
-  NodeFS.rmSync(file, { force: true });
   const devices = devicesHere(result.devices, asked);
   const [device, another] = devices;
   const udid = device?.hardwareProperties.udid;
@@ -397,12 +403,22 @@ function pluggedInDevice(
   if (device.connectionProperties.pairingState !== "paired") {
     fail("Unlock the iPad and tap Trust. Then run this again.");
   }
-  if (device.deviceProperties.developerModeStatus === "disabled") {
+  // The list repeats what each device said when this Mac last reached it, so Developer Mode still
+  // reads as off right after it is turned on. Ask the device itself.
+  const details = devicectl(["device", "info", "details", "--device", udid, "--timeout", "30"]);
+  const { deviceProperties } =
+    details.json === undefined
+      ? device
+      : (JSON.parse(details.json) as { readonly result: ListedDevice }).result;
+  if (deviceProperties.developerModeStatus === "disabled") {
     fail(
       [
         "On the iPad, turn on Settings › Privacy & Security › Developer Mode. It restarts. Unlock it,",
         "tap Turn On and enter its passcode. Then run this again. If Developer Mode isn't listed there,",
         "open Xcode › Open Developer Tool › Device Hub with the iPad plugged in, then look again.",
+        ...(details.json === undefined
+          ? ["If it's already on, keep the iPad unlocked and plugged in, and run this again."]
+          : []),
       ].join("\n"),
     );
   }
