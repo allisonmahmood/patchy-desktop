@@ -3,6 +3,7 @@ import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
 import { receiveProviderAuthCallback, cancelProviderAuthCallback } from "./methods/providerAuth.ts";
+import { receiveSignInCallback, cancelSignInCallback } from "../patchy/signInIpc.ts";
 import {
   appleSpeechAvailable,
   appleSpeechPrepare,
@@ -183,6 +184,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(writeClipboardPng);
   yield* ipc.handle(receiveProviderAuthCallback);
   yield* ipc.handle(cancelProviderAuthCallback);
+  yield* ipc.handle(receiveSignInCallback);
+  yield* ipc.handle(cancelSignInCallback);
   yield* ipc.handle(openSystemSettings);
   yield* ipc.handle(checkSystemPermission);
   yield* ipc.handle(appleSpeechAvailable);

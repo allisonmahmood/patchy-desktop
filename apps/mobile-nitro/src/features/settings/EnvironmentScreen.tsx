@@ -14,6 +14,7 @@ import { environmentPresentations } from "../../state/environments.ts";
 import { environmentSession } from "../../state/server.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { ComputerGateway } from "../../patchy/PatchyGateway.tsx";
 import { Note, SettingsPage, ToggleRow } from "./controls.tsx";
 import { ProvidersSection, RoutesSection, ServerUpdateSection } from "./EnvironmentSections.tsx";
 import { ConnectionEnvironmentRow, setEnvironmentPinned } from "./EnvironmentRows.tsx";
@@ -66,7 +67,8 @@ export function EnvironmentScreen() {
 
   return (
     <SettingsPage>
-      <GroupedSection title={m(msg("Connection"))}>
+      <ComputerGateway environmentId={environmentId} />
+      <GroupedSection title={m(msg("This computer"))}>
         <ConnectionEnvironmentRow
           presentation={presentation}
           expanded={expanded}

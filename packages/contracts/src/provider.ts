@@ -53,6 +53,8 @@ export const ProviderMcpSignInStartResult = Schema.Struct({
   authorizationUrl: Schema.NullOr(SignInUrl),
   /** The environment's time when it found the server already signed in. */
   signedInAt: Schema.NullOr(IsoDateTime),
+  /** Patchy: the agent runs this sign-in, and listens for its answer on the environment's computer. */
+  agentListens: Schema.optionalKey(Schema.Boolean),
 });
 export type ProviderMcpSignInStartResult = typeof ProviderMcpSignInStartResult.Type;
 

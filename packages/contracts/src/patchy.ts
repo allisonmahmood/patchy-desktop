@@ -14,6 +14,7 @@ import { PATCHY_SCHEDULE_RPCS, PATCHY_SCHEDULE_WS_METHODS } from "./patchySchedu
 export * from "./patchyAssistants.ts";
 export * from "./patchyProposals.ts";
 export * from "./patchySchedules.ts";
+export * from "./patchySignIn.ts";
 
 /**
  * The name every agent session sees Patchy MCP under. While connected, ours outranks a server of

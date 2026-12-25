@@ -24,6 +24,8 @@ describe("the iPad build", () => {
     expect(target).not.toContain("PBXTargetDependency");
     expect(project).not.toContain("ReactNitro/ReactNitro.entitlements");
     expect(project.match(/= com\.patchyhq\.mobile\.test;/g)).toHaveLength(2);
+    // The name in iOS's own sign-in prompt.
+    expect(project.match(/PRODUCT_NAME = Patchy;/g)).toHaveLength(2);
     // Defined, and listed in the app's resources.
     expect(project.match(/PrivacyInfo\.xcprivacy in Resources/g)).toHaveLength(2);
     expect(read("Patchy/Patchy.entitlements")).not.toMatch(

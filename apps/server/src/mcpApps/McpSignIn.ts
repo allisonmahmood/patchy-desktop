@@ -360,6 +360,7 @@ const make = Effect.gen(function* () {
       return {
         authorizationUrl,
         signedInAt: authorizationUrl === null ? DateTime.formatIso(yield* DateTime.now) : null,
+        agentListens: true,
       };
     },
     (effect, input) =>

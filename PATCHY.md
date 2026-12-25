@@ -1013,6 +1013,17 @@ or when Cloud keeps something new about the people who use it.
   first whether that computer can build. Setting that up is done there.
 - A profile adds, edits and deletes schedules (`patchy/PatchySchedules.tsx`). Days and times are wall-clock
   values of the computer's zone, so the native fields (`PatchyDateField`) read them in none.
+- Settings › Computers › a computer is where its gateway is controlled (`patchy/PatchyGateway.tsx`): add a
+  connection, sign in or out, switch it or its tools off, and see or remove the programs with access. A
+  program's request waits at the top, as it does on Today. The gateway and its sign-ins stay on the
+  computer, so it has to be awake. The base's Tools page, in Developer mode, lists every computer's
+  connections at once.
+- Signing in to a connection needs no pasting (`patchy/signIn.ts`, `PatchySignIn` in
+  `Modules/PatchyViews`). The page answers at `127.0.0.1`, which is the device its browser runs on, so the
+  app listens on that port while the system's sign-in browser is open over it. It takes only the answer
+  with this sign-in's `state` and sends it to the computer, which alone holds the PKCE verifier. The
+  browser shares Safari's sign-ins, so iOS asks once whether Patchy may use the site. Pasting the
+  address remains for a page that answers anywhere else, or when the port is taken.
 - Settings › Developer mode shows the base's own tabs, projects and source control.
 
 Not there yet: signing in to Patchy with Google (Google refuses app web views), notifications (they need
@@ -1868,6 +1879,16 @@ connection hub of Patchy's own; a Patchy-level one is later work.
   before reporting startup failures (`McpProviderSessions.ts`),
   against what the thread's next session would get, its assistant's record included. A server only
   the agent's own config names keeps the base's card, signed in by the agent.
+- **Signing in needs no pasting in the desktop app**, for a connection on this computer or on another one
+  the app is linked to. The page answers at a loopback address, which is the device its browser runs on, so
+  the app listens there (`apps/desktop/src/patchy/signInCallback.ts`) before it opens the page, takes only
+  the answer with this sign-in's `state`, and sends it to the computer that started it
+  (`apps/web/src/patchy/signIn.ts`). That computer alone holds the PKCE verifier. Closing the dialog,
+  reloading the window or ten minutes ends the listening. An agent signing in to its own server on this
+  computer already listens there itself: the app then opens the page and asks that agent every two seconds
+  whether it finished, for ten minutes at most. The server says which sign-ins an agent runs
+  (`agentListens`); any other whose address is taken is left to pasting. A plain browser can't listen, so
+  there the person still pastes the address.
 - **Choosing tools.** In Settings › Connections, open the … menu on a connection signed in through
   Patchy and choose Tools, or choose tools just after signing in. Each change applies immediately
   to every chat, assistant, scheduled run and local program using that connection. New tools start
@@ -2493,6 +2514,11 @@ Connections (stage 2)
   in a project (`refuseOwnPatchyServer`)
 - `apps/server/src/orchestration-v2/ProviderEventIngestor.ts` an agent's sign-in notice for a
   personal `patchy`, or a server the conversation doesn't get, isn't stored (`signInItemShown`)
+- Web `components/chat/McpSignInDialog.tsx` has its answer caught by `patchy/signIn.ts` in the desktop
+  app. `packages/contracts/src/provider.ts` and `apps/server/src/mcpApps/McpSignIn.ts` say when the agent
+  runs a sign-in (`agentListens`), which `McpSignInAction.tsx` and `McpSignInCard.tsx` pass on. The two
+  calls (`apps/desktop/src/patchy/signInIpc.ts`) are named in `packages/contracts/src/ipc.ts` and
+  `apps/desktop/src/{preload,ipc/channels,ipc/DesktopIpcHandlers}.ts`
 - `apps/server/src/mcp/McpSignInNotices.ts` the gateway's own sign-in notice follows the same rule
   (`signInOffered`)
 - `apps/web/src/components/settings/SettingsSidebarNav.tsx` (already hooked) Tools reads Connections
@@ -2555,11 +2581,18 @@ Mobile app (`apps/mobile-nitro/src/`, beside the app's own code in its `patchy/`
 - `features/newChat/NewChatScreen.tsx` has no project picker outside Developer mode, and asks what a new
   patch should do.
 - `features/settings/SettingsScreen.tsx` filters its rows through `patchy/settings.ts`.
+- `features/settings/EnvironmentScreen.tsx` leads with the computer's gateway (`ComputerGateway`), and
+  `ToolsServerScreen.tsx` ends with a connection's tools and programs (`ConnectionDetails`). `routes.ts` and
+  `settings/tools.ts` let that page show one computer.
+- `features/thread/McpSignInSheet.tsx` starts the sign-in as it opens and catches its answer
+  (`patchy/signIn.ts`). Pasting is its way out.
 - `ui/theme.ts` applies Patchy's paper palette to the default light theme (`patchyPaper`).
 - `apps/mobile-nitro/package.json` lists the `app-patchyviews` module, `.gitignore` the Xcode project
   `scripts/patchy-ipad.ts` makes, and `packages/client-runtime/package.json` exports
   `client-runtime/patchy/*`, the rules for Today, profiles, proposals, mentions, schedules and New patch the web client shares.
   The hook budget moves from 234 files (+2,993 / -884) to 251 (+3,157 / -915).
+  With a computer's gateway on the iPad and sign-in without pasting there and on the desktop, to 263
+  (+3,357 / -974).
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
@@ -2576,9 +2609,13 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   Patchy's first open.
 
 - **Connections.**
-  - Signing in is the base's paste-back: Open sign-in page opens the system browser, and the person
-    copies the address of a page that doesn't load back into the dialog. That is the hardest step
-    for someone who doesn't code.
+  - In a plain browser, signing in is the base's paste-back: the person copies the address of a page
+    that doesn't load back into the dialog. The desktop, iPad and iPhone apps catch the answer
+    themselves (Connections, and On an iPad or iPhone).
+  - Asking an agent whether it finished its own sign-in hands its `complete` a string that is no address:
+    it says yes once it is signed in, and otherwise refuses it and keeps waiting. Claude never says that a
+    sign-in was declined, so the dialog waits its ten minutes or until it is closed. Tried with Claude; for
+    Codex, read in the code.
   - When a sign-in fails or has expired, the agent words it itself: Claude suggests its own `/mcp`
     command, Codex quotes a transport error. The app's own notice beside it says what to do.
   - A switch takes away the tool, not the address. A scheduled run of an assistant with a

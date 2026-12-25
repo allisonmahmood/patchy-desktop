@@ -71,7 +71,7 @@ const activitySubscription = createEnvironmentRpcSubscriptionAtomFamily(connecti
   tag: WS_METHODS.patchySubscribeActivity,
 });
 
-const changedAtom = Atom.family((environmentId: EnvironmentId) =>
+export const changedAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
     const activity = AsyncResult.getOrElse(
       get(activitySubscription({ environmentId, input: {} })),
