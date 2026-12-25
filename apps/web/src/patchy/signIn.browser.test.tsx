@@ -27,15 +27,14 @@ function stubDesktop() {
 
 function SignIn({
   complete,
-  agentMayFinish = false,
+  agentListens = false,
 }: {
   complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
-  agentMayFinish?: boolean;
+  agentListens?: boolean;
 }) {
   const { begin, dialog } = useMcpSignInDialog({
     server: "linear",
-    agentMayFinish,
-    start: async () => ({ ok: true, value: PAGE }),
+    start: async () => ({ ok: true, value: { authorizationUrl: PAGE, agentListens } }),
     complete,
   });
   return (
@@ -95,7 +94,7 @@ it("asks an agent that listens here itself, and shows why its sign-in failed", a
       outcome === "finished" ? { ok: true, value: null } : { ok: false, message: "Refused." },
     ];
     const complete = vi.fn(async (_url: string) => steps.shift()!);
-    await using screen = await render(<SignIn complete={complete} agentMayFinish />);
+    await using screen = await render(<SignIn complete={complete} agentListens />);
     await screen.getByRole("button", { name: "Sign in" }).click();
     await vi.waitFor(() => expect(desktop.answers).toHaveLength(1));
     desktop.answers[0]!({ kind: "taken" });
@@ -105,6 +104,29 @@ it("asks an agent that listens here itself, and shows why its sign-in failed", a
     else await expect.element(page.getByRole("alert")).toHaveTextContent("Refused.");
     expect(complete.mock.calls).toEqual([["?"], ["?"]]);
   }
+});
+
+it("gives up on an agent that never says, and never waits on one that isn't listening", async () => {
+  const refuse = async () => ({ ok: false, message: "Not an address." }) as const;
+  {
+    using desktop = stubDesktop();
+    const now = vi.spyOn(Date, "now");
+    await using screen = await render(<SignIn complete={refuse} agentListens />);
+    await screen.getByRole("button", { name: "Sign in" }).click();
+    await vi.waitFor(() => expect(desktop.answers).toHaveLength(1));
+    desktop.answers[0]!({ kind: "taken" });
+    await vi.waitFor(() => expect(desktop.openExternal).toHaveBeenCalledOnce());
+    now.mockReturnValue(Date.UTC(2999, 0));
+    await expect.element(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    now.mockRestore();
+  }
+  using desktop = stubDesktop();
+  await using screen = await render(<SignIn complete={refuse} />);
+  await screen.getByRole("button", { name: "Sign in" }).click();
+  await vi.waitFor(() => expect(desktop.answers).toHaveLength(1));
+  desktop.answers[0]!({ kind: "taken" });
+  await expect.element(field()).toBeVisible();
+  expect(desktop.openExternal).not.toHaveBeenCalled();
 });
 
 it("asks for the address in a plain browser", async () => {

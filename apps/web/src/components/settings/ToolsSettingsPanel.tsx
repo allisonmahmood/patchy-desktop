@@ -725,7 +725,7 @@ function McpGatewayServerRow({
       const result = await start({ environmentId, input });
       return result._tag === "Failure"
         ? { ok: false, message: formatEnvironmentQueryError(result.cause, m) }
-        : { ok: true, value: result.value.authorizationUrl };
+        : { ok: true, value: result.value };
     },
     complete: async (callbackUrl) => {
       const result = await complete({ environmentId, input: { ...input, callbackUrl } });

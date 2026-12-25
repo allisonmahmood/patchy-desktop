@@ -249,6 +249,8 @@ function ConnectionTools({ row, cell }: { readonly row: ToolRow; readonly cell: 
   const query = toolsQuery({ environmentId, input });
   const result = useAtomValue(listing ? query : NO_TOOLS);
   const tools = AsyncResult.getOrElse(result, () => null);
+  const failed = listing && tools === null && result._tag === "Failure" && !result.waiting;
+  const checking = listing && tools === null && !failed;
   const [pending, setPending] = useState<ReadonlyMap<string, boolean>>(new Map());
   const saved = (settings === null ? undefined : connectionToolChoices(settings, input)) ?? [];
 
@@ -267,7 +269,7 @@ function ConnectionTools({ row, cell }: { readonly row: ToolRow; readonly cell: 
   const listed: ReadonlyArray<ConnectionTool> = [
     ...(tools ?? []),
     // One the service stopped listing keeps its switch too, since it may come back.
-    ...(listing && tools === null ? [] : [...new Set([...saved, ...pending.keys()])])
+    ...(checking ? [] : [...new Set([...saved, ...pending.keys()])])
       .filter((name) => !tools?.some((tool) => tool.name === name))
       .map((name) => ({ name })),
   ];
@@ -282,26 +284,24 @@ function ConnectionTools({ row, cell }: { readonly row: ToolRow; readonly cell: 
             ? {}
             : { footer: m(msg`${{ on: listed.length - off }} of ${{ total: listed.length }} on`) })}
         >
-          {tools !== null || !listing ? (
-            listed.map((tool) => (
-              <ToggleRow
-                key={tool.name}
-                title={toolTitle(tool)}
-                value={isOn(tool.name)}
-                disabled={pending.has(tool.name)}
-                onChange={(enabled) => void change(tool.name, enabled)}
-              />
-            ))
-          ) : result._tag === "Failure" && !result.waiting ? (
+          {listed.map((tool) => (
+            <ToggleRow
+              key={tool.name}
+              title={toolTitle(tool)}
+              value={isOn(tool.name)}
+              disabled={pending.has(tool.name)}
+              onChange={(enabled) => void change(tool.name, enabled)}
+            />
+          ))}
+          {failed ? (
             <MatrixListRow
               key="failed"
               title={m(msg("Couldn’t load its tools."))}
               action={m(msg("Try again"))}
               onPress={() => appAtomRegistry.refresh(query)}
             />
-          ) : (
-            <MatrixListRow key="loading" dimmed title={m(msg("Checking…"))} />
-          )}
+          ) : null}
+          {checking ? <MatrixListRow key="loading" dimmed title={m(msg("Checking…"))} /> : null}
         </GroupedSection>
       )}
       {project !== undefined ? null : (

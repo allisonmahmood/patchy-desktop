@@ -18,5 +18,5 @@ export function signInRedirect(
   if (hostname !== "127.0.0.1" && hostname !== "localhost") return null;
   // Rebuilt from its parts, so a fragment or a password in it doesn't match.
   const plain = port !== "0" && href === `http://${hostname}:${port}${pathname}${search}`;
-  return plain ? { redirectUri, state } : null;
+  return plain ? { redirectUri: href, state } : null;
 }

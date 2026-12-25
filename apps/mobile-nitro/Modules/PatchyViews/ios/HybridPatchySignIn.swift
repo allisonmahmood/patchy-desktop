@@ -38,6 +38,8 @@ private final class SignInAttempt: NSObject, ASWebAuthenticationPresentationCont
   private let port: NWEndpoint.Port
   private let state: String
   private var listeners: [NWListener] = []
+  /// Accepted and not yet answered: a browser can open one early and never send a request on it.
+  private var unanswered: [ObjectIdentifier: NWConnection] = [:]
   private var rebinding = false
   private var session: ASWebAuthenticationSession?
   private var window: UIWindow?
@@ -123,14 +125,21 @@ private final class SignInAttempt: NSObject, ASWebAuthenticationPresentationCont
       listeners.append(listener)
       listener.newConnectionHandler = { [weak self] connection in
         connection.start(queue: .main)
-        MainActor.assumeIsolated { self?.read(connection, after: Data()) ?? connection.cancel() }
+        MainActor.assumeIsolated {
+          guard let self else { return connection.cancel() }
+          self.unanswered[ObjectIdentifier(connection)] = connection
+          self.read(connection, after: Data())
+        }
       }
       try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
         var starting: CheckedContinuation<Void, Error>? = continuation
-        listener.stateUpdateHandler = { state in
+        listener.stateUpdateHandler = { [weak self] state in
           switch state {
           case .ready: starting?.resume()
-          case .failed(let error), .waiting(let error): starting?.resume(throwing: error)
+          case .failed(let error), .waiting(let error):
+            // iOS can say so only after the app is back in front.
+            if starting == nil { Task { @MainActor in await self?.listenAgain() } }
+            starting?.resume(throwing: error)
           case .cancelled: starting?.resume(throwing: CancellationError())
           default: return
           }
@@ -144,7 +153,8 @@ private final class SignInAttempt: NSObject, ASWebAuthenticationPresentationCont
   /// iOS can take a suspended app's sockets away, say while the person fetched a code from their mail.
   private func listenAgain() async {
     let lost = listeners.contains { if case .ready = $0.state { false } else { true } }
-    guard answer != nil, lost, !rebinding else { return }
+    let inFront = UIApplication.shared.applicationState == .active
+    guard answer != nil, lost, inFront, !rebinding else { return }
     rebinding = true
     defer { rebinding = false }
     var failure: Error?
@@ -161,6 +171,8 @@ private final class SignInAttempt: NSObject, ASWebAuthenticationPresentationCont
   private func stopListening() {
     listeners.forEach { $0.cancel() }
     listeners = []
+    unanswered.values.forEach { $0.cancel() }
+    unanswered = [:]
   }
 
   private func read(_ connection: NWConnection, after start: Data) {
@@ -184,6 +196,7 @@ private final class SignInAttempt: NSObject, ASWebAuthenticationPresentationCont
 
   /// Anything but this sign-in's own answer is turned away, and the wait goes on.
   private func reply(to connection: NWConnection, request: String) {
+    unanswered[ObjectIdentifier(connection)] = nil
     let line = request.prefix { !$0.isNewline }.split(separator: " ")
     let target = line.count == 3 && line[0] == "GET" ? String(line[1]) : ""
     let ours = isAnswer(target)

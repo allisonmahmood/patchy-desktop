@@ -418,6 +418,7 @@ it.effect("signs a gateway server in through Patchy, then reopens the idle agent
         Effect.gen(function* () {
           const started = yield* service.start(input);
           assert.strictEqual(started.authorizationUrl, "https://logs.example/authorize");
+          assert.isUndefined(started.agentListens);
           yield* service.complete({ ...input, callbackUrl });
           assert.deepStrictEqual(calls.patchyDesktopCompleted, [callbackUrl]);
           assert.deepStrictEqual(calls.native, []);
@@ -440,6 +441,7 @@ it.effect(
           Effect.gen(function* () {
             const started = yield* service.start(input);
             assert.strictEqual(started.authorizationUrl, "https://agent.example/authorize");
+            assert.isTrue(started.agentListens);
             yield* service.complete({ ...input, callbackUrl });
             assert.deepStrictEqual(calls.native, ["start", "complete"]);
             assert.deepStrictEqual(calls.patchyDesktopCompleted, []);

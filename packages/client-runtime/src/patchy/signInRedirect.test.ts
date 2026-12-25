@@ -20,6 +20,11 @@ describe("signInRedirect", () => {
     }
   });
 
+  it("names the path a browser asks for when the page names none", () => {
+    const redirectUri = "http://127.0.0.1:43117/";
+    expect(signInRedirect(page("http://127.0.0.1:43117"))).toEqual({ redirectUri, state: "s1" });
+  });
+
   it("leaves every other page to the person", () => {
     for (const other of [
       page("https://example.com/callback"),

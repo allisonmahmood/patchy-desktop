@@ -3,20 +3,36 @@
 // sign-in, this one or another. A plain browser or an older app can't, so there the person pastes.
 // Hook: components/chat/McpSignInDialog.tsx.
 import { signInRedirect } from "@patchy-desktop/client-runtime/patchy/signInRedirect";
+import type { EnvironmentId } from "@patchy-desktop/contracts/baseSchemas";
 import type { DesktopSignInAnswer } from "@patchy-desktop/contracts/patchy";
+import type { ProviderMcpSignInStartResult } from "@patchy-desktop/contracts/provider";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { randomUUID } from "~/lib/utils";
 import { ensureLocalApi } from "~/localApi";
+import { useThreadPopoutStore } from "~/threadPopoutStore";
 
 import type { McpSignInStep } from "../components/chat/McpSignInDialog";
+import { readProviderAuthCallbackMode } from "../components/settings/providerSignInRouting";
 
 const AGENT_CHECK_MS = 2_000;
+/** As long as the app itself listens. An agent may never say that a sign-in was declined. */
+const AGENT_WAIT_MS = 10 * 60_000;
 /**
  * Not an address. Given it, an agent that already finished its own sign-in says so, and any other
  * refuses it and keeps waiting (`mcpSignIn.complete` in the server's Codex and Claude adapters).
  */
 const NO_ADDRESS = "?";
+
+/** A chat's sign-in as the dialog starts it: only an agent on this computer can hold an address here. */
+export const startedSignIn = (
+  environmentId: EnvironmentId,
+  { authorizationUrl, agentListens = false }: ProviderMcpSignInStartResult,
+) => ({
+  authorizationUrl,
+  agentListens: agentListens && readProviderAuthCallbackMode(environmentId) === "server",
+});
 
 type Caught = DesktopSignInAnswer | { readonly kind: "paste" };
 
@@ -41,7 +57,7 @@ function catchSignIn(page: string): { readonly answer: Promise<Caught>; cancel: 
 export function useCaughtSignIn({
   url,
   waiting,
-  complete,
+  askAgent,
   onAnswer,
   onSignedIn,
   onFailed,
@@ -49,8 +65,8 @@ export function useCaughtSignIn({
   readonly url: string | null;
   /** Whether the page still owes its answer; the app stops listening once it doesn't. */
   readonly waiting: boolean;
-  /** Given when an agent may sign itself in, on whichever computer it runs. */
-  readonly complete: ((callbackUrl: string) => Promise<McpSignInStep<unknown>>) | undefined;
+  /** Completes a sign-in the agent runs, which it may have finished itself; only for one of those. */
+  readonly askAgent: ((callbackUrl: string) => Promise<McpSignInStep<unknown>>) | undefined;
   readonly onAnswer: (callbackUrl: string) => void;
   readonly onSignedIn: () => void;
   /** Without a message, the time ran out. */
@@ -58,7 +74,13 @@ export function useCaughtSignIn({
 }) {
   const [pasted, setPasted] = useState<string | null>(null);
   const page = waiting ? url : null;
-  const reveal = () => void window.desktopBridge?.revealWindow().catch(() => undefined);
+  const view = useOwnerWindow();
+  const reveal = () => {
+    const popout = useThreadPopoutStore.getState().popouts.find((open) => open.window === view);
+    const bridge = window.desktopBridge;
+    const revealed = popout ? bridge?.revealThreadPopout(popout.name) : bridge?.revealWindow();
+    void revealed?.catch(() => undefined);
+  };
 
   const run = useEffectEvent(
     async (opened: string, answer: Promise<Caught>, over: () => boolean) => {
@@ -70,14 +92,16 @@ export function useCaughtSignIn({
         return;
       }
       if (caught.kind === "ended") return onFailed();
-      if (caught.kind === "paste" || complete === undefined) return setPasted(opened);
+      if (caught.kind === "paste" || askAgent === undefined) return setPasted(opened);
       // The agent runs here and listens itself, so its answer never passes through the app.
       await ensureLocalApi()
         .shell.openExternal(opened)
         .catch(() => undefined);
       let pending: string | undefined;
+      const until = Date.now() + AGENT_WAIT_MS;
       while (!over()) {
-        const step = await complete(NO_ADDRESS);
+        if (Date.now() > until) return onFailed();
+        const step = await askAgent(NO_ADDRESS);
         if (over()) return;
         if (step.ok) {
           reveal();

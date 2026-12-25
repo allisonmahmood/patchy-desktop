@@ -18,14 +18,21 @@ import {
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
 
-/** A step's outcome: the page to approve on (null: already signed in), or why it failed. */
+/** A step's outcome, or why it failed. */
 export type McpSignInStep<A> =
   | { readonly ok: true; readonly value: A }
   | { readonly ok: false; readonly message: string };
 
+/** The page to approve on (null: already signed in), and whether the agent takes its answer itself. */
+interface McpSignInStart {
+  readonly authorizationUrl: string | null;
+  readonly agentListens?: boolean;
+}
+
 type SignIn =
   | { readonly phase: "starting" }
-  | { readonly phase: "ready" | "finishing"; readonly url: string }
+  | { readonly phase: "ready"; readonly url: string; readonly agentListens: boolean }
+  | { readonly phase: "finishing"; readonly url: string }
   | { readonly phase: "failed"; readonly url: string | null; readonly message: string };
 
 /**
@@ -37,10 +44,8 @@ export function useMcpSignInDialog(
   options: {
     readonly server: string;
     readonly successAction?: { children: string; onClick: () => void } | undefined;
-    readonly start: () => Promise<McpSignInStep<string | null>>;
+    readonly start: () => Promise<McpSignInStep<McpSignInStart>>;
     readonly complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
-    /** Patchy: an agent may run this sign-in, and finish it itself in a browser on its computer. */
-    readonly agentMayFinish?: boolean;
   } | null,
 ) {
   const gt = useGT();
@@ -77,10 +82,11 @@ export function useMcpSignInDialog(
     if (current !== attempt.current) return;
     if (!result.ok) {
       setSignIn({ phase: "failed", url: null, message: result.message });
-    } else if (result.value === null) {
+    } else if (result.value.authorizationUrl === null) {
       done(flow);
     } else {
-      setSignIn({ phase: "ready", url: result.value });
+      const { authorizationUrl, agentListens = false } = result.value;
+      setSignIn({ phase: "ready", url: authorizationUrl, agentListens });
     }
   };
   const finish = async (url: string, address = callbackUrl.trim()) => {
@@ -99,7 +105,7 @@ export function useMcpSignInDialog(
   const { pasting, paste } = useCaughtSignIn({
     url,
     waiting: signIn?.phase === "ready",
-    complete: active?.agentMayFinish ? active.complete : undefined,
+    askAgent: signIn?.phase === "ready" && signIn.agentListens ? active?.complete : undefined,
     onAnswer: (address) => url !== null && void finish(url, address),
     onSignedIn: () => active && done(active),
     onFailed: (message = gt`The sign-in ran out of time.`) =>

@@ -17,6 +17,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { InlineButton } from "../ui/button";
+import { startedSignIn } from "../../patchy/signIn";
 import { useMcpSignInDialog } from "./McpSignInDialog";
 
 const stopRowToggle = (event: KeyboardEvent<HTMLElement>) => event.stopPropagation();
@@ -131,7 +132,6 @@ export function McpSessionSignIn({
     input
       ? {
           server,
-          agentMayFinish: true,
           start: async () => {
             const result = await start({ environmentId, input });
             return result._tag === "Failure"
@@ -139,7 +139,7 @@ export function McpSessionSignIn({
                   ok: false,
                   message: formatEnvironmentQueryError(result.cause, await getMessages()),
                 }
-              : { ok: true, value: result.value.authorizationUrl };
+              : { ok: true, value: startedSignIn(environmentId, result.value) };
           },
           complete: async (callbackUrl) => {
             const result = await complete({ environmentId, input: { ...input, callbackUrl } });
