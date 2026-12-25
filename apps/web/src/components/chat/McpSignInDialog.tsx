@@ -125,7 +125,7 @@ export function useMcpSignInDialog(
                 page's address and paste it here.
               </T>
             ) : signIn?.phase === "ready" ? (
-              <T>Finish signing in in your browser.</T>
+              <T>Finish in your browser.</T>
             ) : signIn?.phase === "finishing" ? (
               <T>Finishing sign-in...</T>
             ) : null}
@@ -159,6 +159,16 @@ export function useMcpSignInDialog(
                   {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
                   <T>Copy link</T>
                 </Button>
+                {pasting ? null : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={signIn?.phase !== "ready"}
+                    onClick={paste}
+                  >
+                    <T>Paste the address instead</T>
+                  </Button>
+                )}
               </div>
               {pasting ? (
                 <label className="grid gap-1.5 text-sm">
@@ -191,11 +201,7 @@ export function useMcpSignInDialog(
             <Button onClick={() => void begin()}>
               <T>Try again</T>
             </Button>
-          ) : !pasting ? (
-            <Button variant="ghost" disabled={signIn?.phase !== "ready"} onClick={paste}>
-              <T>Paste the address instead</T>
-            </Button>
-          ) : (
+          ) : !pasting ? null : (
             <Button
               type="submit"
               form={formId}

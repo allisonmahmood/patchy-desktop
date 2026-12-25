@@ -57,7 +57,7 @@ it("finishes on the desktop with nothing pasted", async () => {
   await using screen = await render(<SignIn complete={complete} />);
   await screen.getByRole("button", { name: "Sign in" }).click();
   await vi.waitFor(() => expect(desktop.receiveSignInCallback).toHaveBeenCalledOnce());
-  await expect.element(page.getByText("Finish signing in in your browser.")).toBeVisible();
+  await expect.element(page.getByText("Finish in your browser.")).toBeVisible();
   await expect.element(field()).not.toBeInTheDocument();
 
   desktop.answers[0]!({ kind: "answered", callbackUrl: ANSWER });
