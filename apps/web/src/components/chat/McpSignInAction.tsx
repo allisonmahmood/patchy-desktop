@@ -131,6 +131,7 @@ export function McpSessionSignIn({
     input
       ? {
           server,
+          agentMayFinish: true,
           start: async () => {
             const result = await start({ environmentId, input });
             return result._tag === "Failure"

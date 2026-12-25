@@ -2,11 +2,10 @@
 // system's sign-in browser and answers at a loopback address, where the app listens meanwhile
 // (Modules/PatchyViews). The answer goes to the computer, which alone holds what makes it usable.
 // Hook: features/thread/McpSignInSheet.tsx.
+import { signInRedirect } from "@patchy-desktop/client-runtime/patchy/signInRedirect";
 import { oauthCallbackUrl } from "@patchy-desktop/shared/oauthCallback";
 import { PatchySignIn } from "app-patchyviews";
 import { Platform } from "nitro-ui-core";
-
-import { signInRedirect } from "./signInRedirect.ts";
 
 export const canCatchSignIn = Platform.OS === "ios";
 

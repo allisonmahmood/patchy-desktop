@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
+import { useCaughtSignIn } from "../../patchy/signIn";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -38,6 +39,8 @@ export function useMcpSignInDialog(
     readonly successAction?: { children: string; onClick: () => void } | undefined;
     readonly start: () => Promise<McpSignInStep<string | null>>;
     readonly complete: (callbackUrl: string) => Promise<McpSignInStep<unknown>>;
+    /** Patchy: an agent may run this sign-in, and finish it itself in a browser on its computer. */
+    readonly agentMayFinish?: boolean;
   } | null,
 ) {
   const gt = useGT();
@@ -80,11 +83,11 @@ export function useMcpSignInDialog(
       setSignIn({ phase: "ready", url: result.value });
     }
   };
-  const finish = async (url: string) => {
-    if (!active || callbackUrl.trim().length === 0) return;
+  const finish = async (url: string, address = callbackUrl.trim()) => {
+    if (!active || address.length === 0) return;
     const current = attempt.current;
     setSignIn({ phase: "finishing", url });
-    const result = await active.complete(callbackUrl.trim());
+    const result = await active.complete(address);
     if (current !== attempt.current) return;
     if (!result.ok) {
       setSignIn({ phase: "failed", url, message: result.message });
@@ -93,6 +96,17 @@ export function useMcpSignInDialog(
     }
   };
   const url = signIn !== null && signIn.phase !== "starting" ? signIn.url : null;
+  const { pasting, paste } = useCaughtSignIn({
+    url,
+    waiting: signIn?.phase === "ready",
+    complete: active?.agentMayFinish ? active.complete : undefined,
+    onAnswer: (address) => url !== null && void finish(url, address),
+    onSignedIn: () => active && done(active),
+    onFailed: (message = gt`The sign-in ran out of time.`) =>
+      setSignIn({ phase: "failed", url: null, message }),
+  });
+  // Caught answers can't be corrected by hand, so a failure starts over.
+  const startsOver = signIn?.phase === "failed" && (url === null || !pasting);
 
   const dialog = active && (
     <Dialog
@@ -105,10 +119,16 @@ export function useMcpSignInDialog(
         <DialogHeader>
           <DialogTitle>{gt`Sign in to ${{ server: active.server }}`}</DialogTitle>
           <DialogDescription>
-            <T>
-              Approve access in your browser. It then opens a page that may not load: copy that
-              page's address and paste it here.
-            </T>
+            {pasting ? (
+              <T>
+                Approve access in your browser. It then opens a page that may not load: copy that
+                page's address and paste it here.
+              </T>
+            ) : signIn?.phase === "ready" ? (
+              <T>Finish signing in in your browser.</T>
+            ) : signIn?.phase === "finishing" ? (
+              <T>Finishing sign-in...</T>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -117,7 +137,7 @@ export function useMcpSignInDialog(
               <T>Starting the sign-in…</T>
             </p>
           ) : null}
-          {url !== null ? (
+          {url !== null && !startsOver ? (
             <form
               id={formId}
               className="grid gap-4"
@@ -133,26 +153,28 @@ export function useMcpSignInDialog(
                   onClick={() => void ensureLocalApi().shell.openExternal(url)}
                 >
                   <ExternalLinkIcon aria-hidden />
-                  <T>Open sign-in page</T>
+                  {pasting ? <T>Open sign-in page</T> : <T>Open again</T>}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => copyToClipboard(url)}>
                   {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
                   <T>Copy link</T>
                 </Button>
               </div>
-              <label className="grid gap-1.5 text-sm">
-                <T>Address of the page your browser opened</T>
-                <Input
-                  // Browsers can hide `http://`, which the environment adds back.
-                  inputMode="url"
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={callbackUrl}
-                  maxLength={16_384}
-                  disabled={signIn?.phase === "finishing"}
-                  onChange={(event) => setCallbackUrl(event.target.value)}
-                />
-              </label>
+              {pasting ? (
+                <label className="grid gap-1.5 text-sm">
+                  <T>Address of the page your browser opened</T>
+                  <Input
+                    // Browsers can hide `http://`, which the environment adds back.
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={callbackUrl}
+                    maxLength={16_384}
+                    disabled={signIn?.phase === "finishing"}
+                    onChange={(event) => setCallbackUrl(event.target.value)}
+                  />
+                </label>
+              ) : null}
             </form>
           ) : null}
           {signIn?.phase === "failed" ? (
@@ -165,9 +187,13 @@ export function useMcpSignInDialog(
           <Button variant="outline" onClick={close}>
             <T>Cancel</T>
           </Button>
-          {url === null && signIn?.phase === "failed" ? (
+          {startsOver ? (
             <Button onClick={() => void begin()}>
               <T>Try again</T>
+            </Button>
+          ) : !pasting ? (
+            <Button variant="ghost" disabled={signIn?.phase !== "ready"} onClick={paste}>
+              <T>Paste the address instead</T>
             </Button>
           ) : (
             <Button

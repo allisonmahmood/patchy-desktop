@@ -53,6 +53,7 @@ export function McpSignInCard({
   const input = { threadId, providerThreadId, server };
   const { begin, dialog } = useMcpSignInDialog({
     server,
+    agentMayFinish: true,
     start: async () => {
       const result = await start({ environmentId, input });
       return result._tag === "Failure"

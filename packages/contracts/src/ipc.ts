@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import type { DesktopSignInAnswer, DesktopSignInRequest } from "./patchySignIn.ts";
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
@@ -1270,6 +1271,9 @@ export interface DesktopBridge {
   ) => Promise<T | null>;
   receiveProviderAuthCallback: (authorizationUrl: string) => Promise<string>;
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
+  /** Patchy: opens a connection's sign-in page and catches its answer; absent in older apps. */
+  receiveSignInCallback?: (request: DesktopSignInRequest) => Promise<DesktopSignInAnswer>;
+  cancelSignInCallback?: (attempt: string) => Promise<void>;
   startFileDrag: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
   openExternal: (url: string) => Promise<boolean>;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */

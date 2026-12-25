@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { signInRedirect } from "./signInRedirect.ts";
 
@@ -26,6 +26,10 @@ describe("signInRedirect", () => {
       page("http://192.168.1.4:43117/callback"),
       page("http://127.0.0.1/callback"),
       page("http://127.0.0.1:43117/callback", null),
+      page("http://127.0.0.1:0/callback"),
+      page("http://user:secret@127.0.0.1:43117/callback"),
+      page("http://127.0.0.1:43117/callback#part"),
+      `${page("http://127.0.0.1:43117/callback")}&state=s2`,
       page(null),
       "not an address",
     ]) {
