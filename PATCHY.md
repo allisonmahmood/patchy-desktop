@@ -978,6 +978,11 @@ everything it had. A paid team lasts a year. The script gives a free team's buil
 The script makes `ios/Patchy.xcodeproj` from that project each time and never edits it. Its test fails
 when a base sync moves something the script changes.
 
+`ios/Patchy/PrivacyInfo.xcprivacy` is the privacy manifest Apple requires of an upload. Update it when
+the app's native code starts using another API on
+[Apple's list](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api),
+or when Cloud keeps something new about the people who use it.
+
 ### What it shows
 
 - Beside a detail column: a sidebar with Today, the assistants, the tools and recent chats. On a phone or

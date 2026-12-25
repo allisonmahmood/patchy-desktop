@@ -88,6 +88,25 @@ export function patchyProject(base: string, bundleId: string): string {
     `PRODUCT_BUNDLE_IDENTIFIER = ${bundleId};`,
     2,
   );
+  // Apple's privacy manifest joins the app's resources, next to the base's images.
+  const add = (after: string, line: string) => {
+    text = replaced(text, after, `${after}\n${line}`, 1);
+  };
+  const file = "E10000023080000000000001 /* PrivacyInfo.xcprivacy */";
+  const resource = "E10000013080000000000001 /* PrivacyInfo.xcprivacy in Resources */";
+  add(
+    "/* Begin PBXBuildFile section */",
+    `\t\t${resource} = {isa = PBXBuildFile; fileRef = ${file}; };`,
+  );
+  add(
+    "/* Begin PBXFileReference section */",
+    `\t\t${file} = {isa = PBXFileReference; lastKnownFileType = text.xml; path = Patchy/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };`,
+  );
+  add("B8A55E023070000000000001 /* NitroUIImages.xcassets */,", `\t\t\t\t${file},`);
+  add(
+    "B8A55E013070000000000001 /* NitroUIImages.xcassets in Resources */,",
+    `\t\t\t\t${resource},`,
+  );
   return replaced(
     text,
     /APP_DISPLAY_NAME = "?PatchyDesktopNitro(?: Dev)?"?;/g,
