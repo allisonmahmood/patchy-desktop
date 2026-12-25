@@ -32,6 +32,7 @@ import { msg } from "gt-i18n";
 import { connectionAtomRuntime } from "../connection/runtime.ts";
 import { OutboxPairings } from "../connection/storage.ts";
 import { m as mNow } from "../i18n/messages.ts";
+import { releaseAccessPick } from "../patchy/accessPick.ts";
 import { patchyDesktopPlatform } from "../platform/native.ts";
 import { discardAttachmentFiles, SavedDraftAttachment } from "./attachmentCache.ts";
 import { unsentAttachmentsAtom, uploadAttachmentsForSend } from "./composerAttachments.ts";
@@ -41,6 +42,7 @@ import { appAtomRegistry } from "./registry.ts";
 import { environmentSession, sessionHasScope } from "./server.ts";
 import { workspaceConnections } from "./threadList.ts";
 import {
+  composerSettingsAtom,
   environmentThreadShells,
   releaseSavedModelPick,
   threadEnvironment,
@@ -313,6 +315,7 @@ function pruneDelivered() {
 
 function finish(chat: QueuedNewChat, attachments: DeliveredChat["attachments"] = chat.attachments) {
   releaseSavedModelPick(chat, chat.modelSelection);
+  releaseAccessPick(composerSettingsAtom(chat), chat.runtimeMode);
   const { environmentId, threadId, messageId, text, createdAt } = chat;
   appAtomRegistry.set(deliveredChatsAtom, [
     ...appAtomRegistry.get(deliveredChatsAtom),

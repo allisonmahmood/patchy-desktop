@@ -2534,6 +2534,9 @@ Mobile app (`apps/mobile-nitro/src/`, beside the app's own code in its `patchy/`
 - `features/thread/ThreadScreen.tsx` takes the header, composer placeholder, empty state, third column,
   cards and a run's bar from `patchy/conversation.tsx`. `MessageMarkdown.tsx` opens a link to Patchy
   beside the chat, and `browser/ThreadBrowserFloat.tsx` leaves an agent's Patchy tab to that card.
+- `state/{threads,threadRun,threadOutbox}.ts` put a new access pick on the thread before a message or
+  Resume (`patchy/accessPick.ts`). The base only sent it with the turn, which an existing thread
+  ignores. `ThreadScreen.tsx` says why a Resume failed.
 - `features/thread/ComposerCommandMenu.tsx` leads `@` with `usePatchyMentions`, and `composerChips.ts` draws
   their chips (`patchyMentionLook`).
 - `features/newChat/NewChatScreen.tsx` has no project picker outside Developer mode, and asks what a new
@@ -2543,7 +2546,7 @@ Mobile app (`apps/mobile-nitro/src/`, beside the app's own code in its `patchy/`
 - `apps/mobile-nitro/package.json` lists the `app-patchyviews` module, `.gitignore` the Xcode project
   `scripts/patchy-ipad.ts` makes, and `packages/client-runtime/package.json` exports
   `client-runtime/patchy/*`, the rules for Today, profiles, proposals, mentions, schedules and New patch the web client shares.
-  The hook budget moves from 234 files (+2,993 / -884) to 248 (+3,130 / -911).
+  The hook budget moves from 234 files (+2,993 / -884) to 251 (+3,157 / -915).
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 

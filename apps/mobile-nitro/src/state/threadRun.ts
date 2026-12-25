@@ -80,6 +80,7 @@ import {
   environmentProjects,
   environmentThreadDetails,
   environmentThreadShells,
+  saveRuntimeModePick,
   threadEnvironment,
 } from "./threads.ts";
 
@@ -183,6 +184,8 @@ export async function resumeThreadRun(ref: ThreadRef, modelSelection: ModelSelec
   const thread = appAtomRegistry.get(environmentThreadDetails.threadAtom(ref));
   if (thread === null) return null;
   const { projection } = thread;
+  const refused = await saveRuntimeModePick(ref, projection.thread.runtimeMode);
+  if (refused !== null) return refused;
   const runtime = deriveThreadRuntime(projection);
   const workflow = appAtomRegistry.get(environmentThreadDetails.queueWorkflowAtom(ref));
   const command =
