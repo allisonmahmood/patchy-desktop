@@ -143,6 +143,8 @@ export type AssistantProposalList = typeof AssistantProposalList.Type;
 export const AnswerAssistantProposalInput = Schema.Struct({
   id: AssistantProposalId,
   create: Schema.Boolean,
+  /** This client's card says when an app may pass on the person's answers. Older ones don't. */
+  showsAnswers: Schema.optionalKey(Schema.Boolean),
 });
 export type AnswerAssistantProposalInput = typeof AnswerAssistantProposalInput.Type;
 

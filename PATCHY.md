@@ -1522,8 +1522,9 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   scheduled), `createdAt` and `decidedAt`; with `waiting`, every card still waiting.
   `patchy.answerAssistantProposal {id, create}`: Create or Not now, answered with the card once Create
   has finished, refused (`invalid`) once it no longer waits. Connection access instead takes
-  `patchy.answerConnectionAccess {id, create}`. A change to a card is announced on
-  `patchy.subscribeActivity`.
+  `patchy.answerConnectionAccess {id, create, showsAnswers?}`. When the card has `answers`, a
+  client must show that and send `showsAnswers: true`, or Allow is refused (`invalid`). A change to
+  a card is announced on `patchy.subscribeActivity`.
 - Answering connection access and all three Settings commands require the credentials scope.
   `patchy.listConnectionGrants {}` returns one row per connection in each grant, with its tools,
   status and last tool call for that connection. If the connections can't be read, a single
@@ -1964,9 +1965,9 @@ connection grant. No model runs and the script never gets the mail account's cre
   `structuredContent.error` set to `outcome_unknown`. Desktop marks a refusal before the first
   upstream send with `X-Patchy-Not-Sent: 1`. The connection can't set that header. After sending
   any call, a raw client must treat a 502, any other unmarked HTTP failure or a stream ending
-  without a result or error as unknown, unless its JSON-RPC code says it never ran. Only the
-  gateway's usual refresh after a 401 can resend. A tool refusal during refresh is definite because
-  a 401 rejects the credential before running the tool.
+  without a result or error as unknown, unless it is a 401 or its JSON-RPC code says it never ran.
+  Only the gateway's usual refresh after a 401 can resend. A tool refusal during refresh is definite
+  because a 401 rejects the credential before running the tool.
 - **When the connection asks the person to confirm** (Google's Workspace servers do before sending,
   inviting or sharing), the app carries the question and the person answers it there. It needs
   `"answers":["send_message"]` beside `tools` in the proposal. The card and Settings say so for

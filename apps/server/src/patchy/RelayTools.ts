@@ -88,6 +88,13 @@ function hasField(value: unknown, key: string, ...rest: string[]): boolean {
   );
 }
 
+// Google's servers may also read a field by its name with underscores.
+const carriesAnswer = (params: unknown) =>
+  Predicate.isObject(params) &&
+  Object.keys(params).some((name) =>
+    ["inputresponses", "requeststate"].includes(fold(name).replaceAll("_", "")),
+  );
+
 function taskOptIn(method: unknown, params: unknown) {
   const handshake = method === "initialize" || method === "server/discover";
   if (!handshake && method !== "tools/call") return;
@@ -155,10 +162,7 @@ export function checkToolRequest(
     return invalid();
   const allowed = policy.kind === "allow" ? policy.tools.find((t) => t.name === name) : undefined;
   // The person's answer to a server's question. Only an app they trusted with it may send one.
-  const refusedAnswer =
-    allowed !== undefined &&
-    !allowed.answers &&
-    (hasField(message.params, "inputresponses") || hasField(message.params, "requeststate"));
+  const refusedAnswer = !!allowed && !allowed.answers && carriesAnswer(message.params);
   if (refusedAnswer || (policy.kind === "allow" ? !allowed : policy.names.includes(name))) {
     return HttpServerResponse.jsonUnsafe(
       {

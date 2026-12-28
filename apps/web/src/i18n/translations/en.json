@@ -7639,7 +7639,7 @@
   "a4620bf76d66be52": "Allow",
   "167c47514ed5a464": ["Allow “", ["label"], "” to use these tools?"],
   "a076f08e4b0f0d19": "Can make changes",
-  "16fa41e31302a069": ["Can pass on your answers when ", ["server"], " asks you to confirm, including “always allow”"],
+  "211e3cd0c7a0b9eb": ["Can pass on your answers when ", ["server"], " asks you to confirm. An “always allow” applies to all of Patchy."],
   "c2898fc3200217fe": ["Replace “", ["title"], "” and turn it on"],
   "0deef90104e68f0b": ["Give ", ["name"], " ", ["count"], " schedules"],
   "b59f7c09e0cbe9f4": ["Give ", ["name"], " a schedule"],

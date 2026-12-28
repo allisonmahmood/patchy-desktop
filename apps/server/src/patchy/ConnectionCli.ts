@@ -151,7 +151,7 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
     if (Option.isNone(args)) return error("Arguments must be a JSON object.");
     if (!exactNumbers(input)) return error("A number would lose precision. Pass it as a string.");
     const answer = answerJson === undefined ? undefined : parseAnswer(answerJson);
-    if (answer && Option.isNone(answer))
+    if (answer && (Option.isNone(answer) || !exactNumbers(answerJson ?? "")))
       return error("--answer must be JSON with the question's requestState and inputResponses.");
     let canAnswer = false;
     let calling = false;
@@ -253,14 +253,16 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
       Effect.provideService(HttpClient.HttpClient, http),
       Effect.catch(({ reason }) => {
         if (refused) return Effect.succeed({ code: 1, output: gateway ?? refused });
-        if (!sent && gateway) return Effect.succeed({ code: 1, output: gateway });
+        // The gateway answers 401 itself, when a server turned the sign-in down before running it.
+        const signIn = reason._tag === "HttpError" && reason.status === 401;
+        if (gateway && (!sent || signIn)) return Effect.succeed({ code: 1, output: gateway });
         if (reason._tag === "InputRequiredError")
           return Effect.succeed({
             code: 5,
             output: {
+              ...reason.result,
               error: "confirmation_required",
               message: `${server} asks the person to confirm ${tool}. Nothing has run.`,
-              ...reason.result,
             },
           });
         const code =

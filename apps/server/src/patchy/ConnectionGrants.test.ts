@@ -928,7 +928,7 @@ it.live("distinguishes upstream errors after a change from Desktop refusing to s
   }).pipe(Effect.scoped),
 );
 
-it.live("keeps a sign-in failure visible on discovery and an unanswered call", () =>
+it.live("a turned down sign-in is a definite failure on discovery and on a call", () =>
   Effect.gen(function* () {
     const { state, prepare, cli } = yield* setup;
     const [{ tokenFile }] = yield* (yield* prepare("mail", "send_message")).onCreate;
@@ -939,10 +939,7 @@ it.live("keeps a sign-in failure visible on discovery and an unanswered call", (
     state.rejectMethod = "initialize";
     assert.deepEqual(yield* cli(tokenFile), { code: 1, output: reason });
     state.rejectMethod = "tools/call";
-    const call = yield* cli(tokenFile, "send_message");
-    assert.equal(call.code, 3);
-    assert.propertyVal(call.output, "error", "outcome_unknown");
-    assert.deepPropertyVal(call.output, "gateway", reason);
+    assert.deepEqual(yield* cli(tokenFile, "send_message"), { code: 1, output: reason });
   }).pipe(Effect.scoped),
 );
 
@@ -994,12 +991,12 @@ it.live.each([true, false])(
   "returns the server's question and runs once with the person's answer (stateless: %s)",
   (stateless) =>
     Effect.gen(function* () {
-      const { grants, cli, state, calls } = yield* setup;
+      const { grants, cli, state, calls, signIn, oauth, mail } = yield* setup;
       state.stateless = stateless;
       state.confirm = true;
       const proposal = yield* grants.prepare(threadId, answersInput);
       assert.isTrue(proposal.card.connections[0]?.tools[0]?.answers);
-      const [{ tokenFile }] = yield* proposal.onCreate;
+      const [{ id, tokenFile }] = yield* proposal.onCreate;
       const args = '{"to":"dana@example.com"}';
       const asked = yield* cli(tokenFile, "send_message", args);
       assert.equal(asked.code, 5);
@@ -1007,6 +1004,11 @@ it.live.each([true, false])(
       assert.deepEqual(inputRequests, confirmation);
       assert.isEmpty(calls);
       const answer = answerWith(requestState);
+      // Allow again, after a new sign-in, keeps exactly what the person allowed.
+      yield* signIn(oauth, mail);
+      const [row] = yield* grants.list();
+      assert.deepEqual(row?.answers, ["send_message"]);
+      yield* grants.renew({ id, server: "mail", binding: row?.renewal ?? "" });
       const sent = yield* cli(tokenFile, "send_message", args, undefined, answer);
       assert.equal(sent.code, 0);
       assert.deepEqual(state.answers, [allowOnce]);
@@ -1039,7 +1041,9 @@ it.live("runs nothing when the answer is no, expired or for other arguments", ()
     const expired = yield* call("dana", answerWith(requestState));
     assert.equal(expired.code, 1);
     assert.include(JSON.stringify(expired.output), "confirmation expired");
-    assert.equal((yield* call("dana", '{"requestState":"a"}')).code, 1);
+    const rounded = '{"inputResponses":{"a":{"action":"accept","content":{"n":9007199254740993}}}}';
+    for (const invalid of ['{"requestState":"a"}', rounded])
+      assert.include(JSON.stringify((yield* call("dana", invalid)).output), "must be JSON");
     assert.isEmpty(calls);
   }).pipe(Effect.scoped),
 );
@@ -1072,11 +1076,12 @@ it.live("refuses answers from a grant without that permission", () =>
     const refused = yield* cli(tokenFile, "send_message");
     assert.equal(refused.code, 1);
     assert.propertyVal(refused.output, "error", "confirmation_not_allowed");
+    const before = state.attempts;
     const answered = yield* cli(tokenFile, "send_message", "{}", undefined, answerWith("1"));
     assert.equal(answered.code, 1);
+    assert.include(JSON.stringify(answered.output), "pass on answers");
     const token = yield* fs.readFileString(tokenFile);
-    const before = state.attempts;
-    for (const field of ["inputResponses", "requestState", "InputResponses"]) {
+    for (const field of ["inputResponses", "requestState", "InputResponses", "input_responses"]) {
       const response = yield* send(
         token,
         JSON.stringify({
