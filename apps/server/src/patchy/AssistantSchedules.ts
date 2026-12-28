@@ -1938,10 +1938,11 @@ const make = Effect.gen(function* () {
     pendingChecks.set(link.id, stop);
     const result = yield* Effect.gen(function* () {
       const first = yield* evaluate(previous, now, trigger === "manual");
-      if (first.state.status.outcome !== "held" || trigger === "manual") return first;
-      // Asked only now, since the check itself can take a while to fail.
+      if (trigger === "manual") return first;
+      // Asked only now, since the check itself can take a while, and whatever it says: its job may
+      // still not start (`undelivered`).
       waits ||= yield* finalWithin(CHECK_RETRY_MS);
-      if (waits) return first;
+      if (first.state.status.outcome !== "held" || waits) return first;
       // With no slot soon, a blip would cost this occurrence.
       yield* Effect.sleep(CHECK_RETRY_MS);
       // The computer can sleep through the wait.

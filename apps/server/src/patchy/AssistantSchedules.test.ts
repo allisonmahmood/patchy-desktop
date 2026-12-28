@@ -2696,11 +2696,12 @@ describe("conditional schedules", () => {
     // The third check has run out of grace. The final one, half a minute or 70 seconds later, comes
     // before a retry would once that check has failed.
     it.effect.each([
-      ["at once", 0, 30_000],
-      ["slowly", 20_000, 70_000],
+      ["at once", 0, 30_000, false],
+      ["slowly", 20_000, 70_000, false],
+      ["to start its job", 0, 30_000, true],
     ] as const)(
       "failing %s just before the final check, leaves it to be the retry, on time",
-      ([, takes, left]) =>
+      ([, takes, left, refused]) =>
         withServer((services, world) =>
           Effect.gen(function* () {
             const { cards, slot, kept } = yield* failing(services, world, {
@@ -2713,12 +2714,15 @@ describe("conditional schedules", () => {
             yield* slot(30);
             yield* kept(2);
             world.watch.readGate = Effect.sleep(takes);
+            world.watch.offline = !refused;
+            world.refuse.sends = refused;
             yield* slot(45);
             yield* TestClock.adjust(takes);
             yield* kept(3);
             assert.isEmpty(yield* cards);
             world.watch.readGate = Effect.void;
             world.watch.offline = false;
+            world.refuse.sends = false;
             yield* slot(45 + left / MINUTE);
             const woke = yield* kept(4);
             assert.equal(woke.lastCheck?.outcome, "wake", woke.lastCheck?.reason);

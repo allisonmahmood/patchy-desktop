@@ -14,6 +14,7 @@ import {
   ASSISTANT_CARD_REPLY_KIND,
   type AssistantCard,
   type AssistantRun,
+  type AssistantSchedule,
 } from "@patchy-desktop/contracts/patchy";
 import {
   sanitizeComposerContextLabel,
@@ -36,8 +37,8 @@ import {
   assistantCardsQuery,
   assistantRunStepsQuery,
   assistantRunsQuery,
+  assistantSchedulesQuery,
   assistantsQuery,
-  useAllSchedules,
 } from "./patchyAssistants";
 import { FreshStartDivider, useConversationResets, useFreshStartBanner } from "./PatchyFreshStart";
 import { mentionRecords } from "@patchy-desktop/client-runtime/patchy/mentions";
@@ -72,8 +73,12 @@ export interface PatchyRunTimelineRow {
 
 const NO_CARDS: ReadonlyArray<AssistantCard> = [];
 const NO_RUNS: ReadonlyArray<AssistantRun> = [];
+const NO_SCHEDULES: ReadonlyArray<AssistantSchedule> = [];
 
-/** The assistant whose conversation `threadKey` is, outside developer mode, with its cards and runs. */
+/**
+ * The assistant whose conversation `threadKey` is, outside developer mode, with its cards, runs and
+ * schedules.
+ */
 function useConversationRuns(threadKey: string | null) {
   const developerMode = useDeveloperMode();
   const ref = threadKey === null || developerMode ? null : parseScopedThreadKey(threadKey);
@@ -100,7 +105,17 @@ function useConversationRuns(threadKey: string | null) {
             input: { assistantId: input.assistant.id, active: true },
           }),
     ).data?.runs ?? NO_RUNS;
-  return { assistant, environmentId, cards: cards?.cards ?? null, active };
+  // This assistant's on this computer: another can hold a copy of the same schedule.
+  const schedules =
+    useEnvironmentQuery(
+      input === null
+        ? null
+        : assistantSchedulesQuery({
+            environmentId: input.environmentId,
+            input: { assistantId: input.assistant.id },
+          }),
+    ).data?.schedules ?? NO_SCHEDULES;
+  return { assistant, environmentId, cards: cards?.cards ?? null, active, schedules };
 }
 
 /** The card each conversation's composer replies to, by thread key; only this window knows it. */
@@ -120,8 +135,7 @@ const cancelReply = (threadKey: string) =>
  * saw "Replying to" over; outside an assistant's conversation, or in developer mode, there is none.
  */
 function useComposerReply(threadKey: string | null): AssistantCard | null {
-  const { cards } = useConversationRuns(threadKey);
-  const schedules = useAllSchedules();
+  const { cards, schedules } = useConversationRuns(threadKey);
   const armed = useArmedReplies((state) =>
     threadKey === null ? undefined : state.armed[threadKey],
   );
