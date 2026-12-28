@@ -1940,13 +1940,14 @@ const make = Effect.gen(function* () {
       const first = yield* evaluate(previous, now, trigger === "manual");
       if (trigger === "manual") return first;
       // Asked only now, since the check itself can take a while, and whatever it says: its job may
-      // still not start (`undelivered`).
-      waits ||= yield* finalWithin(CHECK_RETRY_MS);
+      // still not start (`undelivered`). A retry gets a minute to finish as well as one to wait, so
+      // it never holds up the final check (Watchman stops a check at 40 seconds).
+      waits ||= yield* finalWithin(2 * CHECK_RETRY_MS);
       if (first.state.status.outcome !== "held" || waits) return first;
       // With no slot soon, a blip would cost this occurrence.
       yield* Effect.sleep(CHECK_RETRY_MS);
       // The computer can sleep through the wait.
-      waits = yield* finalWithin(0);
+      waits = yield* finalWithin(CHECK_RETRY_MS);
       if (waits) return first;
       // Before the person is told, Watchman may be asked again as Check again would; not after, or a
       // broken model would be paid for at every slot. A final check may always ask (`due`).

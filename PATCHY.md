@@ -1667,10 +1667,10 @@ names. For example, with connections named `mail` and `calendar`, the same sched
   with no push listener or guarantee of exactly-once external effects.
 - **A failed check** leaves the cursor in place, so the next one covers the gap. A blip isn't an
   alarm. If another check is due within 30 minutes of when the trouble started, or the final check
-  within a minute, Patchy waits for it and only the check's own line in the profile (`lastCheck`)
-  says so. Otherwise (a daily, one-off or final check, a longer interval, or trouble that has lasted)
-  it tries once more a minute later. The person gets a card only if that fails too, and one card
-  while the problem continues. The try before a card may ask Watchman again about unchanged input,
+  within two (a retry could hold it up), Patchy waits for it and only the check's own line in the
+  profile (`lastCheck`) says so. Otherwise (a daily, one-off or final check, a longer interval, or
+  trouble that has lasted) it tries once more a minute later. The person gets a card only if that
+  fails too, and one card while the problem continues. The try before a card may ask Watchman again about unchanged input,
   once per problem, and so may a final check's. A check that worked but whose job couldn't start is
   not tried again a minute later; the next check hands it over. Check again answers at once.
   The rule never reads the error: a computer that is offline when a token expires reports the same

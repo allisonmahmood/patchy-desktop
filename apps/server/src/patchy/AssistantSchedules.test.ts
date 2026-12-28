@@ -2693,10 +2693,11 @@ describe("conditional schedules", () => {
         ),
     );
 
-    // The third check has run out of grace. The final one, half a minute or 70 seconds later, comes
-    // before a retry would once that check has failed.
+    // The third check has run out of grace. The final one comes before a retry would have finished,
+    // which can take 40 seconds after its minute's wait.
     it.effect.each([
       ["at once", 0, 30_000, false],
+      ["too late for a slow retry", 0, 100_000, false],
       ["slowly", 20_000, 70_000, false],
       ["to start its job", 0, 30_000, true],
     ] as const)(
