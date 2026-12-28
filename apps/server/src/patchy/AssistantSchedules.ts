@@ -1858,11 +1858,14 @@ const make = Effect.gen(function* () {
             DateTime.makeUnsafe(task.nextRunAt),
           )
         : null;
-    const nextMs = nextSlot === null ? Infinity : DateTime.toEpochMillis(nextSlot);
-    const waits =
-      nextMs - Date.parse(since) <= CHECK_GRACE_MS ||
-      // The final check is the retry when it comes first: waiting here would only hold it up.
-      (nextMs === cutoff && nextMs - Date.parse(now) <= CHECK_RETRY_MS);
+    let waits =
+      nextSlot !== null && DateTime.toEpochMillis(nextSlot) - Date.parse(since) <= CHECK_GRACE_MS;
+    /** Whether the final check, on its own tick, comes within `ms`. It is then the retry. */
+    const finalWithin = (ms: number) =>
+      Effect.map(
+        DateTime.now,
+        (at) => !due && cutoff !== undefined && DateTime.toEpochMillis(at) + ms >= cutoff,
+      );
     // The one place a check's outcome is kept, and where the person is told of a problem (once) or
     // the warning is taken back. A card they replied to stays in the conversation (`listCards`).
     const save = ({ unreportedSince: _, ...next }: Watchman.CheckState) => {
@@ -1935,15 +1938,18 @@ const make = Effect.gen(function* () {
     pendingChecks.set(link.id, stop);
     const result = yield* Effect.gen(function* () {
       const first = yield* evaluate(previous, now, trigger === "manual");
-      if (first.state.status.outcome !== "held" || trigger === "manual" || waits) return first;
+      if (first.state.status.outcome !== "held" || trigger === "manual") return first;
+      // Asked only now, since the check itself can take a while to fail.
+      waits ||= yield* finalWithin(CHECK_RETRY_MS);
+      if (waits) return first;
       // With no slot soon, a blip would cost this occurrence.
       yield* Effect.sleep(CHECK_RETRY_MS);
-      const later = yield* nowIso;
-      // The computer can sleep through the wait. The final check then decides, on its own tick.
-      if (!due && cutoff !== undefined && Date.parse(later) >= cutoff) return undefined;
+      // The computer can sleep through the wait.
+      waits = yield* finalWithin(0);
+      if (waits) return first;
       // Before the person is told, Watchman may be asked again as Check again would; not after, or a
       // broken model would be paid for at every slot. A final check may always ask (`due`).
-      return yield* evaluate(first.state, later, !reported);
+      return yield* evaluate(first.state, yield* nowIso, !reported);
     }).pipe(
       Effect.raceFirst(Deferred.await(stop)),
       Effect.ensuring(Effect.sync(() => pendingChecks.delete(link.id))),

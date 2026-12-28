@@ -1678,8 +1678,9 @@ names. For example, with connections named `mail` and `calendar`, the same sched
   become a card.
   A check that works takes the card away, on every client, and stops counting as the schedule's
   newest run (`lastRun`). It stays in the run history, no longer in red. A card the person replied to
-  stays where they replied, and one that goes while they write still takes their reply. The start of unreported trouble is `unreportedSince` in the checkpoint. A
-  held checkpoint without it has been reported, as every one saved before this rule was.
+  stays where they replied, and one that goes while they write still takes their reply. The start of
+  unreported trouble is `unreportedSince` in the checkpoint. A held checkpoint without it has been
+  reported, as every one saved before this rule was.
 - **In conversation** the main assistant uses `inspect_schedules` for effective selections, current
   work and the latest report. Pass one id to see its check. `stop_schedule` pauses that schedule
   and requests cancellation. To change it the agent supplies `replace` and a complete proposal.

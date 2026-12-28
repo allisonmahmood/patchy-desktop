@@ -37,6 +37,7 @@ import {
   assistantRunStepsQuery,
   assistantRunsQuery,
   assistantsQuery,
+  useAllSchedules,
 } from "./patchyAssistants";
 import { FreshStartDivider, useConversationResets, useFreshStartBanner } from "./PatchyFreshStart";
 import { mentionRecords } from "@patchy-desktop/client-runtime/patchy/mentions";
@@ -47,6 +48,7 @@ import { useConversationProposals } from "./patchyProposals";
 import {
   placeRunItems,
   proposalItems,
+  replyCard,
   type RunItem,
   runItemId,
   runItems,
@@ -98,7 +100,7 @@ function useConversationRuns(threadKey: string | null) {
             input: { assistantId: input.assistant.id, active: true },
           }),
     ).data?.runs ?? NO_RUNS;
-  return { assistant, environmentId, cards: cards?.cards ?? NO_CARDS, active };
+  return { assistant, environmentId, cards: cards?.cards ?? null, active };
 }
 
 /** The card each conversation's composer replies to, by thread key; only this window knows it. */
@@ -118,15 +120,12 @@ const cancelReply = (threadKey: string) =>
  * saw "Replying to" over; outside an assistant's conversation, or in developer mode, there is none.
  */
 function useComposerReply(threadKey: string | null): AssistantCard | null {
-  const { assistant, cards } = useConversationRuns(threadKey);
+  const { cards } = useConversationRuns(threadKey);
+  const schedules = useAllSchedules();
   const armed = useArmedReplies((state) =>
     threadKey === null ? undefined : state.armed[threadKey],
   );
-  if (assistant === null || armed === undefined) return null;
-  // A check that works takes its failed card away, but not from under a reply being written.
-  const checkFailed = armed.kind === "failed" && armed.baseRunId === null;
-  const card = cards.find((entry) => entry.id === armed.id) ?? (checkFailed ? armed : null);
-  return card === null || card.acknowledgedAt !== null ? null : card;
+  return replyCard(armed, cards, schedules);
 }
 
 /**
@@ -205,7 +204,7 @@ export function usePatchyTimelineRows(
     assistant === null ? all.filter((p) => p.card.kind === "connection-access") : all;
   const resets = useConversationResets(environmentId, assistant);
   if (assistant === null && proposals.length === 0) return rows;
-  const items = runItems(cards, active);
+  const items = runItems(cards ?? NO_CARDS, active);
   const toRow = (item: RunItem): MessagesTimelineRow => ({
     kind: "patchy-run",
     id: runItemId(item),

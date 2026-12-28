@@ -274,6 +274,7 @@ const makeWorld = Effect.gen(function* () {
     probes: 0,
     calls: 0,
     reads: 0,
+    readGate: Effect.void as Effect.Effect<void>,
     patch: undefined as PatchyApps.PatchyApps["Service"] | undefined,
     generation: 1,
     offline: false,
@@ -689,6 +690,7 @@ const makeWorld = Effect.gen(function* () {
               assert.equal(input.patch, "pilot");
               assert.equal(generation, watch.generation);
               watch.reads++;
+              yield* watch.readGate;
               if (watch.offline)
                 return yield* new PatchyApps.PatchyAppsError({ app: "patchy", message: "offline" });
               return { isError: false, skipped: 0, texts: [watch.response] };
@@ -2691,24 +2693,38 @@ describe("conditional schedules", () => {
         ),
     );
 
-    it.effect("a final check due within the minute is the retry, on time", () =>
-      withServer((services, world) =>
-        Effect.gen(function* () {
-          const { cards, slot, kept } = yield* failing(services, world, {
-            ...every15,
-            until: iso(START + 45.5 * MINUTE),
-          });
-          world.watch.offline = true;
-          for (const check of [1, 2, 3]) {
-            yield* slot(check * 15);
-            yield* kept(check);
-          }
-          assert.isEmpty(yield* cards);
-          world.watch.offline = false;
-          yield* slot(45.5);
-          assert.equal((yield* kept(4)).lastCheck?.outcome, "wake");
-        }).pipe(Effect.ensuring(disconnect)),
-      ),
+    // The third check has run out of grace. The final one, half a minute or 70 seconds later, comes
+    // before a retry would once that check has failed.
+    it.effect.each([
+      ["at once", 0, 30_000],
+      ["slowly", 20_000, 70_000],
+    ] as const)(
+      "failing %s just before the final check, leaves it to be the retry, on time",
+      ([, takes, left]) =>
+        withServer((services, world) =>
+          Effect.gen(function* () {
+            const { cards, slot, kept } = yield* failing(services, world, {
+              ...every15,
+              until: iso(START + 45 * MINUTE + left),
+            });
+            world.watch.offline = true;
+            yield* slot(15);
+            yield* kept(1);
+            yield* slot(30);
+            yield* kept(2);
+            world.watch.readGate = Effect.sleep(takes);
+            yield* slot(45);
+            yield* TestClock.adjust(takes);
+            yield* kept(3);
+            assert.isEmpty(yield* cards);
+            world.watch.readGate = Effect.void;
+            world.watch.offline = false;
+            yield* slot(45 + left / MINUTE);
+            const woke = yield* kept(4);
+            assert.equal(woke.lastCheck?.outcome, "wake", woke.lastCheck?.reason);
+            assert.equal(woke.lastCheck?.checkedAt, iso(START + 45 * MINUTE + left));
+          }).pipe(Effect.ensuring(disconnect)),
+        ),
     );
 
     it.effect("asks a failing model again once per problem, never at every slot", () =>
