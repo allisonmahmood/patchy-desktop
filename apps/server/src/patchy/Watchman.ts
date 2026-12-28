@@ -55,6 +55,8 @@ const CheckState = Schema.Struct({
   ),
   lastWake: Schema.optionalKey(Schema.String),
   failedInput: Schema.optionalKey(Schema.String),
+  /** Held since then with no card yet. Held without it means the person has been told. */
+  unreportedSince: Schema.optionalKey(Schema.String),
   /** A timer slot already settled, even if the scheduler has not advanced its clock yet. */
   scheduledFor: Schema.optionalKey(Schema.String),
 });

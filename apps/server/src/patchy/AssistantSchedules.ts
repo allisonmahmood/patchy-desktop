@@ -69,7 +69,7 @@ import {
 } from "../orchestration-v2/RuntimePolicy.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
-import { isSameSchedule } from "../scheduledTasks/Schedule.ts";
+import { isSameSchedule, nextScheduledRunAt } from "../scheduledTasks/Schedule.ts";
 import * as ScheduledTasks from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import { ASSISTANTS_DIR, assistantFolder, readAssistantSkills } from "./AssistantContext.ts";
@@ -131,6 +131,10 @@ const TERMINAL_BASE_RUN = new Set([
   "cancelled",
   "rolled_back",
 ]);
+/** How long a failing check may wait for its next slot to work before the person hears of it. */
+const CHECK_GRACE_MS = 30 * 60_000;
+/** With no slot that soon, how long until it is tried once more. */
+const CHECK_RETRY = "1 minute";
 /** How often runs past their time limit are looked for; limits are whole minutes. */
 const LATE_RUN_CHECK = "15 seconds";
 
@@ -606,11 +610,14 @@ const make = Effect.gen(function* () {
       : when.type === "interval" && when.until !== undefined && Date.parse(when.until) <= nowMs) &&
     (task === undefined || task.nextRunAt === null);
 
-  /** A schedule's newest run, going or ended, never a missed record. */
+  // Never a missed record, nor a check that couldn't start and has worked since (`save`).
+  const isRun = sql`status <> 'missed' AND NOT (status = 'failed' AND card = 0)`;
+
+  /** A schedule's newest run, going or ended (`isRun`). */
   const lastRun = (scheduleId: string) =>
     sql<RunRow>`
       SELECT r.*, COALESCE(r.schedule_title, l.title) AS title FROM assistant_runs r JOIN assistant_schedule_links l ON l.id = r.schedule_id
-      WHERE r.schedule_id = ${scheduleId} AND r.status <> 'missed'
+      WHERE r.schedule_id = ${scheduleId} AND ${isRun}
       ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1
     `.pipe(
       Effect.mapError(dbFailed),
@@ -657,7 +664,7 @@ const make = Effect.gen(function* () {
               PARTITION BY schedule_id ORDER BY started_at DESC, rowid DESC
             ) AS rank
             FROM assistant_runs
-            WHERE ${only} AND ${missed ? sql`1 = 1` : sql`status <> 'missed'`}
+            WHERE ${only} AND ${missed ? sql`1 = 1` : isRun}
           ) WHERE rank = 1
         )
       `.pipe(Effect.mapError(dbFailed));
@@ -1839,11 +1846,29 @@ const make = Effect.gen(function* () {
       return skip;
     const previous = Watchman.decodeState(link.check_state_json);
     if (trigger === "scheduled" && previous?.scheduledFor === task.nextRunAt) return skip;
-    const save = (next: Watchman.CheckState) => {
-      const committed =
-        trigger === "scheduled" && task.nextRunAt
-          ? { ...next, scheduledFor: task.nextRunAt }
-          : next;
+    // A blip is not an alarm: while a slot comes soon enough after the trouble started, it is the
+    // retry. Its error can't tell a blip from a real problem (offline can read as signed out).
+    const reported = previous?.status.outcome === "held" && previous.unreportedSince === undefined;
+    const since = previous?.unreportedSince ?? now;
+    const nextSlot =
+      trigger === "scheduled" && task.nextRunAt !== null
+        ? nextScheduledRunAt(
+            when,
+            DateTime.setZone(DateTime.makeUnsafe(now), DateTime.zoneMakeLocal()),
+            DateTime.makeUnsafe(task.nextRunAt),
+          )
+        : null;
+    const waits =
+      nextSlot !== null && DateTime.toEpochMillis(nextSlot) - Date.parse(since) <= CHECK_GRACE_MS;
+    // The one place a check's outcome is kept, and where the person is told of a problem (once) or
+    // the warning is taken back. A card they replied to stays in the conversation (`listCards`).
+    const save = ({ unreportedSince: _, ...next }: Watchman.CheckState) => {
+      const held = next.status.outcome === "held";
+      const committed: Watchman.CheckState = {
+        ...next,
+        ...(held && waits && !reported ? { unreportedSince: since } : {}),
+        ...(trigger === "scheduled" && task.nextRunAt ? { scheduledFor: task.nextRunAt } : {}),
+      };
       return sql
         .withTransaction(
           Effect.gen(function* () {
@@ -1853,7 +1878,12 @@ const make = Effect.gen(function* () {
               RETURNING id
             `;
             if (!written.length) return;
-            if (next.status.outcome === "held" && previous?.status.outcome !== "held") {
+            if (!held) {
+              yield* sql`
+                UPDATE assistant_runs SET card = 0
+                WHERE schedule_id = ${link.id} AND status = 'failed' AND base_run_id IS NULL
+              `;
+            } else if (!waits && !reported) {
               yield* recordUnstarted(link, trigger, now, next.status.reason);
             }
           }),
@@ -1881,27 +1911,39 @@ const make = Effect.gen(function* () {
       return skip;
     }
 
-    const stop = yield* Deferred.make<void>();
-    pendingChecks.set(link.id, stop);
-    const result = yield* watchman
-      .run(
+    const approved = Watchman.decodeCheck(link.check_json);
+    const evaluate = (from: Watchman.CheckState | undefined, at: string, manual: boolean) =>
+      watchman.run(
         {
-          check: Watchman.decodeCheck(link.check_json),
-          previous,
-          now,
+          check: approved,
+          previous: from,
+          now: at,
           due,
           repeat: when.type === "interval",
-          manual: trigger === "manual",
+          manual,
         },
         live.pipe(
           Effect.map(({ conversation }) => conversation),
           Effect.mapError(() => hold("The schedule changed.")),
         ),
-      )
-      .pipe(
-        Effect.raceFirst(Deferred.await(stop)),
-        Effect.ensuring(Effect.sync(() => pendingChecks.delete(link.id))),
       );
+    const stop = yield* Deferred.make<void>();
+    pendingChecks.set(link.id, stop);
+    const result = yield* Effect.gen(function* () {
+      const first = yield* evaluate(previous, now, trigger === "manual");
+      if (first.state.status.outcome !== "held" || trigger === "manual" || waits) return first;
+      // With no slot soon, a blip would cost this occurrence.
+      yield* Effect.sleep(CHECK_RETRY);
+      const later = yield* nowIso;
+      // The computer can sleep through the wait. The final check then decides, on its own tick.
+      if (!due && cutoff !== undefined && Date.parse(later) >= cutoff) return undefined;
+      // Before the person is told, Watchman may be asked again as Check again would; never after,
+      // or a broken model would be paid for at every slot.
+      return yield* evaluate(first.state, later, !reported);
+    }).pipe(
+      Effect.raceFirst(Deferred.await(stop)),
+      Effect.ensuring(Effect.sync(() => pendingChecks.delete(link.id))),
+    );
     if (!result) return skip;
     const { state, data, verify } = result;
 
@@ -2490,7 +2532,7 @@ const make = Effect.gen(function* () {
   const requireCard = (id: string) =>
     requireRun(id).pipe(
       Effect.filterOrFail(
-        (row) => row.card === 1,
+        (row) => row.card === 1 || row.acknowledged_at !== null,
         () => refused("not_found", `No card has the id ${id}.`),
       ),
     );
@@ -2500,7 +2542,7 @@ const make = Effect.gen(function* () {
   ) {
     const rows = yield* runRows(
       input.includeAcknowledged === true
-        ? sql`r.assistant_id = ${input.assistantId} AND r.card = 1`
+        ? sql`r.assistant_id = ${input.assistantId} AND (r.card = 1 OR r.acknowledged_at IS NOT NULL)`
         : sql`r.assistant_id = ${input.assistantId} AND r.card = 1 AND r.acknowledged_at IS NULL`,
     );
     return rows.map(toCard);

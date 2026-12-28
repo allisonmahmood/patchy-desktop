@@ -309,8 +309,9 @@ export const AssistantSchedule = Schema.Struct({
   createdAt: Schema.String,
   missed: Schema.NullOr(AssistantMissedRuns),
   /**
-   * Its newest run, going or ended (never a missed record); null before it first runs. Absent from
-   * servers before it, which a client reads as unknown.
+   * Its newest run, going or ended (never a missed record, nor a check that couldn't start and has
+   * worked since); null before it first runs. Absent from servers before it, which a client reads
+   * as unknown.
    */
   lastRun: Schema.optionalKey(Schema.NullOr(AssistantRun)),
   /** Why its run thread or trigger couldn't be repaired, in a few plain words; null when fine. */

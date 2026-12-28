@@ -1664,8 +1664,20 @@ names. For example, with connections named `mail` and `calendar`, the same sched
   revision and source access before the provider starts. After an offline cutoff, the schedule
   records a coverage gap and stays stopped.
   The same observation on an interval does not repeatedly wake the assistant. This is polling,
-  with no push listener or guarantee of exactly-once external effects. A check failure leaves the
-  cursor in place and produces one card while the problem continues.
+  with no push listener or guarantee of exactly-once external effects.
+- **A failed check** leaves the cursor in place, so the next one covers the gap. A blip isn't an
+  alarm. If another check is due within 30 minutes of when the trouble started, Patchy waits for it
+  and only the check's own line in the profile (`lastCheck`) says so. Otherwise (a daily, one-off or
+  final check, a longer interval, or trouble that has lasted) it tries once more a minute later. The
+  person gets a card only if that fails too, and one card while the problem continues. The try before
+  a card may ask Watchman again about unchanged input, once per problem. Check again answers at once.
+  The rule never reads the error: a computer that is offline when a token expires reports the same
+  thing as a real sign-out. So a real problem on a frequent check also takes about half an hour to
+  become a card.
+  A check that works takes the card away, on every client, and stops counting as the schedule's
+  newest run (`lastRun`). It stays in the run history, no longer in red. A card the person replied to
+  stays where they replied. The start of unreported trouble is `unreportedSince` in the checkpoint. A
+  held checkpoint without it has been reported, as every one saved before this rule was.
 - **In conversation** the main assistant uses `inspect_schedules` for effective selections, current
   work and the latest report. Pass one id to see its check. `stop_schedule` pauses that schedule
   and requests cancellation. To change it the agent supplies `replace` and a complete proposal.
@@ -1732,7 +1744,8 @@ a run it moves.
   started and then failed the same way, and that one has its own record. Each record is written
   with the history's pruning, in one transaction.
 - **Cards.** An `attention`, `failed`, `timed_out` or `unreported` run is a card for the assistant's
-  conversation, with an acknowledged flag. A reply to one carries the text
+  conversation, with an acknowledged flag. One for a check that couldn't start goes once a check
+  works (A failed check, above). A reply to one carries the text
   `patchy.getAssistantCardReplyContext` returns: which run, when and how it ended, then the run's own
   report inside `<run-report>` as the run's words, not the person's (its own closing marker broken up),
   and the run thread and run. A reply rides on its message: the composer adds a `patchy-run`
