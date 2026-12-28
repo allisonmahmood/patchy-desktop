@@ -53,7 +53,7 @@ import {
   type ScheduleDraft,
   scheduleTitle,
 } from "@patchy-desktop/client-runtime/patchy/schedules";
-import { missedLine } from "@patchy-desktop/client-runtime/patchy/today";
+import { checkRecovered, missedLine } from "@patchy-desktop/client-runtime/patchy/today";
 
 const RUNS_SHOWN = 10;
 const ROW =
@@ -184,7 +184,11 @@ export function WhenItRuns(props: {
               className={`flex gap-3 border-t border-border px-0.5 py-1.5 first:border-t-0 ${
                 run.status === "attention"
                   ? "text-foreground"
-                  : run.status === "failed" || run.status === "timed_out"
+                  : (run.status === "failed" || run.status === "timed_out") &&
+                      !checkRecovered(
+                        run,
+                        schedules.find((schedule) => schedule.id === run.scheduleId)?.lastCheck,
+                      )
                     ? "text-destructive"
                     : "text-muted-foreground"
               }`}

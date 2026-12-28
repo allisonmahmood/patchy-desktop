@@ -14,6 +14,7 @@ import {
   ASSISTANT_CARD_REPLY_KIND,
   type AssistantCard,
   type AssistantRun,
+  type AssistantSchedule,
 } from "@patchy-desktop/contracts/patchy";
 import {
   sanitizeComposerContextLabel,
@@ -36,6 +37,7 @@ import {
   assistantCardsQuery,
   assistantRunStepsQuery,
   assistantRunsQuery,
+  assistantSchedulesQuery,
   assistantsQuery,
 } from "./patchyAssistants";
 import { FreshStartDivider, useConversationResets, useFreshStartBanner } from "./PatchyFreshStart";
@@ -47,6 +49,7 @@ import { useConversationProposals } from "./patchyProposals";
 import {
   placeRunItems,
   proposalItems,
+  replyCard,
   type RunItem,
   runItemId,
   runItems,
@@ -70,8 +73,12 @@ export interface PatchyRunTimelineRow {
 
 const NO_CARDS: ReadonlyArray<AssistantCard> = [];
 const NO_RUNS: ReadonlyArray<AssistantRun> = [];
+const NO_SCHEDULES: ReadonlyArray<AssistantSchedule> = [];
 
-/** The assistant whose conversation `threadKey` is, outside developer mode, with its cards and runs. */
+/**
+ * The assistant whose conversation `threadKey` is, outside developer mode, with its cards, runs and
+ * schedules.
+ */
 function useConversationRuns(threadKey: string | null) {
   const developerMode = useDeveloperMode();
   const ref = threadKey === null || developerMode ? null : parseScopedThreadKey(threadKey);
@@ -98,15 +105,25 @@ function useConversationRuns(threadKey: string | null) {
             input: { assistantId: input.assistant.id, active: true },
           }),
     ).data?.runs ?? NO_RUNS;
-  return { assistant, environmentId, cards: cards?.cards ?? NO_CARDS, active };
+  // This assistant's on this computer: another can hold a copy of the same schedule.
+  const schedules =
+    useEnvironmentQuery(
+      input === null
+        ? null
+        : assistantSchedulesQuery({
+            environmentId: input.environmentId,
+            input: { assistantId: input.assistant.id },
+          }),
+    ).data?.schedules ?? NO_SCHEDULES;
+  return { assistant, environmentId, cards: cards?.cards ?? null, active, schedules };
 }
 
 /** The card each conversation's composer replies to, by thread key; only this window knows it. */
-const useArmedReplies = create<{ readonly armed: Readonly<Record<string, string>> }>(() => ({
+const useArmedReplies = create<{ readonly armed: Readonly<Record<string, AssistantCard>> }>(() => ({
   armed: {},
 }));
-const armReply = (threadKey: string, cardId: string) =>
-  useArmedReplies.setState((state) => ({ armed: { ...state.armed, [threadKey]: cardId } }));
+const armReply = (threadKey: string, card: AssistantCard) =>
+  useArmedReplies.setState((state) => ({ armed: { ...state.armed, [threadKey]: card } }));
 const cancelReply = (threadKey: string) =>
   useArmedReplies.setState((state) => ({
     armed: Object.fromEntries(Object.entries(state.armed).filter(([key]) => key !== threadKey)),
@@ -118,12 +135,11 @@ const cancelReply = (threadKey: string) =>
  * saw "Replying to" over; outside an assistant's conversation, or in developer mode, there is none.
  */
 function useComposerReply(threadKey: string | null): AssistantCard | null {
-  const { cards } = useConversationRuns(threadKey);
-  const armedId = useArmedReplies((state) =>
+  const { cards, schedules } = useConversationRuns(threadKey);
+  const armed = useArmedReplies((state) =>
     threadKey === null ? undefined : state.armed[threadKey],
   );
-  const card = cards.find((entry) => entry.id === armedId);
-  return card === undefined || card.acknowledgedAt !== null ? null : card;
+  return replyCard(armed, cards, schedules);
 }
 
 /**
@@ -202,7 +218,7 @@ export function usePatchyTimelineRows(
     assistant === null ? all.filter((p) => p.card.kind === "connection-access") : all;
   const resets = useConversationResets(environmentId, assistant);
   if (assistant === null && proposals.length === 0) return rows;
-  const items = runItems(cards, active);
+  const items = runItems(cards ?? NO_CARDS, active);
   const toRow = (item: RunItem): MessagesTimelineRow => ({
     kind: "patchy-run",
     id: runItemId(item),
@@ -307,7 +323,7 @@ function RunCard(props: {
             size="xs"
             variant="outline"
             onClick={() => {
-              armReply(props.threadKey, card.id);
+              armReply(props.threadKey, card);
               focusComposer();
             }}
           >

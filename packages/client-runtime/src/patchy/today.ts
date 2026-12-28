@@ -111,6 +111,19 @@ export function keepWaiting<T extends { readonly shell: object; readonly waiting
 }
 
 /**
+ * Whether a check that couldn't start has worked since: history, no longer a warning. A failed job
+ * (it has a base run) never recovers this way.
+ */
+export const checkRecovered = (
+  run: Pick<AssistantRun, "baseRunId" | "status" | "startedAt">,
+  check: AssistantSchedule["lastCheck"],
+) =>
+  run.status === "failed" &&
+  run.baseRunId === null &&
+  check?.lastSuccessAt != null &&
+  Date.parse(check.lastSuccessAt) > Date.parse(run.startedAt);
+
+/**
  * Schedules that wait on the person: their newest run failed or gave up. One stops waiting once the
  * schedule runs again (Run again), whatever that run does.
  */
@@ -121,14 +134,8 @@ export function failedSchedules<S extends AssistantSchedule>(
     .flatMap((schedule) => {
       // Absent (an older server) is unknown: never counted as failed.
       const last = schedule.lastRun ?? null;
-      // A quiet recovery makes no new run. Retire only the failed check, never a failed job.
-      const check = schedule.lastCheck;
-      if (
-        last?.baseRunId === null &&
-        check?.outcome === "quiet" &&
-        Date.parse(check.checkedAt) >= Date.parse(last.startedAt)
-      )
-        return [];
+      // Servers before the grace period still list a recovered check as the newest run.
+      if (last !== null && checkRecovered(last, schedule.lastCheck)) return [];
       return last !== null && (last.status === "failed" || last.status === "timed_out")
         ? [{ ...schedule, lastRun: last }]
         : [];

@@ -7,6 +7,7 @@ import type {
   AssistantCard,
   AssistantProposal,
   AssistantRun,
+  AssistantSchedule,
 } from "@patchy-desktop/contracts/patchy";
 
 export type RunItem =
@@ -29,6 +30,25 @@ export function runItems(
       .filter((run) => run.status === "waiting" && !carded.has(run.id))
       .map((run) => ({ kind: "waiting" as const, at: run.waitingSince ?? run.startedAt, run })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+/**
+ * The card a composer's reply goes with: the one it was armed with, while it can still take a reply.
+ * A check that works takes its failed card away (`cards` no longer lists it), but not from under a
+ * reply being written, unless its schedule went too. None until `cards` is read (null).
+ */
+export function replyCard(
+  armed: AssistantCard | undefined,
+  cards: ReadonlyArray<AssistantCard> | null,
+  schedules: ReadonlyArray<Pick<AssistantSchedule, "id">>,
+): AssistantCard | null {
+  if (armed === undefined || cards === null) return null;
+  const recovered =
+    armed.kind === "failed" &&
+    armed.baseRunId === null &&
+    schedules.some((schedule) => schedule.id === armed.scheduleId);
+  const card = cards.find((entry) => entry.id === armed.id) ?? (recovered ? armed : null);
+  return card?.acknowledgedAt === null ? card : null;
 }
 
 /** A run item's key: the same run keeps it from waiting to its card. */

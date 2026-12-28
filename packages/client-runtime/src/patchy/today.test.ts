@@ -81,6 +81,15 @@ describe("what waits on the person", () => {
       },
     };
     expect(failedSchedules([recovered])).toEqual([]);
+    // A later blip, not yet worth a card, doesn't bring the old warning back.
+    const blip = {
+      ...recovered.lastCheck,
+      outcome: "held" as const,
+      checkedAt: "2026-12-01T08:46:00Z",
+    };
+    expect(failedSchedules([{ ...recovered, lastCheck: blip }])).toEqual([]);
+    const stillFailing = { ...blip, lastSuccessAt: "2026-12-01T08:15:00Z" };
+    expect(failedSchedules([{ ...recovered, lastCheck: stillFailing }])).toHaveLength(1);
     expect(
       failedSchedules([
         { ...recovered, lastRun: { ...failed, baseRunId: RunId.make("real-run") } },

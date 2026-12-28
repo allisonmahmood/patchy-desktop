@@ -1,7 +1,7 @@
 import type { AssistantCard, AssistantRun } from "@patchy-desktop/contracts/patchy";
 import { describe, expect, it } from "vite-plus/test";
 
-import { givesUpAt, placeRunItems, runItemId, runItems } from "./runCards.ts";
+import { givesUpAt, placeRunItems, replyCard, runItemId, runItems } from "./runCards.ts";
 
 const run = (id: string, fields: Partial<AssistantRun>): AssistantRun =>
   ({
@@ -93,5 +93,28 @@ describe("what a run puts in the conversation", () => {
     expect(givesUpAt(run("waiting", { status: "waiting", timeLimitMinutes: 5 }))).toBe(
       "2026-12-07T08:35:00.000Z",
     );
+  });
+});
+
+describe("the card a reply goes with", () => {
+  const report = card("report", "2026-12-07T08:31:00Z");
+  const check = { ...report, id: "check", kind: "failed" } as AssistantCard;
+  const schedules = [{ id: "schedule-a" }];
+  const replied = (one: AssistantCard) => ({ ...one, acknowledgedAt: "2026-12-07T08:40:00Z" });
+
+  it("is the armed one until it is replied to", () => {
+    expect(replyCard(undefined, [report], schedules)).toBeNull();
+    expect(replyCard(report, [check, report], schedules)).toBe(report);
+    expect(replyCard(report, [replied(report)], schedules)).toBeNull();
+    expect(replyCard(check, [replied(check)], schedules)).toBeNull();
+  });
+
+  it("stays when a check works again and its card goes, but not when the schedule goes", () => {
+    expect(replyCard(check, [], schedules)).toBe(check);
+    expect(replyCard(check, [], [])).toBeNull();
+    // Only a failed check's card goes by itself; any other was deleted.
+    expect(replyCard(report, [], schedules)).toBeNull();
+    // Not read yet: it may already have been replied to.
+    expect(replyCard(check, null, schedules)).toBeNull();
   });
 });

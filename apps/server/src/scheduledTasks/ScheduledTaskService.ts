@@ -2102,6 +2102,8 @@ export const layer = Layer.effect(
               const slot = isMissedFixedTimeRun(task.schedule, dueAt, now)
                 ? currentFixedTimeSlot(task.schedule, now)
                 : dueAt;
+              // Patchy: a check that started on time and is still deciding hasn't missed its slot.
+              if (slot === null && Ref.getUnsafe(activeRuns).has(task.id)) return Effect.void;
               return slot === null
                 ? rescheduleMissedRun(
                     task,
