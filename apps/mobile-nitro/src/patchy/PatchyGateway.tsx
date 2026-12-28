@@ -428,6 +428,9 @@ function GrantRows({
               text: [
                 ...(server === undefined && grant.server !== null ? [grant.server] : []),
                 grant.tools.join(", "),
+                ...(grant.answers?.length
+                  ? [m(msg`Can pass on your answers for ${{ tools: grant.answers.join(", ") }}`)]
+                  : []),
               ].join(" · "),
             }}
             value={m(GRANT_STATE[grant.state])}

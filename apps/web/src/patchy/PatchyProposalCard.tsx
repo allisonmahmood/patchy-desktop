@@ -156,6 +156,11 @@ function AccessRows({
                           {tool.description}
                         </span>
                       )}
+                      {tool.answers && (
+                        <span className="block text-xs font-semibold">
+                          {gt`Can pass on your answers when ${{ server }} asks you to confirm, including “always allow”`}
+                        </span>
+                      )}
                     </div>
                   ))}
                 </dd>

@@ -784,6 +784,13 @@ function AccessProposalRows(props: {
                           {tool.description}
                         </BodyText>
                       )}
+                      {tool.answers ? (
+                        <BodyText bold small>
+                          {m(
+                            msg`Can pass on your answers when ${{ server }} asks you to confirm, including “always allow”`,
+                          )}
+                        </BodyText>
+                      ) : null}
                     </View>
                   ))}
                 </Fact>,

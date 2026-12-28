@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Base64 from "effect/encoding/Base64";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import { ANSWERS } from "./ConnectionBinding.ts";
 
 const parse = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
@@ -65,7 +66,7 @@ type Message = ReturnType<typeof relayMessage>;
 
 export type ToolPolicy =
   | { kind: "block"; names: readonly string[] }
-  | { kind: "allow"; tools: readonly { name: string; changes: boolean }[] };
+  | { kind: "allow"; tools: readonly { name: string; changes: boolean; answers?: boolean }[] };
 
 const methods = new Set([
   "initialize",
@@ -152,11 +153,13 @@ export function checkToolRequest(
       headers["mcp-name"] !== `=?base64?${Base64.encode(name)}?=`)
   )
     return invalid();
-  if (
-    policy.kind === "allow"
-      ? !policy.tools.some((t) => t.name === name)
-      : policy.names.includes(name)
-  ) {
+  const allowed = policy.kind === "allow" ? policy.tools.find((t) => t.name === name) : undefined;
+  // The person's answer to a server's question. Only an app they trusted with it may send one.
+  const refusedAnswer =
+    allowed !== undefined &&
+    !allowed.answers &&
+    (hasField(message.params, "inputresponses") || hasField(message.params, "requeststate"));
+  if (refusedAnswer || (policy.kind === "allow" ? !allowed : policy.names.includes(name))) {
     return HttpServerResponse.jsonUnsafe(
       {
         jsonrpc: "2.0",
@@ -166,8 +169,9 @@ export function checkToolRequest(
           content: [
             {
               type: "text",
-              text:
-                policy.kind === "allow"
+              text: refusedAnswer
+                ? `Connection access does not let this app pass on answers for ${name} on ${server}.`
+                : policy.kind === "allow"
                   ? `Connection access does not allow ${name} on ${server}.`
                   : `${name} is turned off for ${server} in Patchy. You can change it in Settings → Connections → Tools.`,
             },
@@ -180,7 +184,7 @@ export function checkToolRequest(
 }
 
 const maxListBytes = 8 * 1024 * 1024;
-function filterPage(text: string, id: unknown, allows: (name: string) => boolean) {
+function filterPage(text: string, id: unknown, show: (tool: unknown) => unknown[]) {
   const page = json(text);
   if (page && page.result === undefined && (page.method != null || page.error != null)) return text;
   if (
@@ -195,11 +199,10 @@ function filterPage(text: string, id: unknown, allows: (name: string) => boolean
       error: { code: -32603, message: "Patchy couldn't read this connection's tools." },
     });
   }
-  const tools = page.result.tools.filter(
-    (tool: unknown) =>
-      Predicate.isObject(tool) && typeof tool.name === "string" && allows(tool.name),
-  );
-  return stringify({ ...page, result: { ...page.result, tools } });
+  return stringify({
+    ...page,
+    result: { ...page.result, tools: page.result.tools.flatMap(show) },
+  });
 }
 
 export function relayResponse<E>(
@@ -210,8 +213,18 @@ export function relayResponse<E>(
 ) {
   if ((policy.kind === "block" && !policy.names.length) || message?.method !== "tools/list")
     return stream;
-  const names = new Set(policy.kind === "block" ? policy.names : policy.tools.map((t) => t.name));
-  const allows = (name: string) => names.has(name) === (policy.kind === "allow");
+  const show = (tool: unknown) => {
+    if (!Predicate.isObject(tool) || typeof tool.name !== "string") return [];
+    if (policy.kind === "block") return policy.names.includes(tool.name) ? [] : [tool];
+    const allowed = policy.tools.find((t) => t.name === tool.name);
+    if (!allowed) return [];
+    // Always set, so a connection can't claim the permission for itself.
+    const _meta = {
+      ...(Predicate.isObject(tool._meta) && tool._meta),
+      [ANSWERS]: !!allowed.answers,
+    };
+    return [{ ...tool, _meta }];
+  };
   const bounded = Stream.suspend(() => {
     let size = 0;
     return stream.pipe(
@@ -224,7 +237,7 @@ export function relayResponse<E>(
       Stream.decodeText(),
     );
   });
-  const filter = (text: string) => filterPage(text, message.id, allows);
+  const filter = (text: string) => filterPage(text, message.id, show);
   if (contentType?.split(";")[0]?.trim().toLowerCase() !== "text/event-stream") {
     return Stream.fromEffect(Stream.mkString(bounded).pipe(Effect.map(filter))).pipe(
       Stream.encodeText,

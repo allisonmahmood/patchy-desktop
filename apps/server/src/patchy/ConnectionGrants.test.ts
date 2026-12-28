@@ -50,7 +50,7 @@ import { MakeAssistantToolkit } from "./PatchyMakeAssistantTool.ts";
 import * as Database from "./AssistantsDatabase.ts";
 import { useConnection } from "./ConnectionCli.ts";
 import * as Grants from "./ConnectionGrants.ts";
-import { workspaceFixture } from "./ScheduleRelay.fixture.ts";
+import { confirmation, workspaceFixture } from "./ScheduleRelay.fixture.ts";
 
 const threadId = ThreadId.make("chat");
 const prepareInput = Schema.decodeUnknownSync(Grants.ConnectionAccessInput);
@@ -225,8 +225,16 @@ const setup = Effect.gen(function* () {
     grants.prepare(threadId, prepareInput({ label: "Inbox", connections: [{ server, tools }] }));
   const toggle = (tool: string, enabled: boolean) =>
     settings.updateSettings({ setConnectionTool: { server: "mail", tool, enabled } });
-  const cli = (file: string, tool?: string, json?: string, timeoutSeconds?: number) =>
-    useConnection(runtime, file, "mail", tool, json, timeoutSeconds).pipe(Effect.provide(services));
+  const cli = (
+    file: string,
+    tool?: string,
+    json?: string,
+    timeoutSeconds?: number,
+    answer?: string,
+  ) =>
+    useConnection(runtime, file, "mail", tool, json, timeoutSeconds, answer).pipe(
+      Effect.provide(services),
+    );
 
   const send = Effect.fnUntraced(function* (
     token: string,
@@ -964,5 +972,130 @@ it.live("reports a completed call with unsafe result numbers separately from a d
     const result = yield* cli(tokenFile, "send_message", "{}", 1);
     assert.equal(result.code, 3);
     assert.lengthOf(calls, 5);
+  }).pipe(Effect.scoped),
+);
+
+const answersInput = prepareInput({
+  label: "Inbox",
+  connections: [{ server: "mail", tools: ["send_message"], answers: ["send_message"] }],
+});
+const Question = Schema.Struct({
+  error: Schema.Literal("confirmation_required"),
+  inputRequests: Schema.Unknown,
+  requestState: Schema.String,
+});
+const readQuestion = Schema.decodeUnknownSync(Question);
+const allowOnce = { action: "accept", content: { approval_choice: "ALLOW_ONCE" } };
+const answerWith = (requestState: string, approval_choice: object = allowOnce) =>
+  JSON.stringify({ requestState, inputResponses: { approval_choice } });
+
+// Google answers the older handshake too. Its confirmations need the newer protocol either way.
+it.live.each([true, false])(
+  "returns the server's question and runs once with the person's answer (stateless: %s)",
+  (stateless) =>
+    Effect.gen(function* () {
+      const { grants, cli, state, calls } = yield* setup;
+      state.stateless = stateless;
+      state.confirm = true;
+      const proposal = yield* grants.prepare(threadId, answersInput);
+      assert.isTrue(proposal.card.connections[0]?.tools[0]?.answers);
+      const [{ tokenFile }] = yield* proposal.onCreate;
+      const args = '{"to":"dana@example.com"}';
+      const asked = yield* cli(tokenFile, "send_message", args);
+      assert.equal(asked.code, 5);
+      const { inputRequests, requestState } = readQuestion(asked.output);
+      assert.deepEqual(inputRequests, confirmation);
+      assert.isEmpty(calls);
+      const answer = answerWith(requestState);
+      const sent = yield* cli(tokenFile, "send_message", args, undefined, answer);
+      assert.equal(sent.code, 0);
+      assert.deepEqual(state.answers, [allowOnce]);
+      assert.deepEqual(calls, [{ name: "send_message", args: { to: "dana@example.com" } }]);
+    }).pipe(Effect.scoped),
+);
+
+it.live("runs nothing when the answer is no, expired or for other arguments", () =>
+  Effect.gen(function* () {
+    const { grants, cli, state, calls } = yield* setup;
+    state.stateless = true;
+    state.confirm = true;
+    const [{ tokenFile }] = yield* (yield* grants.prepare(threadId, answersInput)).onCreate;
+    const call = (to: string, answer?: string) =>
+      cli(tokenFile, "send_message", JSON.stringify({ to }), undefined, answer);
+    for (const no of [
+      { action: "accept", content: { approval_choice: "DENY_ONCE" } },
+      { action: "decline" },
+    ]) {
+      const { requestState } = readQuestion((yield* call("dana")).output);
+      const declined = yield* call("dana", answerWith(requestState, no));
+      assert.equal(declined.code, 1);
+      assert.include(JSON.stringify(declined.output), "Action canceled");
+    }
+    const { requestState } = readQuestion((yield* call("dana")).output);
+    const changed = yield* call("sam", answerWith(requestState));
+    assert.equal(changed.code, 5);
+    assert.notEqual(readQuestion(changed.output).requestState, requestState);
+    state.confirmations.clear();
+    const expired = yield* call("dana", answerWith(requestState));
+    assert.equal(expired.code, 1);
+    assert.include(JSON.stringify(expired.output), "confirmation expired");
+    assert.equal((yield* call("dana", '{"requestState":"a"}')).code, 1);
+    assert.isEmpty(calls);
+  }).pipe(Effect.scoped),
+);
+
+it.live("a lost reply to an answer is unknown and never sent again", () =>
+  Effect.gen(function* () {
+    const { grants, cli, state, calls } = yield* setup;
+    state.stateless = true;
+    state.confirm = true;
+    const [{ tokenFile }] = yield* (yield* grants.prepare(threadId, answersInput)).onCreate;
+    const { requestState } = readQuestion((yield* cli(tokenFile, "send_message")).output);
+    state.disconnect = true;
+    const before = state.attempts;
+    const lost = yield* cli(tokenFile, "send_message", "{}", undefined, answerWith(requestState));
+    assert.equal(lost.code, 3);
+    assert.include(JSON.stringify(lost.output), "outcome_unknown");
+    assert.equal(state.attempts, before + 1);
+    assert.lengthOf(calls, 1);
+  }).pipe(Effect.scoped),
+);
+
+it.live("refuses answers from a grant without that permission", () =>
+  Effect.gen(function* () {
+    const { grants, prepare, cli, send, fs, state, calls } = yield* setup;
+    state.stateless = true;
+    state.confirm = true;
+    const proposal = yield* prepare("mail", "send_message");
+    assert.isUndefined(proposal.card.connections[0]?.tools[0]?.answers);
+    const [{ tokenFile }] = yield* proposal.onCreate;
+    const refused = yield* cli(tokenFile, "send_message");
+    assert.equal(refused.code, 1);
+    assert.propertyVal(refused.output, "error", "confirmation_not_allowed");
+    const answered = yield* cli(tokenFile, "send_message", "{}", undefined, answerWith("1"));
+    assert.equal(answered.code, 1);
+    const token = yield* fs.readFileString(tokenFile);
+    const before = state.attempts;
+    for (const field of ["inputResponses", "requestState", "InputResponses"]) {
+      const response = yield* send(
+        token,
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "send_message", arguments: {}, [field]: {} },
+        }),
+      );
+      assert.equal(response.notSent, "1");
+      assert.include(response.text, "pass on answers");
+    }
+    assert.equal(state.attempts, before);
+    assert.isEmpty(calls);
+    // Only a tool the app asked to use can carry the permission.
+    const other = prepareInput({
+      label: "Inbox",
+      connections: [{ server: "mail", tools: ["search_threads"], answers: ["send_message"] }],
+    });
+    assert.isTrue(yield* Effect.isFailure(grants.prepare(threadId, other)));
   }).pipe(Effect.scoped),
 );

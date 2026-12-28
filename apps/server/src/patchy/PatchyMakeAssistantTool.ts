@@ -278,7 +278,7 @@ export const handleProposeConnectionAccess = Effect.fn(
     return {
       ...result.value,
       message:
-        "Use patchy-desktop mcp tools <connection> --grant <tokenFile> or patchy-desktop mcp call <connection> <tool> [json | -] --grant <tokenFile>. Any MCP client can use <origin>/mcp/up/<name> with Authorization: Bearer <token> from that file. Calls must come from the app’s own local process or the CLI, never from a browser page, and an app with its own local web server must bind 127.0.0.1 and refuse foreign Origin/Host.",
+        'Use patchy-desktop mcp tools <connection> --grant <tokenFile> or patchy-desktop mcp call <connection> <tool> [json | -] --grant <tokenFile>. Any MCP client can use <origin>/mcp/up/<name> with Authorization: Bearer <token> from that file. Calls must come from the app’s own local process or the CLI, never from a browser page, and an app with its own local web server must bind 127.0.0.1 and refuse foreign Origin/Host. A call can run at once, so make it only after the person approves the action. Exit 5 means the connection asks them to confirm and nothing has run: show them the printed question with its exact options, then repeat the same call with --answer \'{"requestState":"…","inputResponses":{"<question>":{"action":"accept","content":{"<field>":"<their choice>"}}}}\'. Never choose for them. Exit 3 means the outcome is unknown, so don\'t repeat it.',
     };
   },
   Effect.mapError((error) => refusal(error.message)),

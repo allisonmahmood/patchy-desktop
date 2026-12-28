@@ -66,6 +66,8 @@ export const ConnectionAccessCard = Schema.Struct({
           name: Schema.String,
           changes: Schema.Boolean,
           description: Schema.String,
+          /** The app may pass on the person's answer when the connection asks them to confirm. */
+          answers: Schema.optionalKey(Schema.Boolean),
         }),
       ),
     }),
@@ -77,6 +79,8 @@ export const ConnectionGrantRow = Schema.Struct({
   label: Schema.String,
   server: Schema.NullOr(McpServerName),
   tools: Schema.Array(Schema.String),
+  /** The tools whose confirmation questions the app may answer for the person. */
+  answers: Schema.optionalKey(Schema.Array(Schema.String)),
   lastUsedAt: Schema.NullOr(Schema.String),
   state: Schema.Literals(["active", "signed-out", "changed", "removed", "paused"]),
   renewal: Schema.NullOr(Schema.String),

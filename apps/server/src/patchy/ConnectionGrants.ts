@@ -51,6 +51,10 @@ export const ConnectionAccessInput = Schema.Struct({
     Schema.Struct({
       server: McpServerName,
       tools: Schema.NonEmptyArray(visible),
+      answers: Schema.optionalKey(Schema.Array(visible)).annotate({
+        description:
+          "Tools from this list whose confirmation questions the app shows the person, passing on the answer they choose. Leave out unless the app has a screen for it.",
+      }),
     }),
   ),
 });
@@ -60,7 +64,13 @@ const destinations = Schema.fromJsonString(
       server: McpServerName,
       address: Schema.String,
       binding: Schema.String,
-      tools: Schema.Array(Schema.Struct({ name: visible, changes: Schema.Boolean })),
+      tools: Schema.Array(
+        Schema.Struct({
+          name: visible,
+          changes: Schema.Boolean,
+          answers: Schema.optionalKey(Schema.Boolean),
+        }),
+      ),
     }),
   ),
 );
@@ -156,6 +166,7 @@ const make = Effect.gen(function* () {
     server: string,
     names: readonly string[],
     threadId?: ThreadId,
+    answers: readonly string[] = [],
   ) {
     const before = yield* inspect(server, threadId);
     if (before.state !== "active") return yield* changed(server);
@@ -182,6 +193,7 @@ const make = Effect.gen(function* () {
       tools.push({
         name,
         changes: tool.annotations?.readOnlyHint !== true,
+        ...(answers.includes(name) && { answers: true }),
         description: Array.from(tool.description ?? "")
           .slice(0, 180)
           .join(""),
@@ -196,23 +208,20 @@ const make = Effect.gen(function* () {
   ) {
     if (new Set(input.connections.map((c) => c.server)).size !== input.connections.length)
       return yield* denied("List each connection once.");
+    if (input.connections.some((c) => c.answers?.some((name) => !c.tools.includes(name))))
+      return yield* denied("List each tool under answers in tools too.");
     const { label } = input;
-    const connections = yield* Effect.forEach(input.connections, (c) =>
-      discover(c.server, c.tools, threadId),
+    const inspectAll = Effect.forEach(input.connections, (c) =>
+      discover(c.server, c.tools, threadId, c.answers),
     );
+    const connections = yield* inspectAll;
     const card: typeof ConnectionAccessCard.Type = {
       kind: "connection-access",
       label,
       connections: connections.map(({ server, origin, tools }) => ({ server, origin, tools })),
     };
     const approve = Effect.gen(function* () {
-      const fresh = yield* Effect.forEach(connections, (c) =>
-        discover(
-          c.server,
-          c.tools.map((t) => t.name),
-          threadId,
-        ),
-      );
+      const fresh = yield* inspectAll;
       if (encode(connections) !== encode(fresh))
         return yield* denied("Access changed. Propose it again.");
       const id = yield* random.uuidV4();
@@ -274,6 +283,7 @@ const make = Effect.gen(function* () {
           label: row.label,
           server,
           tools: tools.map((t) => t.name),
+          answers: tools.filter((t) => t.answers).map((t) => t.name),
           lastUsedAt: usage.find((entry) => entry.server === server)?.last_used_at ?? null,
           state: live.state,
           renewal: "renewal" in live ? live.renewal : null,
