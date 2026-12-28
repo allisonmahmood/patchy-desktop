@@ -102,11 +102,11 @@ function useConversationRuns(threadKey: string | null) {
 }
 
 /** The card each conversation's composer replies to, by thread key; only this window knows it. */
-const useArmedReplies = create<{ readonly armed: Readonly<Record<string, string>> }>(() => ({
+const useArmedReplies = create<{ readonly armed: Readonly<Record<string, AssistantCard>> }>(() => ({
   armed: {},
 }));
-const armReply = (threadKey: string, cardId: string) =>
-  useArmedReplies.setState((state) => ({ armed: { ...state.armed, [threadKey]: cardId } }));
+const armReply = (threadKey: string, card: AssistantCard) =>
+  useArmedReplies.setState((state) => ({ armed: { ...state.armed, [threadKey]: card } }));
 const cancelReply = (threadKey: string) =>
   useArmedReplies.setState((state) => ({
     armed: Object.fromEntries(Object.entries(state.armed).filter(([key]) => key !== threadKey)),
@@ -118,12 +118,15 @@ const cancelReply = (threadKey: string) =>
  * saw "Replying to" over; outside an assistant's conversation, or in developer mode, there is none.
  */
 function useComposerReply(threadKey: string | null): AssistantCard | null {
-  const { cards } = useConversationRuns(threadKey);
-  const armedId = useArmedReplies((state) =>
+  const { assistant, cards } = useConversationRuns(threadKey);
+  const armed = useArmedReplies((state) =>
     threadKey === null ? undefined : state.armed[threadKey],
   );
-  const card = cards.find((entry) => entry.id === armedId);
-  return card === undefined || card.acknowledgedAt !== null ? null : card;
+  if (assistant === null || armed === undefined) return null;
+  // A check that works takes its failed card away, but not from under a reply being written.
+  const checkFailed = armed.kind === "failed" && armed.baseRunId === null;
+  const card = cards.find((entry) => entry.id === armed.id) ?? (checkFailed ? armed : null);
+  return card === null || card.acknowledgedAt !== null ? null : card;
 }
 
 /**
@@ -307,7 +310,7 @@ function RunCard(props: {
             size="xs"
             variant="outline"
             onClick={() => {
-              armReply(props.threadKey, card.id);
+              armReply(props.threadKey, card);
               focusComposer();
             }}
           >

@@ -121,7 +121,7 @@ export const checkRecovered = (
   run.status === "failed" &&
   run.baseRunId === null &&
   check?.lastSuccessAt != null &&
-  Date.parse(check.lastSuccessAt) >= Date.parse(run.startedAt);
+  Date.parse(check.lastSuccessAt) > Date.parse(run.startedAt);
 
 /**
  * Schedules that wait on the person: their newest run failed or gave up. One stops waiting once the

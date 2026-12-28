@@ -134,7 +134,7 @@ const TERMINAL_BASE_RUN = new Set([
 /** How long a failing check may wait for its next slot to work before the person hears of it. */
 const CHECK_GRACE_MS = 30 * 60_000;
 /** With no slot that soon, how long until it is tried once more. */
-const CHECK_RETRY = "1 minute";
+const CHECK_RETRY_MS = 60_000;
 /** How often runs past their time limit are looked for; limits are whole minutes. */
 const LATE_RUN_CHECK = "15 seconds";
 
@@ -1858,8 +1858,11 @@ const make = Effect.gen(function* () {
             DateTime.makeUnsafe(task.nextRunAt),
           )
         : null;
+    const nextMs = nextSlot === null ? Infinity : DateTime.toEpochMillis(nextSlot);
     const waits =
-      nextSlot !== null && DateTime.toEpochMillis(nextSlot) - Date.parse(since) <= CHECK_GRACE_MS;
+      nextMs - Date.parse(since) <= CHECK_GRACE_MS ||
+      // The final check is the retry when it comes first: waiting here would only hold it up.
+      (nextMs === cutoff && nextMs - Date.parse(now) <= CHECK_RETRY_MS);
     // The one place a check's outcome is kept, and where the person is told of a problem (once) or
     // the warning is taken back. A card they replied to stays in the conversation (`listCards`).
     const save = ({ unreportedSince: _, ...next }: Watchman.CheckState) => {
@@ -1882,6 +1885,7 @@ const make = Effect.gen(function* () {
               yield* sql`
                 UPDATE assistant_runs SET card = 0
                 WHERE schedule_id = ${link.id} AND status = 'failed' AND base_run_id IS NULL
+                  AND card = 1
               `;
             } else if (!waits && !reported) {
               yield* recordUnstarted(link, trigger, now, next.status.reason);
@@ -1933,12 +1937,12 @@ const make = Effect.gen(function* () {
       const first = yield* evaluate(previous, now, trigger === "manual");
       if (first.state.status.outcome !== "held" || trigger === "manual" || waits) return first;
       // With no slot soon, a blip would cost this occurrence.
-      yield* Effect.sleep(CHECK_RETRY);
+      yield* Effect.sleep(CHECK_RETRY_MS);
       const later = yield* nowIso;
       // The computer can sleep through the wait. The final check then decides, on its own tick.
       if (!due && cutoff !== undefined && Date.parse(later) >= cutoff) return undefined;
-      // Before the person is told, Watchman may be asked again as Check again would; never after,
-      // or a broken model would be paid for at every slot.
+      // Before the person is told, Watchman may be asked again as Check again would; not after, or a
+      // broken model would be paid for at every slot. A final check may always ask (`due`).
       return yield* evaluate(first.state, later, !reported);
     }).pipe(
       Effect.raceFirst(Deferred.await(stop)),
@@ -2529,12 +2533,12 @@ const make = Effect.gen(function* () {
     return toRun(yield* requireRun(id));
   });
 
+  // A failed run was always a card, even once a check that works has taken it away (`save`). The
+  // person can be writing a reply to it just then.
+  const wasCard = (row: RunRow) => row.card === 1 || row.status === "failed";
   const requireCard = (id: string) =>
     requireRun(id).pipe(
-      Effect.filterOrFail(
-        (row) => row.card === 1 || row.acknowledged_at !== null,
-        () => refused("not_found", `No card has the id ${id}.`),
-      ),
+      Effect.filterOrFail(wasCard, () => refused("not_found", `No card has the id ${id}.`)),
     );
 
   const listCards = Effect.fn("AssistantSchedules.listCards")(function* (
@@ -2574,7 +2578,7 @@ const make = Effect.gen(function* () {
       const row = yield* findRun(cardId);
       if (
         row === undefined ||
-        row.card !== 1 ||
+        !wasCard(row) ||
         row.assistant_id !== assistantId ||
         row.acknowledged_at !== null
       ) {

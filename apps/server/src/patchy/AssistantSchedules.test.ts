@@ -2496,6 +2496,38 @@ describe("conditional schedules", () => {
 
   describe("a failing check", () => {
     const MINUTE = 60_000;
+    /** Reads and drives an assistant's one schedule. */
+    const follow = (services: Services, world: World, assistantId: string) => {
+      const latest = services.schedules
+        .list(assistantId)
+        .pipe(Effect.map((list) => list.schedules[0]!));
+      const cards = services.schedules.listCards({ assistantId });
+      // A check's own limits run on the clock too, so it only moves between checks. Listing between
+      // looks gives the sandbox, a real worker, time to answer.
+      const reads = Effect.map(latest, () => world.watch.reads);
+      /** Moves to the slot `at` minutes in, until its check has read. */
+      const slot = Effect.fnUntraced(function* (at: number) {
+        const before = yield* reads;
+        yield* TestClock.adjust(START + at * MINUTE - DateTime.toEpochMillis(yield* DateTime.now));
+        yield* waitFor(reads, (now) => now > before, `the check at ${at} min`);
+      });
+      const kept = (checks: number) =>
+        waitFor(latest, (s) => s.lastCheck?.checks === checks, `${checks} checks`);
+      /** The minute before a failed check is tried again has begun. */
+      const waiting = Effect.gen(function* () {
+        const at = DateTime.toEpochMillis(yield* DateTime.now) + MINUTE;
+        const sleeping = Effect.andThen(
+          latest,
+          TestClock.testClockWith((clock) =>
+            Effect.sync(() => clock.stateUnsafe().sleeps.some(([wakes]) => wakes === at)),
+          ),
+        );
+        yield* waitFor(sleeping, (is) => is, "the wait before the retry");
+      });
+      const retry = (checks: number) =>
+        waiting.pipe(Effect.andThen(TestClock.adjust(MINUTE)), Effect.andThen(kept(checks)));
+      return { latest, cards, slot, kept, waiting, retry };
+    };
     const failing = Effect.fnUntraced(function* (
       services: Services,
       world: World,
@@ -2509,35 +2541,7 @@ describe("conditional schedules", () => {
         when,
         check: yield* services.schedules.prepareCheck(assistant.id, checkInput),
       });
-      const latest = services.schedules
-        .list(assistant.id)
-        .pipe(Effect.map((list) => list.schedules[0]!));
-      const cards = services.schedules.listCards({ assistantId: assistant.id });
-      // A check's own limits run on the clock too, so it only moves between checks. Listing between
-      // looks gives the sandbox, a real worker, time to answer.
-      const reads = Effect.map(latest, () => world.watch.reads);
-      /** Moves to the slot `at` minutes in, until its check has read. */
-      const slot = Effect.fnUntraced(function* (at: number) {
-        const before = yield* reads;
-        yield* TestClock.adjust(START + at * MINUTE - DateTime.toEpochMillis(yield* DateTime.now));
-        yield* waitFor(reads, (now) => now > before, `the check at ${at} min`);
-      });
-      const kept = (checks: number) =>
-        waitFor(latest, (s) => s.lastCheck?.checks === checks, `${checks} checks`);
-      /** Waits out the minute before a failed check is tried again. */
-      const retry = Effect.fnUntraced(function* (checks: number) {
-        const at = DateTime.toEpochMillis(yield* DateTime.now) + MINUTE;
-        const waiting = Effect.andThen(
-          latest,
-          TestClock.testClockWith((clock) =>
-            Effect.sync(() => clock.stateUnsafe().sleeps.some(([wakes]) => wakes === at)),
-          ),
-        );
-        yield* waitFor(waiting, (is) => is, "the wait before the retry");
-        yield* TestClock.adjust(MINUTE);
-        return yield* kept(checks);
-      });
-      return { assistant, schedule, latest, cards, slot, kept, retry };
+      return { assistant, schedule, ...follow(services, world, assistant.id) };
     });
     const every15 = { type: "interval", everyMs: 15 * MINUTE } as const;
 
@@ -2643,15 +2647,66 @@ describe("conditional schedules", () => {
     it.effect("pausing during the wait ends it", () =>
       withServer((services, world) =>
         Effect.gen(function* () {
-          const { schedule, cards, latest, slot } = yield* failing(services, world, daily(10, 1));
+          const { schedule, cards, latest, slot, waiting } = yield* failing(
+            services,
+            world,
+            daily(10, 1),
+          );
           world.watch.offline = true;
           yield* slot(1);
+          yield* waiting;
           const { reads } = world.watch;
           yield* services.schedules.pause(schedule.id);
           yield* advance(2 * MINUTE);
           assert.equal(world.watch.reads, reads);
           assert.isUndefined((yield* latest).lastCheck);
           assert.isEmpty(yield* cards);
+        }).pipe(Effect.ensuring(disconnect)),
+      ),
+    );
+
+    it.effect(
+      "a daily check that starts late still runs, though its retry ends past the grace",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* TestClock.setTime(START);
+            const world = yield* makeWorld;
+            const first = yield* Scope.make();
+            const before = yield* world.start(first);
+            const { assistant } = yield* failing(before, world, daily(10, 1));
+            yield* Scope.close(first, Exit.void);
+            // Opened again 9 and a half minutes late: ten is when the scheduler calls a slot missed.
+            yield* TestClock.setTime(START + 10.5 * MINUTE);
+            world.watch.offline = true;
+            const after = yield* world.start(yield* Effect.scope);
+            const { waiting, retry, latest } = follow(after, world, assistant.id);
+            yield* waiting;
+            world.watch.offline = false;
+            const woke = yield* retry(2);
+            assert.equal(woke.lastCheck?.outcome, "wake", woke.lastCheck?.reason);
+            yield* world.nextSend;
+            assert.isNull((yield* latest).missed);
+          }).pipe(Effect.ensuring(disconnect)),
+        ),
+    );
+
+    it.effect("a final check due within the minute is the retry, on time", () =>
+      withServer((services, world) =>
+        Effect.gen(function* () {
+          const { cards, slot, kept } = yield* failing(services, world, {
+            ...every15,
+            until: iso(START + 45.5 * MINUTE),
+          });
+          world.watch.offline = true;
+          for (const check of [1, 2, 3]) {
+            yield* slot(check * 15);
+            yield* kept(check);
+          }
+          assert.isEmpty(yield* cards);
+          world.watch.offline = false;
+          yield* slot(45.5);
+          assert.equal((yield* kept(4)).lastCheck?.outcome, "wake");
         }).pipe(Effect.ensuring(disconnect)),
       ),
     );
@@ -4790,7 +4845,73 @@ describe("a run's card", () => {
   );
 });
 
+/** A message as the composer sends it: the id of the card it replies to, on this one only. */
+const replyMessage = (
+  threadId: string,
+  text: string,
+  replyTo: string | null,
+): AssistantMessage => ({
+  threadId,
+  messageId: `message:${text}`,
+  text,
+  dispatchMode: { type: "start_immediately" },
+  context: {
+    version: 1,
+    records:
+      replyTo === null
+        ? []
+        : [
+            {
+              version: 1,
+              kind: ASSISTANT_CARD_REPLY_KIND,
+              contextId: toKindScopedComposerContextId(ASSISTANT_CARD_REPLY_KIND, replyTo),
+              label: "Check the calendar.",
+              payload: { cardId: replyTo },
+            },
+          ],
+  },
+});
+/** What the agent reads of a message once taken in. */
+const agentText = (taken: AssistantMessage) =>
+  projectComposerContextForProvider({ text: taken.text, records: taken.context?.records ?? [] });
+
 describe("a reply to a card", () => {
+  it.effect("still carries a failed check that works again while the reply is written", () =>
+    withServer((services) =>
+      Effect.gen(function* () {
+        const wren = yield* services.assistants.create({ name: "Wren" });
+        const schedule = yield* services.schedules.create({
+          assistantId: wren.id,
+          instruction: "Check the calendar.",
+          when: daily(12, 0),
+          check: { condition: "If open", code: "throw 1;" },
+        });
+        yield* services.schedules.runNow(schedule.id);
+        const [card] = yield* services.schedules.listCards({ assistantId: wren.id });
+        yield* services.schedules.replace(
+          wren.id,
+          { id: schedule.id, ifRevision: schedule.revision! },
+          { condition: "If open", code: "return;" },
+        );
+        yield* services.schedules.runNow(schedule.id);
+        assert.isEmpty(yield* services.schedules.listCards({ assistantId: wren.id }));
+        const reply = replyMessage(wren.threadId!, "What happened?", card!.id);
+        const sent = yield* patchyDispatch({ type: "message.dispatch", ...reply })(
+          assistantIntake(reply),
+        );
+        assert.include(agentText(sent), "It couldn't start");
+        const kept = yield* services.schedules.listCards({
+          assistantId: wren.id,
+          includeAcknowledged: true,
+        });
+        assert.deepEqual(
+          kept.map(({ id, acknowledgedAt }) => [id, acknowledgedAt !== null]),
+          [[card!.id, true]],
+        );
+      }),
+    ),
+  );
+
   it.effect(
     "rides on the message carrying it, and marks the card once that message is accepted",
     () =>
@@ -4813,31 +4934,8 @@ describe("a reply to a card", () => {
             services.schedules.listCards({ assistantId: wren.id, includeAcknowledged: true }),
             (cards) => cards[0]?.acknowledgedAt ?? null,
           );
-          // As the composer sends it: the card's id, on this one message only.
-          const message = (text: string, replyTo: string | null): AssistantMessage => ({
-            threadId: wren.threadId!,
-            messageId: `message:${text}`,
-            text,
-            dispatchMode: { type: "start_immediately" },
-            context: {
-              version: 1,
-              records:
-                replyTo === null
-                  ? []
-                  : [
-                      {
-                        version: 1,
-                        kind: ASSISTANT_CARD_REPLY_KIND,
-                        contextId: toKindScopedComposerContextId(
-                          ASSISTANT_CARD_REPLY_KIND,
-                          replyTo,
-                        ),
-                        label: "Check the calendar.",
-                        payload: { cardId: replyTo },
-                      },
-                    ],
-            },
-          });
+          const message = (text: string, replyTo: string | null) =>
+            replyMessage(wren.threadId!, text, replyTo);
           // As the server sends it: taken in, then accepted or refused by the base.
           const send = (command: AssistantMessage, accepted = true) =>
             patchyDispatch({ type: "message.dispatch", ...command })(
@@ -4848,12 +4946,6 @@ describe("a reply to a card", () => {
                 ),
               ),
             );
-          const agentText = (taken: AssistantMessage) =>
-            projectComposerContextForProvider({
-              text: taken.text,
-              records: taken.context?.records ?? [],
-            });
-
           assert.equal((yield* send(message("Hello", null))).text, "Hello");
           // Refused by the base: the card stays unreplied, for the retry.
           assert.equal(

@@ -1666,17 +1666,19 @@ names. For example, with connections named `mail` and `calendar`, the same sched
   The same observation on an interval does not repeatedly wake the assistant. This is polling,
   with no push listener or guarantee of exactly-once external effects.
 - **A failed check** leaves the cursor in place, so the next one covers the gap. A blip isn't an
-  alarm. If another check is due within 30 minutes of when the trouble started, Patchy waits for it
-  and only the check's own line in the profile (`lastCheck`) says so. Otherwise (a daily, one-off or
-  final check, a longer interval, or trouble that has lasted) it tries once more a minute later. The
-  person gets a card only if that fails too, and one card while the problem continues. The try before
-  a card may ask Watchman again about unchanged input, once per problem. Check again answers at once.
+  alarm. If another check is due within 30 minutes of when the trouble started, or the final check
+  within a minute, Patchy waits for it and only the check's own line in the profile (`lastCheck`)
+  says so. Otherwise (a daily, one-off or final check, a longer interval, or trouble that has lasted)
+  it tries once more a minute later. The person gets a card only if that fails too, and one card
+  while the problem continues. The try before a card may ask Watchman again about unchanged input,
+  once per problem, and so may a final check's. A check that worked but whose job couldn't start is
+  not tried again a minute later; the next check hands it over. Check again answers at once.
   The rule never reads the error: a computer that is offline when a token expires reports the same
   thing as a real sign-out. So a real problem on a frequent check also takes about half an hour to
   become a card.
   A check that works takes the card away, on every client, and stops counting as the schedule's
   newest run (`lastRun`). It stays in the run history, no longer in red. A card the person replied to
-  stays where they replied. The start of unreported trouble is `unreportedSince` in the checkpoint. A
+  stays where they replied, and one that goes while they write still takes their reply. The start of unreported trouble is `unreportedSince` in the checkpoint. A
   held checkpoint without it has been reported, as every one saved before this rule was.
 - **In conversation** the main assistant uses `inspect_schedules` for effective selections, current
   work and the latest report. Pass one id to see its check. `stop_schedule` pauses that schedule
@@ -1831,7 +1833,8 @@ The calls (`packages/contracts/src/patchySchedules.ts`; failures are `PatchyAssi
 - `patchy.listAssistantSchedules {assistantId?}` (without one, every assistant's): `{schedules,
   timeZone}`, each with `id`, `revision`, `title`, `when`, optional `check` and `lastCheck`, `skill`, `instruction`, `timeoutMinutes`, `enabled`,
   `state` (`scheduled`, `paused`, `done`), `nextRunAt`, `runThreadId`, `missed`, `lastRun` (its
-  newest run, going or ended, never a missed record; null before it first runs; absent from older
+  newest run, going or ended, never a missed record, nor a check that couldn't start and has worked
+  since; null before it first runs; absent from older
   servers, read as unknown) and `problem`; every schedule's newest run and missed record come from
   two queries, however many schedules there are;
 - `patchy.createAssistantSchedule {assistantId, when, skill or instruction, title?, timeoutMinutes?,
@@ -2160,6 +2163,7 @@ Watchman schedules
 - `apps/server/src/scheduledTasks/ScheduledTaskService.ts` calls one per-service Patchy gate before
   dispatch. `Schedule.ts` and `packages/contracts/src/scheduledTask.ts` support the final interval
   tick. Only assistant-owned tasks enter the gate. The base shell and webhook paths are unchanged.
+  A task still in its gate is never rescheduled as missed, since a check can wait a minute there.
   `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` and `RuntimePolicy.ts` pass the
   run and its message ID to the existing run policy hook, so a queued or resumed turn can check
   its approval revision.
@@ -2605,7 +2609,7 @@ Mobile app (`apps/mobile-nitro/src/`, beside the app's own code in its `patchy/`
   `client-runtime/patchy/*`, the rules for Today, profiles, proposals, mentions, schedules and New patch the web client shares.
   The hook budget moves from 234 files (+2,993 / -884) to 251 (+3,157 / -915).
   With a computer's gateway on the iPad and sign-in without pasting there and on the desktop, to 263
-  (+3,357 / -974).
+  (+3,357 / -974). Leaving a check that is still deciding out of the missed slots adds two (+3,359).
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 
