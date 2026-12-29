@@ -133,6 +133,9 @@ function GrantRow({
       <div className="min-w-36 flex-1 wrap-anywhere">
         <bdi className="font-semibold">{label}</bdi> · {state}
         <div>{row.tools.join(", ")}</div>
+        {!!row.answers?.length && (
+          <div>{gt`Can pass on your answers for ${{ tools: row.answers.join(", ") }}`}</div>
+        )}
         <span className="text-xs text-muted-foreground">
           {time ? gt`Last used ${{ time }}` : gt`Never used`}
         </span>

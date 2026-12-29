@@ -143,6 +143,32 @@ describe("a proposal's card", () => {
     ),
   );
 
+  it.effect("a client that can't show an app may pass on answers can't allow it", () =>
+    withHome((file) =>
+      Effect.gen(function* () {
+        const proposals = yield* AssistantProposals.AssistantProposals;
+        const made = { count: 0 };
+        const tool = { name: "send_message", changes: true, description: "", answers: true };
+        const fiber = yield* Effect.forkChild(
+          asking(
+            {
+              kind: "connection-access",
+              label: "Inbox",
+              connections: [{ server: "mail", origin: "https://mail.example", tools: [tool] }],
+            },
+            made,
+          ),
+        );
+        const { id } = yield* waitingCard;
+        const older = yield* Effect.flip(proposals.answer({ id, create: true }, true));
+        assert.include(older.message, "Update Patchy");
+        assert.equal(made.count, 0);
+        yield* proposals.answer({ id, create: true, showsAnswers: true }, true);
+        assert.equal((yield* Fiber.join(fiber)).answer, "accepted");
+      }).pipe(Effect.provide(serviceAt(file))),
+    ),
+  );
+
   it.effect("makes nothing on Not now, and takes no second answer", () =>
     withHome((file) =>
       Effect.gen(function* () {

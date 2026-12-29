@@ -496,7 +496,7 @@ export function ProposalCard(props: {
       card.kind === "connection-access" ? answerConnectionAccess : answerAssistantProposal;
     const result = await runAtomCommand(appAtomRegistry, command, {
       environmentId,
-      input: { id: proposal.id, create },
+      input: { id: proposal.id, create, showsAnswers: true },
     });
     const { [proposal.id]: _done, ...rest } = appAtomRegistry.get(answeringProposalsAtom);
     appAtomRegistry.set(answeringProposalsAtom, rest);
@@ -784,6 +784,13 @@ function AccessProposalRows(props: {
                           {tool.description}
                         </BodyText>
                       )}
+                      {tool.answers ? (
+                        <BodyText bold small>
+                          {m(
+                            msg`Can pass on your answers when ${{ server }} asks you to confirm. An “always allow” applies to all of Patchy.`,
+                          )}
+                        </BodyText>
+                      ) : null}
                     </View>
                   ))}
                 </Fact>,

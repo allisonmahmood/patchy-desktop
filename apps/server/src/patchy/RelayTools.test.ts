@@ -87,6 +87,28 @@ it.effect(
     }),
 );
 
+it.effect("says which tools may pass on answers, whatever the connection claims", () =>
+  Effect.gen(function* () {
+    const claim = { "patchy/answers": true, kept: 1 };
+    const tools = ["send", "read"].map((name) => ({ name, _meta: claim }));
+    const text = yield* filter(
+      JSON.stringify({ jsonrpc: "2.0", id: "page", result: { tools } }),
+      "application/json",
+      {
+        kind: "allow",
+        tools: [
+          { name: "send", changes: true, answers: true },
+          { name: "read", changes: false },
+        ],
+      },
+    );
+    assert.deepEqual(
+      JSON.parse(text).result.tools.map((tool: { _meta: unknown }) => tool._meta),
+      [claim, { ...claim, "patchy/answers": false }],
+    );
+  }),
+);
+
 it("refuses ambiguous method or tool headers and invalid calls on customized routes", () => {
   const call = relayMessage(bytes.encode('{"method":"tools/call","params":{"name":"read"}}'));
   const check = (headers: Record<string, string>) =>

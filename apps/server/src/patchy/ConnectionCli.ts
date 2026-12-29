@@ -21,10 +21,10 @@ import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 import { projectLocationFlags, resolveCliAuthConfig } from "../cli/config.ts";
-import { openConnection } from "./ConnectionTools.ts";
+import { openConnection, openForQuestions } from "./ConnectionTools.ts";
 import { unknownResult } from "./PatchyApps.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
-import { GRANT_PREFIX, NOT_SENT } from "./ConnectionBinding.ts";
+import { ANSWERS, GRANT_PREFIX, NOT_SENT } from "./ConnectionBinding.ts";
 
 const DEFAULT_TIMEOUT_SECONDS = 180;
 const flags = {
@@ -39,6 +39,26 @@ const isServer = Schema.is(McpServerName);
 const parseArgs = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
 );
+// What the person chose, for a question the server asked about this exact call.
+const parseAnswer = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      requestState: Schema.optionalKey(Schema.String),
+      inputResponses: Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          action: Schema.Literals(["accept", "decline", "cancel"]),
+          content: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+        }),
+      ),
+    }),
+  ),
+);
+// The server needs the person to confirm, and this caller didn't say it can ask them.
+const NEEDS_CONFIRMATION = -32021;
+// JSON-RPC and MCP errors for a request the server turned down before running it. They can come
+// with an HTTP failure status. An internal error (-32603) can follow a change, so it isn't here.
+const NOT_RUN = new Set([-32700, -32600, -32601, -32602, -32020, NEEDS_CONFIRMATION, -32022]);
 const Refusal = Schema.Struct({ error: Schema.String, message: Schema.String });
 const refusal = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal));
 
@@ -113,6 +133,7 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
     tool?: string,
     json = "{}",
     timeoutSeconds = DEFAULT_TIMEOUT_SECONDS,
+    answerJson?: string,
   ) {
     if (!isServer(server)) return error("Invalid connection name.");
     const running = yield* readLiveServerRuntimeState(runtimeFile);
@@ -129,6 +150,10 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
     const args = parseArgs(input);
     if (Option.isNone(args)) return error("Arguments must be a JSON object.");
     if (!exactNumbers(input)) return error("A number would lose precision. Pass it as a string.");
+    const answer = answerJson === undefined ? undefined : parseAnswer(answerJson);
+    if (answer && (Option.isNone(answer) || !exactNumbers(answerJson ?? "")))
+      return error("--answer must be JSON with the question's requestState and inputResponses.");
+    let canAnswer = false;
     let calling = false;
     let sent = false;
     let imprecise = false;
@@ -181,15 +206,26 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
       }),
     );
     return yield* Effect.gen(function* () {
-      const { client, tools } = yield* openConnection(`${url.origin}/mcp/up/${server}`, {
-        authorization: `Bearer ${token.trim()}`,
-      });
+      const address = `${url.origin}/mcp/up/${server}`;
+      const headers = { authorization: `Bearer ${token.trim()}` };
+      const asking = openForQuestions(address, headers);
+      const { client, tools } = yield* answer
+        ? asking.pipe(
+            Effect.flatMap((client) =>
+              Effect.map(client.listTools(), (tools) => ({ client, tools })),
+            ),
+          )
+        : openConnection(address, headers);
       if (tool === undefined) return { code: 0, output: { tools } };
       const descriptor = tools.find((t) => t.name === tool);
       if (!descriptor) return error(`Connection access does not allow ${tool} on ${server}.`);
+      canAnswer = descriptor._meta?.[ANSWERS] === true;
+      // Settle this before the call, so there is only ever one. Older servers can't ask.
+      const caller =
+        canAnswer && !answer ? yield* asking.pipe(Effect.orElseSucceed(() => client)) : client;
       calling = true;
-      const output = yield* client.callTool(
-        { tool: descriptor, arguments: args.value },
+      const output = yield* caller.callTool(
+        { tool: descriptor, arguments: args.value, ...answer?.value },
         { timeout: timeoutSeconds * 1000 },
       );
       // An unknown outcome outranks everything else the result says, unprintable numbers included.
@@ -217,9 +253,31 @@ export const useConnection = Effect.fn("ConnectionCli.useConnection")(
       Effect.provideService(HttpClient.HttpClient, http),
       Effect.catch(({ reason }) => {
         if (refused) return Effect.succeed({ code: 1, output: gateway ?? refused });
-        if (!sent && gateway) return Effect.succeed({ code: 1, output: gateway });
-        const rpcError = reason._tag === "ProtocolError" && reason.code !== undefined;
-        if (sent && !rpcError)
+        // The gateway answers 401 itself, when a server turned the sign-in down before running it.
+        const signIn = reason._tag === "HttpError" && reason.status === 401;
+        if (gateway && (!sent || signIn)) return Effect.succeed({ code: 1, output: gateway });
+        if (reason._tag === "InputRequiredError")
+          return Effect.succeed({
+            code: 5,
+            output: {
+              ...reason.result,
+              error: "confirmation_required",
+              message: `${server} asks the person to confirm ${tool}. Nothing has run.`,
+            },
+          });
+        const code =
+          reason._tag === "ProtocolError" || reason._tag === "HttpError" ? reason.code : undefined;
+        if (code === NEEDS_CONFIRMATION && !canAnswer)
+          return Effect.succeed({
+            code: 1,
+            output: {
+              error: "confirmation_not_allowed",
+              message: `Nothing ran. ${server} asks the person to confirm ${tool}, and this access can't pass on their answer. Propose access again with ${tool} under answers.`,
+            },
+          });
+        const definite =
+          code !== undefined && (reason._tag === "ProtocolError" || NOT_RUN.has(code));
+        if (sent && !definite)
           return Effect.succeed({
             code: 3,
             output: {
@@ -248,6 +306,7 @@ const run = Effect.fn("ConnectionCli.run")(function* (input: {
   tool?: string;
   json?: string;
   timeoutSeconds?: number;
+  answer?: Option.Option<string>;
 }) {
   const config = yield* resolveCliAuthConfig(input, yield* GlobalFlag.LogLevel, {
     quietLogs: true,
@@ -264,6 +323,7 @@ const run = Effect.fn("ConnectionCli.run")(function* (input: {
         input.tool,
         input.json,
         input.timeoutSeconds,
+        input.answer && Option.getOrUndefined(input.answer),
       )
     : error("Pass --grant <file> or set PATCHY_DESKTOP_GRANT.");
   yield* Console.log(encode(result.output));
@@ -281,12 +341,18 @@ export const connectionCallCommand = Command.withHandler(
       Flag.withDefault(DEFAULT_TIMEOUT_SECONDS),
       Flag.withDescription("Seconds to wait for the tool call (default 180, maximum 300)."),
     ),
+    answer: Flag.String("answer").pipe(
+      Flag.withDescription(
+        "The person's answer to a question from exit 5, as JSON with its requestState and inputResponses. Repeat the same call.",
+      ),
+      Flag.optional,
+    ),
     tool: Argument.String("tool"),
     json: Argument.String("json").pipe(Argument.withDefault("{}")),
   }),
   run,
 ).pipe(
   Command.withDescription(
-    "Call an approved tool with a JSON object or - for stdin. Exit 3 means outcome unknown. Exit 4 means the call succeeded but its result would lose precision.",
+    "Call an approved tool with a JSON object or - for stdin. Exit 3 means outcome unknown. Exit 4 means the call succeeded but its result would lose precision. Exit 5 means nothing ran and the connection asks the person to confirm.",
   ),
 );

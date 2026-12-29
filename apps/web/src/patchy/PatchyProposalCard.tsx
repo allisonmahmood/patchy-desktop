@@ -48,7 +48,10 @@ export function ProposalCard(props: {
   const act = async (create: boolean) => {
     if (!canAnswer || answering !== null) return;
     setAnswering(create ? "create" : "decline");
-    const result = await answer({ environmentId, input: { id: proposal.id, create } });
+    const result = await answer({
+      environmentId,
+      input: { id: proposal.id, create, showsAnswers: true },
+    });
     setAnswering(null);
     if (result._tag === "Failure") {
       toastManager.add({
@@ -154,6 +157,11 @@ function AccessRows({
                       {tool.description && (
                         <span dir="auto" className="block text-xs text-muted-foreground">
                           {tool.description}
+                        </span>
+                      )}
+                      {tool.answers && (
+                        <span className="block text-xs font-semibold">
+                          {gt`Can pass on your answers when ${{ server }} asks you to confirm. An “always allow” applies to all of Patchy.`}
                         </span>
                       )}
                     </div>

@@ -1516,13 +1516,15 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   `{proposals}`, oldest first, each with `id`, `threadId`, `card` (`assistant`: `name`, `job`,
   `never`, `quietWhen`, `reach` lines, `agent` line and `runs`; or `schedules`: `name` and each
   schedule's `when`, `instruction`, optional `check` and `firstRunAt`, or `connection-access` with
-  a `label` and each connection's name, origin and tools), `state` (`waiting`, `created`, `declined`,
+  a `label` and each connection's name, origin and tools, with `answers` on a tool whose
+  confirmations the app may answer for the person), `state` (`waiting`, `created`, `declined`,
   `replaced`, `stopped`, `failed`), `outcome` (why it failed or stopped), `assistantId` (made or
   scheduled), `createdAt` and `decidedAt`; with `waiting`, every card still waiting.
   `patchy.answerAssistantProposal {id, create}`: Create or Not now, answered with the card once Create
   has finished, refused (`invalid`) once it no longer waits. Connection access instead takes
-  `patchy.answerConnectionAccess {id, create}`. A change to a card is announced on
-  `patchy.subscribeActivity`.
+  `patchy.answerConnectionAccess {id, create, showsAnswers?}`. When the card has `answers`, a
+  client must show that and send `showsAnswers: true`, or Allow is refused (`invalid`). A change to
+  a card is announced on `patchy.subscribeActivity`.
 - Answering connection access and all three Settings commands require the credentials scope.
   `patchy.listConnectionGrants {}` returns one row per connection in each grant, with its tools,
   status and last tool call for that connection. If the connections can't be read, a single
@@ -1963,13 +1965,38 @@ connection grant. No model runs and the script never gets the mail account's cre
   `structuredContent.error` set to `outcome_unknown`. Desktop marks a refusal before the first
   upstream send with `X-Patchy-Not-Sent: 1`. The connection can't set that header. After sending
   any call, a raw client must treat a 502, any other unmarked HTTP failure or a stream ending
-  without a result or error as unknown. Only the gateway's usual refresh after a 401 can resend.
-  A tool refusal during refresh is definite because a 401 rejects the credential before running
-  the tool.
+  without a result or error as unknown, unless it is a 401 or its JSON-RPC code says it never ran.
+  Only the gateway's usual refresh after a 401 can resend. A tool refusal during refresh is definite
+  because a 401 rejects the credential before running the tool.
+- **When the connection asks the person to confirm** (Google's Workspace servers do before sending,
+  inviting or sharing), the app carries the question and the person answers it there. It needs
+  `"answers":["send_message"]` beside `tools` in the proposal. The card and Settings say so for
+  each tool. Older grants don't have it, and Allow again keeps what was allowed, so propose access
+  again to add it. The relay refuses `inputResponses` and `requestState` from any other grant.
+  `mcp tools` shows it as `_meta["patchy/answers"]`.
+  1. Call after the person approves, never before. The server decides on each call whether to ask,
+     so a call made early to fetch the question sends the message whenever it doesn't.
+  2. Exit 5 (`confirmation_required`) means nothing ran. The output has the server's own
+     `inputRequests` and `requestState`. Show the message, the question and its exact options.
+  3. Repeat the same call with the choice, once:
+     `patchy-desktop mcp call mail send_message - --grant <file> --answer '{"requestState":"…",
+     "inputResponses":{"approval_choice":{"action":"accept","content":{"approval_choice":"ALLOW_ONCE"}}}}'`.
+     Use `{"action":"decline"}` if they dismiss it. Other arguments get a new question. An expired
+     one exits 1. If the reply to an answer is lost, that is exit 3 like any other call.
+
+  Desktop never answers. It can't tell a person's answer from one the app made up, and
+  [Google advises](https://developers.google.com/workspace/guides/mcp-elicitation) against a path
+  a model can edit or automate, so allow this only for an app you trust to ask. “Always allow” is saved
+  by the server for Patchy as a whole: chats and other apps stop being asked too, and removing the
+  grant doesn't undo it.
+
 - **CLI exits.** Success is 0. A refusal, tool error or JSON-RPC error on a successful HTTP
-  response is 1. An unknown outcome, including a timeout after sending, is 3. Check what
-  happened before trying again. Exit 4 (`result_precision_loss`) means the call succeeded but
-  the CLI would round a number in the result. It withholds the result. Don't repeat the call.
+  response is 1. So is an HTTP failure whose JSON-RPC code says the server turned the request down
+  before running it, such as `-32021` when it needs a confirmation the app can't pass on
+  (`confirmation_not_allowed`). An unknown outcome, including a timeout after sending, is 3. Check
+  what happened before trying again. Exit 4 (`result_precision_loss`) means the call succeeded but
+  the CLI would round a number in the result. It withholds the result. Don't repeat the call. Exit 5
+  is a question for the person, above.
 - **Settings › Connections › Tools** shows who has access and to which tools. Last used
   records when the app sent a tool call on this connection, even if the call failed.
   Connecting and listing tools don't count. Switching a tool off also stops the program

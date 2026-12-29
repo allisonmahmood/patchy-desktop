@@ -31,6 +31,20 @@ import { connectionHeaders } from "./RelayHttp.ts";
 type Target = { readonly server: ResolvedMcpServer; readonly oauth: McpClientOAuth["Service"] };
 const failure = (server: string, detail: string) => new ProviderMcpSignInError({ server, detail });
 
+/** For a caller that shows a server's questions to a person. Only this revision carries answers. */
+export const openForQuestions = (url: string, headers: Readonly<Record<string, string>>) =>
+  McpClient.make({
+    name: "patchy-desktop",
+    version: "1.0.0",
+    timeout: "10 seconds",
+    capabilities: { elicitation: { form: {} } },
+  }).pipe(
+    Effect.provideServiceEffect(
+      McpClient.Transport,
+      McpClient.http({ url, headers, protocol: McpProtocol.v2026_07_28 }),
+    ),
+  );
+
 // The picker, scheduled reads, approval card and CLI negotiate the same MCP protocol. Only
 // discovery may try another revision. Never replay a tool call on a protocol error.
 export const openConnection = Effect.fn("ConnectionTools.openConnection")(function* (

@@ -41,6 +41,39 @@ const event = {
   },
   outputSchema: { type: "object", properties: { id: string, summary: string, status: string } },
 };
+const Answer = Schema.Struct({
+  action: Schema.String,
+  content: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+});
+// developers.google.com/workspace/guides/mcp-elicitation
+export const confirmation = {
+  approval_choice: {
+    method: "elicitation/create",
+    params: {
+      mode: "form",
+      message: "**Offer**  \nTo dana@example.com",
+      requestedSchema: {
+        type: "object",
+        required: ["approval_choice"],
+        properties: {
+          approval_choice: {
+            type: "string",
+            title: "Allow patchy-desktop to use send_message for this recipient?",
+            enum: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+            enumNames: ["Allow once", "Always allow this tool", "Don't allow"],
+          },
+        },
+      },
+    },
+  },
+};
+const canConfirm = Schema.is(
+  Schema.Struct({
+    "io.modelcontextprotocol/clientCapabilities": Schema.Struct({
+      elicitation: Schema.Struct({ form: Schema.Struct({}) }),
+    }),
+  }),
+);
 const rpc = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -50,6 +83,9 @@ const rpc = Schema.decodeUnknownSync(
         Schema.Struct({
           name: Schema.optionalKey(Schema.String),
           arguments: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+          requestState: Schema.optionalKey(Schema.String),
+          inputResponses: Schema.optionalKey(Schema.Record(Schema.String, Answer)),
+          _meta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
         }),
       ),
     }),
@@ -91,6 +127,9 @@ export const workspaceFixture = Effect.gen(function* () {
     reply: undefined as unknown,
     resolved: true,
     reorder: false,
+    confirm: false,
+    confirmations: new Map<string, string>(),
+    answers: [] as (typeof Answer.Type)[],
     issued: 0,
   };
   const secret = "fictional-team-header";
@@ -152,8 +191,12 @@ export const workspaceFixture = Effect.gen(function* () {
         return response.end();
       }
       const result = (value: unknown) => send(200, { jsonrpc: "2.0", id, result: value });
-      const cache = state.stateless ? { ttlMs: 0, cacheScope: "private" } : {};
-      if (state.stateless && method === "server/discover")
+      // A server that confirms may still accept the older handshake from other clients.
+      const modern =
+        state.stateless ||
+        (state.confirm && request.headers["mcp-protocol-version"] === "2026-07-28");
+      const cache = modern ? { ttlMs: 0, cacheScope: "private" } : {};
+      if (modern && method === "server/discover")
         return result({ ...cache, supportedVersions: ["2026-07-28"], capabilities: { tools: {} } });
       if (method === "initialize") {
         state.initializations.push(routing());
@@ -170,8 +213,7 @@ export const workspaceFixture = Effect.gen(function* () {
           serverInfo: { name: "fixture", version: "1" },
         });
       }
-      if (!state.stateless && request.headers["mcp-session-id"] !== state.session)
-        return send(404, {});
+      if (!modern && request.headers["mcp-session-id"] !== state.session) return send(404, {});
       const mail = path === "/mail/mcp/v1";
       if (method === "tools/list") {
         state.onList();
@@ -228,6 +270,33 @@ export const workspaceFixture = Effect.gen(function* () {
       if (state.rejectOnce) {
         state.rejectOnce = false;
         return send(401, {});
+      }
+      if (state.confirm && params.name === "send_message") {
+        const error = (code: number, message: string) =>
+          send(400, { jsonrpc: "2.0", id, error: { code, message } });
+        if (!canConfirm(params._meta)) return error(-32021, "This action requires confirmation.");
+        const { requestState = "" } = params;
+        const answer = params.inputResponses?.approval_choice;
+        const bound = state.confirmations.get(requestState);
+        if (answer && bound === undefined)
+          return error(-32602, "The confirmation expired. Retry without inputResponses.");
+        if (!answer || bound !== encode(params.arguments)) {
+          const next = `{"elicitationId":"${state.confirmations.size + 1}"}`;
+          state.confirmations.set(next, encode(params.arguments));
+          return result({
+            resultType: "input_required",
+            inputRequests: confirmation,
+            requestState: next,
+          });
+        }
+        state.confirmations.delete(requestState);
+        state.answers.push(answer);
+        const choice = String(answer.content?.approval_choice);
+        if (answer.action !== "accept" || choice === "DENY_ONCE")
+          return result({
+            isError: true,
+            content: [{ type: "text", text: "Action canceled. The user declined." }],
+          });
       }
       calls.push({ name: params.name, args: params.arguments });
       if (path === "/patchy") return result(text({ result: { booking: "booking1" } }));

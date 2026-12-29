@@ -135,6 +135,8 @@ const NO_LONGER_WAITING: Record<Exclude<AssistantProposalState, "waiting">, stri
 
 interface Waiter {
   readonly connectionAccess: boolean;
+  /** It lets an app pass on the person's answers, so only a card that says so may allow it. */
+  readonly answers: boolean;
   readonly threadId: string;
   readonly runId: string | null;
   /** What the person wrote instead, once replaced. */
@@ -190,6 +192,9 @@ const make = Effect.gen(function* () {
     const id = yield* random.uuidV4();
     const waiter: Waiter = {
       connectionAccess: request.card.kind === "connection-access",
+      answers:
+        request.card.kind === "connection-access" &&
+        request.card.connections.some((c) => c.tools.some((t) => t.answers)),
       threadId: request.threadId,
       runId: request.runId ?? null,
       said: "",
@@ -274,6 +279,8 @@ const make = Effect.gen(function* () {
     connectionAccess = false,
   ) {
     const waiter = waiters.get(input.id);
+    if (waiter?.answers && input.create && !input.showsAnswers)
+      return yield* refuse("Update Patchy on this device, or allow this on your computer.");
     const taken =
       waiter !== undefined &&
       waiter.connectionAccess === connectionAccess &&
