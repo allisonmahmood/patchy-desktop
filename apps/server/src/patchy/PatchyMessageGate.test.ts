@@ -96,6 +96,27 @@ const serverAt = (file: string) =>
     Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
   );
 
+/** The same, while the messages of a conversation that `fails` can't be read. */
+const serverUnableToRead = (file: string, fails: (threadId: ThreadId) => boolean) =>
+  serverAt(file).pipe(
+    Layer.provide(
+      Layer.effect(
+        ThreadManagement.ThreadManagementService,
+        Effect.map(ThreadManagement.ThreadManagementService, (real) => ({
+          ...real,
+          getMessagesById: (threadId: ThreadId, ids: ReadonlyArray<MessageId>) =>
+            Effect.suspend(() =>
+              fails(threadId)
+                ? Effect.fail(
+                    new Orchestrator.OrchestratorProjectionError({ threadId, cause: "busy" }),
+                  )
+                : real.getMessagesById(threadId, ids),
+            ),
+        })),
+      ),
+    ),
+  );
+
 const mcpClient = McpSchema.McpServerClient.of({
   clientId: 1,
   protocolVersion: "2025-06-18",
@@ -422,33 +443,34 @@ describe("a message to an assistant with more access", () => {
   it.effect("never reads as not sent because the check for it failed", () =>
     withAssistants((file) => {
       const reads = { fail: false, left: 0 };
-      const flaky = Layer.effect(
-        ThreadManagement.ThreadManagementService,
-        Effect.map(ThreadManagement.ThreadManagementService, (real) => ({
-          ...real,
-          getMessagesById: (threadId: ThreadId, ids: ReadonlyArray<MessageId>) =>
-            Effect.suspend(() =>
-              reads.fail && reads.left-- <= 0
-                ? Effect.fail(
-                    new Orchestrator.OrchestratorProjectionError({ threadId, cause: "busy" }),
-                  )
-                : real.getMessagesById(threadId, ids),
-            ),
-        })),
-      );
       return Effect.gen(function* () {
         yield* send(WREN, JUNIPER);
         const [card] = yield* cards();
         // Nothing can be told: still waiting, and nothing sent.
         reads.fail = true;
-        assert.isTrue(yield* Effect.isFailure(answer(card, true)));
+        const told = yield* Effect.flip(answer(card, true));
+        assert.equal(told.message, "Juniper's conversation couldn't be read. Try again.");
         assert.lengthOf(yield* cards({ waiting: true }), 1);
         // The first look works, and any after the send don't.
         reads.left = 1;
         assert.equal((yield* answer(card, true)).state, "created");
         assert.lengthOf(yield* received(JUNIPER), 1);
-      }).pipe(Effect.provide(serverAt(file).pipe(Layer.provide(flaky))));
+      }).pipe(Effect.provide(serverUnableToRead(file, () => reads.fail && reads.left-- <= 0)));
     }),
+  );
+
+  it.effect("closes with its conversation when the check for another one failed", () =>
+    withAssistants((file) =>
+      Effect.gen(function* () {
+        yield* send(WREN, JUNIPER);
+        yield* send(WREN, ROWAN);
+        yield* end(WREN, "thread.archive");
+        assert.deepEqual(
+          (yield* cards()).map(({ state }) => state),
+          ["waiting", "stopped"],
+        );
+      }).pipe(Effect.provide(serverUnableToRead(file, (threadId) => threadId === JUNIPER))),
+    ),
   );
 
   it.effect.each(["thread.archive", "thread.delete"] as const)(
@@ -531,6 +553,7 @@ describe("a message to an assistant with more access", () => {
           yield* send(WREN, JUNIPER_NIGHTLY),
           // Its own conversation hears from a run through its report.
           yield* Effect.andThen(setMode(WREN, "full-access"), send(WREN_NIGHTLY, WREN)),
+          yield* Effect.andThen(end(ROWAN, "thread.archive"), send(WREN_NIGHTLY, ROWAN)),
           yield* send(WREN_NIGHTLY, JUNIPER, {}, { subagent: true }),
         ];
         for (const told of notAsked) assert.include(told, "runtime_mode_escalation_denied");

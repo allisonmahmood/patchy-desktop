@@ -433,9 +433,13 @@ const make = Effect.gen(function* () {
       const waiting = yield* list({ threadId: senderThreadId, waiting: true, messages: true });
       for (const { id, card } of waiting) {
         if (card.kind !== "message") continue;
-        yield* (yield* messageArrived(threads, { id, senderThreadId, card }))
-          ? record(id, "created")
-          : record(id, "stopped", { outcome: STOPPED_BY_CLOSE });
+        // One that can't be told apart keeps waiting, and doesn't keep the others open.
+        yield* messageArrived(threads, { id, senderThreadId, card }).pipe(
+          Effect.flatMap((arrived) =>
+            arrived ? record(id, "created") : record(id, "stopped", { outcome: STOPPED_BY_CLOSE }),
+          ),
+          Effect.ignore({ log: true }),
+        );
       }
     },
     messages.withPermits(1),

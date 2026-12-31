@@ -4,6 +4,7 @@
 import { T, useGT } from "gt-react";
 import type { AssistantProposal, AssistantProposalCard } from "@patchy-desktop/contracts/patchy";
 import { useAtomValue } from "@effect/atom-react";
+import { atomCommandFailureMessage } from "@patchy-desktop/client-runtime/state/runtime";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -59,7 +60,10 @@ export function ProposalCard(props: {
         title:
           proposal.card.kind === "connection-access"
             ? gt`Couldn’t answer the access request`
-            : gt`That card no longer waits for an answer`,
+            : proposal.card.kind === "message"
+              ? // It may still wait: the server says which.
+                atomCommandFailureMessage(result)
+              : gt`That card no longer waits for an answer`,
       });
     } else if (props.onOpen && result.value.state === "failed") {
       // Today shows only cards that wait, so this one is gone.

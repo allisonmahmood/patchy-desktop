@@ -41,7 +41,9 @@ export const askToSend: WhenAbove<OrchestratorMcpThreadSendInput> = Effect.fn(
     from === undefined ||
     // Its own conversation, never a scheduled run's.
     to?.threadId !== target.id ||
-    from.id === to.id
+    from.id === to.id ||
+    // The conversation is archived a moment before its assistant is.
+    target.archivedAt !== null
   ) {
     return yield* refused;
   }

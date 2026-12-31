@@ -70,7 +70,9 @@ const notSent = (message: string) => new PatchyAssistantError({ reason: "failed"
 export const messageArrived = (threads: Threads, message: AllowedMessage) =>
   threads.getMessagesById(message.card.toThreadId, [messageIdOf(message)]).pipe(
     Effect.map((found) => found.size > 0),
-    Effect.mapError(() => notSent(`${message.card.to}'s conversation couldn't be read.`)),
+    Effect.mapError(() =>
+      notSent(`${message.card.to}'s conversation couldn't be read. Try again.`),
+    ),
   );
 
 /** Sends an allowed message after whatever its assistant is doing, or fails with a line for the card. */

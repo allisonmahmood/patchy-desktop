@@ -18,6 +18,7 @@ import {
 import { approvalTextParts } from "@patchy-desktop/client-runtime/state/thread-requests";
 import { buildPendingUserInputAnswers } from "@patchy-desktop/client-runtime/state/pending-user-input";
 import {
+  atomCommandFailureMessage,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
@@ -504,7 +505,10 @@ export function ProposalCard(props: {
       reportFailure(
         card.kind === "connection-access"
           ? m(msg("Couldn’t answer the access request."))
-          : m(msg("This request is no longer waiting for an answer.")),
+          : card.kind === "message"
+            ? // It may still wait: the server says which.
+              atomCommandFailureMessage(result)
+            : m(msg("This request is no longer waiting for an answer.")),
       );
     } else if (result.value.state === "failed") {
       // Answered, but making it didn't work: the card is gone, so say why.
