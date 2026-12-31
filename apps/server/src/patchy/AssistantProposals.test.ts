@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as AssistantProposals from "./AssistantProposals.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
@@ -80,6 +81,8 @@ const serviceAt = (file: string) =>
     Layer.provideMerge(AssistantsDatabase.layerFromPath(file)),
     Layer.provideMerge(announcing),
     Layer.provideMerge(orchestration),
+    // Messages between assistants have their own tests (PatchyMessageGate.test.ts).
+    Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
     Layer.provideMerge(Layer.effect(Events, PubSub.unbounded<OrchestrationV2DomainEvent>())),
     Layer.provideMerge(Layer.effect(Announced, Queue.unbounded<void>())),
     Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
@@ -117,10 +120,7 @@ const asking = (card: AssistantProposalCard, made: { count: number }, runId = "r
       card,
       onCreate: Effect.sync(() => {
         made.count += 1;
-        return [
-          card.kind === "connection-access" ? card.label : card.name,
-          { assistantId: ASSISTANT_ID },
-        ] as const;
+        return ["name" in card ? card.name : card.kind, { assistantId: ASSISTANT_ID }] as const;
       }),
     });
   });
@@ -217,7 +217,7 @@ describe("a proposal's card", () => {
         assert.equal(created.assistantId, ASSISTANT_ID);
         assert.deepEqual(
           (yield* proposals.list({ threadId: THREAD })).map((entry) => [
-            entry.card.kind === "connection-access" ? entry.card.label : entry.card.name,
+            "name" in entry.card ? entry.card.name : entry.card.kind,
             entry.state,
           ]),
           [

@@ -1,10 +1,11 @@
-// Cards for assistants, schedules and connection access. Written once with exactly what the
-// person approves and answered by id. A message the person sends instead replaces
-// it. The tool call waits for the answer (at most an hour), so it works on every agent; Stop, the
-// run ending, or an archive or delete of its conversation closes it. Kept in `assistants.sqlite`.
+// Cards the person answers by id, each written once with exactly what Allow does. A tool call waits
+// for the answer (at most an hour); Stop, a reply instead, the run ending, or an archive or delete
+// closes it. A message between assistants has no call waiting, so its card stays until it's answered.
+// Kept in `assistants.sqlite`.
 import { ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import {
   type AnswerAssistantProposalInput,
+  type AssistantMessageCard,
   type AssistantProposal,
   AssistantProposalCard,
   type AssistantProposalState,
@@ -20,9 +21,12 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { deliverMessage, messageArrived } from "./AssistantMessages.ts";
 import { forgetScheduledTurn } from "./AssistantRegistry.ts";
 import * as AssistantSchedules from "./AssistantSchedules.ts";
 import * as AssistantsDatabase from "./AssistantsDatabase.ts";
@@ -62,6 +66,13 @@ export class AssistantProposals extends Context.Service<
   AssistantProposals,
   {
     readonly ask: Ask;
+    /** Leaves a card to send `text` between two assistants, by id. The same text twice is one card. */
+    readonly askToSend: (input: {
+      readonly from: string;
+      readonly to: string;
+      readonly text: string;
+      readonly toModes: AssistantMessageCard["toModes"];
+    }) => Effect.Effect<AssistantMessageCard, PatchyAssistantError>;
     readonly list: (
       input: ListAssistantProposalsInput,
     ) => Effect.Effect<ReadonlyArray<AssistantProposal>, PatchyAssistantError>;
@@ -82,6 +93,9 @@ export const STOPPED_BY_RESTART = "Patchy closed before you answered.";
 export const STOPPED_BY_STOP = "The conversation stopped before you answered.";
 export const STOPPED_BY_CLOSE = "Its conversation was archived or deleted before you answered.";
 export const STOPPED_BY_DEADLINE = "No answer came within an hour.";
+
+/** Enough for a daily message over a long holiday, and a stop to an agent that keeps asking. */
+const MAX_WAITING_MESSAGES = 20;
 
 /** How long a card waits for an answer: inside the 65 minutes Claude and Codex give the call. */
 const ANSWER_WAIT = "60 minutes";
@@ -152,17 +166,21 @@ const make = Effect.gen(function* () {
   const { sql } = yield* AssistantsDatabase.AssistantsDatabase;
   const schedules = yield* AssistantSchedules.AssistantSchedules;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const threads = yield* ThreadManagement.ThreadManagementService;
   const random = yield* SecureRandom.SecureRandom;
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
   // Cards waiting for this process's tool calls. A card waits only while its call does.
   const waiters = new Map<string, Waiter>();
 
-  // A card left waiting by an earlier process has no call to answer it any more.
+  // Messages are asked, answered and closed one at a time, so none is sent twice.
+  const messages = Semaphore.makeUnsafe(1);
+
+  // A card left waiting by an earlier process has no call to answer it any more. A message needs none.
   yield* sql`
     UPDATE assistant_proposals SET state = 'stopped', outcome = ${STOPPED_BY_RESTART},
       decided_at = ${yield* nowIso}
-    WHERE state = 'waiting'
+    WHERE state = 'waiting' AND json_extract(card, '$.kind') <> 'message'
   `.pipe(Effect.mapError(failed));
 
   const rowOf = (id: string) =>
@@ -268,11 +286,83 @@ const make = Effect.gen(function* () {
     `.pipe(Effect.mapError(failed));
     return rows.flatMap((row) => {
       const proposal = toProposal(row);
-      return proposal === null ? [] : [proposal];
+      return proposal === null || (proposal.card.kind === "message" && input.messages !== true)
+        ? []
+        : [proposal];
     });
   });
 
   const refuse = (message: string) => new PatchyAssistantError({ reason: "invalid", message });
+
+  const askToSend = Effect.fn("AssistantProposals.askToSend")(function* (
+    input: Parameters<AssistantProposals["Service"]["askToSend"]>[0],
+  ) {
+    const rows = yield* sql<{
+      readonly id: string;
+      readonly name: string;
+      readonly thread_id: string;
+    }>`
+      SELECT id, name, thread_id FROM assistants
+      WHERE id IN (${input.from}, ${input.to}) AND thread_id IS NOT NULL AND archived_at IS NULL
+    `.pipe(Effect.mapError(failed));
+    const from = rows.find((row) => row.id === input.from);
+    const to = rows.find((row) => row.id === input.to);
+    if (from === undefined || to === undefined) return yield* refuse("That assistant is gone.");
+    const card: AssistantMessageCard = {
+      kind: "message",
+      from: from.name,
+      to: to.name,
+      text: input.text,
+      toThreadId: ThreadId.make(to.thread_id),
+      toModes: input.toModes,
+    };
+    const waiting = (yield* list({
+      threadId: ThreadId.make(from.thread_id),
+      waiting: true,
+      messages: true,
+    })).flatMap(({ card }) => (card.kind === "message" ? [card] : []));
+    const same = waiting.find(
+      (one) => one.toThreadId === card.toThreadId && one.text === card.text,
+    );
+    if (same !== undefined) return same;
+    if (waiting.length >= MAX_WAITING_MESSAGES) {
+      return yield* refuse(
+        `${waiting.length} of your messages already wait for the person, so this one wasn't kept. Tell them yourself, in your reply or report.`,
+      );
+    }
+    yield* sql`
+      INSERT INTO assistant_proposals (id, thread_id, card, state, created_at)
+      VALUES (${yield* random.uuidV4()}, ${from.thread_id}, ${encodeCard(card)}, 'waiting', ${yield* nowIso})
+    `.pipe(Effect.mapError(failed));
+    yield* schedules.announce;
+    return card;
+  }, messages.withPermits(1));
+
+  /**
+   * Sends a waiting message on Allow, or doesn't on Not now; false when `id` isn't one. It is sent
+   * before that is recorded, so one that got there without its record (a crash) reads as sent.
+   */
+  const answerMessage = Effect.fn("AssistantProposals.answerMessage")(
+    function* ({ id, create }: AnswerAssistantProposalInput) {
+      const proposal = yield* rowOf(id);
+      if (proposal?.state !== "waiting" || proposal.card.kind !== "message") return false;
+      const message = { id, senderThreadId: proposal.threadId, card: proposal.card };
+      const arrived = messageArrived(threads, message);
+      const why =
+        !create || (yield* arrived)
+          ? null
+          : yield* deliverMessage(threads, message).pipe(
+              Effect.as(null),
+              Effect.catch((error) => Effect.succeed(error.message)),
+            );
+      if (yield* arrived) yield* record(id, "created");
+      else if (create) yield* record(id, "failed", { outcome: why });
+      else yield* record(id, "declined");
+      return true;
+    },
+    messages.withPermits(1),
+    Effect.uninterruptible,
+  );
 
   const answer = Effect.fn("AssistantProposals.answer")(function* (
     input: AnswerAssistantProposalInput,
@@ -286,6 +376,7 @@ const make = Effect.gen(function* () {
       waiter.connectionAccess === connectionAccess &&
       (yield* Deferred.succeed(waiter.answer, input.create ? "accepted" : "declined"));
     if (!taken || waiter === undefined) {
+      const answered = yield* answerMessage(input);
       const proposal = yield* rowOf(input.id);
       if (proposal === null) {
         return yield* new PatchyAssistantError({
@@ -293,6 +384,7 @@ const make = Effect.gen(function* () {
           message: "That proposal is gone.",
         });
       }
+      if (answered) return proposal;
       return yield* refuse(
         proposal.state === "waiting"
           ? NO_LONGER_WAITING.stopped
@@ -335,6 +427,17 @@ const make = Effect.gen(function* () {
       (waiter) => (waiter.why = why),
     );
 
+  /** Closes the messages waiting in an archived or deleted conversation. */
+  const closeMessages = Effect.fn("AssistantProposals.closeMessages")(
+    function* (threadId: ThreadId) {
+      for (const { id, card } of yield* list({ threadId, waiting: true, messages: true })) {
+        if (card.kind === "message") yield* record(id, "stopped", { outcome: STOPPED_BY_CLOSE });
+      }
+    },
+    messages.withPermits(1),
+    Effect.ignore({ log: true }),
+  );
+
   // A card closes when the run that asked ends (stopped, failed or done without an answer), and
   // when its conversation is archived or deleted, however that happened.
   yield* Effect.forkScoped(
@@ -349,7 +452,10 @@ const make = Effect.gen(function* () {
         );
       }
       return event.type === "thread.archived" || event.type === "thread.deleted"
-        ? closeWaiting(event.threadId, STOPPED_BY_CLOSE)
+        ? Effect.andThen(
+            closeWaiting(event.threadId, STOPPED_BY_CLOSE),
+            closeMessages(event.threadId),
+          )
         : Effect.void;
     }).pipe(
       Effect.catchCause((cause) => Effect.logWarning("Proposals stopped following runs", cause)),
@@ -357,7 +463,7 @@ const make = Effect.gen(function* () {
     { startImmediately: true },
   );
 
-  return AssistantProposals.of({ ask, list, answer, replaceWaiting, closeWaiting });
+  return AssistantProposals.of({ ask, askToSend, list, answer, replaceWaiting, closeWaiting });
 });
 
 /** Beside the assistants (Assistants.layer), over their database, schedules' announcements and runs. */

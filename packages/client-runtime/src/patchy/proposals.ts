@@ -11,6 +11,16 @@ export function proposalOutcome(proposal: AssistantProposal): string {
       ? m(msg("Access allowed"))
       : m(msg`Access not granted${{ why }}`);
   }
+  if (proposal.card.kind === "message") {
+    switch (proposal.state) {
+      case "waiting":
+        return "";
+      case "created":
+        return m(msg`Sent to ${{ name: proposal.card.to }}`);
+      default:
+        return m(msg`Not sent${{ why }}`);
+    }
+  }
   if (proposal.card.kind === "assistant") {
     switch (proposal.state) {
       case "waiting":

@@ -305,7 +305,7 @@ export const runsSinceAtom = Atom.family((since: string) =>
 export const assistantRunsAtom = (environmentId: EnvironmentId, assistantId: Assistant["id"]) =>
   runsQuery({ environmentId, input: { assistantId } });
 export const waitingProposalsAtom = computerRows(
-  (environmentId) => proposalsQuery({ environmentId, input: { waiting: true } }),
+  (environmentId) => proposalsQuery({ environmentId, input: { waiting: true, messages: true } }),
   (data) => data.proposals,
 );
 const runThreadsAtom = computerRows(

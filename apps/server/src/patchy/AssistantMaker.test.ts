@@ -46,6 +46,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as ServerConfig from "../config.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -316,6 +317,7 @@ const makeWorld = Effect.gen(function* () {
     Layer.succeed(ProjectService.ProjectService, projectService),
     Layer.succeed(ThreadLaunch.ThreadLaunchService, threadLaunch),
     Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
+    Layer.mock(ThreadManagement.ThreadManagementService)({}),
     Layer.succeed(ProjectionStore.ProjectionStoreV2, projections),
     Layer.succeed(ServerSettingsService.ServerSettingsService, settingsService),
     Layer.succeed(ProviderRegistry.ProviderRegistry, providers),

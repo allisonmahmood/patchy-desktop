@@ -239,6 +239,10 @@ export function setSavesKnowledge(threadId: string, saves: boolean): void {
   else savers.delete(threadId);
 }
 
+// The send tool says its target must have no more access, so an assistant might not even try.
+const MESSAGING =
+  "To message another of the person's assistants, use pd_thread_send even if it has more access than you: they are asked to allow it.";
+
 /**
  * The standing context for a session of this thread: the assistant's, and on a run thread what the
  * run is for and how it ends; "" for any other thread.
@@ -250,9 +254,9 @@ export function contextForThread(threadId: string | null | undefined): string {
   const context =
     savingContext !== undefined && savers.has(threadId ?? "") ? savingContext : assistant.context;
   const run = runThreadFor(threadId);
-  if (run) return `${context}\n\n${run.instructions}`;
+  if (run) return `${context}\n\n${MESSAGING}\n\n${run.instructions}`;
   if (!context) return "";
-  return `${context}\n\nFor your own work later, even recurring checks, use propose_schedule in this conversation. Use make_assistant only when the person asks for a separate assistant. Give a time and instruction, adding a JavaScript check only when needed. Use inspect_schedules for progress and reports, stop_schedule to stop one job, or replace its plan through propose_schedule. Never install a timer yourself.`;
+  return `${context}\n\nFor your own work later, even recurring checks, use propose_schedule in this conversation. Use make_assistant only when the person asks for a separate assistant. Give a time and instruction, adding a JavaScript check only when needed. Use inspect_schedules for progress and reports, stop_schedule to stop one job, or replace its plan through propose_schedule. Never install a timer yourself.\n\n${MESSAGING}`;
 }
 
 /**
