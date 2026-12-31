@@ -123,6 +123,8 @@ interface PatchyHost {
   readonly instanceUrl: string;
   readonly homeUrl: string | null;
   readonly signInUrl: string | null;
+  /** Whose tools these are, which their pins are kept under. */
+  readonly account: string;
 }
 
 /**
@@ -137,7 +139,8 @@ export const patchyHostAtom = Atom.make((get): PatchyHost | null => {
     const status = get(statusAtom(environmentId));
     if (status?.connected === true && status.instanceUrl !== null) {
       const { instanceUrl, homeUrl, signInUrl } = status;
-      return { environmentId, instanceUrl, homeUrl, signInUrl };
+      const account = JSON.stringify([instanceUrl, status.company, status.email ?? status.person]);
+      return { environmentId, instanceUrl, homeUrl, signInUrl, account };
     }
   }
   return null;
@@ -171,12 +174,9 @@ export const patchesAtom = Atom.make((get): ReadonlyArray<PatchyPatch> => {
     : NO_PATCHES;
 });
 
-/** Patches with tools for agents, which the sidebar and Today list; the rest are pages. */
+/** Patches with tools for agents. The rest are pages. */
 export const toolPatchesAtom = Atom.map(patchesAtom, (patches) =>
   patches.filter((patch) => patch.tier >= 2),
-);
-export const pagePatchesAtom = Atom.map(patchesAtom, (patches) =>
-  patches.filter((patch) => patch.tier < 2),
 );
 
 /** The patch an address belongs to: the longest patch address it starts with. */

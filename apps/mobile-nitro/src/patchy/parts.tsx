@@ -183,6 +183,58 @@ export function SectionTitle(props: { readonly children: string }) {
   );
 }
 
+export function SidebarNote(props: { readonly children: string }) {
+  return (
+    <View layout={{ paddingLeft: 12, paddingRight: 12, paddingBottom: 6 }}>
+      <BodyText muted small>
+        {props.children}
+      </BodyText>
+    </View>
+  );
+}
+
+export const SIDEBAR_ROW = 50;
+
+export function SidebarRow(props: {
+  readonly title: string;
+  readonly icon?: ReactNode;
+  readonly accessory?: ReactNode;
+  readonly selected?: boolean;
+  readonly onPress: () => void;
+}) {
+  const theme = useTheme();
+  const selected = props.selected === true;
+  return (
+    <Pressable
+      onPress={props.onPress}
+      layout={{
+        minHeight: SIDEBAR_ROW,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingLeft: 12,
+        paddingRight: 12,
+      }}
+      style={selected ? { background: theme.threadSelected, cornerRadius: 14 } : undefined}
+    >
+      {props.icon === undefined ? null : (
+        <View layout={{ width: 32, alignItems: "center" }}>{props.icon}</View>
+      )}
+      <Text
+        fontSize={17}
+        fontWeight={selected ? "semibold" : "regular"}
+        color={selected ? theme.threadSelectedForeground : theme.drawerForeground}
+        numberOfLines={1}
+        iosRenderer="core-text"
+        layout={{ flex: 1 }}
+      >
+        {props.title}
+      </Text>
+      {props.accessory}
+    </Pressable>
+  );
+}
+
 /** Says what went wrong with something the person just pressed. */
 export function reportFailure(title: string, error?: unknown): void {
   void showAlert(title, error instanceof Error ? error.message : "", [{ title: mNow("OK") }]);

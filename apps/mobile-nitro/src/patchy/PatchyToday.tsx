@@ -1,4 +1,4 @@
-// Today: what waits on the person, what ran this morning, and the tools. It fills the detail column
+// Today: what waits on the person, and what ran this morning. It fills the detail column
 // on an iPad until something opens. On a phone or a narrow window it is the app's home, so it
 // leads with the assistants (PatchyHome.tsx).
 import { useAtomValue } from "@effect/atom-react";
@@ -29,20 +29,18 @@ import {
   scheduleTitle,
   WaitingCard,
 } from "./cards.tsx";
-import { AssistantMark, PatchMark } from "./marks.tsx";
-import { openNewPatch, usePatchyNavigation } from "./navigation.ts";
+import { AssistantMark } from "./marks.tsx";
+import { usePatchyNavigation } from "./navigation.ts";
 import { BodyText, Card, SectionTitle } from "./parts.tsx";
 import {
   assistantKey,
   CLOCK,
   failedSchedulesAtom,
   liveAssistantsAtom,
-  patchyHostAtom,
   readableComputers,
   runsSinceAtom,
   schedulesAtom,
   threadOwnerAtom,
-  toolPatchesAtom,
   useDefaultAssistant,
   waitingProposalsAtom,
   waitingThreadsAtom,
@@ -93,7 +91,6 @@ export function TodayContent(props: { readonly compact: boolean }) {
       {props.compact ? <AssistantRow /> : <TalkToDefault />}
       <NeedsYou compact={props.compact} />
       <ThisMorning since={startOfDay(now)} />
-      {props.compact ? <ToolGrid /> : null}
     </View>
   );
 }
@@ -308,81 +305,5 @@ function QuietRun(props: { readonly run: Hosted<AssistantRun> }) {
         .filter(Boolean)
         .join(" · ")}
     </BodyText>
-  );
-}
-
-function ToolGrid() {
-  const m = useMessages();
-  const tools = useAtomValue(toolPatchesAtom);
-  const host = useAtomValue(patchyHostAtom);
-  const { openPage } = usePatchyNavigation();
-  if (host === null) return null;
-  const { homeUrl } = host;
-  return (
-    <View layout={{ gap: 14 }}>
-      <SectionTitle>{m(msg({ context: "company tools, a list heading" })`Tools`)}</SectionTitle>
-      <View layout={{ flexDirection: "row", flexWrap: "wrap", gap: 18 }}>
-        {tools.map((patch) => (
-          <ToolTile
-            key={patch.id}
-            title={patch.title}
-            mark={<PatchMark patch={patch} size={60} />}
-            onPress={() => openPage(patch.address, patch.title)}
-          />
-        ))}
-        {homeUrl === null ? null : (
-          <ToolTile
-            title={m(msg("All patches"))}
-            mark={<TileSymbol name="square.grid.2x2" />}
-            onPress={() => openPage(homeUrl, m(msg("All patches")))}
-          />
-        )}
-        <ToolTile
-          title={m(msg("New patch"))}
-          mark={<TileSymbol name="plus" />}
-          onPress={openNewPatch}
-        />
-      </View>
-    </View>
-  );
-}
-
-function TileSymbol(props: { readonly name: string }) {
-  const theme = useTheme();
-  return (
-    <View
-      layout={{
-        width: 60,
-        height: 60,
-        alignItems: "center",
-        justifyContent: "center",
-        borderWidth: 1,
-      }}
-      style={{ background: theme.card, cornerRadius: 14, borderColor: theme.border }}
-    >
-      <Icon name={props.name} size={24} color={theme.iconMuted} />
-    </View>
-  );
-}
-
-function ToolTile(props: {
-  readonly title: string;
-  readonly mark: ReactNode;
-  readonly onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable onPress={props.onPress} layout={{ width: 84, alignItems: "center", gap: 8 }}>
-      {props.mark}
-      <Text
-        fontSize={14}
-        fontWeight="medium"
-        color={theme.foreground}
-        textAlign="center"
-        numberOfLines={2}
-      >
-        {props.title}
-      </Text>
-    </Pressable>
   );
 }

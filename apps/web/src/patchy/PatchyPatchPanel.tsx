@@ -1,5 +1,5 @@
+import { arrangePatches, movePin } from "@patchy-desktop/client-runtime/patchy/patchPanel";
 import type { PatchyPatch } from "@patchy-desktop/contracts/patchy";
-import { arrayMove } from "@dnd-kit/sortable";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { ChevronRightIcon, LayoutGridIcon, PinIcon, RotateCwIcon } from "lucide-react";
@@ -42,19 +42,7 @@ export function PatchyPatchPanel(props: PatchPanelProps) {
   const storageKey = "patchy:sidebar:" + props.account;
   const [settings, save] = useLocalStorage(storageKey, defaults, Preferences);
   const [pagesOpen, setPagesOpen] = useState(false);
-  // Only render current grants. Keep the saved order through partial lists and reconnects.
-  const available = new Map(patches.map((patch) => [patch.id, patch]));
-  const pins: PatchyPatch[] = [];
-  for (const id of settings.pins) {
-    const patch = available.get(id);
-    if (patch) {
-      pins.push(patch);
-      available.delete(id);
-    }
-  }
-  const remaining = [...available.values()];
-  const pages = remaining.filter((patch) => patch.tier < 2);
-  const tools = remaining.filter((patch) => patch.tier >= 2);
+  const { pins, tools, pages } = arrangePatches(patches, settings.pins);
   const showPages = pages.length > 0 && (pagesOpen || !tools.length);
   const rows = showPages ? pages : tools;
   const canSwitch = pages.length > 0 && tools.length > 0;
@@ -84,13 +72,7 @@ export function PatchyPatchPanel(props: PatchPanelProps) {
     });
   }
   function move(from: string, to: string) {
-    save((current) => {
-      const start = current.pins.indexOf(from);
-      const end = current.pins.indexOf(to);
-      return start < 0 || end < 0
-        ? current
-        : { ...current, pins: arrayMove([...current.pins], start, end) };
-    });
+    save((current) => ({ ...current, pins: movePin(current.pins, from, to) }));
   }
 
   return (
