@@ -23,11 +23,12 @@ export function AgentMessageName(props: {
   const m = useMessages();
   const theme = useTheme();
   const sender = messageSenderReference(props.message);
-  const name = useAtomValue(
+  const shell = useAtomValue(
     sender === null
       ? NO_SHELL
       : environmentThreadShells.threadShellAtom(threadReferenceRef(sender, props.environmentId)),
-  )?.title;
+  );
+  const name = shell?.title ?? sender?.title;
   return (
     <Text
       fontSize={11}

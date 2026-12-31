@@ -11,7 +11,6 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import { assertSameLink } from "../mcp/linkOrigin.ts";
 import type { Caller } from "../mcp/threadAccess.ts";
 import { messageText } from "./AssistantMessages.ts";
 import * as AssistantProposals from "./AssistantProposals.ts";
@@ -42,12 +41,10 @@ export const askToSend: WhenAbove<OrchestratorMcpThreadSendInput> = Effect.fn(
     from === undefined ||
     // Its own conversation, never a scheduled run's.
     to?.threadId !== target.id ||
-    from.id === to.id ||
-    target.archivedAt !== null
+    from.id === to.id
   ) {
     return yield* refused;
   }
-  yield* assertSameLink(caller, target);
   const cannotAsk = (why: string) =>
     new OrchestratorMcpFailure({
       code: "invalid_request",

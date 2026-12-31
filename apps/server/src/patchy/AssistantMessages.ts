@@ -4,6 +4,7 @@
 import { CommandId, MessageId, type ThreadId } from "@patchy-desktop/contracts/baseSchemas";
 import { withMessageSenderNote } from "@patchy-desktop/contracts/orchestrationV2";
 import { type AssistantMessageCard, PatchyAssistantError } from "@patchy-desktop/contracts/patchy";
+import { projectComposerContextForProvider } from "@patchy-desktop/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 
 import { DispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
@@ -37,10 +38,18 @@ export function messageText(
       refused: `The person has to read it on a card, so keep it under ${MESSAGE_MAX} characters.`,
     };
   }
-  // The base leaves a command as it is, without the line saying an agent sent it.
-  return withMessageSenderNote({ ...SENT_BY_AGENT, senderThreadId }, text) === text
-    ? { refused: "It can't start with a command or a skill. Start with a word." }
-    : { text };
+  // What the other agent will read. The base leaves a command without the line saying an agent sent
+  // it, and spells out quotes and chips the card shows as links.
+  const given = withMessageSenderNote(
+    { ...SENT_BY_AGENT, senderThreadId },
+    projectComposerContextForProvider({ text, records: [] }),
+  );
+  return given !== text && given.endsWith(text)
+    ? { text }
+    : {
+        refused:
+          "It can't start with a command or a skill, or hold a quote or context link. Write it out in words.",
+      };
 }
 
 interface AllowedMessage {
@@ -55,11 +64,13 @@ type Threads = ThreadManagement.ThreadManagementService["Service"];
 
 const messageIdOf = (message: AllowedMessage) => MessageId.make(`patchy-message:${message.id}`);
 
-/** Whether the receiving conversation has the message. */
+const notSent = (message: string) => new PatchyAssistantError({ reason: "failed", message });
+
+/** Whether the receiving conversation has the message; fails when that can't be told. */
 export const messageArrived = (threads: Threads, message: AllowedMessage) =>
   threads.getMessagesById(message.card.toThreadId, [messageIdOf(message)]).pipe(
     Effect.map((found) => found.size > 0),
-    Effect.orElseSucceed(() => false),
+    Effect.mapError(() => notSent(`${message.card.to}'s conversation couldn't be read.`)),
   );
 
 /** Sends an allowed message after whatever its assistant is doing, or fails with a line for the card. */
@@ -67,14 +78,17 @@ export const deliverMessage = Effect.fn("AssistantMessages.deliver")(function* (
   threads: Threads,
   message: AllowedMessage,
 ) {
-  const { to, toThreadId, toModes, text } = message.card;
-  const notSent = (why: string) => new PatchyAssistantError({ reason: "failed", message: why });
-  const target = yield* threads
-    .getThreadShell(toThreadId)
-    .pipe(Effect.mapError(() => notSent(`${to} couldn't be reached.`)));
-  if (target === null || target.deletedAt !== null || target.archivedAt !== null) {
-    return yield* notSent(`${to} was archived or deleted.`);
-  }
+  const { from, to, toThreadId, toModes, text } = message.card;
+  const conversationOf = Effect.fnUntraced(function* (name: string, threadId: ThreadId) {
+    const shell = yield* threads
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError(() => notSent(`${name} couldn't be reached.`)));
+    return shell === null || shell.deletedAt !== null || shell.archivedAt !== null
+      ? yield* notSent(`${name} was archived or deleted.`)
+      : shell;
+  });
+  yield* conversationOf(from, message.senderThreadId);
+  const target = yield* conversationOf(to, toThreadId);
   yield* threads
     .sendToThread({
       ...SENT_BY_AGENT,

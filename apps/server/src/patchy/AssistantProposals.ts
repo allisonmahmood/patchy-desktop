@@ -180,7 +180,7 @@ const make = Effect.gen(function* () {
   yield* sql`
     UPDATE assistant_proposals SET state = 'stopped', outcome = ${STOPPED_BY_RESTART},
       decided_at = ${yield* nowIso}
-    WHERE state = 'waiting' AND json_extract(card, '$.kind') <> 'message'
+    WHERE state = 'waiting' AND json_extract(card, '$.kind') IS NOT 'message'
   `.pipe(Effect.mapError(failed));
 
   const rowOf = (id: string) =>
@@ -307,7 +307,7 @@ const make = Effect.gen(function* () {
     `.pipe(Effect.mapError(failed));
     const from = rows.find((row) => row.id === input.from);
     const to = rows.find((row) => row.id === input.to);
-    if (from === undefined || to === undefined) return yield* refuse("That assistant is gone.");
+    if (from === undefined || to === undefined) return yield* refuse("It was archived or deleted.");
     const card: AssistantMessageCard = {
       kind: "message",
       from: from.name,
@@ -339,8 +339,8 @@ const make = Effect.gen(function* () {
   }, messages.withPermits(1));
 
   /**
-   * Sends a waiting message on Allow, or doesn't on Not now; false when `id` isn't one. It is sent
-   * before that is recorded, so one that got there without its record (a crash) reads as sent.
+   * Sends a waiting message on Allow, or doesn't on Not now; false when `id` isn't one. One that got
+   * there without its record (a crash) reads as sent. When that can't be told, the card keeps waiting.
    */
   const answerMessage = Effect.fn("AssistantProposals.answerMessage")(
     function* ({ id, create }: AnswerAssistantProposalInput) {
@@ -348,16 +348,16 @@ const make = Effect.gen(function* () {
       if (proposal?.state !== "waiting" || proposal.card.kind !== "message") return false;
       const message = { id, senderThreadId: proposal.threadId, card: proposal.card };
       const arrived = messageArrived(threads, message);
-      const why =
-        !create || (yield* arrived)
-          ? null
-          : yield* deliverMessage(threads, message).pipe(
-              Effect.as(null),
-              Effect.catch((error) => Effect.succeed(error.message)),
-            );
       if (yield* arrived) yield* record(id, "created");
-      else if (create) yield* record(id, "failed", { outcome: why });
-      else yield* record(id, "declined");
+      else if (!create) yield* record(id, "declined");
+      else {
+        const why = yield* deliverMessage(threads, message).pipe(
+          Effect.as(null),
+          Effect.catch((error) => Effect.succeed(error.message)),
+        );
+        if (why === null || (yield* arrived)) yield* record(id, "created");
+        else yield* record(id, "failed", { outcome: why });
+      }
       return true;
     },
     messages.withPermits(1),
@@ -376,7 +376,7 @@ const make = Effect.gen(function* () {
       waiter.connectionAccess === connectionAccess &&
       (yield* Deferred.succeed(waiter.answer, input.create ? "accepted" : "declined"));
     if (!taken || waiter === undefined) {
-      const answered = yield* answerMessage(input);
+      const answered = !connectionAccess && (yield* answerMessage(input));
       const proposal = yield* rowOf(input.id);
       if (proposal === null) {
         return yield* new PatchyAssistantError({
@@ -427,11 +427,15 @@ const make = Effect.gen(function* () {
       (waiter) => (waiter.why = why),
     );
 
-  /** Closes the messages waiting in an archived or deleted conversation. */
+  /** Closes the messages waiting in an archived or deleted conversation, unless one got there. */
   const closeMessages = Effect.fn("AssistantProposals.closeMessages")(
-    function* (threadId: ThreadId) {
-      for (const { id, card } of yield* list({ threadId, waiting: true, messages: true })) {
-        if (card.kind === "message") yield* record(id, "stopped", { outcome: STOPPED_BY_CLOSE });
+    function* (senderThreadId: ThreadId) {
+      const waiting = yield* list({ threadId: senderThreadId, waiting: true, messages: true });
+      for (const { id, card } of waiting) {
+        if (card.kind !== "message") continue;
+        yield* (yield* messageArrived(threads, { id, senderThreadId, card }))
+          ? record(id, "created")
+          : record(id, "stopped", { outcome: STOPPED_BY_CLOSE });
       }
     },
     messages.withPermits(1),

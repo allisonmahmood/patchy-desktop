@@ -21,6 +21,7 @@ import type { AssistantProposal } from "@patchy-desktop/contracts/patchy";
 import { ProviderDriverKind, ProviderInstanceId } from "@patchy-desktop/contracts/providerInstance";
 import type { RuntimeMode } from "@patchy-desktop/contracts/providerPolicy";
 import type * as ProviderAdapter from "@patchy-desktop/provider-core/server/ProviderAdapter";
+import { serializeAssistantCitation } from "@patchy-desktop/shared/assistantCitations";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
@@ -31,6 +32,7 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { deliverMessage, messageText } from "./AssistantMessages.ts";
@@ -49,12 +51,24 @@ const WREN = ThreadId.make("thread-wren");
 const WREN_NIGHTLY = ThreadId.make("thread-wren-nightly");
 const JUNIPER = ThreadId.make("thread-juniper");
 const JUNIPER_NIGHTLY = ThreadId.make("thread-juniper-nightly");
+const ROWAN = ThreadId.make("thread-rowan");
 const CHAT = ThreadId.make("thread-chat");
 
 const NIGHTLY = JSON.stringify({
   type: "fixed_time",
   timeOfDay: "02:00",
   weekdays: [0, 1, 2, 3, 4, 5, 6],
+});
+const QUOTE = serializeAssistantCitation({
+  version: 1,
+  environmentId: EnvironmentId.make("env-local"),
+  threadId: ThreadId.make("thread-chat"),
+  messageId: MessageId.make("message-1"),
+  text: "Move the launch to May.",
+  start: 0,
+  end: 23,
+  prefix: "",
+  suffix: "",
 });
 const TEXT = "The Harbor deal closed.\n\nPlease update the forecast.";
 
@@ -128,7 +142,8 @@ const send = (
     Effect.provideService(McpSchema.McpServerClient, mcpClient),
   );
 
-const createThread = (threadId: ThreadId, runtimeMode: RuntimeMode) =>
+/** A conversation at work, unless not: only a live turn may send, and a target's isn't to be steered. */
+const createThread = (threadId: ThreadId, runtimeMode: RuntimeMode, working = true) =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
     yield* threads.dispatch({
@@ -145,7 +160,7 @@ const createThread = (threadId: ThreadId, runtimeMode: RuntimeMode) =>
       createdBy: "user",
       creationSource: "web",
     });
-    // Every conversation is at work: only a live turn may send, and the target's isn't to be steered.
+    if (!working) return;
     yield* threads.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`start:${threadId}`),
@@ -179,6 +194,26 @@ const answer = (card: AssistantProposal | undefined, create: boolean) =>
     proposals.answer({ id: card!.id, create }),
   );
 
+const setMode = (threadId: ThreadId, runtimeMode: RuntimeMode) =>
+  Effect.flatMap(Effect.service(ThreadManagement.ThreadManagementService), (threads) =>
+    threads.dispatch({
+      type: "thread.runtime-mode.set",
+      commandId: CommandId.make(`mode:${threadId}`),
+      threadId,
+      runtimeMode,
+    }),
+  );
+
+const end = (threadId: ThreadId, how: "thread.archive" | "thread.delete") =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    for (const type of ["thread.stop", how] as const) {
+      yield* threads.dispatch({ type, commandId: CommandId.make(`${type}:${threadId}`), threadId });
+    }
+    // Patchy hears of it as an event of its own.
+    for (let turn = 0; turn < 50; turn += 1) yield* Effect.yieldNow;
+  });
+
 const assistant = (id: string, threadId: ThreadId) => ({
   id,
   isDefault: false,
@@ -207,7 +242,8 @@ const withAssistants = <A, E, R>(
       const { sql } = yield* AssistantsDatabase.AssistantsDatabase;
       yield* sql`INSERT INTO assistants (id, name, thread_id, created_at) VALUES
         ('wren', 'Wren', ${WREN}, '2026-01-01T00:00:00.000Z'),
-        ('juniper', 'Juniper', ${JUNIPER}, '2026-01-01T00:00:00.000Z')`;
+        ('juniper', 'Juniper', ${JUNIPER}, '2026-01-01T00:00:00.000Z'),
+        ('rowan', 'Rowan', ${ROWAN}, '2026-01-01T00:00:00.000Z')`;
       yield* sql`INSERT INTO assistant_schedule_links
         (id, assistant_id, task_id, run_thread_id, title, when_json, instruction, timeout_minutes, enabled, created_at)
         VALUES
@@ -218,11 +254,16 @@ const withAssistants = <A, E, R>(
         AssistantsDatabase.layerFromPath(file).pipe(Layer.provide(NodeServices.layer)),
       ),
     );
-    setAssistants(1, [assistant("wren", WREN), assistant("juniper", JUNIPER)]);
+    setAssistants(1, [
+      assistant("wren", WREN),
+      assistant("juniper", JUNIPER),
+      assistant("rowan", ROWAN),
+    ]);
     yield* createThread(WREN, access.wren ?? "auto");
     yield* createThread(WREN_NIGHTLY, access.wren ?? "auto");
     yield* createThread(JUNIPER, access.juniper ?? "full-access");
     yield* createThread(JUNIPER_NIGHTLY, access.juniper ?? "full-access");
+    yield* createThread(ROWAN, "full-access", false);
     yield* createThread(CHAT, "auto");
     return yield* use(file);
   }).pipe(Effect.scoped, Effect.provide(base));
@@ -273,6 +314,11 @@ describe("a message to an assistant with more access", () => {
       Effect.gen(function* () {
         yield* send(WREN, JUNIPER);
         const [card] = yield* cards();
+        // The route for connection access asks for another permission, so it can't answer this.
+        const proposals = yield* AssistantProposals.AssistantProposals;
+        assert.isTrue(
+          yield* Effect.isFailure(proposals.answer({ id: card!.id, create: true }, true)),
+        );
         assert.equal((yield* answer(card, false)).state, "declined");
         assert.isTrue(yield* Effect.isFailure(answer(card, true)));
         assert.lengthOf(yield* received(JUNIPER), 0);
@@ -336,15 +382,9 @@ describe("a message to an assistant with more access", () => {
   it.effect("isn't sent once the other one has more access than the card was about", () =>
     withServer(
       Effect.gen(function* () {
-        const threads = yield* ThreadManagement.ThreadManagementService;
         yield* send(WREN, JUNIPER);
         const [card] = yield* cards();
-        yield* threads.dispatch({
-          type: "thread.runtime-mode.set",
-          commandId: CommandId.make("raise:juniper"),
-          threadId: JUNIPER,
-          runtimeMode: "full-access",
-        });
+        yield* setMode(JUNIPER, "full-access");
         const answered = yield* answer(card, true);
         assert.equal(answered.state, "failed");
         assert.equal(answered.outcome, "Juniper has more access now than when this was asked.");
@@ -354,35 +394,102 @@ describe("a message to an assistant with more access", () => {
     ),
   );
 
-  it.effect("reads as sent when Patchy stopped between sending it and saying so", () =>
-    withServer(
-      Effect.gen(function* () {
-        const threads = yield* ThreadManagement.ThreadManagementService;
-        yield* send(WREN, JUNIPER);
-        const [card] = yield* cards();
-        if (card?.card.kind !== "message") return assert.fail("Expected a message card");
-        yield* deliverMessage(threads, { id: card.id, senderThreadId: WREN, card: card.card });
-        assert.equal((yield* answer(card, false)).state, "created");
-        assert.lengthOf(yield* received(JUNIPER), 1);
-      }),
-    ),
+  it.effect.each(["answered", "closed"] as const)(
+    "reads as sent when Patchy stopped between sending it and saying so, then was %s",
+    (how) =>
+      withAssistants((file) =>
+        Effect.gen(function* () {
+          yield* Effect.gen(function* () {
+            const threads = yield* ThreadManagement.ThreadManagementService;
+            yield* send(WREN, JUNIPER);
+            const [card] = yield* cards();
+            if (card?.card.kind !== "message") return assert.fail("Expected a message card");
+            yield* deliverMessage(threads, { id: card.id, senderThreadId: WREN, card: card.card });
+          }).pipe(Effect.provide(serverAt(file)));
+          yield* Effect.gen(function* () {
+            const [card] = yield* cards({ waiting: true });
+            yield* how === "closed" ? end(WREN, "thread.archive") : answer(card, false);
+            assert.deepEqual(
+              (yield* cards()).map(({ state }) => state),
+              ["created"],
+            );
+            assert.lengthOf(yield* received(JUNIPER), 1);
+          }).pipe(Effect.provide(serverAt(file)));
+        }),
+      ),
   );
 
-  it.effect("closes with its conversation", () =>
+  it.effect("never reads as not sent because the check for it failed", () =>
+    withAssistants((file) => {
+      const reads = { fail: false, left: 0 };
+      const flaky = Layer.effect(
+        ThreadManagement.ThreadManagementService,
+        Effect.map(ThreadManagement.ThreadManagementService, (real) => ({
+          ...real,
+          getMessagesById: (threadId: ThreadId, ids: ReadonlyArray<MessageId>) =>
+            Effect.suspend(() =>
+              reads.fail && reads.left-- <= 0
+                ? Effect.fail(
+                    new Orchestrator.OrchestratorProjectionError({ threadId, cause: "busy" }),
+                  )
+                : real.getMessagesById(threadId, ids),
+            ),
+        })),
+      );
+      return Effect.gen(function* () {
+        yield* send(WREN, JUNIPER);
+        const [card] = yield* cards();
+        // Nothing can be told: still waiting, and nothing sent.
+        reads.fail = true;
+        assert.isTrue(yield* Effect.isFailure(answer(card, true)));
+        assert.lengthOf(yield* cards({ waiting: true }), 1);
+        // The first look works, and any after the send don't.
+        reads.left = 1;
+        assert.equal((yield* answer(card, true)).state, "created");
+        assert.lengthOf(yield* received(JUNIPER), 1);
+      }).pipe(Effect.provide(serverAt(file).pipe(Layer.provide(flaky))));
+    }),
+  );
+
+  it.effect.each(["thread.archive", "thread.delete"] as const)(
+    "closes with its conversation: %s",
+    (how) =>
+      withServer(
+        Effect.gen(function* () {
+          yield* send(WREN, JUNIPER);
+          yield* end(WREN, how);
+          const [card] = yield* cards();
+          assert.equal(card?.outcome, AssistantProposals.STOPPED_BY_CLOSE);
+          assert.isTrue(yield* Effect.isFailure(answer(card, true)));
+          assert.lengthOf(yield* received(JUNIPER), 0);
+        }),
+      ),
+  );
+
+  it.effect.each(["thread.archive", "thread.delete"] as const)(
+    "can still be answered once the other one is gone: %s",
+    (how) =>
+      withServer(
+        Effect.gen(function* () {
+          yield* send(WREN, JUNIPER);
+          yield* send(WREN, JUNIPER, { message: "Another." });
+          const [first, second] = yield* cards();
+          yield* end(JUNIPER, how);
+          assert.equal((yield* answer(first, true)).outcome, "Juniper was archived or deleted.");
+          assert.equal((yield* answer(second, false)).state, "declined");
+        }),
+      ),
+  );
+
+  it.effect("starts an idle assistant at once", () =>
     withServer(
       Effect.gen(function* () {
-        const threads = yield* ThreadManagement.ThreadManagementService;
-        yield* send(WREN, JUNIPER);
-        yield* threads.dispatch({
-          type: "thread.delete",
-          commandId: CommandId.make("delete:wren"),
-          threadId: WREN,
-        });
-        yield* Effect.yieldNow;
+        yield* send(WREN, ROWAN);
         const [card] = yield* cards();
-        yield* Effect.exit(answer(card, true));
-        assert.equal((yield* cards())[0]?.outcome, AssistantProposals.STOPPED_BY_CLOSE);
-        assert.lengthOf(yield* received(JUNIPER), 0);
+        yield* answer(card, true);
+        const [arrived] = yield* received(ROWAN);
+        assert.isDefined(arrived?.run);
+        assert.notEqual(arrived?.run?.status, "queued");
       }),
     ),
   );
@@ -395,7 +502,8 @@ describe("a message to an assistant with more access", () => {
           yield* send(WREN, JUNIPER);
           yield* send(WREN, JUNIPER);
           assert.lengthOf(yield* cards(), 1);
-          for (let index = 1; index < 20; index += 1) {
+          yield* send(WREN, ROWAN);
+          for (let index = 2; index < 20; index += 1) {
             yield* send(WREN, JUNIPER, { message: `Update ${index}.` });
           }
           const told = yield* send(WREN, JUNIPER, { message: "One more." });
@@ -421,12 +529,24 @@ describe("a message to an assistant with more access", () => {
         const notAsked = [
           yield* send(CHAT, JUNIPER),
           yield* send(WREN, JUNIPER_NIGHTLY),
-          yield* send(WREN, JUNIPER, {}, { subagent: true }),
+          // Its own conversation hears from a run through its report.
+          yield* Effect.andThen(setMode(WREN, "full-access"), send(WREN_NIGHTLY, WREN)),
+          yield* send(WREN_NIGHTLY, JUNIPER, {}, { subagent: true }),
         ];
         for (const told of notAsked) assert.include(told, "runtime_mode_escalation_denied");
         for (const told of notAsked) assert.notInclude(told, "Not sent yet");
-        assert.include(yield* send(WREN, JUNIPER, { freshContext: true }), "without freshContext");
-        assert.include(yield* send(WREN, JUNIPER, { message: "/compact" }), "can't start with");
+        assert.include(
+          yield* send(WREN_NIGHTLY, JUNIPER, { freshContext: true }),
+          "without freshContext",
+        );
+        assert.include(
+          yield* send(WREN_NIGHTLY, JUNIPER, { outputSchema: { type: "object" } }),
+          "without freshContext",
+        );
+        assert.include(
+          yield* send(WREN_NIGHTLY, JUNIPER, { message: "/compact" }),
+          "can't start with",
+        );
         assert.lengthOf(yield* cards(), 0);
       }),
     ),
@@ -458,6 +578,7 @@ describe("the text on the card", () => {
     ["more than a card holds", "a".repeat(4_001)],
     ["a command, which would arrive unmarked", "/goal ship it"],
     ["a skill, which would arrive unmarked", "$deploy now"],
+    ["a quote, which the card would show as a link", `See ${QUOTE}`],
   ])("refuses %s", (_name, raw) => {
     assert.property(messageText(raw, WREN), "refused");
   });

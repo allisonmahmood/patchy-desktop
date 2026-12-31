@@ -61,6 +61,9 @@ export function ProposalCard(props: {
             ? gt`Couldn’t answer the access request`
             : gt`That card no longer waits for an answer`,
       });
+    } else if (props.onOpen && result.value.state === "failed") {
+      // Today shows only cards that wait, so this one is gone.
+      toastManager.add({ type: "error", title: proposalOutcome(result.value) });
     }
   };
   const card = proposal.card;

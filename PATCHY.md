@@ -1493,8 +1493,9 @@ to message Juniper", the whole message, Allow and Not now. With the same access,
 - **Allow sends what the card shows, once** (`AssistantMessages.ts`), as a new turn after whatever the
   other one is doing, whatever `mode` was asked for. It arrives as the asking assistant's: the base's
   line tells the agent who sent it and that the user didn't. The text is cleaned before the card is
-  written (undrawn characters dropped, lines kept, at most 4,000 characters), and a message that starts
-  with a command or a skill is refused, since the base leaves those without that line.
+  written (undrawn characters dropped, lines kept, at most 4,000 characters). A message is refused
+  when the other agent would read something else than the card shows: one that starts with a command or
+  a skill, which the base leaves without that line, or holds a quote or context link, which it spells out.
 - **It covers that message only.** Neither assistant's access changes and there is no "always allow":
   a standing yes would let through later messages nobody has read, which is what the rule is for.
 - **Nothing waits on it.** The send answers at once that the person was asked, so the agent goes on or
@@ -1505,8 +1506,9 @@ to message Juniper", the whole message, Allow and Not now. With the same access,
   from that conversation, so an answer never starts a turn on a hidden run thread.
 - **Repeats.** The same text to the same assistant is the card already waiting. At most 20 wait per
   assistant; the next one is refused, and the agent is told to tell the person itself.
-- **Checked again on Allow**, under the base's own lock: the other one still exists and can do no more
-  than when the card was written. A message that got there before Patchy stopped reads as sent.
+- **Checked again on Allow**: both still exist, and under the base's own lock the other one can do no
+  more than when the card was written. A message that got there before Patchy stopped reads as sent, and
+  when that can't be told the card keeps waiting, so "Not sent" is never said of one that arrived.
 - **Only between assistants' own conversations** on one computer. Ordinary chats, workers, subagents,
   linked computers and a run thread as the receiver get the base's refusal.
 
