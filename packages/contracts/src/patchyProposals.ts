@@ -1,4 +1,5 @@
-// Approval cards for assistants, schedules and connection access (AssistantProposals.ts).
+// Approval cards for assistants, schedules, connection access and messages between assistants
+// (AssistantProposals.ts).
 // A card is answered by its id, so an old card can never create what a newer one replaced.
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
@@ -8,6 +9,7 @@ import { McpServerName } from "./agentTools.ts";
 import { ThreadId } from "./baseSchemas.ts";
 import { AssistantId, PatchyAssistantError } from "./patchyAssistants.ts";
 import { ApprovedAssistantCheck, AssistantScheduleWhen } from "./patchySchedules.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 
 export const PATCHY_PROPOSAL_WS_METHODS = {
   listAssistantProposals: "patchy.listAssistantProposals",
@@ -74,6 +76,21 @@ export const ConnectionAccessCard = Schema.Struct({
   ),
 });
 
+/**
+ * A message from the assistant whose conversation the card is in to one with more access. Allow
+ * sends `text` as it is, once.
+ */
+export const AssistantMessageCard = Schema.Struct({
+  kind: Schema.Literal("message"),
+  from: Schema.String,
+  to: Schema.String,
+  text: Schema.String,
+  toThreadId: ThreadId,
+  /** What `to` could do when the card was written. Allow sends nothing once it can do more. */
+  toModes: Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),
+});
+export type AssistantMessageCard = typeof AssistantMessageCard.Type;
+
 export const ConnectionGrantRow = Schema.Struct({
   id: AssistantProposalId,
   label: Schema.String,
@@ -91,11 +108,12 @@ export const AssistantProposalCard = Schema.Union([
   AssistantProposalCardAssistant,
   AssistantProposalCardSchedules,
   ConnectionAccessCard,
+  AssistantMessageCard,
 ]);
 export type AssistantProposalCard = typeof AssistantProposalCard.Type;
 
 /**
- * `waiting` for the person; `created` (Create or Allow made it); `declined` (Not now); `replaced`
+ * `waiting` for the person; `created` (Create or Allow made or sent it); `declined` (Not now); `replaced`
  * (the person wrote to the assistant instead, so it may propose again); `stopped` (the
  * conversation stopped, or Patchy closed, before an answer); `failed` (`outcome` says why).
  */
@@ -128,6 +146,8 @@ export type AssistantProposal = typeof AssistantProposal.Type;
 export const ListAssistantProposalsInput = Schema.Struct({
   threadId: Schema.optionalKey(ThreadId),
   waiting: Schema.optionalKey(Schema.Boolean),
+  /** This client can read message cards. Left out of the list for older ones, which can't. */
+  messages: Schema.optionalKey(Schema.Boolean),
 });
 export type ListAssistantProposalsInput = typeof ListAssistantProposalsInput.Type;
 

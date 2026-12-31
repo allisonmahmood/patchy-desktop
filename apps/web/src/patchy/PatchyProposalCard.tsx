@@ -1,9 +1,10 @@
 // Patchy prototype: the app's own card for what an agent proposes, in its conversation
 // (PatchyRunCards.tsx) and on Today. It answers by id, so replaced cards make nothing.
-// A new assistant takes Create, schedules and connection access take Allow.
+// A new assistant takes Create, everything else takes Allow.
 import { T, useGT } from "gt-react";
 import type { AssistantProposal, AssistantProposalCard } from "@patchy-desktop/contracts/patchy";
 import { useAtomValue } from "@effect/atom-react";
+import { atomCommandFailureMessage } from "@patchy-desktop/client-runtime/state/runtime";
 import { useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -59,8 +60,14 @@ export function ProposalCard(props: {
         title:
           proposal.card.kind === "connection-access"
             ? gt`Couldn’t answer the access request`
-            : gt`That card no longer waits for an answer`,
+            : proposal.card.kind === "message"
+              ? // It may still wait: the server says which.
+                atomCommandFailureMessage(result)
+              : gt`That card no longer waits for an answer`,
       });
+    } else if (props.onOpen && result.value.state === "failed") {
+      // Today shows only cards that wait, so this one is gone.
+      toastManager.add({ type: "error", title: proposalOutcome(result.value) });
     }
   };
   const card = proposal.card;
@@ -81,6 +88,8 @@ export function ProposalCard(props: {
         />
       ) : card.kind === "connection-access" ? (
         <AccessRows card={card} />
+      ) : card.kind === "message" ? (
+        <MessageRows card={card} />
       ) : (
         <ScheduleRows clock={clock} card={card} />
       )}
@@ -122,6 +131,24 @@ export function ProposalCard(props: {
         <Outcome environmentId={environmentId} proposal={proposal} />
       )}
     </div>
+  );
+}
+
+/** Who wants to message whom, and all of what Allow sends. */
+function MessageRows({ card }: { card: Extract<AssistantProposalCard, { kind: "message" }> }) {
+  const gt = useGT();
+  return (
+    <>
+      <div className="flex flex-col gap-0.5 wrap-anywhere">
+        <b className="font-semibold">{gt`${{ from: card.from }} wants to message ${{ to: card.to }}`}</b>
+        <span className="text-xs text-muted-foreground">
+          {gt`${{ to: card.to }} has more access than ${{ from: card.from }}`}
+        </span>
+      </div>
+      <p dir="auto" className="m-0 border-y py-2.5 whitespace-pre-wrap wrap-anywhere">
+        {card.text}
+      </p>
+    </>
   );
 }
 
@@ -278,7 +305,10 @@ function firstRun(iso: string, clock: Clock): string {
   return `${day} at ${timeOfDay(iso, clock)}`;
 }
 
-/** What became of the card, in one line; a made assistant's has Open while it still exists. */
+/**
+ * What became of the card, in one line. While they still exist, a made assistant and one that was
+ * sent a message have Open.
+ */
 function Outcome(props: {
   readonly environmentId: EnvironmentId;
   readonly proposal: AssistantProposal;
@@ -286,10 +316,15 @@ function Outcome(props: {
   const { proposal } = props;
   const openThread = useOpenThread();
   const { assistants } = useAssistants(props.environmentId);
+  const { card } = proposal;
   const made =
-    proposal.state === "created" && proposal.card.kind === "assistant"
-      ? (assistants?.find((assistant) => assistant.id === proposal.assistantId) ?? null)
-      : null;
+    proposal.state !== "created"
+      ? null
+      : (assistants?.find((assistant) =>
+          card.kind === "message"
+            ? assistant.threadId === card.toThreadId
+            : card.kind === "assistant" && assistant.id === proposal.assistantId,
+        ) ?? null);
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span

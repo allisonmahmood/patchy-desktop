@@ -166,9 +166,9 @@ const decodeWhen = Schema.decodeUnknownOption(AssistantScheduleWhen);
  * `APPROVAL_TEXT_LIMIT`): controls, line and paragraph separators, format and direction marks,
  * zero-width and other default-ignorable characters.
  */
-const UNDRAWN = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+export const UNDRAWN = /[\p{Cc}\p{Zl}\p{Zp}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 /** Drawn as a blank or as nothing, outside that set: the Braille blank, Hangul fillers, private use. */
-const BLANK = /[\u2800\u115F\u1160\u3164\uFFA0\p{Co}]/gu;
+export const BLANK = /[\u2800\u115F\u1160\u3164\uFFA0\p{Co}]/gu;
 
 /**
  * Text as one paragraph a person can read whole: well formed (a lone surrogate becomes U+FFFD, as

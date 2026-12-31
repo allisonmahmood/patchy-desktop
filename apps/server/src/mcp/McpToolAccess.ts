@@ -27,6 +27,7 @@ import {
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@patchy-desktop/provider-core/server/ProviderContinuationRequests";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
+import type { WhenAbove } from "../patchy/PatchyMessageGate.ts"; // Patchy
 import * as ToolFailures from "./ToolFailures.ts";
 import {
   assertFullAccessNamingLink,
@@ -261,6 +262,7 @@ export const writesWithCapability = <P, A, E, R>(handle: (params: P) => Effect.E
 export const writesThreads = <P, A, E, R>(
   threads: (params: P) => ReadonlyArray<ThreadId | undefined>,
   handle: (params: P) => Effect.Effect<A, E, R>,
+  above: WhenAbove<P> = ({ refused }) => Effect.fail(refused), // Patchy
 ) =>
   declare(
     (params: P) =>
@@ -272,7 +274,9 @@ export const writesThreads = <P, A, E, R>(
             .getThreadShell(threadId)
             .pipe(Effect.mapError(unavailable));
           if (target !== null && target.deletedAt === null) {
-            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
+            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client).pipe(
+              Effect.catch((refused) => above({ params, caller, target, refused })), // Patchy
+            );
             yield* assertSameLink(caller, target);
           }
         }

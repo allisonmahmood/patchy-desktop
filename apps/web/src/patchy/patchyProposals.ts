@@ -45,13 +45,17 @@ export function useConversationProposals(
     useEnvironmentQuery(
       environmentId === null || threadId === null
         ? null
-        : assistantProposalsQuery({ environmentId, input: { threadId: ThreadId.make(threadId) } }),
+        : assistantProposalsQuery({
+            environmentId,
+            input: { threadId: ThreadId.make(threadId), messages: true },
+          }),
     ).data?.proposals ?? NONE
   );
 }
 
 const waiting = computerRows(
-  (environmentId) => assistantProposalsQuery({ environmentId, input: { waiting: true } }),
+  (environmentId) =>
+    assistantProposalsQuery({ environmentId, input: { waiting: true, messages: true } }),
   (data) => data.proposals,
 );
 

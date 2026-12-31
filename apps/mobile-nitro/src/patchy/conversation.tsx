@@ -107,7 +107,8 @@ export function PatchyConversationCards(props: {
   );
   // One at a time, with its text held to what is left above the keyboard.
   const { height } = useScreenSize();
-  const [proposal] = proposals;
+  // A message can wait for days; anything else has an agent waiting on the answer.
+  const proposal = proposals.find(({ card }) => card.kind !== "message") ?? proposals[0];
   if (proposal !== undefined) {
     return (
       <ProposalCard

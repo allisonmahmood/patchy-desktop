@@ -18,6 +18,7 @@ import {
 import { approvalTextParts } from "@patchy-desktop/client-runtime/state/thread-requests";
 import { buildPendingUserInputAnswers } from "@patchy-desktop/client-runtime/state/pending-user-input";
 import {
+  atomCommandFailureMessage,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@patchy-desktop/client-runtime/state/runtime";
@@ -470,7 +471,7 @@ const answeringProposalsAtom = Atom.make<Readonly<Record<string, "create" | "dec
   Atom.keepAlive,
 );
 
-/** What an agent proposes: a new assistant, schedules or access to tools. It answers by id. */
+/** What an agent proposes: an assistant, schedules, access to tools or a message. Answered by id. */
 export function ProposalCard(props: {
   readonly proposal: Hosted<AssistantProposal>;
   readonly onOpen?: () => void;
@@ -504,7 +505,10 @@ export function ProposalCard(props: {
       reportFailure(
         card.kind === "connection-access"
           ? m(msg("Couldn’t answer the access request."))
-          : m(msg("This request is no longer waiting for an answer.")),
+          : card.kind === "message"
+            ? // It may still wait: the server says which.
+              atomCommandFailureMessage(result)
+            : m(msg("This request is no longer waiting for an answer.")),
       );
     } else if (result.value.state === "failed") {
       // Answered, but making it didn't work: the card is gone, so say why.
@@ -531,6 +535,8 @@ export function ProposalCard(props: {
       <AssistantProposalRows card={card} id={proposal.id} environmentId={environmentId} />
     ) : card.kind === "schedules" ? (
       <ScheduleProposalRows card={card} environmentId={environmentId} />
+    ) : card.kind === "message" ? (
+      <MessageProposalRows card={card} />
     ) : (
       <AccessProposalRows card={card} />
     );
@@ -755,6 +761,22 @@ export function ScheduleZone(props: { readonly environmentId: EnvironmentId }) {
     <BodyText muted small>
       {m(msg`Schedule times in ${{ timeZone }}`)}
     </BodyText>
+  );
+}
+
+/** Who wants to message whom, and all of what Allow sends. */
+function MessageProposalRows(props: {
+  readonly card: Extract<AssistantProposalCard, { kind: "message" }>;
+}) {
+  const m = useMessages();
+  const { from, to, text } = props.card;
+  return (
+    <>
+      <BodyText bold>{m(msg`${{ from }} wants to message ${{ to }}`)}</BodyText>
+      <Fact label={m(msg`${{ to }} has more access than ${{ from }}`)}>
+        <BodyText>{text}</BodyText>
+      </Fact>
+    </>
   );
 }
 

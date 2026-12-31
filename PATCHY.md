@@ -1152,7 +1152,9 @@ connection access card (Connections, below) comes up in any conversation.
   "<name> joined your assistants" with Open (its conversation, while it exists), "Not created", "Not
   created: you replied instead", "Not created: <why>"; "Scheduled", "Not scheduled", "Not scheduled:
   <why>". A waiting card has the mock's shadow.
-  A connection access card can come up in any conversation (Connections, below).
+  A connection access card can come up in any conversation (Connections, below). A message to another
+  assistant is "<from> wants to message <to>", "<to> has more access than <from>" and the message as
+  written, then "Sent to <to>" with Open, "Not sent" or "Not sent: <why>".
 - **`@` in the composer** (`PatchyMentions.tsx`, `client-runtime/patchy/mentions.ts`, outside developer mode)
   lists the person's assistants (not archived, never the one whose conversation this is) and their
   company's patches (by title or the name Patchy gives them) first, best match first, before the
@@ -1481,6 +1483,35 @@ Its screens are below (Today and the assistant screens); the calls follow.
   propose_schedule …"), and refuse any agent a task an assistant's schedule owns ("only the person
   changes it, on the assistant's page"). Ordinary chats schedule as the base lets them.
 
+### Messages between assistants
+
+The base refuses a message to a conversation with more access than the sender's, so an assistant that
+read a bad page or email can't steer one that can do more. That stays. Between two of the person's
+assistants, the refused `pd_thread_send` now leaves them a card (`PatchyMessageGate.ts`): "Wren wants
+to message Juniper", the whole message, Allow and Not now. With the same access, or less, nothing changes.
+
+- **Allow sends what the card shows, once** (`AssistantMessages.ts`), as a new turn after whatever the
+  other one is doing, whatever `mode` was asked for. It arrives as the asking assistant's: the base's
+  line tells the agent who sent it and that the user didn't. The text is cleaned before the card is
+  written (undrawn characters dropped, lines kept, at most 4,000 characters). A message is refused
+  when the other agent would read something else than the card shows: one that starts with a command or
+  a skill, which the base leaves without that line, or holds a quote or context link, which it spells out.
+- **It covers that message only.** Neither assistant's access changes and there is no "always allow":
+  a standing yes would let through later messages nobody has read, which is what the rule is for.
+- **Nothing waits on it.** The send answers at once that the person was asked, so the agent goes on or
+  ends its turn, and the card stays until it is answered: through the run's end, Stop, another message
+  from the person and a restart. Only archiving or deleting its conversation closes it. The agent isn't
+  told the answer.
+- **A scheduled run's message** is asked in its assistant's own conversation and on Today, and is sent
+  from that conversation, so an answer never starts a turn on a hidden run thread.
+- **Repeats.** The same text to the same assistant is the card already waiting. At most 20 wait per
+  assistant; the next one is refused, and the agent is told to tell the person itself.
+- **Checked again on Allow**: both still exist, and under the base's own lock the other one can do no
+  more than when the card was written. A message that got there before Patchy stopped reads as sent, and
+  when that can't be told the card keeps waiting, so "Not sent" is never said of one that arrived.
+- **Only between assistants' own conversations** on one computer. Ordinary chats, workers, subagents,
+  linked computers and a run thread as the receiver get the base's refusal.
+
 The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAssistantError` with a
 `reason`: `not_found`, `default_assistant`, `stale_file`, `archived`, `busy`, `invalid`, `failed`):
 
@@ -1517,7 +1548,9 @@ The calls (`packages/contracts/src/patchyAssistants.ts`; failures are `PatchyAss
   `never`, `quietWhen`, `reach` lines, `agent` line and `runs`; or `schedules`: `name` and each
   schedule's `when`, `instruction`, optional `check` and `firstRunAt`, or `connection-access` with
   a `label` and each connection's name, origin and tools, with `answers` on a tool whose
-  confirmations the app may answer for the person), `state` (`waiting`, `created`, `declined`,
+  confirmations the app may answer for the person; or `message`: `from`, `to`, `text`, `toThreadId`
+  and `toModes`, listed only for a client that sends `messages: true`, since an older one can't read
+  the list with it in), `state` (`waiting`, `created`, `declined`,
   `replaced`, `stopped`, `failed`), `outcome` (why it failed or stopped), `assistantId` (made or
   scheduled), `createdAt` and `decidedAt`; with `waiting`, every card still waiting.
   `patchy.answerAssistantProposal {id, create}`: Create or Not now, answered with the card once Create
@@ -2437,6 +2470,15 @@ Base tests and test tooling
 - `apps/desktop/src/app/DesktopUserData.test.ts`, `DesktopAppIdentity.test.ts` the legacy profiles
   are `Patchy (Legacy)` and `Patchy (Dev legacy)`
 
+Messages between assistants
+
+- `apps/server/src/mcp/McpToolAccess.ts` `writesThreads` takes what a call does once refused because
+  its target has more access; `toolkits/orchestrator/handlers.ts` gives `pd_thread_send` `askToSend`
+  (`patchy/PatchyMessageGate.ts`). Every other tool keeps the plain refusal.
+- `apps/mobile-nitro/src/features/thread/Timeline.tsx` names who sent an agent's message
+  (`patchy/AgentMessageName.tsx`), which looked like the person's own.
+  The hook budget moves from 263 files (+3,359 / -974) to 266 (+3,369 / -975).
+
 Assistants (stage 1A)
 
 - `apps/server/src/server.ts` provides `Assistants.layer`
@@ -2910,7 +2952,12 @@ The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is unto
   Claude and Codex give the app's own server 65 minutes per call; only Claude (Haiku 5.5)
   was tried with the cards. On an agent that gives up a call sooner (not tried), a card answered
   after that, before its run ends, still makes what it shows, and the agent doesn't hear of it.
-- A message the person writes while a card waits closes it and reaches the agent twice: in the
+- A message allowed while the other assistant is busy waits its turn like any queued message: the
+  person can edit it or send it into the running turn, and it runs with the access the assistant has
+  by then, so raising that access in between applies to it.
+- A scheduled run that asked may also report that it did, so the person can see both its card and its report.
+- On the iPad a message still queued doesn't name the assistant that sent it; once its turn starts, it does.
+- A message the person writes while a card waits (one a call waits on) closes it and reaches the agent twice: in the
   answer's `said`, so the agent can propose again at once, then as itself when its turn reads it, so
   the agent may ask about it again.
 - A proposed name is compared with existing ones ignoring case and the space around it only; one
