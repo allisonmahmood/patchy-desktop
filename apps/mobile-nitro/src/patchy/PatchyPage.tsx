@@ -94,7 +94,9 @@ function Page(props: {
       NOTICEABLE_MS,
     );
     view.setOnNavigation((navigation) => {
-      if (!navigation.loading) {
+      // Android's own Back can leave a page that failed for one that opens.
+      if (navigation.loading) setError(null);
+      else {
         clearTimeout(timer);
         timer = undefined;
         setSlow(false);
@@ -185,7 +187,7 @@ export function PatchyPageScreen() {
         actions={{
           items: [
             ...(at.canGoBack
-              ? [{ id: "back", title: m(msg("Go back")), systemImage: "chevron.backward" }]
+              ? [{ id: "back", title: m(msg("Go back")), systemImage: "chevron.left" }]
               : []),
             { id: "reload", title: m(msg`Reload ${{ title }}`), systemImage: "arrow.clockwise" },
             {
@@ -241,7 +243,7 @@ export function PatchyPagePane(props: { readonly url: string; readonly title: st
       >
         {at.canGoBack ? (
           <IconButton
-            icon="chevron.backward"
+            icon="chevron.left"
             label={m(msg("Go back"))}
             onPress={() => page.current?.goBack()}
           />

@@ -1,0 +1,23 @@
+<!-- Patchy's mark in one color, full bleed, so it renders as large as other apps' status bar icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="340"
+    android:viewportHeight="340">
+    <group android:translateX="-87" android:translateY="-83">
+        <group android:rotation="-6" android:pivotX="257" android:pivotY="253">
+            <path
+                android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="34"
+                android:pathData="M196,110H318A82,82 0 0 1 400,192V314A82,82 0 0 1 318,396H196A82,82 0 0 1 114,314V192A82,82 0 0 1 196,110Z" />
+        </group>
+        <group android:rotation="-6" android:pivotX="291" android:pivotY="215">
+            <path
+                android:strokeColor="#FFFFFFFF"
+                android:strokeWidth="34"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:pathData="M256,180H326V250" />
+        </group>
+    </group>
+</vector>

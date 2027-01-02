@@ -5,9 +5,6 @@
 import { signInRedirect } from "@patchy-desktop/client-runtime/patchy/signInRedirect";
 import { oauthCallbackUrl } from "@patchy-desktop/shared/oauthCallback";
 import { PatchySignIn } from "app-patchyviews";
-import { Platform } from "nitro-ui-core";
-
-export const canCatchSignIn = Platform.OS === "ios";
 
 type SignInAnswer =
   | { readonly kind: "answered"; readonly callbackUrl: string }

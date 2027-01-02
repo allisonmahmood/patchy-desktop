@@ -219,6 +219,8 @@ export function App() {
           />
         </RootStack.Navigator>
       </NavigationContainer>
+      {/* Patchy: here and not in the tabs, so its own shell is themed too. */}
+      {Platform.OS === "android" ? <NativeChromeSync /> : null}
       <WelcomeCoordinator />
       <PatchySheets />
       <GlobalVoiceInputControl />
@@ -293,7 +295,6 @@ function TabsScreen() {
 
   return (
     <>
-      {Platform.OS === "android" ? <NativeChromeSync /> : null}
       <Tabs.Navigator key={visibleTabsKey} initialRouteName={initialRouteName}>
         {visibleTabs.map((tab) => {
           switch (tab) {

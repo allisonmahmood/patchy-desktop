@@ -363,6 +363,7 @@ export const pierreSymbolIcons: Record<string, ImageLoader> = {
   "questionmark.bubble": pierre_circle_question,
   "questionmark.circle": pierre_circle_question,
   "questionmark.circle.fill": pierre_circle_question_fill,
+  "rectangle.lefthalf.inset.filled.arrow.left": pierre_arrows,
   "rectangle.portrait.and.arrow.right": pierre_arrow_tray_out,
   robot: pierre_agent,
   safari: pierre_globe,

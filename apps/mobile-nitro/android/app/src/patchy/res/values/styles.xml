@@ -1,0 +1,35 @@
+<resources>
+  <!-- Patchy: the paper and ink of src/patchy/paper.ts, for the launch and the system's own dialogs. -->
+  <style name="NitroUITheme" parent="Theme.Material3.DayNight.NoActionBar">
+    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:windowLightNavigationBar">true</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:enforceNavigationBarContrast">false</item>
+    <item name="android:windowBackground">#FFFDF4</item>
+    <item name="android:colorBackground">#FFFDF4</item>
+    <item name="colorPrimary">#12110F</item>
+    <item name="colorOnPrimary">#FFFDF4</item>
+    <item name="colorSecondary">#5E5950</item>
+    <item name="colorOnSecondary">#FFFFFF</item>
+    <item name="colorSecondaryContainer">#FFEEC4</item>
+    <item name="colorOnSecondaryContainer">#12110F</item>
+    <item name="colorSurface">#FFFDF4</item>
+    <item name="colorSurfaceContainer">#F6F4EB</item>
+    <item name="colorSurfaceContainerLow">#FFFEFA</item>
+    <item name="colorSurfaceContainerHigh">#FFFDF4</item>
+    <item name="colorOnSurface">#12110F</item>
+    <item name="colorOnSurfaceVariant">#5E5950</item>
+    <item name="colorSurfaceInverse">#12110F</item>
+    <item name="colorOnSurfaceInverse">#FFFDF4</item>
+    <item name="colorPrimaryInverse">#FFD76E</item>
+    <item name="colorOutline">#D9D7CF</item>
+    <item name="colorOutlineVariant">#E7E5DD</item>
+    <item name="colorPrimaryContainer">#FFEEC4</item>
+    <item name="colorOnPrimaryContainer">#12110F</item>
+    <item name="colorTertiaryContainer">#FFEEC4</item>
+    <item name="colorOnTertiaryContainer">#12110F</item>
+    <item name="colorSurfaceContainerHighest">#F6F4EB</item>
+    <item name="elevationOverlayEnabled">false</item>
+  </style>
+</resources>

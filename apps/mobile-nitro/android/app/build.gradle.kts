@@ -20,6 +20,12 @@ android {
     versionCode = providers.gradleProperty("nitroVersionCode").orNull?.toInt() ?: 1
     versionName = providers.gradleProperty("nitroVersionName").orNull ?: "1.0"
   }
+  // Patchy: its colors, marks and manifest settings lie over the base's own. A build type has one manifest,
+  // so this stands in for src/debug's, whose one setting the main one has too.
+  for (type in listOf("debug", "release")) {
+    sourceSets[type].res.srcDir("src/patchy/res")
+    sourceSets[type].manifest.srcFile("src/patchy/AndroidManifest.xml")
+  }
   sourceSets["main"].jniLibs.srcDir("../../../mobile/modules/patchy-desktop-terminal/android/src/main/jniLibs")
   signingConfigs {
     getByName("debug") {

@@ -8,6 +8,7 @@ import {
 } from "@patchy-desktop/client-runtime/state/runtime";
 import { msg } from "gt-i18n";
 import { useState } from "react";
+import { Platform } from "nitro-ui-core";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
 import {
@@ -132,9 +133,11 @@ export function PatchyConnect() {
                 {m(msg("Connect your computer"))}
               </Text>
               <BodyText>
-                {pad
-                  ? m(msg("Connect your computer and this iPad to Tailscale."))
-                  : m(msg("Connect your computer and this iPhone to Tailscale."))}
+                {Platform.OS === "android"
+                  ? m(msg("Connect your computer and this device to Tailscale."))
+                  : pad
+                    ? m(msg("Connect your computer and this iPad to Tailscale."))
+                    : m(msg("Connect your computer and this iPhone to Tailscale."))}
               </BodyText>
               <BodyText>
                 {m(
