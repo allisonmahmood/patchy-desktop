@@ -1,0 +1,47 @@
+name: Android app
+
+# Compiles the Android app's Kotlin, so a native change made for the iPhone alone fails here
+# (PATCHY.md › On Android). It builds no APK: pnpm patchy:android does, with Patchy's key.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/patchy-android.yml
+      - apps/mobile-nitro/Modules/**
+      - apps/mobile-nitro/android/**
+      - apps/mobile-nitro/app.json
+      - apps/mobile-nitro/package.json
+      - patches/nitro-ui-*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patchy-android-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: package.json
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install pinned dependencies
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile --filter=@patchy-desktop/mobile-nitro...
+      - name: Generate the native bindings
+        run: pnpm --filter @patchy-desktop/mobile-nitro run prepare:native
+      - name: Compile the Kotlin
+        working-directory: apps/mobile-nitro/android
+        run: ./gradlew :app:compileReleaseKotlin --no-daemon
