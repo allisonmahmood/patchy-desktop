@@ -28,7 +28,8 @@ final class HybridPatchySignIn: HybridPatchySignInSpec {
   @MainActor private var cancelled = false
 }
 
-/// One sign-in page and the loopback listener that waits for its answer. Both end together.
+/// One sign-in page and the loopback listener that waits for its answer. Both end together. What counts as
+/// an answer is the same in android/…/HybridPatchySignIn.kt: change both.
 @MainActor
 private final class SignInAttempt: NSObject, ASWebAuthenticationPresentationContextProviding {
   private static let longestRequest = 32 * 1024

@@ -109,7 +109,7 @@ export function useCaughtSignIn({
           return;
         }
         // Its refusal of no address stays the same until the sign-in itself fails.
-        pending ??= step.message;
+        pending = pending ?? step.message;
         if (step.message !== pending) return onFailed(step.message);
         await new Promise((resolve) => setTimeout(resolve, AGENT_CHECK_MS));
       }

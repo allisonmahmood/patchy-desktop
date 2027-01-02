@@ -100,7 +100,7 @@ export interface AppearanceTypography {
 export const appearanceTypographyAtom = Atom.make((get): AppearanceTypography => {
   const preferences = get(preferencesAtom);
   const appearance = resolveAppearance(preferences);
-  const fontId = resolveMobileFontId(preferences.fontId, Platform.OS);
+  const fontId = resolveMobileFontId(preferences.fontId);
   const monoFontId = preferences.monoFontId;
   ensureFontsRegistered(fontId, monoFontId);
   const key = `${appearance.baseFontSize}:${appearance.codeFontSize}:${appearance.terminalFontSize}:${appearance.isCodeFontSizeCustom ? 1 : 0}${appearance.isTerminalFontSizeCustom ? 1 : 0}:${appearance.codeWordBreak ? 1 : 0}:${fontId}:${monoFontId}`;

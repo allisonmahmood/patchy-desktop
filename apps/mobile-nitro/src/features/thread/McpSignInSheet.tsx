@@ -34,7 +34,7 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { impactHaptic } from "../../ui/uikit.ts";
 import { RequestError, RequestField } from "./RequestCards.tsx";
-import { canCatchSignIn, catchSignIn } from "../../patchy/signIn.ts";
+import { catchSignIn } from "../../patchy/signIn.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 
 type McpSignInTarget =
@@ -166,7 +166,7 @@ function McpSignIn(props: {
   // Patchy: the app catches the page's answer itself, and pasting it is only the way out.
   const computer = useAtomValue(environmentPresentations.presentationAtom(props.environmentId))
     ?.entry.target.label;
-  const [pasting, setPasting] = useState(!canCatchSignIn);
+  const [pasting, setPasting] = useState(false);
   const [tried, setTried] = useState(false);
   // An attempt that was closed or refused isn't opened again: the computer drops it in ten minutes.
   const [spent, setSpent] = useState(false);

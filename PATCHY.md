@@ -1030,6 +1030,58 @@ Not there yet: signing in to Patchy with Google (Google refuses app web views), 
 a paid Apple team), and a run's card inside its assistant's conversation. The first assistant is named on
 the computer.
 
+## On Android
+
+The same app. Everything in `apps/mobile-nitro/src/`, Patchy's screens included, is shared with the iPad and
+iPhone, so a change to a screen reaches all of them. What it shows is listed above, under On an iPad or iPhone.
+
+### One change, every device
+
+- A screen, a word, a color or a rule: change it once, in `src/patchy/` or `packages/client-runtime/src/patchy/`.
+- A native view of ours: its spec is in `Modules/PatchyViews/src/`, with Swift in `ios/` and Kotlin in `android/`.
+  Change both sides. Kotlin that misses a new member of the spec doesn't compile. What a view allows and says is written
+  in both (the sites a tool's page may show, what answers a sign-in), and nothing fails when only one of them changes.
+- An icon: SF Symbols draw themselves on iOS, and Android draws the ones in `scripts/pierre-symbols.ts`. Add a new name
+  there and run `vp run pierre-symbols` in `apps/mobile-nitro`.
+- `src/patchy/platforms.test.ts` fails when a view has one side only or an icon has no Android drawing. It can't follow an
+  icon's name through a variable.
+
+Ask `Platform.OS` only for what the phones themselves do differently. So far that is one sentence, which names the device.
+
+### Build it
+
+`pnpm patchy:android` leaves `release/Patchy-<version>.apk`, signed and checked, to send to someone. It holds code for
+64-bit phones alone, which every recent one is. It needs Linux on
+x86-64 or a Mac with Apple silicon, a JDK 17 (`JAVA_HOME`), Bun and the Android SDK (`ANDROID_HOME`, or its usual folder)
+with platform 36, build-tools 36, NDK 29.0.14206865 and CMake 3.22.1. `--install` also puts it on the connected phone.
+`--emulator` puts the same build on the open emulator, signed with the debug key.
+
+Every APK is signed with Patchy's one key. It is outside Git, in `~/.config/patchy-android` on Allison's ThinkPad
+(`release.jks`, `password.txt`). Phones refuse an update signed with another key, so never make a second one: without the
+first, everyone has to delete the app and pair again. The version is when it was built, so a later APK installs over an
+earlier one and keeps its pairing.
+
+### Install it
+
+1. On the phone, open the APK, allow installs from the app it came in, and install it. Android 8 or later, on a 64-bit phone.
+2. Install Tailscale and sign in to the same network as the computer.
+3. On the computer, open Settings › Sharing & access, choose Create link, and scan its code in the app.
+4. Open a tool once and sign in to Patchy with an email code. Tools share that one sign-in.
+
+### Where it differs
+
+- Back goes through a tool's own pages before it leaves the tool.
+- A file a tool makes goes to Downloads, with Open beside it. iOS offers its share sheet.
+- A schedule's day and time open Android's own pickers.
+- Signing in to a connection opens a tab of the phone's browser over the app. Android freezes an app soon after another
+  covers it, so a foreground service (`SignInService`) keeps this one awake until the page answers. Opening Patchy from its
+  home screen icon meanwhile, or minimizing the tab, ends the sign-in, and the person presses Sign in again. Where Chrome
+  was never opened, its welcome comes first, and the tab then stays until the person closes it.
+- The text is in the phone's own font, as on iOS. The base's default on Android mixed two.
+- The app leaves out the base's home screen widgets, as iOS's does.
+
+Our colors, marks and manifest settings for Android are in `android/app/src/patchy/`, laid over the base's own.
+
 ## Today and the assistant screens
 
 Outside developer mode only; developer mode keeps every base screen as it is, except that a
@@ -2199,6 +2251,7 @@ guard counts) and list it under "Base files edited".
 
 Everything else is new, in `apps/server/src/patchy/`, `apps/web/src/patchy/`,
 `apps/mobile-nitro/src/patchy/`, `apps/mobile-nitro/Modules/PatchyViews/`, `apps/mobile-nitro/ios/Patchy/`,
+`apps/mobile-nitro/android/app/src/patchy/`,
 `packages/client-runtime/src/patchy/`,
 `packages/contracts/src/patchy*.ts`, `packages/provider-core/src/server/patchy.ts`,
 `apps/web/src/routes/_chat.patchy.tsx`, `scripts/patchy-*.{sh,mjs,ts}` and this file. Edits are
@@ -2680,6 +2733,40 @@ Mobile app (`apps/mobile-nitro/src/`, beside the app's own code in its `patchy/`
   The hook budget moves from 234 files (+2,993 / -884) to 251 (+3,157 / -915).
   With a computer's gateway on the iPad and sign-in without pasting there and on the desktop, to 263
   (+3,357 / -974). Leaving a check that is still deciding out of the missed slots adds two (+3,359).
+
+Android app (`apps/mobile-nitro/`)
+
+- `src/App.tsx` mounts `NativeChromeSync` beside both shells. In the tabs alone, Patchy's own shell left Android's bars,
+  sheets and menus in the base's colors.
+- `Modules/PatchyDesktopUIKit/android/…/HybridNavigationBarItems.kt` draws any symbol `PierreSymbols.kt` knows, where the
+  base's short list showed the rest as text, and heads the first screen with Patchy's mark and name, as iOS's does.
+- `scripts/pierre-symbols.ts` names the one symbol only Patchy's screens use. `PierreSymbols.kt` and `pierreSymbols.ts` are
+  what it writes.
+- `android/app/build.gradle.kts` lays `android/app/src/patchy/` over the base's resources and manifest.
+- `src/state/preferences.logic.ts` and `src/ui/fonts.ts` default to the system's font on Android too.
+  The hook budget moves from 266 files (+3,369 / -975) to 286 (+3,880 / -1,126). Most of it is the fixes below, which the
+  next base sync takes back.
+
+Fixes carried from upstream ahead of a base sync, which the phone needs and the December base lacks. Each is upstream's own
+change, renamed, so the sync that includes it meets the same lines. Drop the row then.
+
+| Upstream                     | What it fixes on Android                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `09a265b66a4`                | The working shimmer crashes emulators                                                                    |
+| `f57aed4e14c`                | The keyboard's check key crashes the app                                                                 |
+| `848b8928f6d`, `889bfcadaf4` | A chat's last rows sit under the composer (the second's keyboard change only)                            |
+| `b601fc05787`                | Loading earlier messages loses your place                                                                |
+| `5cf3c774240`, `8a03687bb73` | Menus are cut off, and close the keyboard                                                                |
+| `b82600d1b6f`                | An alert with three buttons loses one                                                                    |
+| `72a736d2fa4`                | One tap on Stop asks twice                                                                               |
+| `415952d4c81`                | A chat keeps its old layout when the text size changes (without its formula cache, which the base lacks) |
+| `4c93ae9de36`                | A long press in a text field opens no menu                                                               |
+| `90def435a20`                | The chat moves while text is selected                                                                    |
+| `f99c4c80678`                | A hardware keyboard closes the open chat                                                                 |
+| `0c3bbc335cb`                | Optional hardware is required to install (its manifest only)                                             |
+| `7a88f36aea1`                | MCP apps stay blank                                                                                      |
+| `7c230035e60`                | A subagent's status and quoted code are missing                                                          |
+| `fc43fbbf069`, `b8e36dc6743` | Images in lists and tables reload, and don't open                                                        |
 
 The base app's licence, `third-party-licenses/upstream-MIT-LICENSE.txt`, is untouched.
 

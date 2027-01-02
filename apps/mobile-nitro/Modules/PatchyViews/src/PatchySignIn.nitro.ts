@@ -1,4 +1,4 @@
-import { iOS, type HybridObject } from "nitro-core";
+import { Android, iOS, type HybridObject } from "nitro-core";
 
 export * from "#nitro/PatchySignIn";
 
@@ -9,10 +9,11 @@ export * from "#nitro/PatchySignIn";
  * One object is one sign-in.
  */
 @iOS({ language: "swift", implementation: { className: "HybridPatchySignIn" } })
+@Android({ language: "kotlin", implementation: { className: "HybridPatchySignIn" } })
 export declare class PatchySignIn extends HybridObject {
   public constructor();
   /**
-   * Shows `page` in the system's sign-in browser, over the app and with Safari's sign-ins, until it
+   * Shows `page` in the system's sign-in browser, over the app and with the browser's own sign-ins, until it
    * comes back to `redirectUri` with `state`. Resolves the address it came back to, or `undefined`
    * once the person closes it. Rejects when nothing can listen at that address.
    */

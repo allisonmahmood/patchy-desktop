@@ -558,6 +558,10 @@ class HybridPatchyDesktopUIKit : HybridPatchyDesktopUIKitSpec(), ActivityAttachm
               val which = when {
                 button.style == "cancel" -> DialogInterface.BUTTON_NEGATIVE
                 index == buttons.lastIndex -> DialogInterface.BUTTON_POSITIVE
+                // Buttons sharing a slot replace each other, so a second action takes the one left over.
+                index == 1 && buttons[0].style != "cancel" ->
+                  if (buttons.last().style == "cancel") DialogInterface.BUTTON_POSITIVE
+                  else DialogInterface.BUTTON_NEGATIVE
                 else -> DialogInterface.BUTTON_NEUTRAL
               }
               when (which) {
@@ -565,8 +569,7 @@ class HybridPatchyDesktopUIKit : HybridPatchyDesktopUIKitSpec(), ActivityAttachm
                 DialogInterface.BUTTON_POSITIVE -> builder.setPositiveButton(button.title, listener)
                 else -> builder.setNeutralButton(button.title, listener)
               }
-              // Buttons sharing a slot replace each other, so the last one decides its color.
-              if (button.style == "destructive") destructive.add(which) else destructive.remove(which)
+              if (button.style == "destructive") destructive.add(which)
             }
           } else {
             val labels = buttons.map { it.title }.toTypedArray()

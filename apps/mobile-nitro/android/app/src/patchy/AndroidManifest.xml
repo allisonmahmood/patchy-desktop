@@ -1,0 +1,29 @@
+<!-- Patchy's own settings, laid over the base's manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+  <!-- A restored backup holds sign-ins that the new phone has no key to read. -->
+  <application
+    android:allowBackup="false"
+    tools:replace="android:allowBackup">
+
+    <!-- Modules/PatchyViews/android: keeps the app awake while a connection's sign-in page is up. -->
+    <service
+      android:name="com.margelo.nitro.app.patchyviews.SignInService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Waits on this device for a sign-in page's answer, for ten minutes at most." />
+    </service>
+
+    <!-- The base's widgets show usage and agent runs, which Patchy has no screens for. iOS's build
+         leaves them out too (scripts/patchy-ipad.ts). -->
+    <receiver android:name=".SubscriptionUsageWidgetProvider" tools:node="remove" />
+    <receiver android:name=".AgentActivityWidgetProvider" tools:node="remove" />
+    <receiver android:name=".HomeWidgetProvider" tools:node="remove" />
+    <activity android:name=".HomeWidgetConfigureActivity" tools:node="remove" />
+  </application>
+</manifest>

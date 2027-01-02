@@ -1,4 +1,4 @@
-import { iOS } from "nitro-core";
+import { Android, iOS } from "nitro-core";
 import type { View } from "nitro-ui-renderer/hybrids";
 
 export * from "#nitro/PatchyDateField";
@@ -8,6 +8,7 @@ export * from "#nitro/PatchyDateField";
  * zone: a schedule's times are its computer's, which may be in another zone than this device.
  */
 @iOS({ language: "swift", implementation: { className: "HybridPatchyDateField" } })
+@Android({ language: "kotlin", implementation: { className: "HybridPatchyDateField" } })
 export declare class PatchyDateField extends View {
   public constructor();
   /** `date` or `time`. */

@@ -182,6 +182,7 @@ internal val PIERRE_SYMBOLS: Map<String, String> = mapOf(
   "questionmark.bubble" to "ic_pierre_circle_question",
   "questionmark.circle" to "ic_pierre_circle_question",
   "questionmark.circle.fill" to "ic_pierre_circle_question_fill",
+  "rectangle.lefthalf.inset.filled.arrow.left" to "ic_pierre_arrows",
   "rectangle.portrait.and.arrow.right" to "ic_pierre_arrow_tray_out",
   "robot" to "ic_pierre_agent",
   "safari" to "ic_pierre_globe",

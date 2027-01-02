@@ -204,6 +204,8 @@ const SYMBOLS: Record<string, string> = {
   "questionmark.bubble": "IconCircleQuestion",
   "questionmark.circle": "IconCircleQuestion",
   "questionmark.circle.fill": "IconCircleQuestion:fill",
+  // Patchy: PatchyPage.tsx's full view.
+  "rectangle.lefthalf.inset.filled.arrow.left": "IconArrows",
   "rectangle.portrait.and.arrow.right": "IconArrowTrayOut",
   robot: "IconAgent",
   safari: "IconGlobe",

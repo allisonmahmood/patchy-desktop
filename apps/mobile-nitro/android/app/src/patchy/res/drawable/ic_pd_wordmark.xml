@@ -1,0 +1,27 @@
+<!-- Patchy's mark, from ios/ReactNitro/Assets.xcassets/PatchyDesktopWordmark.imageset/wordmark.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  android:width="15dp"
+  android:height="15dp"
+  android:viewportWidth="340"
+  android:viewportHeight="340">
+  <group android:translateX="-90" android:translateY="-86">
+    <group android:rotation="-6" android:pivotX="257" android:pivotY="253">
+      <path
+        android:fillColor="#15130F"
+        android:pathData="M218,132H340A82,82 0 0 1 422,214V336A82,82 0 0 1 340,418H218A82,82 0 0 1 136,336V214A82,82 0 0 1 218,132Z" />
+      <path
+        android:fillColor="#91DD5A"
+        android:strokeColor="#15130F"
+        android:strokeWidth="30"
+        android:pathData="M196,110H318A82,82 0 0 1 400,192V314A82,82 0 0 1 318,396H196A82,82 0 0 1 114,314V192A82,82 0 0 1 196,110Z" />
+    </group>
+    <group android:rotation="-6" android:pivotX="291" android:pivotY="215">
+      <path
+        android:strokeColor="#15130F"
+        android:strokeWidth="30"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M256,180H326V250" />
+    </group>
+  </group>
+</vector>

@@ -161,11 +161,10 @@ export type MobileFontId = typeof MobileFontId.Type;
 export const MobileMonoFontId = Schema.Literals(["system", "meslo"]);
 export type MobileMonoFontId = typeof MobileMonoFontId.Type;
 
-export function resolveMobileFontId(
-  preference: MobileFontId | null | undefined,
-  platformOs: string,
-): MobileFontId {
-  return preference ?? (platformOs === "android" ? "dm-sans" : "system");
+// Patchy: the system font on Android as on iOS. The base's default there left replies, fields and bars,
+// which draw in the system's, in another font than the rest.
+export function resolveMobileFontId(preference: MobileFontId | null | undefined): MobileFontId {
+  return preference ?? "system";
 }
 
 export const FollowUpBehavior = Schema.Literals(["queue", "steer"]);

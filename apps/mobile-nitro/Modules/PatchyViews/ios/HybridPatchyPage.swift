@@ -28,6 +28,7 @@ final class HybridPatchyPage: HybridPatchyPageSpec {
   }
 }
 
+/// The same page as android/…/HybridPatchyPage.kt: keep what each allows, blocks and says in step.
 final class PatchyPageView: UIView, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
   var onNavigation: (any Callback<(PatchyPageNavigation), Void>)?
   var onError: (any Callback<(PatchyPageError), Void>)?

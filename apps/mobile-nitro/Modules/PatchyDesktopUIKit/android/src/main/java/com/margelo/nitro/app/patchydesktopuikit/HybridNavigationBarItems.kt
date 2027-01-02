@@ -312,13 +312,13 @@ private constructor(
     if (wordmarkId != 0) {
       val mark = ImageView(context).apply {
         setImageResource(wordmarkId)
-        setColorFilter(palette.headerFg)
         scaleType = ImageView.ScaleType.FIT_CENTER
       }
-      row.addView(mark, LinearLayout.LayoutParams(dp(context, 25f), dp(context, 15f)))
+      // Patchy: its mark in its own colors, and its name, as the iOS header has them.
+      row.addView(mark, LinearLayout.LayoutParams(dp(context, 15f), dp(context, 15f)))
     }
     val codeLabel = TextView(context).apply {
-      text = "Code"
+      text = "Patchy"
       setTextColor(palette.headerMuted)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
       typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -740,7 +740,8 @@ private constructor(
     "arrow.triangle.branch" -> "ic_pd_git_branch"
     "point.topleft.down.curvedto.point.bottomright.up" -> "ic_pd_git_merge"
     "exclamationmark.triangle" -> "ic_pd_warning"
-    else -> null
+    // Patchy: its screens name others, which would show as their whole title.
+    else -> PIERRE_SYMBOLS[systemImage]
   }
 
   init {
