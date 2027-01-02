@@ -89,7 +89,7 @@ export function useMcpSignInDialog(
       setSignIn({ phase: "ready", url: authorizationUrl, agentListens });
     }
   };
-  const finish = async (url: string, address = callbackUrl.trim()) => {
+  const finish = async (url: string, address: string) => {
     if (!active || address.length === 0) return;
     const current = attempt.current;
     setSignIn({ phase: "finishing", url });
@@ -108,8 +108,12 @@ export function useMcpSignInDialog(
     askAgent: signIn?.phase === "ready" && signIn.agentListens ? active?.complete : undefined,
     onAnswer: (address) => url !== null && void finish(url, address),
     onSignedIn: () => active && done(active),
-    onFailed: (message = gt`The sign-in ran out of time.`) =>
-      setSignIn({ phase: "failed", url: null, message }),
+    onFailed: (message) =>
+      setSignIn({
+        phase: "failed",
+        url: null,
+        message: message ?? gt`The sign-in ran out of time.`,
+      }),
   });
   // Caught answers can't be corrected by hand, so a failure starts over.
   const startsOver = signIn?.phase === "failed" && (url === null || !pasting);
@@ -149,7 +153,7 @@ export function useMcpSignInDialog(
               className="grid gap-4"
               onSubmit={(event) => {
                 event.preventDefault();
-                void finish(url);
+                void finish(url, callbackUrl.trim());
               }}
             >
               <div className="flex flex-wrap gap-2">

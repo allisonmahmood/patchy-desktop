@@ -2744,7 +2744,7 @@ Android app (`apps/mobile-nitro/`)
   what it writes.
 - `android/app/build.gradle.kts` lays `android/app/src/patchy/` over the base's resources and manifest.
 - `src/state/preferences.logic.ts` and `src/ui/fonts.ts` default to the system's font on Android too.
-  The hook budget moves from 266 files (+3,369 / -975) to 286 (+3,875 / -1,125). Most of it is the fixes below, which the
+  The hook budget moves from 266 files (+3,369 / -975) to 286 (+3,880 / -1,126). Most of it is the fixes below, which the
   next base sync takes back.
 
 Fixes carried from upstream ahead of a base sync, which the phone needs and the December base lacks. Each is upstream's own
